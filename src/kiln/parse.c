@@ -230,11 +230,30 @@ struct Node *parse_stmt(void) {
     nd->a = v;
     return nd;
   }
-  if (tok == TIf || tok == TElse || tok == TWhile ||
-      tok == TBreak || tok == TContinue) {
-    sprintf(m, "cannot compile %s yet", tok_name(tok));   // emit.c words its own the same way
-    return perr(m);
+  if (tok == TIf) {
+    lex();
+    nd = nnew(NIf);
+    if (expect(TLParen)) return 0;
+    nd->a = parse_expr();
+    if (!nd->a) return 0;
+    if (expect(TRParen)) return 0;
+    nd->b = parse_block();                            // a dangling else binds to the
+    if (tok == TElse) { lex(); nd->c = parse_block(); }  // nearest if, as written
+    return nd;
   }
+  if (tok == TWhile) {
+    lex();
+    nd = nnew(NWhile);
+    if (expect(TLParen)) return 0;
+    nd->a = parse_expr();
+    if (!nd->a) return 0;
+    if (expect(TRParen)) return 0;
+    nd->b = parse_block();
+    return nd;
+  }
+  if (tok == TBreak) { lex(); if (expect(TSemi)) return 0; return nnew(NBreak); }
+  if (tok == TContinue) { lex(); if (expect(TSemi)) return 0; return nnew(NCont); }
+  if (tok == TElse) { perr("unexpected 'else'"); return 0; }
   nd = parse_expr();                                  // an expression statement
   if (!nd) return 0;
   if (expect(TSemi)) return 0;

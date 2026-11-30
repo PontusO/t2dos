@@ -7,6 +7,7 @@
 
 int nerr;
 int mainseen;       // one of the sources this run defined main (the driver asks at the end)
+int chk_depth;      // while bodies open around the node being checked (break/continue)
 
 // NAME.kiln:LINE: msg, on stderr. Every error counts: the driver stops when the
 // count is not 0, so a program with an error never runs.
@@ -69,7 +70,20 @@ int check_expr(struct Node *nd) {
   if (nd->kind == NBin || nd->kind == NIndex) { check_expr(nd->a); check_expr(nd->b); return 0; }
   if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) { check_expr(nd->a); return 0; }
   if (nd->kind == NIf) { check_expr(nd->a); check_stmts(nd->b); check_stmts(nd->c); return 0; }
-  if (nd->kind == NWhile) { check_expr(nd->a); check_stmts(nd->b); return 0; }
+  if (nd->kind == NWhile) {
+    check_expr(nd->a);
+    chk_depth = chk_depth + 1;
+    check_stmts(nd->b);
+    chk_depth = chk_depth - 1;
+    return 0;
+  }
+  if (nd->kind == NBreak || nd->kind == NCont) {
+    if (!chk_depth) {
+      if (nd->kind == NBreak) return kerr(nd->line, "break outside loop");
+      return kerr(nd->line, "continue outside loop");
+    }
+    return 0;
+  }
   if (nd->kind == NRet) { check_expr(nd->a); return 0; }
   return 0;
 }

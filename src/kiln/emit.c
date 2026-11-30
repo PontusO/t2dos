@@ -78,10 +78,6 @@ int sys_call(int num, int n) {
 // ------------------------------------------------------------------ what this phase cannot emit
 char *node_name(int kind) {
   if (kind == NStr) return "a string literal";        // Task 5 (the .LK data labels)
-  if (kind == NIf) return "'if'";                     // Task 3
-  if (kind == NWhile) return "'while'";               // Task 3
-  if (kind == NBreak) return "'break'";               // Task 3
-  if (kind == NCont) return "'continue'";             // Task 3
   if (kind == NLen) return "'len'";                   // Task 5
   if (kind == NIndex) return "an index";              // Task 5
   return "this";
@@ -238,12 +234,69 @@ int emit_call(struct Node *c) {
 }
 
 // ------------------------------------------------------------------ statements
+int emit_stmts(struct Node *l);
+int loop_brk;                 // the innermost loop's targets (-1: no loop, set per
+int loop_cont;                // function in emit_fn: the subset has no initializers)
+
+// if: cc's cmp/beq shape; while: the condition first, tested every pass, so
+// continue (to the top) and break (past the end) are plain branches
+int emit_if(struct Node *nd) {
+  int lelse; int lend;
+  emit_expr(nd->a);
+  oput("\tcmp\tr0, #0\n");
+  lelse = labn;
+  labn = labn + 1;
+  ol1("\tbeq.w\tkL%d\n", lelse);
+  emit_stmts(nd->b);
+  if (!nd->c) { ol1("kL%d:\n", lelse); return 0; }
+  lend = labn;
+  labn = labn + 1;
+  ol1("\tb.w\tkL%d\n", lend);
+  ol1("kL%d:\n", lelse);
+  emit_stmts(nd->c);
+  ol1("kL%d:\n", lend);
+  return 0;
+}
+
+int emit_loop(struct Node *nd) {
+  int top; int end; int ob; int oc;
+  top = labn;
+  end = labn + 1;
+  labn = labn + 2;
+  ol1("kL%d:\n", top);
+  emit_expr(nd->a);
+  oput("\tcmp\tr0, #0\n");
+  ol1("\tbeq.w\tkL%d\n", end);
+  ob = loop_brk;
+  oc = loop_cont;
+  loop_brk = end;
+  loop_cont = top;
+  emit_stmts(nd->b);
+  loop_brk = ob;
+  loop_cont = oc;
+  ol1("\tb.w\tkL%d\n", top);
+  ol1("kL%d:\n", end);
+  return 0;
+}
+
 int emit_stmt(struct Node *st) {
   if (!st) return 0;
   if (st->kind == NBlock) return emit_stmts(st);       // a spliced nested block
   if (st->kind == NRet) {
     if (st->a) emit_expr(st->a); else imm(0, 0);       // the result r0 carries out
     ol1("\tb.w\tkL%d\n", fnlab);                       // the epilogue of this function
+    return 0;
+  }
+  if (st->kind == NIf) return emit_if(st);
+  if (st->kind == NWhile) return emit_loop(st);
+  if (st->kind == NBreak) {
+    if (loop_brk < 0) return kerr(st->line, "break outside loop");
+    ol1("\tb.w\tkL%d\n", loop_brk);
+    return 0;
+  }
+  if (st->kind == NCont) {
+    if (loop_cont < 0) return kerr(st->line, "continue outside loop");
+    ol1("\tb.w\tkL%d\n", loop_cont);
     return 0;
   }
   if (st->kind == NCall) return emit_call(st);         // its result, if any, is dropped
@@ -257,6 +310,8 @@ int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return
 // ------------------------------------------------------------------ a function
 int emit_fn(struct Fn *f) {
   ecurf = f;
+  loop_brk = -1;
+  loop_cont = -1;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   oput("\tpush\t{r7, lr}\n");
