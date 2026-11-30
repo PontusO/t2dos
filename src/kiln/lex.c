@@ -16,6 +16,9 @@ int kw_tok(char *w) {
   if (!strcmp(w, "continue")) return TContinue;
   if (!strcmp(w, "return")) return TReturn;
   if (!strcmp(w, "fn")) return TFn;
+  if (!strcmp(w, "byte")) return TByte;
+  if (!strcmp(w, "region")) return TRegion;
+  if (!strcmp(w, "in")) return TIn;
   return TId;
 }
 
@@ -52,6 +55,10 @@ char *tok_name(int t) {
   if (t == TWhile) return "'while'";
   if (t == TBreak) return "'break'";
   if (t == TContinue) return "'continue'";
+  if (t == TByte) return "'byte'";
+  if (t == TRegion) return "'region'";
+  if (t == TIn) return "'in'";
+  if (t == TRef) return "'&'";
   if (t == TBad) return "an unknown character";
   return "an operator";
 }
@@ -157,7 +164,7 @@ int lex(void) {
   else if (c == '!') { if (*srcp == '=') { srcp = srcp + 1; tok = TNe; } else tok = TNot; }
   else if (c == '<') { if (*srcp == '=') { srcp = srcp + 1; tok = TLe; } else tok = TLt; }
   else if (c == '>') { if (*srcp == '=') { srcp = srcp + 1; tok = TGe; } else tok = TGt; }
-  else if (c == '&') { if (*srcp == '&') { srcp = srcp + 1; tok = TAnd; } else tok = TBad; }
+  else if (c == '&') { if (*srcp == '&') { srcp = srcp + 1; tok = TAnd; } else tok = TRef; }
   else if (c == '|') { if (*srcp == '|') { srcp = srcp + 1; tok = TOr; } else tok = TBad; }
   else tok = TBad;
   return tok;

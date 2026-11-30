@@ -94,6 +94,7 @@ int notyet(struct Node *nd) {
 // The caller pushed the arguments left to right, so the last parameter is the
 // shallowest: 8 + 4*(nparams-1-off), counting r7's own saved r7 and lr)
 int var_addr(int rd, struct Sym *s) {
+  if (s->isstatic) return ol2("\taddw\tr%d, r9, #%d\n", rd, s->off);   // .Ldata slot
   if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + 4 * (sym_count(ecurf->params) - 1 - s->off));
   return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
 }
@@ -247,6 +248,8 @@ int emit_call(struct Node *c) {
 struct Node *lithead;       // the literal chain, threaded through NStr->b (unused there)
 struct Node *littail;
 int dataoff;
+int oomoff;                                   // the pool's message, in .Ldata (emit.c)
+char *oommsg = "kiln: out of memory\n";
 
 int lit_reg(struct Node *nd) {
   nd->off = dataoff;
@@ -280,26 +283,103 @@ int str_addr(int off) {
 }
 
 // the data image: cc's .byte lines, 16 to a line, every literal after .Ldata
+int emit_bytes(char *s, int count) {
+  int i; int j; char ln[128]; char *q;
+  i = 0;
+  while (i < count) {
+    q = ln;
+    sprintf(q, "\t.byte\t");
+    while (*q) q = q + 1;
+    for (j = 0; j < 16 && i < count; j = j + 1, i = i + 1) {
+      sprintf(q, j == 0 ? "%d" : ", %d", s[i] & 255);
+      while (*q) q = q + 1;
+    }
+    *q = '\n';
+    *(q + 1) = 0;
+    oput(ln);
+  }
+  return 0;
+}
+
 int emit_data(void) {
-  struct Node *n; int i; int j; int v; char ln[128]; char *q;
+  struct Node *n; char *z; int zn;
+  zn = 8 + 4 * sym_count(statlist);                 // the runtime words and the statics
+  z = amalloc(zn);                                  // amalloc zeroes it
+  emit_bytes(z, zn);
+  emit_bytes(oommsg, strlen(oommsg));
   n = lithead;
   while (n) {
-    i = 0;
-    while (i <= n->val) {                             // the NUL at s[val] counts too
-      q = ln;
-      sprintf(q, "\t.byte\t");
-      while (*q) q = q + 1;
-      for (j = 0; j < 16 && i <= n->val; j = j + 1, i = i + 1) {
-        v = n->s[i] & 255;
-        sprintf(q, j == 0 ? "%d" : ", %d", v);
-        while (*q) q = q + 1;
-      }
-      *q = '\n';
-      *(q + 1) = 0;
-      oput(ln);
-    }
+    emit_bytes(n->s, n->val + 1);                   // the NUL at s[val] counts too
     n = n->b;
   }
+  return 0;
+}
+
+// ------------------------------------------------------------------ regions and the pool
+// The bump allocator's cursor lives at .Ldata+DCUR; every region records it on entry
+// (its KMark frame slot) and restores it on exit. Jumps that leave regions open
+// (break, continue, return) restore every mark they close, innermost first, so the
+// cursor ends at the outermost surviving region's mark. regst is the emit-time stack;
+// loopregn remembers regn when each loop was entered, the floor its jumps unwind to.
+int regst[64]; int regn;
+int loopregn[32]; int looprn;
+
+int emit_unwind(int to) {
+  int i;
+  i = regn - 1;
+  while (i >= to) {                          // r1/r2 only: a return's value lives in r0
+    ol1("\tsubw\tr1, r7, #%d\n", 4 * (regst[i] + 1));
+    oput("\tldr\tr1, [r1]\n");
+    ol1("\taddw\tr2, r9, #%d\n", DCUR);
+    oput("\tstr\tr1, [r2]\n");
+    i = i - 1;
+  }
+  return 0;
+}
+
+int emit_region(struct Node *nd) {
+  regst[regn] = nd->sym->off;
+  regn = regn + 1;
+  ol1("\taddw\tr0, r9, #%d\n", DCUR);
+  oput("\tldr\tr0, [r0]\n");
+  ol1("\tsubw\tr1, r7, #%d\n", 4 * (nd->sym->off + 1));
+  oput("\tstr\tr0, [r1]\n");
+  emit_stmts(nd->a);
+  regn = regn - 1;
+  return emit_unwind(regn);                   // the fallthrough exit closes it
+}
+
+// main's prologue after the frame: one malloc for the whole pool, its OOM branch,
+// then the two runtime words. malloc is a raw syscall number: no builtin name, so
+// no Kiln program can reach it (regions own all allocation).
+int emit_glue(void) {
+  int lok;
+  lok = labn;
+  labn = labn + 1;
+  imm2(0, POOL);
+  oput("\tpush\t{r0}\n");
+  sys_call(64, 1);                            // malloc(POOL)
+  oput("\tadds\tr0, r0, #7\n");
+  oput("\tbic.w\tr0, r0, #7\n");              // 8-aligned for the bump
+  oput("\tcmp\tr0, #0\n");
+  ol1("\tbne.w\tkL%d\n", lok);
+  imm(0, 2);
+  oput("\tpush\t{r0}\n");                     // write(2, msg, len)
+  str_addr(oomoff);
+  oput("\tpush\t{r0}\n");
+  imm(0, strlen(oommsg));
+  oput("\tpush\t{r0}\n");
+  sys_call(35, 3);
+  imm(0, 1);
+  oput("\tpush\t{r0}\n");
+  sys_call(0, 1);                             // exit(1)
+  ol1("kL%d:\n", lok);
+  oput("\taddw\tr1, r9, #0\n");
+  oput("\tstr\tr0, [r1]\n");                  // cursor = pool
+  imm2(1, POOL);
+  oput("\tadds\tr1, r0, r1\n");
+  ol1("\taddw\tr2, r9, #%d\n", DEND);
+  oput("\tstr\tr1, [r2]\n");                  // end = pool + POOL
   return 0;
 }
 
@@ -341,7 +421,10 @@ int emit_loop(struct Node *nd) {
   oc = loop_cont;
   loop_brk = end;
   loop_cont = top;
+  loopregn[looprn] = regn;                    // a jump out unwinds regions to here
+  looprn = looprn + 1;
   emit_stmts(nd->b);
+  looprn = looprn - 1;
   loop_brk = ob;
   loop_cont = oc;
   ol1("\tb.w\tkL%d\n", top);
@@ -354,18 +437,22 @@ int emit_stmt(struct Node *st) {
   if (st->kind == NBlock) return emit_stmts(st);       // a spliced nested block
   if (st->kind == NRet) {
     if (st->a) emit_expr(st->a); else imm(0, 0);       // the result r0 carries out
+    emit_unwind(0);                                    // a return leaves every region
     ol1("\tb.w\tkL%d\n", fnlab);                       // the epilogue of this function
     return 0;
   }
+  if (st->kind == NRegion) return emit_region(st);
   if (st->kind == NIf) return emit_if(st);
   if (st->kind == NWhile) return emit_loop(st);
   if (st->kind == NBreak) {
     if (loop_brk < 0) return kerr(st->line, "break outside loop");
+    emit_unwind(loopregn[looprn - 1]);                 // the loop's regions close too
     ol1("\tb.w\tkL%d\n", loop_brk);
     return 0;
   }
   if (st->kind == NCont) {
     if (loop_cont < 0) return kerr(st->line, "continue outside loop");
+    emit_unwind(loopregn[looprn - 1]);
     ol1("\tb.w\tkL%d\n", loop_cont);
     return 0;
   }
@@ -383,12 +470,15 @@ int emit_fn(struct Fn *f) {
   ecurf = f;
   loop_brk = -1;
   loop_cont = -1;
+  regn = 0;
+  looprn = 0;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   oput("\tpush\t{r7, lr}\n");
   oput("\tmov\tr7, sp\n");
   imm2(1, f->frame);                                   // the locals, 8-aligned
   oput("\tsub.w\tsp, sp, r1\n");
+  if (!strcmp(f->name, "main")) emit_glue();           // the pool, once per program
   fnlab = labn;
   labn = labn + 1;
   emit_stmts(f->body);
@@ -411,7 +501,9 @@ int emit_program(char *path) {
   oput("\t.syntax unified\n\t.thumb\n\t.text\n");
   lithead = 0;
   littail = 0;
-  dataoff = 0;
+  dataoff = 8 + 4 * sym_count(statlist);      // past DCUR/DEND and the static slots
+  oomoff = dataoff;
+  dataoff = dataoff + strlen(oommsg);         // the pool's message joins the image
   f = fnlist;
   while (f) { lit_walk_stmts(f->body); f = f->next; }  // assign literal offsets first
   f = fnlist;

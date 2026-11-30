@@ -38,6 +38,8 @@
 //           list, and so an empty block, is the null pointer.
 //   NLen    a = the string                                                    (Task 5)
 //   NIndex  a = the string, b = the index                                     (Task 5)
+//   NRegion s = the region name, a = the body list; the frame's mark slot is the
+//           KMark cell linked in the function's locals (phase 2 Task 1)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,19 +57,42 @@ enum { TEOF = 0, TInt, TStr, TId,
   TLBrace, TRBrace, TLParen, TRParen, TLBrack, TRBrack, TComma, TSemi,
   TAssign, TEq, TNe, TLt, TGt, TLe, TGe, TNot, TAnd, TOr,
   TPlus, TMinus, TMul, TDiv, TPercent,
-  TLet, TIf, TElse, TWhile, TBreak, TContinue, TReturn, TFn, TBad };
+  TLet, TIf, TElse, TWhile, TBreak, TContinue, TReturn, TFn,
+  TByte, TRegion, TIn, TRef, TBad };
 
 #define NAMEMAX 256         // an identifier (longer ones are cut)
 #define STRMAX 4096         // one string literal's bytes
 
 // ------------------------------------------------------------------ the AST
 enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
-  NBreak, NCont, NRet, NBlock, NLen, NIndex };
+  NBreak, NCont, NRet, NBlock, NLen, NIndex, NRegion, NBufNew, NArrNew,
+  NBorrow, NPush, NClear };
 
-struct Sym { char *name; int off; int isparam; struct Sym *next; };
-// off: an NStr's byte offset in the .Ldata image (its own field, so no int ever
-// travels through a struct Node *). a, b, c: the children by kind (see the AST note)
-struct Node { int kind; int line; int val; int off; char *s; struct Node *a, *b, *c; struct Sym *sym; };
+// the region kinds (Sym.kind): a name is a scalar, a Buf, an array of one of the
+// scalar types, or a borrowing parameter (read-only / writable). Depths: 0 is the
+// file (program) region, 1 the first region block inside a function, and so on.
+#define KScalar 0
+#define KBuf 1
+#define KArrByte 2
+#define KArrInt 3
+#define KRef 4
+#define KRefMut 5
+#define KMark 6           // a region's frame slot (its bump mark): never a value
+
+// the runtime words every emitted program starts reserving in .Ldata, and the size
+// of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1)
+#define DCUR 0
+#define DEND 4
+#define POOL (1 << 20)
+
+struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
+             struct Sym *next; };
+// off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
+// own field, so no int ever travels through a struct Node *). a, b, c: the children
+// by kind (see the AST note). tk/td: the check pass's kind/depth answers for an
+// expression (expr_kind/expr_depth compute them once, emit and later rules read).
+struct Node { int kind; int line; int val; int off; int tk; int td;
+              char *s; struct Node *a, *b, *c; struct Sym *sym; };
 struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
             int nlocals; int frame; struct Fn *next; };
 
@@ -88,6 +113,8 @@ extern char str[STRMAX];              // TStr: its bytes (NUL terminated after s
 extern int slen;                      // TStr: their length
 extern struct Fn *fnlist;             // parse.c: this source's functions, source order
 extern struct Fn *prevfns;            // the functions of the sources before it
+extern struct Sym *statlist;          // parse.c: file-scope names (statics), in order
+extern int curdepth;                  // parse.c: the region depth being read (0 = file)
 
 // check.c: the error count (kerr prints and counts it)
 extern int nerr;
@@ -112,6 +139,7 @@ char *ssave(char *s, int n);
 struct Node *nnew(int kind);
 struct Sym *sym_link(struct Sym *head, char *nm, int off, int isparam);
 struct Sym *sym_find(struct Fn *f, char *nm);
+struct Sym *stat_find(char *nm);      // a file-scope name, or 0
 int sym_count(struct Sym *s);
 struct Node *list_tail(struct Node *l);
 // check.c
@@ -129,6 +157,7 @@ int emit_stmts(struct Node *l);
 int emit_assign(struct Node *nd);
 int emit_call(struct Node *c);
 int emit_args(struct Node *a);
+int emit_region(struct Node *nd);
 int str_addr(int off);
 // main.c: builtins is "name:number:contracts" entries in one string, one contract
 // character per argument: 'i' an int, 'S' a NUL-string borrow (Task 5 checks those).

@@ -1,0 +1,121 @@
+	.syntax unified
+	.thumb
+	.text
+	.global	bump
+bump:
+	push	{r7, lr}
+	mov	r7, sp
+	movw	r1, #0
+	movt	r1, #0
+	sub.w	sp, sp, r1
+	addw	r0, r9, #8
+	push	{r0}
+	addw	r0, r9, #8
+	ldr	r0, [r0]
+	push	{r0}
+	movw	r0, #1
+	pop	{r1}
+	adds	r0, r1, r0
+	pop	{r1}
+	str	r0, [r1]
+	movw	r0, #0
+	b.w	kL0
+kL0:
+	mov	sp, r7
+	pop	{r7, pc}
+	.global	main
+main:
+	push	{r7, lr}
+	mov	r7, sp
+	movw	r1, #0
+	movt	r1, #0
+	sub.w	sp, sp, r1
+	movw	r0, #0
+	movt	r0, #16
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #64
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+	adds	r0, r0, #7
+	bic.w	r0, r0, #7
+	cmp	r0, #0
+	bne.w	kL1
+	movw	r0, #2
+	push	{r0}
+	addw	r0, r9, #12
+	push	{r0}
+	movw	r0, #20
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #3
+	movs	r0, #35
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #12
+	movw	r0, #1
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL1:
+	addw	r1, r9, #0
+	str	r0, [r1]
+	movw	r1, #0
+	movt	r1, #16
+	adds	r1, r0, r1
+	addw	r2, r9, #4
+	str	r1, [r2]
+	bl	bump
+	bl	bump
+	bl	bump
+	bl	bump
+	bl	bump
+	bl	bump
+	bl	bump
+	addw	r0, r9, #8
+	ldr	r0, [r0]
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL2:
+	mov	sp, r7
+	pop	{r7, pc}
+	.data
+.Ldata:
+	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	.byte	107, 105, 108, 110, 58, 32, 111, 117, 116, 32, 111, 102, 32, 109, 101, 109
+	.byte	111, 114, 121, 10

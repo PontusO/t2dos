@@ -130,6 +130,7 @@ int check_expr(struct Node *nd) {
 int check_stmt(struct Node *st) {
   if (!st) return 0;
   if (st->kind == NBlock) return check_stmts(st);        // a spliced nested block
+  if (st->kind == NRegion) return check_stmts(st->a);    // a region: just deeper
   return check_expr(st);
 }
 

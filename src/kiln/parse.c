@@ -46,9 +46,55 @@ struct Sym *sym_find(struct Fn *f, char *nm) {
   struct Sym *s;
   if (!f) return 0;
   s = f->locals;
-  while (s) { if (!strcmp(s->name, nm)) return s; s = s->next; }
+  while (s) { if (s->kind != KMark && !strcmp(s->name, nm)) return s; s = s->next; }
   s = f->params;
+  while (s) { if (s->kind != KMark && !strcmp(s->name, nm)) return s; s = s->next; }
+  return 0;
+}
+
+// ------------------------------------------------------------------ statics
+// File-scope names, read before the first fn: `int n;`, `byte b;`. Their storage is
+// four bytes in the .Ldata image (after the two runtime words), so they resolve to
+// r9 + off at emit and see nothing of frames or regions: depth 0, the program region.
+struct Sym *statlist;
+struct Sym *stattail;
+int statoff;              // the next static slot's .Ldata offset
+int curdepth;             // the region depth being read (0 = the file)
+
+struct Sym *stat_find(char *nm) {
+  struct Sym *s;
+  s = statlist;
   while (s) { if (!strcmp(s->name, nm)) return s; s = s->next; }
+  return 0;
+}
+
+// a file-scope type word: "int" (a TId today: TInt is the number literal) or byte
+int stat_type(void) {
+  if (tok == TByte) return 1;
+  if (tok == TId && !strcmp(name, "int")) return 1;
+  return 0;
+}
+
+// (the error helpers are defined below with the expressions they guard)
+int perr(char *msg);
+int perr_at(int t);
+int expect(int t);
+
+int parse_stat(void) {
+  struct Sym *s;
+  lex();                                          // the type word
+  if (tok != TId) { perr_at(TId); return nerr; }
+  if (stat_find(name)) { perr("redefinition of a static"); return nerr; }
+  s = (struct Sym *)amalloc(sizeof(struct Sym));
+  s->name = nsave(name);
+  s->isstatic = 1;
+  s->kind = KScalar;
+  s->off = statoff;
+  statoff = statoff + 4;
+  if (!statlist) statlist = s; else stattail->next = s;
+  stattail = s;
+  lex();
+  if (expect(TSemi)) return nerr;
   return 0;
 }
 
@@ -118,6 +164,7 @@ struct Node *parse_primary(void) {
     nd = nnew(NVar);                          // a local or parameter name
     nd->s = nm;
     nd->sym = sym_find(curfn, nm);            // check.c reports what is not there
+    if (!nd->sym) nd->sym = stat_find(nm);    // a static reads like any other name
     return nd;
   }
   perr_at(TId);
@@ -260,7 +307,8 @@ struct Node *parse_stmt(void) {
     curfn->locals = sym_link(curfn->locals, nm, off, 0);
     s = curfn->locals;
     while (s->next) s = s->next;                     // sym_link appends: the new cell
-    nd = nnew(NLet);                                  // is the tail of the list
+    s->depth = curdepth;                              // its region (task 4's escape
+    nd = nnew(NLet);                                  // rule reads this)
     nd->sym = s;
     nd->a = v;
     return nd;
@@ -288,6 +336,23 @@ struct Node *parse_stmt(void) {
   }
   if (tok == TBreak) { lex(); if (expect(TSemi)) return 0; return nnew(NBreak); }
   if (tok == TContinue) { lex(); if (expect(TSemi)) return 0; return nnew(NCont); }
+  if (tok == TRegion) {                       // region name { }: the name links a
+    lex();                                    // KMark cell (its frame slot) so the
+    if (tok != TId) { perr_at(TId); return 0; }
+    nd = nnew(NRegion);
+    nd->s = nsave(name);
+    lex();
+    curfn->locals = sym_link(curfn->locals, nd->s, sym_count(curfn->locals), 0);
+    s = curfn->locals;
+    while (s->next) s = s->next;
+    s->kind = KMark;
+    s->depth = curdepth + 1;
+    nd->sym = s;                              // emission restores via this exact cell
+    curdepth = curdepth + 1;
+    nd->a = parse_block();                    // its name lives apart from values:
+    curdepth = curdepth - 1;                  // sym_find skips marks
+    return nd;
+  }
   if (tok == TElse) { perr("unexpected 'else'"); return 0; }
   nd = parse_expr();                                  // an expression statement
   if (!nd) return 0;
@@ -334,12 +399,14 @@ int parse_program(void) {
   struct Fn *f; struct Fn *tail; char *tn; char *pn; int np;
   prevfns = fnlist;       // earlier sources stay callable
   fnlist = 0; tail = 0; curfn = 0;
+  statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DEND)
   while (tok != TEOF) {
     if (nerr) return nerr;
+    if (stat_type()) { if (parse_stat()) return nerr; continue; }   // statics, then fns
     if (tok != TFn) { perr_at(TFn); return nerr; }
     lex();
     if (tok != TId) { perr_at(TId); return nerr; }
-    if (fn_find(name)) { perr("redefinition of a function"); return nerr; }   // ld
+    if (fn_find(name) || stat_find(name)) { perr("redefinition of a function"); return nerr; }   // ld
     f = (struct Fn *)amalloc(sizeof(struct Fn));                                          // would say
     f->name = nsave(name);                                                   // it too late
     lex();

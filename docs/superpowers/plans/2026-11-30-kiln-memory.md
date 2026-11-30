@@ -34,7 +34,7 @@ Failure modes the spec implies that no single task's happy-path test would catch
 
 ---
 
-## Task 1: Statics, region blocks, the bump arena
+### Task 1: Statics, region blocks, the bump arena
 
 **Files:**
 - Modify: `src/kiln/kiln.h` (tokens `TIn TByte TRef`; node kinds `NRegion NStat NBufNew NArrNew NBorrow NPush NClear`; `struct Sym` gains `int kind; int depth;`; `struct Node` gains `int tk; int td;`; prototypes below)
@@ -55,7 +55,7 @@ Failure modes the spec implies that no single task's happy-path test would catch
 - [ ] Verify the bootstrap and determinism gates (`make`; double `kiln.bin` build byte-identical).
 - [ ] Commit `kiln: statics, region blocks, the bump arena`.
 
-## Task 2: Arrays, borrows, bounds checks, the `B`/`M` contracts
+### Task 2: Arrays, borrows, bounds checks, the `B`/`M` contracts
 
 **Files:**
 - Modify: `src/kiln/lex.c`, `src/kiln/parse.c` (`let a = [byte; 64] in r;` and `[int; N]`; `&`/`&mut` primary as `NBorrow` (only legal as a call argument — parse builds it anywhere, check rejects other positions); assignment target may be `NIndex`)
@@ -73,7 +73,7 @@ Failure modes the spec implies that no single task's happy-path test would catch
 - [ ] GREEN both, full suite green, goldens re-blessed (`--bless`), double build byte-identical, `make check`.
 - [ ] Commit `kiln: fixed arrays, borrows, bounds traps`.
 
-## Task 3: `Buf`, push/clear/len/index, static bufs, the milestone
+### Task 3: `Buf`, push/clear/len/index, static bufs, the milestone
 
 **Files:**
 - Modify: `src/kiln/parse.c` (`let b = buf in r;`, `push b, v;` and `clear b;` statement-like names intercepted like `len` today — extend the reserved-name list to `push clear len`), `src/kiln/check.c` (`NPush` wants a `KBuf` and a scalar byte; `len` on a name is kind-checked; `b[i]`/`b[i] = v` routes through the same bounds machinery with the header's `len`), `src/kiln/emit.c` (`NBufNew` emits header `{0, 256, data block}` from the region (statics: header + a 1024-byte block in `.Ldata` instead); `NPush` bounds-then-grow: when `len == cap`, `cap2 = cap * 2`, bump `cap2`, copy `len` bytes `ldrb/strb`, update header; `NClear` sets `len = 0`; `len b` loads `hdr[0]`; `b[i]` traps against `len`, not `cap`)
@@ -93,7 +93,7 @@ Failure modes the spec implies that no single task's happy-path test would catch
 - [ ] Update `docs/NOTES-kiln.md` language list (regions/arrays/Buf/statics/borrows/builtins) and `docs/HANDOVER.md` 0i entry.
 - [ ] Commit `kiln: Buf, static buffers, the file round-trip milestone`.
 
-## Task 4: Borrowing parameters and every error, pinned
+### Task 4: Borrowing parameters and every error, pinned
 
 **Files:**
 - Modify: `src/kiln/parse.c` (params `&name` / `&mut name`; passing a compound name by value parses as an argument node of compound kind — parse keeps building it so check can name the rule), `src/kiln/check.c` (`KRef`/`KRefMut` params: `b[i]`, `len b`, `&b` re-borrow legal inside the callee; passing an argument to a `KRef`/`KRefMut` param requires a matching borrow (mut rule: `KRefMut` param wants `&mut`, `KRef` accepts `&` or `&mut`... decide and pin: `KRef` accepts both, `KRefMut` only `&mut` — matches the builtin `B`/`M` pair); moving a compound (bare name as argument or `let` initializer) errors `"'name' is a Buf: buffers do not move yet (next phase), pass &mut 'name' or index it"`; return of a compound/borrow errors; `let p = &b;` keeps its Task 2 error but also for Bufs), `src/kiln/emit.c` (a borrow param's Sym resolves through `var_base` to the caller's base address stored in the caller's arg slot)
