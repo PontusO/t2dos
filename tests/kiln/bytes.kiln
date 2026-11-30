@@ -1,0 +1,5 @@
+## expect: \x1b[32mOK\x1b[0m
+fn main() -> int {
+  write(1, "\x1b[32mOK\x1b[0m", 11);
+  exit(0);
+}

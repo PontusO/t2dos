@@ -77,11 +77,8 @@ int sys_call(int num, int n) {
 
 // ------------------------------------------------------------------ what this phase cannot emit
 char *node_name(int kind) {
-  if (kind == NStr) return "a string literal";        // Task 5 (the .LK data labels)
-  if (kind == NLen) return "'len'";                   // Task 5
-  if (kind == NIndex) return "an index";              // Task 5
-  return "this";
-}
+  return "this";                                      // (every node kind has a
+}                                                     // generator or a parser error)
 
 // a node with no code generator yet is an error, never wrong code
 int notyet(struct Node *nd) {
@@ -175,6 +172,17 @@ int emit_expr(struct Node *e) {
   char m[300];
   if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
   if (e->kind == NInt) return imm(0, e->val);
+  if (e->kind == NStr) return str_addr(e->c);          // registered by the pre-walk
+  if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
+  if (e->kind == NIndex) {
+    str_addr(e->a->c);
+    oput("\tpush\t{r0}\n");
+    emit_expr(e->b);
+    oput("\tpop\t{r1}\n");
+    oput("\tadds\tr0, r1, r0\n");
+    oput("\tldrb\tr0, [r0]\n");                        // the byte, zero extended
+    return 0;
+  }
   if (e->kind == NCall) return emit_call(e);
   if (e->kind == NVar) {
     if (!e->sym) { sprintf(m, "no such name '%s'", e->s); return kerr(e->line, m); }
@@ -230,6 +238,69 @@ int emit_call(struct Node *c) {
   if (builtin_num(c->s) >= 0) return sys_call(builtin_num(c->s), n);
   ols("\tbl\t%s\n", c->s);
   if (n) ol1("\tadd\tsp, #%d\n", 4 * n);
+  return 0;
+}
+
+// ------------------------------------------------------------------ string literals
+// A literal becomes data: bytes and a NUL, at an r9 offset. The pre-walk registers
+// every literal in source order (the registration order is the data layout, so the
+// golden files stay stable), and emission only reads the offsets it assigned.
+struct Node *lithead;       // the literal chain, threaded through NStr->b (unused there)
+struct Node *littail;
+int dataoff;
+
+int lit_reg(struct Node *nd) {
+  nd->c = dataoff;
+  dataoff = dataoff + nd->val + 1;                    // the bytes and the NUL
+  if (!lithead) lithead = nd; else littail->b = nd;
+  littail = nd;
+  return 0;
+}
+
+int lit_walk(struct Node *nd);
+int lit_walk_stmts(struct Node *l) { while (l) { lit_walk(l->a); l = l->b; } return 0; }
+
+int lit_walk(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NStr) return lit_reg(nd);
+  if (nd->kind == NCall) { lit_walk_stmts(nd->a); return 0; }
+  if (nd->kind == NBin || nd->kind == NIndex) { lit_walk(nd->a); lit_walk(nd->b); return 0; }
+  if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) { lit_walk(nd->a); return 0; }
+  if (nd->kind == NIf) { lit_walk(nd->a); lit_walk_stmts(nd->b); lit_walk_stmts(nd->c); return 0; }
+  if (nd->kind == NWhile) { lit_walk(nd->a); lit_walk_stmts(nd->b); return 0; }
+  if (nd->kind == NRet) { lit_walk(nd->a); return 0; }
+  return 0;
+}
+
+// r9 + off in r0 (the offsets reach past addw's immediate only in programs with
+// more than 4 KB of literals, which this phase has none of, but the shape holds)
+int str_addr(int off) {
+  if (off < 4096) return ol1("\taddw\tr0, r9, #%d\n", off);
+  imm(1, off);
+  return oput("\tadds\tr0, r9, r1\n");
+}
+
+// the data image: cc's .byte lines, 16 to a line, every literal after .Ldata
+int emit_data(void) {
+  struct Node *n; int i; int j; int v; char ln[128]; char *q; char part[8];
+  n = lithead;
+  while (n) {
+    i = 0;
+    while (i <= n->val) {                             // the NUL at s[val] counts too
+      q = ln;
+      sprintf(q, "\t.byte\t");
+      while (*q) q = q + 1;
+      for (j = 0; j < 16 && i <= n->val; j = j + 1, i = i + 1) {
+        v = n->s[i] & 255;
+        sprintf(q, j == 0 ? "%d" : ", %d", v);
+        while (*q) q = q + 1;
+      }
+      *q = '\n';
+      *(q + 1) = 0;
+      oput(ln);
+    }
+    n = n->b;
+  }
   return 0;
 }
 
@@ -338,6 +409,11 @@ int emit_program(char *path) {
   ofd = open(path, 577, 420);                          // O_WRONLY|O_CREAT|O_TRUNC 0644
   if (ofd < 0) { kwrite2("kiln: cannot write "); kwrite2(path); kwrite2("\n"); return 1; }
   oput("\t.syntax unified\n\t.thumb\n\t.text\n");
+  lithead = 0;
+  littail = 0;
+  dataoff = 0;
+  f = fnlist;
+  while (f) { lit_walk_stmts(f->body); f = f->next; }  // assign literal offsets first
   f = fnlist;
   while (f) {
     emit_fn(f);
@@ -345,6 +421,7 @@ int emit_program(char *path) {
     f = f->next;
   }
   oput("\t.data\n.Ldata:\n");
+  emit_data();
   oflush();
   if (close(ofd) < 0) { kwrite2("kiln: cannot write "); kwrite2(path); kwrite2("\n"); unlink(path); return 1; }
   ofd = -1;

@@ -61,7 +61,7 @@ char *tok_name(int t) {
 // leaves tok = TBad and is skipped, so the parser can carry on reporting; '&' and '|'
 // are unknown until borrows arrive with their own tokens in a later phase.
 int lex(void) {
-  int c; int i; int n; int v; int h;
+  int c; int i; int n; int v; int h; char *was;
   while (1) {
     c = *srcp & 255;
     if (c == 0) break;
@@ -102,7 +102,8 @@ int lex(void) {
     srcp = srcp + 1;
     n = 0;
     while (*srcp != 0 && *srcp != '"') {
-      c = *srcp & 255;
+      was = srcp;                                   // a plain byte is taken below,
+      c = *srcp & 255;                              // an escape advances srcp itself
       if (c == '\n') line = line + 1;          // an unterminated literal ends here
       if (c == '\\') {
         srcp = srcp + 1;
@@ -121,6 +122,7 @@ int lex(void) {
       }
       if (n < STRMAX - 1) str[n] = c;
       n = n + 1;
+      if (srcp == was) srcp = srcp + 1;             // a plain byte: take it now
     }
     if (*srcp != '"') { str[0] = 0; slen = 0; tok = TBad; return tok; }
     srcp = srcp + 1;

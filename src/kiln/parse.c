@@ -78,7 +78,7 @@ struct Node *parse_un(void);
 struct Node *parse_bin(int minprec);
 
 struct Node *parse_primary(void) {
-  struct Node *nd; char *nm;
+  struct Node *nd; char *nm; int v;
   if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
   if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
   if (tok == TLParen) {
@@ -91,6 +91,21 @@ struct Node *parse_primary(void) {
   if (tok == TId) {
     nm = nsave(name);
     lex();
+    if (!strcmp(nm, "len")) {                   // len is a prelude word in a later
+      if (tok != TStr) {                        // phase; the compiler reads it as a
+        perr("len wants a string literal");     // prefix today (len is not a name)
+        return 0;
+      }
+      nd = parse_primary();                     // a literal's length folds here, so
+      if (!nd || nd->kind != NStr) {            // a length-only literal never reaches
+        perr("len wants a string literal");     // the data image
+        return 0;
+      }
+      v = nd->val;
+      nd = nnew(NInt);
+      nd->val = v;
+      return nd;
+    }
     if (tok == TLParen) {                     // a call: a builtin or a fn of this file
       lex();
       nd = nnew(NCall);
@@ -123,7 +138,7 @@ int bin_prec(int t) {
 }
 
 struct Node *parse_un(void) {
-  struct Node *nd; int t; struct Node *a;
+  struct Node *nd; int t; struct Node *a; struct Node *ix;
   if (tok == TMinus || tok == TNot) {
     t = tok;
     nd = nnew(NUn);
@@ -134,7 +149,18 @@ struct Node *parse_un(void) {
     nd->a = a;
     return nd;
   }
-  return parse_primary();
+  nd = parse_primary();
+  while (nd && tok == TLBrack) {                // postfix [ ] on whatever read back
+    lex();
+    a = parse_expr();
+    if (!a) return nd;
+    if (expect(TRBrack)) return nd;
+    ix = nnew(NIndex);
+    ix->a = nd;
+    ix->b = a;
+    nd = ix;
+  }
+  return nd;
 }
 
 struct Node *parse_bin(int minprec) {

@@ -39,13 +39,24 @@ int check_stmts(struct Node *l);
 // its parameter list. The 'S' contract characters are checked when strings arrive
 // with their borrow types (Task 5).
 int check_call(struct Node *nd) {
-  struct Fn *f; char m[192]; int want; int have;
+  struct Fn *f; char m[192]; int want; int have; int i; int c; struct Node *arg;
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
     if (have != want) {
       sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
       return kerr(nd->line, m);
+    }
+    i = 0;                                      // the borrow contracts: an S position
+    arg = nd->a;                                // wants a string literal (phase 1's
+    while (arg) {                               // only NUL-terminated thing; a Buf
+      c = builtin_contract(nd->s, i);           // joins these checks with Task 2 of
+      if (c == 'S' && arg->a && arg->a->kind != NStr) {   // the next plan)
+        sprintf(m, "argument %d of '%s': S contract wants a string literal", i + 1, nd->s);
+        kerr(nd->line, m);
+      }
+      i = i + 1;
+      arg = arg->b;
     }
     return 0;
   }
@@ -67,8 +78,19 @@ int check_call(struct Node *nd) {
 int check_expr(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NCall) { check_call(nd); check_stmts(nd->a); return 0; }
-  if (nd->kind == NBin || nd->kind == NIndex) { check_expr(nd->a); check_expr(nd->b); return 0; }
-  if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) { check_expr(nd->a); return 0; }
+  if (nd->kind == NBin) { check_expr(nd->a); check_expr(nd->b); return 0; }
+  if (nd->kind == NIndex) {
+    check_expr(nd->a);
+    check_expr(nd->b);
+    if (nd->a && nd->a->kind != NStr) return kerr(nd->line, "indexing wants a string (buffers come with regions)");
+    return 0;
+  }
+  if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet) { check_expr(nd->a); return 0; }
+  if (nd->kind == NLen) {
+    check_expr(nd->a);
+    if (nd->a && nd->a->kind == NStr) return 0;
+    return kerr(nd->line, "len wants a string literal");
+  }
   if (nd->kind == NIf) { check_expr(nd->a); check_stmts(nd->b); check_stmts(nd->c); return 0; }
   if (nd->kind == NWhile) {
     check_expr(nd->a);
