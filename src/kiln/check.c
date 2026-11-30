@@ -142,25 +142,39 @@ int check_expr1(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NVar) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt)
+    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt || nd->sym->kind == KBuf)
       return kerr(nd->line, "an array is a value only through & or an index");
     return 0;
   }
   if (nd->kind == NBorrow) {
     if (!chk_arg) return kerr(nd->line, "borrow wants a call argument");
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt)
+    if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt && nd->sym->kind != KBuf)
       return kerr(nd->line, "borrow wants an array");
     return 0;
   }
-  if (nd->kind == NArrNew) return kerr(nd->line, "an array wants a let with 'in'");
+  if (nd->kind == NArrNew || nd->kind == NBufNew)
+    return kerr(nd->line, "an array wants a let with 'in'");
+  if (nd->kind == NPush) {
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind != KBuf) return kerr(nd->line, "push wants a buf");
+    chk_arg = 0;
+    check_expr(nd->b);
+    if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "push wants a scalar byte");
+    return 0;
+  }
+  if (nd->kind == NClear) {
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind != KBuf) return kerr(nd->line, "clear wants a buf");
+    return 0;
+  }
   if (nd->kind == NAssign) {
-    if (nd->b) {                              // an array store: a[i] = v
+    if (nd->b) {                              // an array or buf store: a[i] = v
       s2 = nd->b->a;                          // (the board cc reads a triple -> as
       if (!s2 || s2->kind != NVar || !s2->sym)// prose: the base lives in a local)
         return kerr(nd->line, "no such name");
       s = s2->sym;
-      if (s->kind != KArrByte && s->kind != KArrInt)
+      if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
         return kerr(nd->line, "cannot index this");
       chk_arg = 0;
       check_expr(nd->b->b);
@@ -170,7 +184,7 @@ int check_expr1(struct Node *nd) {
       return 0;
     }
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt)
+    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt || nd->sym->kind == KBuf)
       return kerr(nd->line, "an array is assigned element by element");
     chk_arg = 0;
     check_expr(nd->a);
@@ -190,7 +204,7 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "indexing wants an array");
     s = nd->a->sym;
     if (!s) return kerr(nd->line, "indexing wants an array");
-    if (s->kind != KArrByte && s->kind != KArrInt)
+    if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
       return kerr(nd->line, "cannot index this");
     chk_arg = 0;
     check_expr(nd->b);
@@ -200,8 +214,8 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NUn) { chk_arg = 0; check_expr(nd->a); return 0; }
   if (nd->kind == NLet) {
     chk_arg = 0;
-    if (nd->a && nd->a->kind == NArrNew) {       // the region an array lives in: its
-      if (!nd->a->s) return kerr(nd->line, "an array wants 'in' with a region");   // in
+    if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew)) {   // the region
+      if (!nd->a->s) return kerr(nd->line, "an array wants 'in' with a region");
       i = -1;                                    // name must be the innermost open one
       if (regchkn) {
         s = regchk[regchkn - 1];
@@ -218,9 +232,15 @@ int check_expr1(struct Node *nd) {
   }
   if (nd->kind == NLen) {
     chk_arg = 0;
+    if (nd->a && nd->a->kind == NVar) {       // a compound base reads through len
+      s = nd->a->sym;                          // only: no check_expr tripwire
+      if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
+      if (s->kind == KBuf || s->kind == KArrByte || s->kind == KArrInt) return 0;
+      return kerr(nd->line, "len wants a string, a buf or an array");
+    }
     check_expr(nd->a);
-    if (nd->a && nd->a->kind == NStr) return 0;
-    return kerr(nd->line, "len wants a string literal");
+    if (nd->a && nd->a->kind == NStr) return 0;                 // folded at parse
+    return kerr(nd->line, "len wants a string, a buf or an array");
   }
   if (nd->kind == NIf) {
     chk_arg = 0;

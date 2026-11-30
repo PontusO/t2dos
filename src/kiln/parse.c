@@ -68,12 +68,16 @@ struct Sym *stat_find(char *nm) {
   return 0;
 }
 
-// a file-scope type word: "int" (a TId today: TInt is the number literal) or byte
+// a file-scope type word: "int" (a TId today: TInt is the number literal), byte,
+// or buf (a static buffer: header and block live in .Ldata, Task 3)
 int stat_type(void) {
   if (tok == TByte) return 1;
+  if (tok == TId && !strcmp(name, "buf")) return 2;
   if (tok == TId && !strcmp(name, "int")) return 1;
   return 0;
 }
+
+#define STATIC_BUF 1024       // a static buf's block (a region buf starts at 256)
 
 // (the error helpers are defined below with the expressions they guard)
 int perr(char *msg);
@@ -82,15 +86,17 @@ int expect(int t);
 
 int parse_stat(void) {
   struct Sym *s;
+  int ty;
+  ty = stat_type();
   lex();                                          // the type word
   if (tok != TId) { perr_at(TId); return nerr; }
   if (stat_find(name)) { perr("redefinition of a static"); return nerr; }
   s = (struct Sym *)amalloc(sizeof(struct Sym));
   s->name = nsave(name);
   s->isstatic = 1;
-  s->kind = KScalar;
   s->off = statoff;
-  statoff = statoff + 4;
+  if (ty == 2) { s->kind = KBuf; s->size = STATIC_BUF; statoff = statoff + 12 + STATIC_BUF; }
+  else { s->size = 1; statoff = statoff + 4; }
   if (!statlist) statlist = s; else stattail->next = s;
   stattail = s;
   lex();
@@ -124,7 +130,7 @@ struct Node *parse_un(void);
 struct Node *parse_bin(int minprec);
 
 struct Node *parse_primary(void) {
-  struct Node *nd; char *nm; int v;
+  struct Node *nd; char *nm; int v; struct Node *nl;
   if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
   if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
   if (tok == TRef) {                            // &name or &mut name: the check pass
@@ -163,20 +169,23 @@ struct Node *parse_primary(void) {
   if (tok == TId) {
     nm = nsave(name);
     lex();
-    if (!strcmp(nm, "len")) {                   // len is a prelude word in a later
-      if (tok != TStr) {                        // phase; the compiler reads it as a
-        perr("len wants a string literal");     // prefix today (len is not a name)
+    if (!strcmp(nm, "len")) {                   // len is a prelude word: on a literal
+      if (tok != TStr && tok != TId) {          // it folds at parse, on a name it
+        perr("len wants a string literal");     // becomes an NLen the check pass kinds
         return 0;
       }
       nd = parse_primary();                     // a literal's length folds here, so
-      if (!nd || nd->kind != NStr) {            // a length-only literal never reaches
-        perr("len wants a string literal");     // the data image
-        return 0;
+      if (!nd) return 0;                        // a length-only literal never reaches
+      if (nd->kind == NStr) {                   // the data image
+        v = nd->val;
+        nd = nnew(NInt);
+        nd->val = v;
+        return nd;
       }
-      v = nd->val;
-      nd = nnew(NInt);
-      nd->val = v;
-      return nd;
+      if (nd->kind != NVar) { perr("len wants a string, a buf or an array"); return 0; }
+      nl = nnew(NLen);
+      nl->a = nd;
+      return nl;
     }
     if (tok == TLParen) {                     // a call: a builtin or a fn of this file
       lex();
@@ -320,19 +329,31 @@ struct Node *parse_stmt(void) {
       perr("redefinition of a name in this function");   // cannot shadow a parameter or
       return 0;                                 // an earlier let
     }
-    if (builtin_nargs(nm) >= 0 || !strcmp(nm, "len")) {  // calls and the len prefix
-      perr("cannot use a builtin or 'len' as a name");   // read these names their own way
-      return 0;
+    if (builtin_nargs(nm) >= 0 || !strcmp(nm, "len") || !strcmp(nm, "push")
+        || !strcmp(nm, "clear")) {                   // calls and the prelude words
+      perr("cannot use a builtin or 'len', 'push', 'clear' as a name");   // read their
+      return 0;                                      // own way
     }
     lex();
     if (expect(TAssign)) return 0;
-    v = parse_expr();
-    if (!v) return 0;
-    if (v->kind == NArrNew && tok == TIn) {     // an array's region: checked against
-      lex();                                    // the innermost open one in check.c
-      if (tok != TId) { perr_at(TId); return 0; }
-      v->s = nsave(name);
-      lex();
+    if (tok == TId && !strcmp(name, "buf")) {
+      lex();                                      // data) and its first block come
+      nd = nnew(NBufNew);                         // from the region, cap 256
+      if (!expect(TIn)) {
+        if (tok != TId) { perr_at(TId); return 0; }
+        nd->s = nsave(name);
+        lex();
+      }
+      v = nd;
+    } else {
+      v = parse_expr();
+      if (!v) return 0;
+      if (v->kind == NArrNew && tok == TIn) {     // an array's region: checked against
+        lex();                                    // the innermost open one in check.c
+        if (tok != TId) { perr_at(TId); return 0; }
+        v->s = nsave(name);
+        lex();
+      }
     }
     if (expect(TSemi)) return 0;
     off = sym_count(curfn->locals);
@@ -344,6 +365,7 @@ struct Node *parse_stmt(void) {
       s->kind = v->val == 1 ? KArrByte : KArrInt;       // symbol: bounds checks and
       s->size = v->off;                                 // emission both read it there
     }                                                   // rule will read this one
+    if (v->kind == NBufNew) s->kind = KBuf;
     nd = nnew(NLet);
     nd->sym = s;
     nd->a = v;
@@ -372,6 +394,31 @@ struct Node *parse_stmt(void) {
   }
   if (tok == TBreak) { lex(); if (expect(TSemi)) return 0; return nnew(NBreak); }
   if (tok == TContinue) { lex(); if (expect(TSemi)) return 0; return nnew(NCont); }
+  if (tok == TId && !strcmp(name, "push")) {      // push b, v: the prelude statements
+    lex();                                        // read their name like len did
+    nd = nnew(NPush);
+    if (tok != TId) { perr_at(TId); return 0; }
+    nd->s = nsave(name);
+    nd->sym = sym_find(curfn, nd->s);
+    if (!nd->sym) nd->sym = stat_find(nd->s);
+    lex();
+    if (expect(TComma)) return 0;
+    nd->b = parse_expr();
+    if (!nd->b) return 0;
+    if (expect(TSemi)) return 0;
+    return nd;
+  }
+  if (tok == TId && !strcmp(name, "clear")) {     // clear b
+    lex();
+    nd = nnew(NClear);
+    if (tok != TId) { perr_at(TId); return 0; }
+    nd->s = nsave(name);
+    nd->sym = sym_find(curfn, nd->s);
+    if (!nd->sym) nd->sym = stat_find(nd->s);
+    lex();
+    if (expect(TSemi)) return 0;
+    return nd;
+  }
   if (tok == TRegion) {                       // region name { }: the name links a
     lex();                                    // KMark cell (its frame slot) so the
     if (tok != TId) { perr_at(TId); return 0; }
@@ -455,6 +502,8 @@ int parse_program(void) {
       if (tok == TId) { pn = nsave(name); lex(); }         // "int n": tn held "int"
       else { pn = tn; tn = 0; }
       if (sym_find(f, pn)) { perr("redefinition of a parameter"); return nerr; }
+      if (builtin_nargs(pn) >= 0 || !strcmp(pn, "len") || !strcmp(pn, "push")
+          || !strcmp(pn, "clear")) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
       f->params = sym_link(f->params, pn, np, 1);
       np = np + 1;
       if (tok == TComma) lex();

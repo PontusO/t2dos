@@ -7,30 +7,51 @@ move semantics), self-hosting like `cc`. Spec:
 
 ## Phase map (spec section 8)
 
-1. Skeleton (this branch, done): scalar Kiln to `.bin` through `as`/`ld`.
-2. Memory: `Buf`, arrays, borrows, `region`, escape check.
+1. Skeleton (done, reviewed): scalar Kiln to `.bin` through `as`/`ld`.
+2. Memory (in progress, plan `2026-11-30-kiln-memory.md`): `Buf`, arrays,
+   borrows, `region`, escape check. Tasks 1-3 (statics/regions/arena,
+   arrays/borrows/bounds traps, `Buf`/static bufs/milestone) complete;
+   task 4 (borrow parameters, the error catalogue) pending.
 3. Structs, move semantics, use-after-move errors.
 4. Prelude in Kiln, `argc`/`arg` and `spawn` contracts, the editor port.
    Do not forget `Makefile.board` when the board builds kiln: the
    `check_make` plan-board fixture and its tool list must gain kiln
    (pattern: the cc split commit, Makefile comment).
 
-## Current state (Phase 1 complete)
+## Current state (Phase 2 tasks 1-3 complete)
+
+- Memory is in: `region name { }` blocks (cursor marks in frame slots,
+  restored on exit and on every `break`/`continue`/`return` that leaves one),
+  a 1 MiB pool `malloc`'d once in `main`'s emitted prologue (exhaustion
+  prints `kiln: out of memory` and exits 1), file-scope statics (`int`,
+  `byte`, `buf`) living in `.Ldata` past the two runtime words, fixed arrays
+  `let a = [byte; n] in r;` / `[int; n] in r` allocated 8-aligned from the
+  region, runtime bounds traps (`kiln: index out of bounds: %d (length %d)`),
+  `Buf` (`let b = buf in r;`, cap 256 growing by copy, `push b, v;`,
+  `clear b;`, `len b`, `b[i]` bounded by `len`), static bufs (1024-byte
+  blocks, one buffer shared by name across functions) and borrows
+  (`&x` / `&mut x` accepted only as call arguments, contracts `i`/`S`/`B`/`M`
+  on `write open close read seek`). The escape rule is nesting depth: a
+  compound value cannot be stored, returned, or passed by value.
+- New builtins: `open:32:Si close:33:i read:34:iMi seek:36:iii`; `write`
+  is `iBi` (its second argument takes a literal, an array or a buf).
+- `tests/kiln/file.kiln` is the phase milestone: create, fill, read back,
+  uppercase, write back, re-read into a `Buf` byte by byte, echo.
 
 - `src/kiln/`: kiln.h + state/lex/parse/check/emit/main, written in the
   committed-cc subset; `make` builds `build/host/kiln` (gcc) and
   `root/bin/kiln.bin` (committed cc, the bootstrap proof).
-- Language today: `fn` with `int` params, `let`, assignment as an
-  expression, the operator ladder with C precedence (left-assoc verified),
-  `if`/`else`, `while`, `break`, `continue`, string literals with `\n \t \r
-  \0 \\ \" \xNN` escapes carried as raw bytes into `.Ldata`, `len` folded at
-  parse, `lit[i]`, builtins `write exit putchar getchar kbhit conctl millis
-  sleep` with per-argument contracts (`i`, `S`).
-- Gates: `python3 tools/check_kiln.py --pc` (22 cases: programs run under
+- Language today (phase 1 plus the above): `fn` with `int` params, `let`,
+  assignment as an expression, the operator ladder with C precedence
+  (left-assoc verified), `if`/`else`, `while`, `break`, `continue`, string
+  literals with `\n \t \r \0 \\ \" \xNN` escapes carried as raw bytes into
+  `.Ldata`, `len` folded at parse, `lit[i]`, builtins `write exit putchar
+  getchar kbhit conctl millis sleep` with per-argument contracts.
+- Gates: `python3 tools/check_kiln.py --pc` (31 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
-  byte-identical `root/bin/kiln.bin` rebuild (checked 2026-12-02, see branch
-  ledger).
+  byte-identical `root/bin/kiln.bin` rebuild (checked 2026-12-02, see the
+  phase ledger `.superpowers/sdd/2026-11-30-kiln-memory/progress.md`).
 - Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
   slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
   nothing was invented, `cc -S` was the oracle.
@@ -40,6 +61,11 @@ move semantics), self-hosting like `cc`. Spec:
 - No `static` anywhere in src/kiln (bootstrap); the arena is one
   `malloc(1<<20)` in `amalloc_init` (a static array would ride in every
   kiln.bin data image).
+- The committed cc gives a type only to the first name of a comma-chained
+  pointer declaration (`struct Node *a, *b;` leaves `b` an int): kiln.h
+  structs and the kiln sources declare one pointer per line, and no triple
+  `->` chains. `push` and `clear` join `len` as prelude words no program may
+  use as a name.
 - `## expect:` case headers double as kiln comments because `#` starts a
   comment.
 - `len` lexes as an identifier and is read as a prefix in `parse_primary`;

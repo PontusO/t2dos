@@ -1,0 +1,19 @@
+## expect: xy
+buf log;
+fn one() -> int {
+  push log, 120;
+  push log, 121;
+  return 0;
+}
+fn show() -> int {
+  write(1, &log, len log);
+  return 0;
+}
+fn main() -> int {
+  one();
+  one();
+  clear log;
+  one();
+  show();
+  exit(0);
+}

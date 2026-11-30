@@ -115,7 +115,8 @@ int var_base(int rd, struct Sym *s) {
 // frame slot records it: that slot is where the name's addresses come from.
 int emit_alloc(struct Node *nd) {
   int sz; int lok;
-  sz = nd->a->off * nd->a->val;
+  if (nd->a->kind == NBufNew) sz = 12 + 256;      // the header and its first block
+  else sz = nd->a->off * nd->a->val;
   sz = (sz + 7) & ~7;
   lok = labn;
   labn = labn + 1;
@@ -142,6 +143,12 @@ int emit_alloc(struct Node *nd) {
   oput("\tadd\tr1, #4\n");
   ol1("\tb.w\tkL%d\n", lok);
   ol1("kL%d:\n", lok + 1);
+  if (nd->a->kind == NBufNew) {                   // the header: {0, cap 256, block}
+    imm(1, 256);
+    oput("\tstr\tr1, [r0, #4]\n");
+    oput("\tadd\tr1, r0, #12\n");
+    oput("\tstr\tr1, [r0, #8]\n");
+  }
   var_addr(1, nd->sym);
   oput("\tstr\tr0, [r1]\n");
   return 0;
@@ -151,8 +158,28 @@ int emit_alloc(struct Node *nd) {
 int emit_ixstore(struct Node *nd) {
   struct Sym *s;
   struct Node *bx;
+  int lok;
   bx = nd->b;                                 // (the check pass proved this chain)
   s = bx->a->sym;
+  if (s->kind == KBuf) {                      // runtime bounds against len, then
+    emit_expr(nd->b->b);                      // the byte lands at data[len..]
+    var_base(1, s);
+    oput("\tldr\tr2, [r1]\n");
+    oput("\tcmp\tr0, r2\n");
+    lok = labn;
+    labn = labn + 1;
+    ol1("\tblo.w\tkL%d\n", lok);
+    ol1("\tb.w\tkL%d\n", get_dyntrap());
+    ol1("kL%d:\n", lok);
+    oput("\tpush\t{r0}\n");
+    emit_expr(nd->a);
+    oput("\tpop\t{r1}\n");
+    var_base(2, s);
+    oput("\tldr\tr3, [r2, #8]\n");
+    oput("\tadds\tr3, r3, r1\n");
+    oput("\tstrb\tr0, [r3]\n");
+    return 0;
+  }
   emit_expr(nd->b->b);
   emit_bounds(nd->line, s->size);
   oput("\tpush\t{r0}\n");
@@ -166,8 +193,72 @@ int emit_ixstore(struct Node *nd) {
   return 0;
 }
 
+// push b, v: grow-by-copy when full (one bump of cap*2, byte loop, header update),
+// then store the byte and bump len. Only r0..r3 are used: the syscall-free stretch
+// keeps everything else on the stack.
+int emit_push(struct Node *nd) {
+  int lb;
+  lb = labn;
+  labn = labn + 4;                        // lb: copy loop, +1 copy done, +2 fits, +3 fits
+  var_base(1, nd->sym);                   // (a region that out-of-memory exits from
+  oput("\tldr\tr2, [r1]\n");              //  here never returns, so no unwind needed)
+  oput("\tldr\tr3, [r1, #4]\n");
+  oput("\tcmp\tr2, r3\n");
+  ol1("\tblo.w\tkL%d\n", lb + 2);
+  oput("\tpush\t{r1, r2, r3}\n");         // grow: hdr, len, cap on the stack
+  oput("\tlsl\tr0, r3, #1\n");            // cap2
+  oput("\tpush\t{r0}\n");
+  ol1("\taddw\tr1, r9, #%d\n", DCUR);
+  oput("\tldr\tr2, [r1]\n");              // new cursor = cursor + cap2
+  oput("\tadds\tr2, r2, r0\n");
+  ol1("\taddw\tr1, r9, #%d\n", DEND);
+  oput("\tldr\tr1, [r1]\n");
+  oput("\tcmp\tr2, r1\n");
+  ol1("\tbls.w\tkL%d\n", lb + 3);
+  ol1("\tb.w\tkL%d\n", get_oom());
+  ol1("kL%d:\n", lb + 3);
+  ol1("\taddw\tr1, r9, #%d\n", DCUR);
+  oput("\tstr\tr2, [r1]\n");              // commit the cursor
+  oput("\tsubs\tr0, r2, r0\n");            // new block = new cursor - cap2
+  oput("\tpop\t{r1}\n");                   // pops return the pushed words lowest
+  oput("\tpop\t{r2}\n");                   // first: cap2, hdr, len, cap
+  oput("\tpop\t{r1}\n");                   // r1 ends up the copy's byte count
+  oput("\tpop\t{r3}\n");
+  oput("\tpush\t{r0, r2}\n");              // keep the new block and the header
+  oput("\tldr\tr3, [r2, #8]\n");           // old block
+  ol1("kL%d:\n", lb);
+  oput("\tcmp\tr1, #0\n");
+  ol1("\tbeq.w\tkL%d\n", lb + 1);
+  oput("\tldrb\tr2, [r3]\n");              // old (r3) into new (r0), byte by byte
+  oput("\tstrb\tr2, [r0]\n");
+  oput("\tadd\tr3, #1\n");
+  oput("\tadd\tr0, #1\n");
+  oput("\tsub\tr1, #1\n");
+  ol1("\tb.w\tkL%d\n", lb);
+  ol1("kL%d:\n", lb + 1);
+  oput("\tpop\t{r0, r2}\n");               // the same list: the same registers back
+  oput("\tstr\tr0, [r2, #8]\n");           // data = new
+  ol1("kL%d:\n", lb + 2);
+  emit_expr(nd->b);                       // the value, then the store and len += 1
+  var_base(1, nd->sym);
+  oput("\tldr\tr2, [r1]\n");
+  oput("\tldr\tr3, [r1, #8]\n");
+  oput("\tadds\tr3, r3, r2\n");
+  oput("\tstrb\tr0, [r3]\n");
+  oput("\tadd\tr2, #1\n");
+  oput("\tstr\tr2, [r1]\n");
+  return 0;
+}
+
+int emit_clear(struct Node *nd) {
+  var_base(0, nd->sym);
+  imm(1, 0);
+  oput("\tstr\tr1, [r0]\n");              // len = 0: the bytes stay, unreachable
+  return 0;
+}
+
 int emit_assign(struct Node *nd) {
-  if (nd->a && nd->a->kind == NArrNew) return emit_alloc(nd);
+  if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew)) return emit_alloc(nd);
   if (nd->b) return emit_ixstore(nd);
   if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate;
   var_addr(0, nd->sym);                                   // this is the belt
@@ -238,14 +329,45 @@ int emit_logic(struct Node *e, int isor) {
 int emit_expr(struct Node *e) {
   char m[300];
   struct Sym *ebs;
+  int lok;
   if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
   if (e->kind == NInt) return imm(0, e->val);
+  if (e->kind == NPush) return emit_push(e);
+  if (e->kind == NClear) return emit_clear(e);
+  if (e->kind == NLen && e->a && e->a->kind == NVar) {   // len of a name: a buf's
+    ebs = e->a->sym;                                      // header word, an array's
+    if (ebs->kind == KBuf) {                              // compile-time count
+      var_base(0, ebs);
+      oput("\tldr\tr0, [r0]\n");
+      return 0;
+    }
+    return imm(0, ebs->size);
+  }
   if (e->kind == NStr) return str_addr(e->off);           // registered by the pre-walk
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
-  if (e->kind == NBorrow) return var_base(0, e->sym);  // a borrow is its array's base;
+  if (e->kind == NBorrow) {                   // a borrow is its array's base; a buf
+    var_base(0, e->sym);                      // lends its bytes, not the header
+    if (e->sym && e->sym->kind == KBuf) oput("\tldr\tr0, [r0, #8]\n");
+    return 0;
+  }
   if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
     ebs = e->a->sym;                                  // borrow off a call argument
-    if (ebs && (ebs->kind == KArrByte || ebs->kind == KArrInt)) {   // or an assign only
+    if (ebs && ebs->kind == KBuf) {                   // a buf index: bounds against
+      emit_expr(e->b);                                // the header's len, runtime
+      var_base(1, ebs);
+      oput("\tldr\tr2, [r1]\n");
+      oput("\tcmp\tr0, r2\n");
+      lok = labn;
+      labn = labn + 1;
+      ol1("\tblo.w\tkL%d\n", lok);
+      ol1("\tb.w\tkL%d\n", get_dyntrap());
+      ol1("kL%d:\n", lok);
+      oput("\tldr\tr3, [r1, #8]\n");
+      oput("\tadds\tr0, r0, r3\n");
+      oput("\tldrb\tr0, [r0]\n");
+      return 0;
+    }
+    if (ebs && (ebs->kind == KArrByte || ebs->kind == KArrInt)) {
       emit_expr(e->b);
       emit_bounds(e->line, ebs->size);
       var_base(1, ebs);
@@ -351,7 +473,12 @@ int lit_walk(struct Node *nd) {
   if (nd->kind == NStr) return lit_reg(nd);
   if (nd->kind == NCall) { lit_walk_stmts(nd->a); return 0; }
   if (nd->kind == NBin || nd->kind == NIndex) { lit_walk(nd->a); lit_walk(nd->b); return 0; }
-  if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) { lit_walk(nd->a); return 0; }
+  if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) {
+    lit_walk(nd->a);                           // an index store's target can hold
+    if (nd->kind == NAssign && nd->b) lit_walk(nd->b);   // literals in its index too
+    return 0;
+  }
+  if (nd->kind == NPush) { lit_walk(nd->b); return 0; }
   if (nd->kind == NIf) { lit_walk(nd->a); lit_walk_stmts(nd->b); lit_walk_stmts(nd->c); return 0; }
   if (nd->kind == NWhile) { lit_walk(nd->a); lit_walk_stmts(nd->b); return 0; }
   if (nd->kind == NRet) { lit_walk(nd->a); return 0; }
@@ -389,8 +516,8 @@ int emit_bytes(char *s, int count) {
 
 int emit_data(void) {
   struct Node *n; char *z; int zn;
-  zn = 8 + 4 * sym_count(statlist);                 // the runtime words and the statics
-  z = amalloc(zn);                                  // amalloc zeroes it
+  zn = statoff;                             // the runtime words and the statics (a
+  z = amalloc(zn);                          // buf's block rides along, all zero)
   emit_bytes(z, zn);
   emit_bytes(oommsg, strlen(oommsg));
   emit_bytes(trapfmt, strlen(trapfmt) + 1);                 // NUL included: printf's
@@ -416,6 +543,12 @@ int loopregn[32]; int looprn;
 // index test jumps here with the offending index in r0.
 int trapn[32]; int traplab[32]; int trapcnt;
 int oomlab;
+int dynlab;                                   // the runtime-length bounds trap, once
+
+int get_dyntrap(void) {
+  if (dynlab < 0) { dynlab = labn; labn = labn + 1; }
+  return dynlab;
+}
 
 int get_trap(int n) {
   int i;
@@ -477,6 +610,7 @@ int emit_region(struct Node *nd) {
 // no Kiln program can reach it (regions own all allocation).
 int emit_glue(void) {
   int lok;
+  struct Sym *s;
   lok = labn;
   labn = labn + 1;
   imm2(0, POOL);
@@ -503,6 +637,17 @@ int emit_glue(void) {
   oput("\tadds\tr1, r0, r1\n");
   ol1("\taddw\tr2, r9, #%d\n", DEND);
   oput("\tstr\tr1, [r2]\n");                  // end = pool + POOL
+  s = statlist;                               // static bufs: their cap and data are
+  while (s) {                                 // fixed in .Ldata, so the header can
+    if (s->kind == KBuf) {                    // be filled in right here
+      ol1("\taddw\tr1, r9, #%d\n", s->off);
+      imm(0, s->size);
+      oput("\tstr\tr0, [r1, #4]\n");
+      ol1("\taddw\tr0, r9, #%d\n", s->off + 12);
+      oput("\tstr\tr0, [r1, #8]\n");
+    }
+    s = s->next;
+  }
   return 0;
 }
 
@@ -598,6 +743,7 @@ int emit_fn(struct Fn *f) {
   looprn = 0;
   trapcnt = 0;
   oomlab = -1;
+  dynlab = -1;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   oput("\tpush\t{r7, lr}\n");
@@ -629,6 +775,22 @@ int emit_fn(struct Fn *f) {
     sys_call(0, 1);                            // exit(1)
     i = i + 1;
   }
+  if (dynlab >= 0) {                           // runtime-length trap: r2 carries the
+    ol1("kL%d:\n", dynlab);                    // live len into the message
+    oput("\tpush\t{r0}\n");
+    str_addr(trapoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    oput("\tmov\tr0, r2\n");
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);
+    oput("\tpop\t{r0}\n");
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+  }
   if (oomlab >= 0) {                           // write(2, oommsg, len); exit(1)
     ol1("kL%d:\n", oomlab);
     imm(0, 2);
@@ -658,7 +820,7 @@ int emit_program(char *path) {
   oput("\t.syntax unified\n\t.thumb\n\t.text\n");
   lithead = 0;
   littail = 0;
-  dataoff = 8 + 4 * sym_count(statlist);      // past DCUR/DEND and the static slots
+  dataoff = statoff;                        // past DCUR/DEND and the static slots
   oomoff = dataoff;
   dataoff = dataoff + strlen(oommsg);         // the pool's message joins the image
   trapoff = dataoff;                          // and the bounds trap's, NUL-terminated

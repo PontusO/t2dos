@@ -1,0 +1,20 @@
+## expect: ABa0!
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    push b, 66;
+    let i = 0;
+    while (i < 298) {
+      push b, 97;
+      i = i + 1;
+    }
+    putchar(b[0]);
+    putchar(b[1]);
+    putchar(b[299]);
+    clear b;
+    putchar(48 + len b);
+    putchar(33);
+  }
+  exit(0);
+}

@@ -1,0 +1,50 @@
+## expect: KILOWATWORLD\n
+fn main() -> int {
+  region w {
+    let src = buf in w;
+    push src, 107;
+    push src, 105;
+    push src, 108;
+    push src, 111;
+    push src, 119;
+    push src, 97;
+    push src, 116;
+    push src, 119;
+    push src, 111;
+    push src, 114;
+    push src, 108;
+    push src, 100;
+    push src, 10;
+    let wfd = open("/tmp/kilnrt.txt", 1);
+    write(wfd, &src, len src);
+    close(wfd);
+  }
+  region t {
+    let chunk = [byte; 512] in t;
+    let rfd = open("/tmp/kilnrt.txt", 0);
+    let n = read(rfd, &mut chunk, 512);
+    let i = 0;
+    while (i < n) {
+      let c = chunk[i];
+      if (c >= 97 && c <= 122) { chunk[i] = c - 32; }
+      i = i + 1;
+    }
+    close(rfd);
+    let wf = open("/tmp/kilnrt.txt", 1);
+    write(wf, &chunk, n);
+    close(wf);
+  }
+  region v {
+    let b = buf in v;
+    let tmp = [byte; 4] in v;
+    let vfd = open("/tmp/kilnrt.txt", 0);
+    while (1) {
+      let got = read(vfd, &mut tmp, 1);
+      if (got < 1) { break; }
+      push b, tmp[0];
+    }
+    close(vfd);
+    write(1, &b, len b);
+  }
+  exit(0);
+}

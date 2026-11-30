@@ -124,6 +124,7 @@ extern int slen;                      // TStr: their length
 extern struct Fn *fnlist;             // parse.c: this source's functions, source order
 extern struct Fn *prevfns;            // the functions of the sources before it
 extern struct Sym *statlist;          // parse.c: file-scope names (statics), in order
+extern int statoff;                   // parse.c: bytes of .Ldata the statics use
 extern int curdepth;                  // parse.c: the region depth being read (0 = file)
 
 // check.c: the error count (kerr prints and counts it)

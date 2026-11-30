@@ -1,0 +1,18 @@
+## exit: 9
+fn leak() -> int {
+  region r {
+    let b = buf in r;
+    push b, 1;
+    return 9;
+  }
+  return 0;
+}
+fn main() -> int {
+  let i = 0;
+  let last = 0;
+  while (i < 5000) {
+    last = leak();
+    i = i + 1;
+  }
+  exit(last);
+}
