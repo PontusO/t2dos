@@ -1,0 +1,17 @@
+## error: &mut
+fn g(&mut b) -> int {
+  push b, 90;
+  return 0;
+}
+fn f(&b) -> int {
+  g(&mut b);                          # a & borrow cannot mint a &mut
+  return 0;
+}
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    f(&b);
+  }
+  exit(0);
+}

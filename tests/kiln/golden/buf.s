@@ -107,20 +107,18 @@ kL5:
 	blo.w	kL8
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL9
+	bhs.w	kL9
 	b.w	kL3
 kL9:
-	addw	r1, r9, #0
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
@@ -138,6 +136,9 @@ kL6:
 kL7:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
 kL8:
 	movw	r0, #65
 	subw	r1, r7, #8
@@ -156,20 +157,18 @@ kL8:
 	blo.w	kL12
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL13
+	bhs.w	kL13
 	b.w	kL3
 kL13:
-	addw	r1, r9, #0
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
@@ -187,6 +186,9 @@ kL10:
 kL11:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
 kL12:
 	movw	r0, #66
 	subw	r1, r7, #8
@@ -222,20 +224,18 @@ kL14:
 	blo.w	kL18
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL19
+	bhs.w	kL19
 	b.w	kL3
 kL19:
-	addw	r1, r9, #0
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
@@ -253,6 +253,9 @@ kL16:
 kL17:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
 kL18:
 	movw	r0, #97
 	subw	r1, r7, #8
@@ -385,6 +388,10 @@ kL23:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
+	subw	r1, r7, #4
+	ldr	r1, [r1]
+	addw	r2, r9, #0
+	str	r1, [r2]
 	movw	r0, #0
 	push	{r0}
 	mov	r2, sp
@@ -479,3 +486,6 @@ kL3:
 	.byte	107, 105, 108, 110, 58, 32, 105, 110, 100, 101, 120, 32, 111, 117, 116, 32
 	.byte	111, 102, 32, 98, 111, 117, 110, 100, 115, 58, 32, 37, 100, 32, 40, 108
 	.byte	101, 110, 103, 116, 104, 32, 37, 100, 41, 10, 0
+	.byte	107, 105, 108, 110, 58, 32, 37, 100, 32, 98, 121, 116, 101, 115, 32, 100
+	.byte	111, 101, 115, 32, 110, 111, 116, 32, 102, 105, 116, 32, 116, 104, 101, 32
+	.byte	37, 100, 32, 98, 121, 116, 101, 32, 116, 97, 114, 103, 101, 116, 10, 0

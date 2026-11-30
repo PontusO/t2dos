@@ -124,10 +124,10 @@ int emit_alloc(struct Node *nd) {
   oput("\tldr\tr0, [r0]\n");                    // addr = cursor
   imm2(1, sz);
   oput("\tadds\tr2, r0, r1\n");                 // new cursor
-  ol1("\taddw\tr3, r9, #%d\n", DEND);
+  ol1("\taddw\tr3, r9, #%d\n", DGROW);
   oput("\tldr\tr3, [r3]\n");
   oput("\tcmp\tr2, r3\n");
-  ol1("\tbls.w\tkL%d\n", lok);                  // new cursor <= end still fits
+  ol1("\tbls.w\tkL%d\n", lok);                  // new cursor <= grow cursor still fits
   ol1("\tb.w\tkL%d\n", get_oom());
   ol1("kL%d:\n", lok);
   ol1("\taddw\tr3, r9, #%d\n", DCUR);
@@ -207,23 +207,21 @@ int emit_push(struct Node *nd) {
   ol1("\tblo.w\tkL%d\n", lb + 2);
   oput("\tpush\t{r1, r2, r3}\n");         // grow: hdr, len, cap on the stack
   oput("\tlsl\tr0, r3, #1\n");            // cap2
-  oput("\tpush\t{r0}\n");
+  ol1("\taddw\tr1, r9, #%d\n", DGROW);
+  oput("\tldr\tr2, [r1]\n");              // the block hangs below the grow cursor
+  oput("\tsubs\tr2, r2, r0\n");
   ol1("\taddw\tr1, r9, #%d\n", DCUR);
-  oput("\tldr\tr2, [r1]\n");              // new cursor = cursor + cap2
-  oput("\tadds\tr2, r2, r0\n");
-  ol1("\taddw\tr1, r9, #%d\n", DEND);
   oput("\tldr\tr1, [r1]\n");
   oput("\tcmp\tr2, r1\n");
-  ol1("\tbls.w\tkL%d\n", lb + 3);
+  ol1("\tbhs.w\tkL%d\n", lb + 3);         // the cursors meet only when the pool is full
   ol1("\tb.w\tkL%d\n", get_oom());
   ol1("kL%d:\n", lb + 3);
-  ol1("\taddw\tr1, r9, #%d\n", DCUR);
-  oput("\tstr\tr2, [r1]\n");              // commit the cursor
-  oput("\tsubs\tr0, r2, r0\n");            // new block = new cursor - cap2
-  oput("\tpop\t{r1}\n");                   // pops return the pushed words lowest
-  oput("\tpop\t{r2}\n");                   // first: cap2, hdr, len, cap
-  oput("\tpop\t{r1}\n");                   // r1 ends up the copy's byte count
-  oput("\tpop\t{r3}\n");
+  ol1("\taddw\tr1, r9, #%d\n", DGROW);
+  oput("\tstr\tr2, [r1]\n");              // commit the grow cursor: no region rewinds it
+  oput("\tmov\tr0, r2\n");                 // the new block = the committed cursor
+  oput("\tpop\t{r2}\n");                    // pops return the pushed words lowest
+  oput("\tpop\t{r1}\n");                    // first: hdr, len, cap. r0 is the new
+  oput("\tpop\t{r3}\n");                    // block, r1 the copy's byte count
   oput("\tpush\t{r0, r2}\n");              // keep the new block and the header
   oput("\tldr\tr3, [r2, #8]\n");           // old block
   ol1("kL%d:\n", lb);
@@ -238,6 +236,9 @@ int emit_push(struct Node *nd) {
   ol1("kL%d:\n", lb + 1);
   oput("\tpop\t{r0, r2}\n");               // the same list: the same registers back
   oput("\tstr\tr0, [r2, #8]\n");           // data = new
+  oput("\tldr\tr3, [r2, #4]\n");
+  oput("\tlsl\tr3, r3, #1\n");
+  oput("\tstr\tr3, [r2, #4]\n");           // cap follows the block: push tests against it
   ol1("kL%d:\n", lb + 2);
   emit_expr(nd->b);                       // the value, then the store and len += 1
   var_base(1, nd->sym);
@@ -435,11 +436,19 @@ int emit_args(struct Node *a) {
 
 // a call: a builtin goes through the kernel entry, a fn of this file is called by name.
 // Either way the result is in r0 and the arguments are popped here, by the caller.
+// A borrow at a B/M syscall position gets its explicit count bounded first: the
+// memory-safety promise does not stop at the syscall door (the check pass proved
+// the shapes; the limits themselves are read from the argument nodes here).
+int emit_len_check(struct Node *c, int nargs);
+
 int emit_call(struct Node *c) {
   int n;
   n = arg_count(c->a);
   emit_args(c->a);
-  if (builtin_num(c->s) >= 0) return sys_call(builtin_num(c->s), n);
+  if (builtin_num(c->s) >= 0) {
+    emit_len_check(c, n);
+    return sys_call(builtin_num(c->s), n);
+  }
   ols("\tbl\t%s\n", c->s);
   if (n) ol1("\tadd\tsp, #%d\n", 4 * n);
   return 0;
@@ -456,6 +465,8 @@ int oomoff;                                   // the pool's message, in .Ldata (
 char *oommsg = "kiln: out of memory\n";
 int trapoff;                                  // the bounds trap's message, likewise
 char *trapfmt = "kiln: index out of bounds: %d (length %d)\n";
+int fitoff;                                   // and the syscall fit trap's
+char *fitfmt = "kiln: %d bytes does not fit the %d byte target\n";
 
 int lit_reg(struct Node *nd) {
   nd->off = dataoff;
@@ -521,6 +532,7 @@ int emit_data(void) {
   emit_bytes(z, zn);
   emit_bytes(oommsg, strlen(oommsg));
   emit_bytes(trapfmt, strlen(trapfmt) + 1);                 // NUL included: printf's
+  emit_bytes(fitfmt, strlen(fitfmt) + 1);                   // both formats read as C strs
   n = lithead;
   while (n) {
     emit_bytes(n->s, n->val + 1);                   // the NUL at s[val] counts too
@@ -530,13 +542,93 @@ int emit_data(void) {
 }
 
 // ------------------------------------------------------------------ regions and the pool
-// The bump allocator's cursor lives at .Ldata+DCUR; every region records it on entry
-// (its KMark frame slot) and restores it on exit. Jumps that leave regions open
-// (break, continue, return) restore every mark they close, innermost first, so the
-// cursor ends at the outermost surviving region's mark. regst is the emit-time stack;
-// loopregn remembers regn when each loop was entered, the floor its jumps unwind to.
+// The bump allocator runs from two cursors (kiln.h): DCUR at .Ldata+0, which regions
+// climb and rewind (their KMark frame slot records it on entry), and DGROW at .Ldata+4,
+// which only push-growth takes, falling from the pool's top and never rewound. Jumps
+// that leave regions open (break, continue, return) unwind to the loop's or the
+// function's floor: one restore, to the mark of the outermost region they close.
+// regst is the emit-time stack; loopregn remembers regn when each loop was entered,
+// the floor its jumps unwind to.
 int regst[64]; int regn;
 int loopregn[32]; int looprn;
+
+// a table the compiler runs out of is a compile error, not memory corruption: the
+// named message goes out and the compiler exits nonzero without writing more
+int edie(char *msg) {
+  kwrite2(msg);
+  exit(1);
+  return 1;
+}
+
+// the fit traps: a borrow lent to a syscall with an explicit count, one tail per
+// compile-time limit plus one for a Buf's runtime length (r2 carries it, dynlab's
+// shape). r0 carries the offending count in.
+int fitn[32]; int fitlab[32]; int fitcnt;
+int dyfitlab;
+
+int get_fit(int n) {
+  int i;
+  i = 0;
+  while (i < fitcnt) { if (fitn[i] == n) return fitlab[i]; i = i + 1; }
+  if (fitcnt >= 32) return edie("kiln: too many distinct borrow targets in one function\n");
+  fitn[fitcnt] = n;
+  fitlab[fitcnt] = labn;
+  labn = labn + 1;
+  fitcnt = fitcnt + 1;
+  return fitlab[fitcnt - 1];
+}
+
+int get_dyfit(void) {
+  if (dyfitlab < 0) { dyfitlab = labn; labn = labn + 1; }
+  return dyfitlab;
+}
+
+// every argument slot: its contract; at a B or M position, the argument after the
+// borrow is the count and its stack slot gets tested against what the borrow lends
+// (a literal's bytes, an array's count: compile-time; a Buf's live len: runtime).
+// Unsigned, so a negative count reads as huge and traps too.
+int emit_len_check(struct Node *c, int nargs) {
+  int i; int ch; int lok; int lim; int dyn;
+  struct Node *arg; struct Node *b; struct Sym *s;
+  i = 0;
+  arg = c->a;
+  while (arg) {
+    ch = builtin_contract(c->s, i);
+    if (ch == 'B' || ch == 'M') {
+      b = arg->a;
+      lim = -1;
+      dyn = 0;
+      s = 0;
+      if (b && b->kind == NStr) lim = b->val;
+      if (b && b->kind == NBorrow && b->sym) {
+        s = b->sym;
+        if (s->kind == KBuf) dyn = 1;
+        else lim = s->size;
+      }
+      if (lim >= 0 || dyn) {
+        ol1("\tldr\tr0, [sp, #%d]\n", 4 * (nargs - 2 - i));
+        lok = labn;
+        labn = labn + 1;
+        if (dyn) {
+          var_base(1, s);
+          oput("\tldr\tr2, [r1]\n");           // the live len is what the syscall may touch
+          oput("\tcmp\tr0, r2\n");
+          ol1("\tbls.w\tkL%d\n", lok);
+          ol1("\tb.w\tkL%d\n", get_dyfit());
+        } else {
+          imm2(1, lim);
+          oput("\tcmp\tr0, r1\n");
+          ol1("\tbls.w\tkL%d\n", lok);
+          ol1("\tb.w\tkL%d\n", get_fit(lim));
+        }
+        ol1("kL%d:\n", lok);
+      }
+    }
+    i = i + 1;
+    arg = arg->b;
+  }
+  return 0;
+}
 
 // per-function trap tails: one bounds block per (length, function) pair and one OOM
 // block, both emitted after the epilogue where no fallthrough can reach them. An
@@ -554,6 +646,7 @@ int get_trap(int n) {
   int i;
   i = 0;
   while (i < trapcnt) { if (trapn[i] == n) return traplab[i]; i = i + 1; }
+  if (trapcnt >= 32) return edie("kiln: too many distinct array lengths in one function\n");
   trapn[trapcnt] = n;
   traplab[trapcnt] = labn;
   labn = labn + 1;
@@ -581,19 +674,16 @@ int emit_bounds(int ln, int n) {
 }
 
 int emit_unwind(int to) {
-  int i;
-  i = regn - 1;
-  while (i >= to) {                          // r1/r2 only: a return's value lives in r0
-    ol1("\tsubw\tr1, r7, #%d\n", 4 * (regst[i] + 1));
-    oput("\tldr\tr1, [r1]\n");
-    ol1("\taddw\tr2, r9, #%d\n", DCUR);
-    oput("\tstr\tr1, [r2]\n");
-    i = i - 1;
-  }
+  if (to >= regn) return 0;                  // r1/r2 only: a return's value lives in r0
+  ol1("\tsubw\tr1, r7, #%d\n", 4 * (regst[to] + 1));
+  oput("\tldr\tr1, [r1]\n");                 // the outermost closed region's mark:
+  ol1("\taddw\tr2, r9, #%d\n", DCUR);        // restoring it releases every region
+  oput("\tstr\tr1, [r2]\n");                 // this jump leaves, innermost included
   return 0;
 }
 
 int emit_region(struct Node *nd) {
+  if (regn >= 64) return edie("kiln: too many nested regions\n");
   regst[regn] = nd->sym->off;
   regn = regn + 1;
   ol1("\taddw\tr0, r9, #%d\n", DCUR);
@@ -601,8 +691,9 @@ int emit_region(struct Node *nd) {
   ol1("\tsubw\tr1, r7, #%d\n", 4 * (nd->sym->off + 1));
   oput("\tstr\tr0, [r1]\n");
   emit_stmts(nd->a);
+  emit_unwind(regn - 1);                      // the fallthrough exit closes it
   regn = regn - 1;
-  return emit_unwind(regn);                   // the fallthrough exit closes it
+  return 0;
 }
 
 // main's prologue after the frame: one malloc for the whole pool, its OOM branch,
@@ -635,8 +726,8 @@ int emit_glue(void) {
   oput("\tstr\tr0, [r1]\n");                  // cursor = pool
   imm2(1, POOL);
   oput("\tadds\tr1, r0, r1\n");
-  ol1("\taddw\tr2, r9, #%d\n", DEND);
-  oput("\tstr\tr1, [r2]\n");                  // end = pool + POOL
+  ol1("\taddw\tr2, r9, #%d\n", DGROW);
+  oput("\tstr\tr1, [r2]\n");                  // grow cursor = pool + POOL, falling down
   s = statlist;                               // static bufs: their cap and data are
   while (s) {                                 // fixed in .Ldata, so the header can
     if (s->kind == KBuf) {                    // be filled in right here
@@ -689,6 +780,7 @@ int emit_loop(struct Node *nd) {
   oc = loop_cont;
   loop_brk = end;
   loop_cont = top;
+  if (looprn >= 32) return edie("kiln: too many nested loops\n");
   loopregn[looprn] = regn;                    // a jump out unwinds regions to here
   looprn = looprn + 1;
   emit_stmts(nd->b);
@@ -744,6 +836,8 @@ int emit_fn(struct Fn *f) {
   trapcnt = 0;
   oomlab = -1;
   dynlab = -1;
+  fitcnt = 0;
+  dyfitlab = -1;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   oput("\tpush\t{r7, lr}\n");
@@ -791,6 +885,40 @@ int emit_fn(struct Fn *f) {
     oput("\tpush\t{r0}\n");
     sys_call(0, 1);
   }
+  i = 0;                                       // the fit tails: same printf shape,
+  while (i < fitcnt) {                         // the count rides under them too
+    ol1("kL%d:\n", fitlab[i]);
+    oput("\tpush\t{r0}\n");
+    str_addr(fitoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    imm2(0, fitn[i]);
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);
+    oput("\tpop\t{r0}\n");
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+    i = i + 1;
+  }
+  if (dyfitlab >= 0) {                         // runtime-length fit trap: r2 carries
+    ol1("kL%d:\n", dyfitlab);                  // the Buf's live len
+    oput("\tpush\t{r0}\n");
+    str_addr(fitoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    oput("\tmov\tr0, r2\n");
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);
+    oput("\tpop\t{r0}\n");
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+  }
   if (oomlab >= 0) {                           // write(2, oommsg, len); exit(1)
     ol1("kL%d:\n", oomlab);
     imm(0, 2);
@@ -820,11 +948,13 @@ int emit_program(char *path) {
   oput("\t.syntax unified\n\t.thumb\n\t.text\n");
   lithead = 0;
   littail = 0;
-  dataoff = statoff;                        // past DCUR/DEND and the static slots
+  dataoff = statoff;                        // past DCUR/DGROW and the static slots
   oomoff = dataoff;
   dataoff = dataoff + strlen(oommsg);         // the pool's message joins the image
   trapoff = dataoff;                          // and the bounds trap's, NUL-terminated
   dataoff = dataoff + strlen(trapfmt) + 1;    // (printf reads it as a C string)
+  fitoff = dataoff;                           // and the syscall fit trap's
+  dataoff = dataoff + strlen(fitfmt) + 1;
   f = fnlist;
   while (f) { lit_walk_stmts(f->body); f = f->next; }  // assign literal offsets first
   f = fnlist;

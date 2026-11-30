@@ -82,10 +82,16 @@ int lex(void) {
   c = *srcp & 255;
   if (c == 0) { tok = TEOF; return tok; }
 
-  // a number: decimal
+  // a number: decimal. A literal past int's range saturates rather than wrapping:
+  // the check pass reads an array count from it, and a wrapped count would defeat
+  // both the pool bound and the bounds check (kiln's own ints do not saturate).
   if (c >= '0' && c <= '9') {
     v = 0;
-    while (c >= '0' && c <= '9') { v = v * 10 + (c - '0'); srcp = srcp + 1; c = *srcp & 255; }
+    while (c >= '0' && c <= '9') {
+      if (v > 199999999) { v = 200000000; }
+      else { v = v * 10 + (c - '0'); }
+      srcp = srcp + 1; c = *srcp & 255;
+    }
     num = v;
     tok = TInt;
     return tok;

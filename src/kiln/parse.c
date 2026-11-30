@@ -482,7 +482,7 @@ int parse_program(void) {
   struct Fn *f; struct Fn *tail; char *tn; char *pn; int np; int m; struct Sym *s;
   prevfns = fnlist;       // earlier sources stay callable
   fnlist = 0; tail = 0; curfn = 0;
-  statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DEND)
+  statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DGROW)
   while (tok != TEOF) {
     if (nerr) return nerr;
     if (stat_type()) { if (parse_stat()) return nerr; continue; }   // statics, then fns

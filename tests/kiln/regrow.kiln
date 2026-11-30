@@ -4,7 +4,7 @@ fn main() -> int {
     let a = [byte; 8] in app;
     a[0] = 77;
     let i = 0;
-    while (i < 2000) {
+    while (i < 20000) {
       region it {
         let b = buf in it;
         let k = 0;

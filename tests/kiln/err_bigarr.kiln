@@ -1,0 +1,7 @@
+## error: does not fit
+fn main() -> int {
+  region r {
+    let a = [byte; 4294967295] in r;
+  }
+  exit(0);
+}

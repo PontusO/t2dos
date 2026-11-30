@@ -90,9 +90,13 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define KStr 7            // a string literal: S/B contract positions accept it
 
 // the runtime words every emitted program starts reserving in .Ldata, and the size
-// of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1)
+// of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1).
+// The pool runs from two cursors: DCUR is the region bump, climbing from the bottom
+// and rewound when a region closes; DGROW is the grow cursor, falling from the top
+// and never rewound: a growth block a Buf took over lives until the program ends,
+// so it outlives every region, and the cursors meeting is exhaustion.
 #define DCUR 0
-#define DEND 4
+#define DGROW 4
 #define POOL (1 << 20)
 
 struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;

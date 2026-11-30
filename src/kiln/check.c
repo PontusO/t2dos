@@ -78,6 +78,12 @@ int check_call(struct Node *nd) {
         sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
         kerr(nd->line, m);
       }
+      if (c == 'M' && arg->a && arg->a->kind == NBorrow && arg->a->sym &&
+          arg->a->sym->kind == KBuf) {
+        sprintf(m, "argument %d of '%s': a Buf is not a read target: the M contract wants"
+                   " a &mut array (a Buf keeps its own length)", i + 1, nd->s);
+        kerr(nd->line, m);        // read cannot grow or re-length a Buf: the bytes it
+      }                           // took would stay unreachable behind len == 0
       i = i + 1;
       arg = arg->b;
     }
@@ -168,6 +174,16 @@ int is_compound_name(struct Node *nd) {
 // a parameter that borrows (kind KBuf, set by the parser for & and &mut)
 int is_ref_param(struct Sym *s) { return s && s->isparam && s->kind == KBuf; }
 
+// a compound name lives in a region: it is usable only while that region is open.
+// Past the closing brace its arena is released, so reading or lending it there is
+// use-after-free - the depth rule that makes "escape is nesting depth" true.
+int region_open(struct Node *nd, struct Sym *s) {
+  if (!s || s->isparam || s->isstatic) return 0;
+  if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt) return 0;
+  if (s->depth <= regchkn) return 0;
+  return kerr(nd->line, "this name's region is closed: move the use inside it");
+}
+
 // the safety walk: names, arity and contracts (check_call), the borrow position rule
 // (a borrow is a value only directly in a call's argument list), what may be stored
 // and returned (scalars: an array or a borrow has no move in v1), and the in-region
@@ -181,6 +197,7 @@ int check_expr1(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NVar) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (region_open(nd, nd->sym)) return 1;
     if (nd->sym->kind == KBuf) {                // a bare compound name is a move, and
       sprintf(m, "'%s' is a Buf: buffers do not move yet (next phase), pass &mut '%s'"
                  " or index it", nd->s, nd->s); // Phase 3 gives it move semantics
@@ -196,8 +213,11 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NBorrow) {
     if (!chk_arg) return kerr(nd->line, "borrow wants a call argument");
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (region_open(nd, nd->sym)) return 1;
     if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt && nd->sym->kind != KBuf)
       return kerr(nd->line, "borrow wants an array");
+    if (nd->val == 1 && nd->sym->isparam && !nd->sym->ismut)
+      return kerr(nd->line, "cannot mint &mut from a &: this name is borrowed read-only");
     return 0;
   }
   if (nd->kind == NArrNew || nd->kind == NBufNew)
@@ -205,6 +225,7 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NPush) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf) return kerr(nd->line, "push wants a buf");
+    if (region_open(nd, nd->sym)) return 1;
     if (nd->sym->isparam && !nd->sym->ismut)
       return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
     chk_arg = 0;
@@ -215,6 +236,7 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NClear) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf) return kerr(nd->line, "clear wants a buf");
+    if (region_open(nd, nd->sym)) return 1;
     if (nd->sym->isparam && !nd->sym->ismut)
       return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
     return 0;
@@ -227,6 +249,7 @@ int check_expr1(struct Node *nd) {
       s = s2->sym;
       if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
         return kerr(nd->line, "cannot index this");
+      if (region_open(nd, s)) return 1;
       if (s->isparam && !s->ismut)               // a & parameter is read-only
         return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
       chk_arg = 0;
@@ -241,8 +264,9 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "an array is assigned element by element");
     chk_arg = 0;
     check_expr(nd->a);
-    if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a))
-      return kerr(nd->line, "only scalars can be stored");
+    if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a)
+        && nd->a->kind != NBorrow)          // a move or a misplaced borrow: the child
+      return kerr(nd->line, "only scalars can be stored");   // named the reason
     return 0;
   }
   if (nd->kind == NCall) return check_call(nd);
@@ -260,6 +284,7 @@ int check_expr1(struct Node *nd) {
     if (!s) return kerr(nd->line, "indexing wants an array");
     if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
       return kerr(nd->line, "cannot index this");
+    if (region_open(nd, s)) return 1;
     chk_arg = 0;
     check_expr(nd->b);
     if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
@@ -278,6 +303,11 @@ int check_expr1(struct Node *nd) {
       if (i < 0) { sprintf(m, "'%s' is not the innermost region here", nd->a->s);
                    return kerr(nd->line, m); }
       nd->a->sym = regchk[i];
+      if (nd->a->kind == NArrNew &&
+          (nd->a->off < 0 || nd->a->off > POOL / nd->a->val)) {
+        sprintf(m, "an array of %d elements does not fit the pool", nd->a->off);
+        return kerr(nd->line, m);        // a wrapping or pool-sized count would defeat
+      }                                  // both the arena bound and the bounds check
       return 0;
     }
     check_expr(nd->a);
@@ -291,6 +321,7 @@ int check_expr1(struct Node *nd) {
     if (nd->a && nd->a->kind == NVar) {       // a compound base reads through len
       s = nd->a->sym;                          // only: no check_expr tripwire
       if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
+      if (region_open(nd, s)) return 1;
       if (s->kind == KBuf || s->kind == KArrByte || s->kind == KArrInt) return 0;
       return kerr(nd->line, "len wants a string, a buf or an array");
     }
@@ -326,7 +357,7 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "cannot return a Buf or an array: return a scalar or a"
                             " borrow");     // "do not move" about the same mistake
     check_expr(nd->a);
-    if (nd->a && nd->a->tk != KScalar)
+    if (nd->a && nd->a->tk != KScalar && nd->a->kind != NBorrow)
       return kerr(nd->line, "cannot return a Buf, an array or a borrow");
     return 0;
   }
@@ -348,7 +379,9 @@ int check_stmt(struct Node *st) {
   if (!st) return 0;
   if (st->kind == NBlock) return check_stmts(st);        // a spliced nested block
   if (st->kind == NRegion) {                      // the region stack: in-regions and
-    regchk[regchkn] = st->sym;                    // the escape rules read it
+    if (regchkn >= 64)                            // the escape rules read it
+      return kerr(st->line, "more than 64 nested regions");
+    regchk[regchkn] = st->sym;
     regchkn = regchkn + 1;
     check_stmts(st->a);
     regchkn = regchkn - 1;

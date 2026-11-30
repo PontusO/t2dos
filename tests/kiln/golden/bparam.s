@@ -133,20 +133,18 @@ shout:
 	blo.w	kL9
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL10
+	bhs.w	kL10
 	b.w	kL11
 kL10:
-	addw	r1, r9, #0
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
@@ -164,6 +162,9 @@ kL7:
 kL8:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
 kL9:
 	addw	r0, r7, #8
 	ldr	r0, [r0]
@@ -230,6 +231,14 @@ echo:
 	ldr	r0, [r0]
 	ldr	r0, [r0]
 	push	{r0}
+	ldr	r0, [sp, #0]
+	addw	r1, r7, #8
+	ldr	r1, [r1]
+	ldr	r2, [r1]
+	cmp	r0, r2
+	bls.w	kL13
+	b.w	kL14
+kL13:
 	mov	r2, sp
 	push	{r4}
 	mov	r4, sp
@@ -247,6 +256,42 @@ echo:
 kL12:
 	mov	sp, r7
 	pop	{r7, pc}
+kL14:
+	push	{r0}
+	addw	r0, r9, #71
+	push	{r0}
+	add	r0, sp, #4
+	ldr	r0, [r0]
+	push	{r0}
+	mov	r0, r2
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #3
+	movs	r0, #72
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #12
+	pop	{r0}
+	movw	r0, #1
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
 	.global	main
 main:
 	push	{r7, lr}
@@ -272,7 +317,7 @@ main:
 	adds	r0, r0, #7
 	bic.w	r0, r0, #7
 	cmp	r0, #0
-	bne.w	kL13
+	bne.w	kL15
 	movw	r0, #2
 	push	{r0}
 	addw	r0, r9, #8
@@ -305,7 +350,7 @@ main:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL13:
+kL15:
 	addw	r1, r9, #0
 	str	r0, [r1]
 	movw	r1, #0
@@ -325,20 +370,20 @@ kL13:
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
-	bls.w	kL15
-	b.w	kL16
-kL15:
+	bls.w	kL17
+	b.w	kL18
+kL17:
 	addw	r3, r9, #0
 	str	r2, [r3]
 	mov	r1, r0
 	movw	r3, #0
-kL17:
+kL19:
 	cmp	r1, r2
-	bhs.w	kL18
+	bhs.w	kL20
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL17
-kL18:
+	b.w	kL19
+kL20:
 	movw	r1, #256
 	str	r1, [r0, #4]
 	add	r1, r0, #12
@@ -350,41 +395,42 @@ kL18:
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
-	blo.w	kL21
+	blo.w	kL23
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL22
-	b.w	kL16
-kL22:
-	addw	r1, r9, #0
+	bhs.w	kL24
+	b.w	kL18
+kL24:
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
 	push	{r0, r2}
 	ldr	r3, [r2, #8]
-kL19:
+kL21:
 	cmp	r1, #0
-	beq.w	kL20
+	beq.w	kL22
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL19
-kL20:
+	b.w	kL21
+kL22:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
-kL21:
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
+kL23:
 	movw	r0, #107
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -399,41 +445,42 @@ kL21:
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
-	blo.w	kL25
+	blo.w	kL27
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL26
-	b.w	kL16
-kL26:
-	addw	r1, r9, #0
+	bhs.w	kL28
+	b.w	kL18
+kL28:
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
 	push	{r0, r2}
 	ldr	r3, [r2, #8]
-kL23:
+kL25:
 	cmp	r1, #0
-	beq.w	kL24
+	beq.w	kL26
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL23
-kL24:
+	b.w	kL25
+kL26:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
-kL25:
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
+kL27:
 	movw	r0, #105
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -448,41 +495,42 @@ kL25:
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
-	blo.w	kL29
+	blo.w	kL31
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL30
-	b.w	kL16
-kL30:
-	addw	r1, r9, #0
+	bhs.w	kL32
+	b.w	kL18
+kL32:
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
 	push	{r0, r2}
 	ldr	r3, [r2, #8]
-kL27:
+kL29:
 	cmp	r1, #0
-	beq.w	kL28
+	beq.w	kL30
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL27
-kL28:
+	b.w	kL29
+kL30:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
-kL29:
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
+kL31:
 	movw	r0, #108
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -497,41 +545,42 @@ kL29:
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
-	blo.w	kL33
+	blo.w	kL35
 	push	{r1, r2, r3}
 	lsl	r0, r3, #1
-	push	{r0}
-	addw	r1, r9, #0
-	ldr	r2, [r1]
-	adds	r2, r2, r0
 	addw	r1, r9, #4
+	ldr	r2, [r1]
+	subs	r2, r2, r0
+	addw	r1, r9, #0
 	ldr	r1, [r1]
 	cmp	r2, r1
-	bls.w	kL34
-	b.w	kL16
-kL34:
-	addw	r1, r9, #0
+	bhs.w	kL36
+	b.w	kL18
+kL36:
+	addw	r1, r9, #4
 	str	r2, [r1]
-	subs	r0, r2, r0
-	pop	{r1}
+	mov	r0, r2
 	pop	{r2}
 	pop	{r1}
 	pop	{r3}
 	push	{r0, r2}
 	ldr	r3, [r2, #8]
-kL31:
+kL33:
 	cmp	r1, #0
-	beq.w	kL32
+	beq.w	kL34
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL31
-kL32:
+	b.w	kL33
+kL34:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
-kL33:
+	ldr	r3, [r2, #4]
+	lsl	r3, r3, #1
+	str	r3, [r2, #4]
+kL35:
 	movw	r0, #110
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -581,6 +630,10 @@ kL33:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
+	subw	r1, r7, #4
+	ldr	r1, [r1]
+	addw	r2, r9, #0
+	str	r1, [r2]
 	movw	r0, #0
 	push	{r0}
 	mov	r2, sp
@@ -595,10 +648,10 @@ kL33:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL14:
+kL16:
 	mov	sp, r7
 	pop	{r7, pc}
-kL16:
+kL18:
 	movw	r0, #2
 	push	{r0}
 	addw	r0, r9, #8
@@ -639,3 +692,6 @@ kL16:
 	.byte	107, 105, 108, 110, 58, 32, 105, 110, 100, 101, 120, 32, 111, 117, 116, 32
 	.byte	111, 102, 32, 98, 111, 117, 110, 100, 115, 58, 32, 37, 100, 32, 40, 108
 	.byte	101, 110, 103, 116, 104, 32, 37, 100, 41, 10, 0
+	.byte	107, 105, 108, 110, 58, 32, 37, 100, 32, 98, 121, 116, 101, 115, 32, 100
+	.byte	111, 101, 115, 32, 110, 111, 116, 32, 102, 105, 116, 32, 116, 104, 101, 32
+	.byte	37, 100, 32, 98, 121, 116, 101, 32, 116, 97, 114, 103, 101, 116, 10, 0

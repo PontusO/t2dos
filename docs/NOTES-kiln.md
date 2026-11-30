@@ -8,31 +8,54 @@ move semantics), self-hosting like `cc`. Spec:
 ## Phase map (spec section 8)
 
 1. Skeleton (done, reviewed): scalar Kiln to `.bin` through `as`/`ld`.
-2. Memory (tasks 1-4 complete, plan `2026-11-30-kiln-memory.md`): `Buf`,
-   arrays, borrows, `region`, escape check, borrow parameters and the
-   error catalogue. Phase 2 awaits its whole-phase review; the phase map's
-   remaining work (moves, structs, the prelude) is phases 3-4.
+2. Memory (done, reviewed, fix wave applied, plan `2026-11-30-kiln-memory.md`):
+   `Buf`, arrays, borrows, `region`, escape check, borrow parameters and
+   the error catalogue. The phase map's remaining work (moves, structs,
+   the prelude) is phases 3-4.
 3. Structs, move semantics, use-after-move errors.
 4. Prelude in Kiln, `argc`/`arg` and `spawn` contracts, the editor port.
    Do not forget `Makefile.board` when the board builds kiln: the
    `check_make` plan-board fixture and its tool list must gain kiln
    (pattern: the cc split commit, Makefile comment).
 
-## Current state (Phase 2 tasks 1-3 complete)
+## Current state (Phase 2 complete)
 
-- Memory is in: `region name { }` blocks (cursor marks in frame slots,
-  restored on exit and on every `break`/`continue`/`return` that leaves one),
-  a 1 MiB pool `malloc`'d once in `main`'s emitted prologue (exhaustion
-  prints `kiln: out of memory` and exits 1), file-scope statics (`int`,
-  `byte`, `buf`) living in `.Ldata` past the two runtime words, fixed arrays
-  `let a = [byte; n] in r;` / `[int; n] in r` allocated 8-aligned from the
-  region, runtime bounds traps (`kiln: index out of bounds: %d (length %d)`),
-  `Buf` (`let b = buf in r;`, cap 256 growing by copy, `push b, v;`,
-  `clear b;`, `len b`, `b[i]` bounded by `len`), static bufs (1024-byte
-  blocks, one buffer shared by name across functions) and borrows
-  (`&x` / `&mut x`: a call argument, never a value; contracts `i`/`S`/`B`/`M`
-  on `write open close read seek`). The escape rule is nesting depth: a
-  compound value cannot be stored, returned, or passed by value.
+- Memory is in: `region name { }` blocks (cursor marks in frame slots;
+  leaving a region - fallthrough or `break`/`continue`/`return` - restores
+  the cursor to the mark of the outermost region it closes), file-scope
+  statics (`int`, `byte`, `buf`) living in `.Ldata` past the two runtime
+  words, fixed arrays `let a = [byte; n] in r;` / `[int; n] in r` allocated
+  8-aligned from the region, runtime bounds traps (`kiln: index out of
+  bounds: %d (length %d)`), `Buf` (`let b = buf in r;`, cap 256 growing by
+  copy, `push b, v;`, `clear b;`, `len b`, `b[i]` bounded by `len`), static
+  bufs (1024-byte blocks, one buffer shared by name across functions) and
+  borrows (`&x` / `&mut x`: a call argument, never a value; contracts
+  `i`/`S`/`B`/`M` on `write open close read seek`).
+- The 1 MiB pool is `malloc`'d once in `main`'s emitted prologue and runs
+  from two cursors (kiln.h): `DCUR` climbs from the bottom
+  for region allocations and rewinds when a region closes; `DGROW` falls
+  from the top and only `Buf` growth takes from it, never rewound - the
+  bytes a buffer grew into outlive every region (until program end in v1),
+  which is what makes pushing through a `&mut` borrow across a region
+  boundary sound. Exhaustion is the two cursors meeting: `kiln: out of
+  memory`, exit 1.
+- The escape rules are nesting depth, and they are enforced: a compound
+  value cannot be stored, returned, or passed by value; a compound name is
+  usable only while its region is open ("this name's region is closed");
+  `&mut` cannot be minted from a read-only `&`; a `&` parameter rejects
+  stores, `push` and `clear`; a borrow parameter takes only a `Buf` and
+  only a matching-mutability borrow.
+- Syscall lengths are bounded too: at a `B`/`M` position the explicit
+  count argument is checked at runtime against what the borrow lends -
+  a literal's or the array's compile-time size, a `Buf`'s live `len` -
+  and a violation traps with `kiln: %d bytes does not fit the %d byte
+  target` (exit 1). `read` rejects a `Buf` target at compile time: a
+  buffer keeps its own length, bytes `read` cannot report would sit
+  unreachable behind `len == 0`.
+- Array counts are checked against the pool at compile time (`does not
+  fit the pool`), and the lexer saturates literals past int's range
+  instead of wrapping - a wrapped count would have disabled its own
+  bounds check.
 - Borrow parameters: `fn count(&b)` and `fn shout(&mut b, int c)`. A
   borrowing parameter borrows a **Buf** (v1): the caller pushes the header,
   so `len b`, `b[i]` (bounded by the live length), `push b, v` and a
@@ -45,8 +68,11 @@ move semantics), self-hosting like `cc`. Spec:
   phase 3 promise, borrow outside an argument list, borrow of a non-compound,
   borrow parameter misuse (value given, `&` where `&mut` is wanted, an array
   offered), `cannot return`, in-region naming a region that is not the
-  innermost one, and the runtime traps (bounds with index and length, pool
-  exhaustion).
+  innermost one, use of a name whose region has closed, `&mut` minted from
+  a `&`, a `Buf` at a `read` target, an array that does not fit the pool,
+  and the runtime traps (bounds with index and length, syscall length vs
+  target, pool exhaustion). Compiler-side tables (region, loop, trap
+  stacks) name an error instead of overflowing.
 - New builtins: `open:32:Si close:33:i read:34:iMi seek:36:iii`; `write`
   is `iBi` (its second argument takes a literal, an array or a buf).
 - `tests/kiln/file.kiln` is the phase milestone: create, fill, read back,
@@ -61,7 +87,7 @@ move semantics), self-hosting like `cc`. Spec:
   literals with `\n \t \r \0 \\ \" \xNN` escapes carried as raw bytes into
   `.Ldata`, `len` folded at parse, `lit[i]`, builtins `write exit putchar
   getchar kbhit conctl millis sleep` with per-argument contracts.
-- Gates: `python3 tools/check_kiln.py --pc` (36 cases: programs run under
+- Gates: `python3 tools/check_kiln.py --pc` (44 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
   byte-identical `root/bin/kiln.bin` rebuild (checked 2026-12-02, see the
@@ -84,6 +110,16 @@ move semantics), self-hosting like `cc`. Spec:
   comment.
 - `len` lexes as an identifier and is read as a prefix in `parse_primary`;
   `len` is therefore not a usable program name until the prelude phase.
+- The whole-phase review (fix wave, see the phase ledger) pinned these:
+  growth is taken from the pool's top via `DGROW` and never rewound (the
+  alternatives - per-region owner cursors, raising ancestor marks - break
+  across frames through borrows); region fallthrough, `break`/`continue`
+  and `return` all restore one mark, that of the outermost region closed;
+  `&mut` is refused wherever the name is a read-only `&` (re-borrow
+  escalation was a soundness hole); syscall counts are runtime-checked
+  against the borrowed target; a `byte` **static** is an int-sized slot
+  (only `[byte; n]` elements are real bytes) - a phase 3 polish item,
+  documented here so nobody "fixes" it silently.
 
 ## Settled / next step
 
