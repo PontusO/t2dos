@@ -242,6 +242,10 @@ struct Node *parse_stmt(void) {
     lex();
     if (tok != TId) { perr_at(TId); return 0; }
     nm = nsave(name);
+    if (sym_find(curfn, nm)) {                  // one flat scope per function: a let
+      perr("redefinition of a name in this function");   // cannot shadow a parameter or
+      return 0;                                 // an earlier let
+    }
     lex();
     if (expect(TAssign)) return 0;
     v = parse_expr();

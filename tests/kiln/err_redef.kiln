@@ -1,0 +1,6 @@
+## error: redefinition
+fn main() -> int {
+  let a = 1;
+  let a = 2;
+  exit(0);
+}
