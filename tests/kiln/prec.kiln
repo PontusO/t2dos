@@ -1,0 +1,6 @@
+## expect: A
+fn main() -> int {
+  let x = 2 + 3 * 4;
+  putchar(65 + x - 14);
+  exit(0);
+}

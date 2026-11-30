@@ -74,6 +74,8 @@ int expect(int t) {
 // ------------------------------------------------------------------ expressions
 struct Node *parse_expr(void);
 struct Node *parse_args(void);
+struct Node *parse_un(void);
+struct Node *parse_bin(int minprec);
 
 struct Node *parse_primary(void) {
   struct Node *nd; char *nm;
@@ -107,9 +109,71 @@ struct Node *parse_primary(void) {
   return 0;
 }
 
-// Task 2 puts the precedence ladder in front of this (assignment, ||, &&, the
-// comparisons, + - * / %, unary - and !, then the primary)
-struct Node *parse_expr(void) { return parse_primary(); }
+// the operator ladder: = (right, lowest) | || | && | == != | < > <= >= | + - | * / %
+// | unary - ! | primary. parse_bin climbs by precedence, left-associative (it parses
+// the right side at minprec+1, so the same operator on the right falls back out).
+int bin_prec(int t) {
+  if (t == TOr) return 1;
+  if (t == TAnd) return 2;
+  if (t == TEq || t == TNe) return 3;
+  if (t == TLt || t == TGt || t == TLe || t == TGe) return 4;
+  if (t == TPlus || t == TMinus) return 5;
+  if (t == TMul || t == TDiv || t == TPercent) return 6;
+  return 0;
+}
+
+struct Node *parse_un(void) {
+  struct Node *nd; int t; struct Node *a;
+  if (tok == TMinus || tok == TNot) {
+    t = tok;
+    nd = nnew(NUn);
+    nd->val = t;
+    lex();
+    a = parse_un();
+    if (!a) return 0;
+    nd->a = a;
+    return nd;
+  }
+  return parse_primary();
+}
+
+struct Node *parse_bin(int minprec) {
+  struct Node *left; struct Node *right; struct Node *nd; int p, t;
+  left = parse_un();
+  while (left) {
+    p = bin_prec(tok);
+    if (!p || p < minprec) return left;
+    t = tok;
+    lex();
+    right = parse_bin(p + 1);
+    if (!right) return left;
+    nd = nnew(NBin);
+    nd->val = t;
+    nd->a = left;
+    nd->b = right;
+    left = nd;
+  }
+  return left;
+}
+
+// an expression: the ladder, and assignment (right-associative, an expression that
+// keeps the value) in front of it. The target is a name: a later phase decides what
+// else may take a store.
+struct Node *parse_expr(void) {
+  struct Node *e; struct Node *v; struct Node *nd; struct Sym *s;
+  e = parse_bin(1);
+  if (!e) return 0;
+  if (tok != TAssign) return e;
+  if (e->kind != NVar) { perr("cannot assign to this"); return 0; }
+  s = e->sym;
+  lex();
+  v = parse_expr();
+  if (!v) return 0;
+  nd = nnew(NAssign);
+  nd->sym = s;
+  nd->a = v;
+  return nd;
+}
 
 // the argument list of a call: a chain of list cells in a, or 0 for no argument
 struct Node *parse_args(void) {
@@ -135,7 +199,7 @@ struct Node *parse_block(void);
 // one statement, or 0 for nothing (an empty statement, a block with nothing in it, or
 // a statement that failed to parse: then nerr says so)
 struct Node *parse_stmt(void) {
-  struct Node *nd; char m[160];
+  struct Node *nd; struct Node *v; struct Sym *s; char m[160], *nm; int off;
   if (tok == TSemi) { lex(); return 0; }
   if (tok == TLBrace) return parse_block();           // a block: its cells splice in
   if (tok == TReturn) {
@@ -148,7 +212,25 @@ struct Node *parse_stmt(void) {
     if (expect(TSemi)) return 0;
     return nd;
   }
-  if (tok == TIf || tok == TElse || tok == TWhile || tok == TLet ||
+  if (tok == TLet) {
+    lex();
+    if (tok != TId) { perr_at(TId); return 0; }
+    nm = nsave(name);
+    lex();
+    if (expect(TAssign)) return 0;
+    v = parse_expr();
+    if (!v) return 0;
+    if (expect(TSemi)) return 0;
+    off = sym_count(curfn->locals);
+    curfn->locals = sym_link(curfn->locals, nm, off, 0);
+    s = curfn->locals;
+    while (s->next) s = s->next;                     // sym_link appends: the new cell
+    nd = nnew(NLet);                                  // is the tail of the list
+    nd->sym = s;
+    nd->a = v;
+    return nd;
+  }
+  if (tok == TIf || tok == TElse || tok == TWhile ||
       tok == TBreak || tok == TContinue) {
     sprintf(m, "cannot compile %s yet", tok_name(tok));   // emit.c words its own the same way
     return perr(m);

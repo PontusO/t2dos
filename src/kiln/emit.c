@@ -15,6 +15,7 @@
 char *obuf; int opos; int ofd;    // the buffered writer
 int labn;                         // the next kL label number
 int fnlab;                        // the current function's epilogue label
+struct Fn *ecurf;                 // the function being emitted (its parameter count)
 
 // ------------------------------------------------------------------ the output
 int oflush(void) {
@@ -77,10 +78,6 @@ int sys_call(int num, int n) {
 // ------------------------------------------------------------------ what this phase cannot emit
 char *node_name(int kind) {
   if (kind == NStr) return "a string literal";        // Task 5 (the .LK data labels)
-  if (kind == NVar) return "a variable";              // Task 2 (the frame slots)
-  if (kind == NAssign) return "an assignment";        // Task 2
-  if (kind == NBin || kind == NUn) return "an operator";   // Task 2
-  if (kind == NLet) return "'let'";                   // Task 2
   if (kind == NIf) return "'if'";                     // Task 3
   if (kind == NWhile) return "'while'";               // Task 3
   if (kind == NBreak) return "'break'";               // Task 3
@@ -102,11 +99,119 @@ int emit_stmts(struct Node *l);
 int emit_call(struct Node *c);
 int emit_args(struct Node *a);
 
+// the address of a name in rd (cc's shapes: a local below r7, a parameter above it.
+// The caller pushed the arguments left to right, so the last parameter is the
+// shallowest: 8 + 4*(nparams-1-off), counting r7's own saved r7 and lr)
+int var_addr(int rd, struct Sym *s) {
+  if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + 4 * (sym_count(ecurf->params) - 1 - s->off));
+  return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
+}
+
+// sym = the value, and the value stays in r0 (cc's store shape: the address goes
+// under the value, which is evaluated after it)
+int emit_assign(struct Node *nd) {
+  var_addr(0, nd->sym);
+  oput("\tpush\t{r0}\n");
+  emit_expr(nd->a);
+  oput("\tpop\t{r1}\n");
+  oput("\tstr\tr0, [r1]\n");
+  return 0;
+}
+
+char *neg_cc(char *cnd);
+
+// r0 = 1 or 0 by the test of r0 against 0 (cc's shape for !x and for the
+// normalisation after an && / || right side)
+int emit_norm01(char *cnd) {
+  char b[64];
+  oput("\tcmp\tr0, #0\n");
+  sprintf(b, "\tite\t%s\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #1\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #0\n", neg_cc(cnd)); oput(b);
+  return 0;
+}
+
+// the two-arm move cc emits around a comparison: set the flags against r1 op r0,
+// then r0 = 1 or 0 by the condition
+int emit_cc(char *cnd) {
+  char b[64];
+  oput("\tcmp\tr1, r0\n");
+  sprintf(b, "\tite\t%s\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #1\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #0\n", neg_cc(cnd)); oput(b);
+  return 0;
+}
+
+char *neg_cc(char *cnd) {
+  if (!strcmp(cnd, "eq")) return "ne";
+  if (!strcmp(cnd, "ne")) return "eq";
+  if (!strcmp(cnd, "lt")) return "ge";
+  if (!strcmp(cnd, "ge")) return "lt";
+  if (!strcmp(cnd, "gt")) return "le";
+  return "gt";                                    // le
+}
+
+// && and || with the right side skipped when the answer is already known, the
+// result normalised to 1/0 on both paths (each operand may set the flags itself,
+// so the taken branch decides, never fallthrough flags)
+int emit_logic(struct Node *e, int isor) {
+  char b[64];
+  int l1, l2;
+  l1 = labn;
+  l2 = labn + 1;
+  labn = labn + 2;
+  emit_expr(e->a);
+  oput("\tcmp\tr0, #0\n");
+  sprintf(b, isor ? "\tbeq.w\tkL%d\n" : "\tbne.w\tkL%d\n", l1);
+  oput(b);
+  sprintf(b, isor ? "\tmovs\tr0, #1\n" : "\tmovs\tr0, #0\n");
+  oput(b);
+  ol1("\tb.w\tkL%d\n", l2);
+  ol1("kL%d:\n", l1);
+  emit_expr(e->b);
+  emit_norm01("ne");
+  ol1("kL%d:\n", l2);                           // the short-circuit lands here too
+  return 0;
+}
+
 // the value of e in r0
 int emit_expr(struct Node *e) {
+  char m[300];
   if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
   if (e->kind == NInt) return imm(0, e->val);
   if (e->kind == NCall) return emit_call(e);
+  if (e->kind == NVar) {
+    if (!e->sym) { sprintf(m, "no such name '%s'", e->s); return kerr(e->line, m); }
+    var_addr(0, e->sym);
+    oput("\tldr\tr0, [r0]\n");
+    return 0;
+  }
+  if (e->kind == NLet || e->kind == NAssign) return emit_assign(e);
+  if (e->kind == NUn) {
+    emit_expr(e->a);
+    if (e->val == TMinus) { oput("\tnegs\tr0, r0\n"); return 0; }
+    return emit_norm01("eq");                  // !x: 1 exactly when x is zero
+  }
+  if (e->kind == NBin) {
+    if (e->val == TAnd) return emit_logic(e, 0);
+    if (e->val == TOr) return emit_logic(e, 1);
+    emit_expr(e->a);
+    oput("\tpush\t{r0}\n");
+    emit_expr(e->b);
+    oput("\tpop\t{r1}\n");                     // left in r1, right in r0 (cc's order)
+    if (e->val == TPlus) oput("\tadds\tr0, r1, r0\n");
+    else if (e->val == TMinus) oput("\tsubs\tr0, r1, r0\n");
+    else if (e->val == TMul) oput("\tmuls\tr0, r1\n");
+    else if (e->val == TDiv) oput("\tsdiv\tr0, r1, r0\n");
+    else if (e->val == TPercent) { oput("\tsdiv\tr2, r1, r0\n"); oput("\tmls\tr0, r2, r0, r1\n"); }
+    else if (e->val == TEq) return emit_cc("eq");
+    else if (e->val == TNe) return emit_cc("ne");
+    else if (e->val == TLt) return emit_cc("lt");
+    else if (e->val == TGt) return emit_cc("gt");
+    else if (e->val == TLe) return emit_cc("le");
+    else return emit_cc("ge");                 // TGe
+    return 0;
+  }
   return notyet(e);
 }
 
@@ -142,6 +247,7 @@ int emit_stmt(struct Node *st) {
     return 0;
   }
   if (st->kind == NCall) return emit_call(st);         // its result, if any, is dropped
+  if (st->kind == NLet || st->kind == NAssign) return emit_assign(st);
   return notyet(st);
 }
 
@@ -150,6 +256,7 @@ int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return
 
 // ------------------------------------------------------------------ a function
 int emit_fn(struct Fn *f) {
+  ecurf = f;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   oput("\tpush\t{r7, lr}\n");
