@@ -26,10 +26,11 @@ move semantics), self-hosting like `cc`. Spec:
   \0 \\ \" \xNN` escapes carried as raw bytes into `.Ldata`, `len` folded at
   parse, `lit[i]`, builtins `write exit putchar getchar kbhit conctl millis
   sleep` with per-argument contracts (`i`, `S`).
-- Gates: `python3 tools/check_kiln.py --pc` (16 cases: programs run under
-  `host_linux`/qemu, `## error:` cases assert stderr), golden `.s` files in
-  `tests/kiln/golden/` (`--bless` to move them), byte-identical
-  `root/bin/kiln.bin` rebuild (checked 2026-12-01, see branch ledger).
+- Gates: `python3 tools/check_kiln.py --pc` (22 cases: programs run under
+  `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
+  golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
+  byte-identical `root/bin/kiln.bin` rebuild (checked 2026-12-02, see branch
+  ledger).
 - Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
   slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
   nothing was invented, `cc -S` was the oracle.
@@ -46,5 +47,10 @@ move semantics), self-hosting like `cc`. Spec:
 
 ## Settled / next step
 
+- The final branch review's minors ride into phase 2 (full list in the branch
+  ledger): silent `STRMAX`/`NAMEMAX` truncation, `\x` with fewer than two
+  digits, `var_addr`'s imm12 past ~1024 slots, `main` arity/`->` type
+  unchecked, div-by-zero unpinned, no `lit[i]` bounds check, duplicate
+  literals not deduped.
 - Phase 2 starts from the spec's syscall-boundary section (borrow vs the S
   contract, `Buf`, `region`, escape rule); its own plan, as agreed.
