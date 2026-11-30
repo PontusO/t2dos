@@ -8,6 +8,9 @@
 int nerr;
 int mainseen;       // one of the sources this run defined main (the driver asks at the end)
 int chk_depth;      // while bodies open around the node being checked (break/continue)
+int chk_arg;        // 1 while checking a call's direct arguments: the borrow position
+struct Sym *regchk[64];   // the region blocks open at the node being checked (check)
+int regchkn;              // borrows and escape rules read this stack
 
 // NAME.kiln:LINE: msg, on stderr. Every error counts: the driver stops when the
 // count is not 0, so a program with an error never runs. The line goes out in
@@ -41,10 +44,12 @@ int arg_count(struct Node *a) { int n; n = 0; while (a) { n = n + 1; a = a->b; }
 int check_stmts(struct Node *l);
 
 // one call: a builtin's argument count comes from the table, a fn of this file's from
-// its parameter list. The 'S' contract characters are checked when strings arrive
-// with their borrow types (Task 5).
+// its parameter list. A builtin's contract characters then judge each argument:
+// S a string literal, B a string literal or a borrow, M a &mut borrow, i (or none)
+// any scalar. The arguments are checked first: their kinds are what the contracts read.
 int check_call(struct Node *nd) {
-  struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; struct Node *arg;
+  struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
+  struct Node *arg;
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
@@ -52,12 +57,25 @@ int check_call(struct Node *nd) {
       sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
       return kerr(nd->line, m);
     }
-    i = 0;                                      // the borrow contracts: an S position
-    arg = nd->a;                                // wants a string literal (phase 1's
-    while (arg) {                               // only NUL-terminated thing; a Buf
-      c = builtin_contract(nd->s, i);           // joins these checks with Task 2 of
-      if (c == 'S' && arg->a && arg->a->kind != NStr) {   // the next plan)
+    save = chk_arg;                              // a borrow is a value only directly
+    chk_arg = 1;                                 // in a call's argument list
+    check_stmts(nd->a);
+    chk_arg = save;
+    i = 0;                                       // the contracts, with kinds known
+    arg = nd->a;
+    while (arg) {
+      c = builtin_contract(nd->s, i);
+      if (c == 'S' && arg->a && arg->a->kind != NStr) {
         sprintf(m, "argument %d of '%s': S contract wants a string literal", i + 1, nd->s);
+        kerr(nd->line, m);
+      }
+      if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
+          arg->a->tk != KRefMut) {
+        sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);
+        kerr(nd->line, m);
+      }
+      if (c == 'M' && arg->a && arg->a->tk != KRefMut) {
+        sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
         kerr(nd->line, m);
       }
       i = i + 1;
@@ -75,41 +93,144 @@ int check_call(struct Node *nd) {
     sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
     return kerr(nd->line, m);
   }
+  save = chk_arg;                                // borrowing parameters are Task 4;
+  chk_arg = 1;                                   // until then a call passes plain
+  check_stmts(nd->a);                            // scalars only
+  chk_arg = save;
+  arg = nd->a;
+  while (arg) {
+    if (arg->a && arg->a->tk != KScalar) {
+      sprintf(m, "'%s' takes scalars: pass an array or a borrow is Task 4", nd->s);
+      kerr(nd->line, m);
+      break;
+    }
+    arg = arg->b;
+  }
   return 0;
 }
 
-// every node under this one: calls (check_call) and names. An NVar or an assignment
-// target with no Sym is a name nothing declared: the parser resolved it against the
-// function's table already, so a null here is the whole "no such name" story, and it
-// belongs to this pass: what it rejects never reaches emit.c.
-int check_expr(struct Node *nd) {
+// what an expression is (a K* kind) and how deep it lives (0: the program region).
+// These are the answers the safety rules read; check_expr computes them once per node
+// into nd->tk/nd->td, and emit and later rules read the fields rather than recompute.
+int expr_kind(struct Node *nd) {
+  if (!nd) return KScalar;
+  if (nd->kind == NStr) return KStr;
+  if (nd->kind == NBorrow) return nd->val ? KRefMut : KRef;
+  if (nd->kind == NArrNew) return nd->val == 1 ? KArrByte : KArrInt;
+  if (nd->kind == NVar && nd->sym) return nd->sym->kind;
+  return KScalar;
+}
+
+int expr_depth(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NVar && nd->sym) return nd->sym->depth;   // a static lives at 0
+  if (nd->kind == NBorrow && nd->sym) return nd->sym->depth;
+  if (nd->kind == NArrNew && nd->sym) return nd->sym->depth;  // its region's mark cell
+  return 0;
+}
+
+// the safety walk: names, arity and contracts (check_call), the borrow position rule
+// (a borrow is a value only directly in a call's argument list), what may be stored
+// and returned (scalars: an array or a borrow has no move in v1), and the in-region
+// of an array. Every path that is not an argument list clears chk_arg first, so a
+// borrow can only reach a check_expr that was entered as one.
+int check_expr1(struct Node *nd) {
   char m[NAMEMAX + 32];
+  struct Sym *s;
+  struct Node *s2;
+  int i;
   if (!nd) return 0;
   if (nd->kind == NVar) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt)
+      return kerr(nd->line, "an array is a value only through & or an index");
     return 0;
   }
-  if (nd->kind == NAssign) {
+  if (nd->kind == NBorrow) {
+    if (!chk_arg) return kerr(nd->line, "borrow wants a call argument");
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    check_expr(nd->a);
+    if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt)
+      return kerr(nd->line, "borrow wants an array");
     return 0;
   }
-  if (nd->kind == NCall) { check_call(nd); check_stmts(nd->a); return 0; }
-  if (nd->kind == NBin) { check_expr(nd->a); check_expr(nd->b); return 0; }
+  if (nd->kind == NArrNew) return kerr(nd->line, "an array wants a let with 'in'");
+  if (nd->kind == NAssign) {
+    if (nd->b) {                              // an array store: a[i] = v
+      s2 = nd->b->a;                          // (the board cc reads a triple -> as
+      if (!s2 || s2->kind != NVar || !s2->sym)// prose: the base lives in a local)
+        return kerr(nd->line, "no such name");
+      s = s2->sym;
+      if (s->kind != KArrByte && s->kind != KArrInt)
+        return kerr(nd->line, "cannot index this");
+      chk_arg = 0;
+      check_expr(nd->b->b);
+      if (nd->b->b && nd->b->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
+      check_expr(nd->a);
+      if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "an array element wants a scalar");
+      return 0;
+    }
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt)
+      return kerr(nd->line, "an array is assigned element by element");
+    chk_arg = 0;
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "only scalars can be stored");
+    return 0;
+  }
+  if (nd->kind == NCall) return check_call(nd);
+  if (nd->kind == NBin) { chk_arg = 0; check_expr(nd->a); check_expr(nd->b); return 0; }
   if (nd->kind == NIndex) {
-    check_expr(nd->a);
+    if (nd->a && nd->a->kind == NStr) {          // a literal's byte (phase 1)
+      chk_arg = 0;
+      check_expr(nd->b);
+      if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
+      return 0;
+    }
+    if (!nd->a || nd->a->kind != NVar)
+      return kerr(nd->line, "indexing wants an array");
+    s = nd->a->sym;
+    if (!s) return kerr(nd->line, "indexing wants an array");
+    if (s->kind != KArrByte && s->kind != KArrInt)
+      return kerr(nd->line, "cannot index this");
+    chk_arg = 0;
     check_expr(nd->b);
-    if (nd->a && nd->a->kind != NStr) return kerr(nd->line, "indexing wants a string (buffers come with regions)");
+    if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
     return 0;
   }
-  if (nd->kind == NUn || nd->kind == NLet) { check_expr(nd->a); return 0; }
+  if (nd->kind == NUn) { chk_arg = 0; check_expr(nd->a); return 0; }
+  if (nd->kind == NLet) {
+    chk_arg = 0;
+    if (nd->a && nd->a->kind == NArrNew) {       // the region an array lives in: its
+      if (!nd->a->s) return kerr(nd->line, "an array wants 'in' with a region");   // in
+      i = -1;                                    // name must be the innermost open one
+      if (regchkn) {
+        s = regchk[regchkn - 1];
+        if (!strcmp(s->name, nd->a->s)) i = regchkn - 1;
+      }
+      if (i < 0) { sprintf(m, "'%s' is not the innermost region here", nd->a->s);
+                   return kerr(nd->line, m); }
+      nd->a->sym = regchk[i];
+      return 0;
+    }
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a let binds a scalar or an array");
+    return 0;
+  }
   if (nd->kind == NLen) {
+    chk_arg = 0;
     check_expr(nd->a);
     if (nd->a && nd->a->kind == NStr) return 0;
     return kerr(nd->line, "len wants a string literal");
   }
-  if (nd->kind == NIf) { check_expr(nd->a); check_stmts(nd->b); check_stmts(nd->c); return 0; }
+  if (nd->kind == NIf) {
+    chk_arg = 0;
+    check_expr(nd->a);
+    check_stmts(nd->b);
+    check_stmts(nd->c);
+    return 0;
+  }
   if (nd->kind == NWhile) {
+    chk_arg = 0;
     check_expr(nd->a);
     chk_depth = chk_depth + 1;
     check_stmts(nd->b);
@@ -123,14 +244,36 @@ int check_expr(struct Node *nd) {
     }
     return 0;
   }
-  if (nd->kind == NRet) { check_expr(nd->a); return 0; }
+  if (nd->kind == NRet) {
+    chk_arg = 0;
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "cannot return an array or a borrow");
+    return 0;
+  }
   return 0;
+}
+
+// one walk, then the stash: every caller (and the contracts) may read the kinds the
+// moment this returns, so the fields are set on every path, errors included.
+int check_expr(struct Node *nd) {
+  int r;
+  if (!nd) return 0;
+  r = check_expr1(nd);
+  nd->tk = expr_kind(nd);
+  nd->td = expr_depth(nd);
+  return r;
 }
 
 int check_stmt(struct Node *st) {
   if (!st) return 0;
   if (st->kind == NBlock) return check_stmts(st);        // a spliced nested block
-  if (st->kind == NRegion) return check_stmts(st->a);    // a region: just deeper
+  if (st->kind == NRegion) {                      // the region stack: in-regions and
+    regchk[regchkn] = st->sym;                    // the escape rules read it
+    regchkn = regchkn + 1;
+    check_stmts(st->a);
+    regchkn = regchkn - 1;
+    return 0;
+  }
   return check_expr(st);
 }
 

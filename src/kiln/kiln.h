@@ -40,6 +40,11 @@
 //   NIndex  a = the string, b = the index                                     (Task 5)
 //   NRegion s = the region name, a = the body list; the frame's mark slot is the
 //           KMark cell linked in the function's locals (phase 2 Task 1)
+//   NArrNew val = the element size (1: byte, 4: int), off = the count,
+//           s = the 'in' region name, sym = its KMark cell (check resolves both)
+//   NBorrow s = the name, val = 0 for & and 1 for &mut, sym = what it borrows
+//           (a borrow is only legal as a call argument: check.c's position rule)
+//   NAssign with no sym: b = the NIndex target, a = the value (an array store)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,6 +83,7 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define KRef 4
 #define KRefMut 5
 #define KMark 6           // a region's frame slot (its bump mark): never a value
+#define KStr 7            // a string literal: S/B contract positions accept it
 
 // the runtime words every emitted program starts reserving in .Ldata, and the size
 // of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1)
@@ -86,13 +92,17 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define POOL (1 << 20)
 
 struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
+             int size;                  // an array's element count (bounds checks)
              struct Sym *next; };
 // off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
 // own field, so no int ever travels through a struct Node *). a, b, c: the children
 // by kind (see the AST note). tk/td: the check pass's kind/depth answers for an
 // expression (expr_kind/expr_depth compute them once, emit and later rules read).
 struct Node { int kind; int line; int val; int off; int tk; int td;
-              char *s; struct Node *a, *b, *c; struct Sym *sym; };
+              char *s; struct Node *a; struct Node *b; struct Node *c;
+              struct Sym *sym; };   // one member per declaration on purpose: the
+                                    // bootstrapped cc types only the first name of
+                                    // a comma-chained pointer declaration
 struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
             int nlocals; int frame; struct Fn *next; };
 
@@ -144,6 +154,8 @@ int sym_count(struct Sym *s);
 struct Node *list_tail(struct Node *l);
 // check.c
 int kerr(int ln, char *msg);
+int expr_kind(struct Node *nd);         // check.c: the K* of an expression (its nd->tk)
+int expr_depth(struct Node *nd);        // and the region depth it lives at (nd->td)
 int check_program(void);
 int check_main(void);
 struct Fn *fn_find(char *nm);
@@ -158,6 +170,8 @@ int emit_assign(struct Node *nd);
 int emit_call(struct Node *c);
 int emit_args(struct Node *a);
 int emit_region(struct Node *nd);
+int var_base(int rd, struct Sym *s);
+int emit_bounds(int ln, int n);       // trap when r0 (an index) is not below n
 int str_addr(int off);
 // main.c: builtins is "name:number:contracts" entries in one string, one contract
 // character per argument: 'i' an int, 'S' a NUL-string borrow (Task 5 checks those).

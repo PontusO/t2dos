@@ -99,9 +99,76 @@ int var_addr(int rd, struct Sym *s) {
   return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
 }
 
+// the base address of a compound name (the one path every array access takes): a
+// local's frame slot holds the address the region gave it; a static's .Ldata slot
+// will hold the one main gave it (Task 3's static bufs).
+int var_base(int rd, struct Sym *s) {
+  if (s->isstatic) return ol2("\taddw\tr%d, r9, #%d\n", rd, s->off);
+  var_addr(rd, s);
+  return ol2("\tldr\tr%d, [r%d]\n", rd, rd);
+}
+
 // sym = the value, and the value stays in r0 (cc's store shape: the address goes
 // under the value, which is evaluated after it)
+// the region bump: take sz bytes off the cursor (8-aligned, so ints stay aligned),
+// fatal OOM past the end, zero the new block, and leave the base in r0. The let's
+// frame slot records it: that slot is where the name's addresses come from.
+int emit_alloc(struct Node *nd) {
+  int sz; int lok;
+  sz = nd->a->off * nd->a->val;
+  sz = (sz + 7) & ~7;
+  lok = labn;
+  labn = labn + 1;
+  ol1("\taddw\tr0, r9, #%d\n", DCUR);
+  oput("\tldr\tr0, [r0]\n");                    // addr = cursor
+  imm2(1, sz);
+  oput("\tadds\tr2, r0, r1\n");                 // new cursor
+  ol1("\taddw\tr3, r9, #%d\n", DEND);
+  oput("\tldr\tr3, [r3]\n");
+  oput("\tcmp\tr2, r3\n");
+  ol1("\tbls.w\tkL%d\n", lok);                  // new cursor <= end still fits
+  ol1("\tb.w\tkL%d\n", get_oom());
+  ol1("kL%d:\n", lok);
+  ol1("\taddw\tr3, r9, #%d\n", DCUR);
+  oput("\tstr\tr2, [r3]\n");                    // cursor = new cursor
+  oput("\tmov\tr1, r0\n");                      // zero-fill [addr, new): a region can
+  imm(3, 0);                                     // be re-entered after an unwind
+  lok = labn;                                    // rewound the cursor over these
+  labn = labn + 2;                               // bytes, so fresh ones are filled
+  ol1("kL%d:\n", lok);
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbhs.w\tkL%d\n", lok + 1);
+  oput("\tstr\tr3, [r1]\n");
+  oput("\tadd\tr1, #4\n");
+  ol1("\tb.w\tkL%d\n", lok);
+  ol1("kL%d:\n", lok + 1);
+  var_addr(1, nd->sym);
+  oput("\tstr\tr0, [r1]\n");
+  return 0;
+}
+
+// a[i] = v: index first (its trap wants r0), the value after, the store last
+int emit_ixstore(struct Node *nd) {
+  struct Sym *s;
+  struct Node *bx;
+  bx = nd->b;                                 // (the check pass proved this chain)
+  s = bx->a->sym;
+  emit_expr(nd->b->b);
+  emit_bounds(nd->line, s->size);
+  oput("\tpush\t{r0}\n");
+  emit_expr(nd->a);
+  oput("\tpop\t{r1}\n");
+  var_base(2, s);
+  if (s->kind == KArrInt) oput("\tlsl\tr1, r1, #2\n");
+  oput("\tadds\tr2, r2, r1\n");
+  if (s->kind == KArrByte) oput("\tstrb\tr0, [r2]\n");
+  else oput("\tstr\tr0, [r2]\n");
+  return 0;
+}
+
 int emit_assign(struct Node *nd) {
+  if (nd->a && nd->a->kind == NArrNew) return emit_alloc(nd);
+  if (nd->b) return emit_ixstore(nd);
   if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate;
   var_addr(0, nd->sym);                                   // this is the belt
   oput("\tpush\t{r0}\n");
@@ -170,10 +237,25 @@ int emit_logic(struct Node *e, int isor) {
 // the value of e in r0
 int emit_expr(struct Node *e) {
   char m[300];
+  struct Sym *ebs;
   if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
   if (e->kind == NInt) return imm(0, e->val);
   if (e->kind == NStr) return str_addr(e->off);           // registered by the pre-walk
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
+  if (e->kind == NBorrow) return var_base(0, e->sym);  // a borrow is its array's base;
+  if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
+    ebs = e->a->sym;                                  // borrow off a call argument
+    if (ebs && (ebs->kind == KArrByte || ebs->kind == KArrInt)) {   // or an assign only
+      emit_expr(e->b);
+      emit_bounds(e->line, ebs->size);
+      var_base(1, ebs);
+      if (ebs->kind == KArrInt) oput("\tlsl\tr0, r0, #2\n");
+      oput("\tadds\tr0, r0, r1\n");
+      if (ebs->kind == KArrByte) oput("\tldrb\tr0, [r0]\n");
+      else oput("\tldr\tr0, [r0]\n");
+      return 0;
+    }
+  }
   if (e->kind == NIndex) {
     str_addr(e->a->off);
     oput("\tpush\t{r0}\n");
@@ -250,6 +332,8 @@ struct Node *littail;
 int dataoff;
 int oomoff;                                   // the pool's message, in .Ldata (emit.c)
 char *oommsg = "kiln: out of memory\n";
+int trapoff;                                  // the bounds trap's message, likewise
+char *trapfmt = "kiln: index out of bounds: %d (length %d)\n";
 
 int lit_reg(struct Node *nd) {
   nd->off = dataoff;
@@ -271,7 +355,9 @@ int lit_walk(struct Node *nd) {
   if (nd->kind == NIf) { lit_walk(nd->a); lit_walk_stmts(nd->b); lit_walk_stmts(nd->c); return 0; }
   if (nd->kind == NWhile) { lit_walk(nd->a); lit_walk_stmts(nd->b); return 0; }
   if (nd->kind == NRet) { lit_walk(nd->a); return 0; }
-  return 0;
+  if (nd->kind == NRegion) { lit_walk_stmts(nd->a); return 0; }
+  if (nd->kind == NBlock) { lit_walk_stmts(nd); return 0; }   // a spliced block: its
+  return 0;                                                   // cells chain in b
 }
 
 // r9 + off in r0 (the offsets reach past addw's immediate only in programs with
@@ -307,6 +393,7 @@ int emit_data(void) {
   z = amalloc(zn);                                  // amalloc zeroes it
   emit_bytes(z, zn);
   emit_bytes(oommsg, strlen(oommsg));
+  emit_bytes(trapfmt, strlen(trapfmt) + 1);                 // NUL included: printf's
   n = lithead;
   while (n) {
     emit_bytes(n->s, n->val + 1);                   // the NUL at s[val] counts too
@@ -323,6 +410,42 @@ int emit_data(void) {
 // loopregn remembers regn when each loop was entered, the floor its jumps unwind to.
 int regst[64]; int regn;
 int loopregn[32]; int looprn;
+
+// per-function trap tails: one bounds block per (length, function) pair and one OOM
+// block, both emitted after the epilogue where no fallthrough can reach them. An
+// index test jumps here with the offending index in r0.
+int trapn[32]; int traplab[32]; int trapcnt;
+int oomlab;
+
+int get_trap(int n) {
+  int i;
+  i = 0;
+  while (i < trapcnt) { if (trapn[i] == n) return traplab[i]; i = i + 1; }
+  trapn[trapcnt] = n;
+  traplab[trapcnt] = labn;
+  labn = labn + 1;
+  trapcnt = trapcnt + 1;
+  return traplab[trapcnt - 1];
+}
+
+int get_oom(void) {
+  if (oomlab < 0) { oomlab = labn; labn = labn + 1; }
+  return oomlab;
+}
+
+// the bounds test in front of every array access: unsigned, so a negative index
+// reads as huge and traps too. r0 carries the index in and the checked value out.
+int emit_bounds(int ln, int n) {
+  int lok;
+  lok = labn;
+  labn = labn + 1;
+  imm2(1, n);
+  oput("\tcmp\tr0, r1\n");
+  ol1("\tblo.w\tkL%d\n", lok);
+  ol1("\tb.w\tkL%d\n", get_trap(n));
+  ol1("kL%d:\n", lok);
+  return 0;
+}
 
 int emit_unwind(int to) {
   int i;
@@ -467,11 +590,14 @@ int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return
 
 // ------------------------------------------------------------------ a function
 int emit_fn(struct Fn *f) {
+  int i;
   ecurf = f;
   loop_brk = -1;
   loop_cont = -1;
   regn = 0;
   looprn = 0;
+  trapcnt = 0;
+  oomlab = -1;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   oput("\tpush\t{r7, lr}\n");
@@ -485,6 +611,37 @@ int emit_fn(struct Fn *f) {
   ol1("kL%d:\n", fnlab);                               // fall through, or b.w here
   oput("\tmov\tsp, r7\n");
   oput("\tpop\t{r7, pc}\n");
+  i = 0;                                       // the trap tails: bounds first, the
+  while (i < trapcnt) {                         // index rides under the printf args
+    ol1("kL%d:\n", traplab[i]);                 // (A(0) is the first word pushed)
+    oput("\tpush\t{r0}\n");
+    str_addr(trapoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    imm2(0, trapn[i]);
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);                           // printf(fmt, idx, len): pops its own
+    oput("\tpop\t{r0}\n");                     // three; the temp is what is left
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);                            // exit(1)
+    i = i + 1;
+  }
+  if (oomlab >= 0) {                           // write(2, oommsg, len); exit(1)
+    ol1("kL%d:\n", oomlab);
+    imm(0, 2);
+    oput("\tpush\t{r0}\n");
+    str_addr(oomoff);
+    oput("\tpush\t{r0}\n");
+    imm(0, strlen(oommsg));
+    oput("\tpush\t{r0}\n");
+    sys_call(35, 3);
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+  }
   return 0;
 }
 
@@ -504,6 +661,8 @@ int emit_program(char *path) {
   dataoff = 8 + 4 * sym_count(statlist);      // past DCUR/DEND and the static slots
   oomoff = dataoff;
   dataoff = dataoff + strlen(oommsg);         // the pool's message joins the image
+  trapoff = dataoff;                          // and the bounds trap's, NUL-terminated
+  dataoff = dataoff + strlen(trapfmt) + 1;    // (printf reads it as a C string)
   f = fnlist;
   while (f) { lit_walk_stmts(f->body); f = f->next; }  // assign literal offsets first
   f = fnlist;

@@ -1,0 +1,9 @@
+## error: borrow wants a call argument
+fn main() -> int {
+  region r {
+    let a = [byte; 4] in r;
+    let p = 0;
+    p = &a;
+  }
+  exit(0);
+}

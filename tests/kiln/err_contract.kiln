@@ -1,4 +1,4 @@
-## error: S contract
+## error: B contract
 fn main() -> int {
   write(1, 5, 3);
   exit(0);

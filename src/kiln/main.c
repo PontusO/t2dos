@@ -17,7 +17,7 @@
 // owns allocation in Kiln, so a raw address has nowhere to live in the type system).
 // Task 1 needs these two: Task 4 adds the rest of the phase-1 set, Task 5 the string
 // contracts. A plain global, because the bootstrap subset has no static.
-char *builtins = "write:35:iSi exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i";
+char *builtins = "write:35:iBi open:32:iS close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i";
 
 // the entry whose name is nm, or 0. An entry runs from its name to the next space.
 char *bi_entry(char *nm) {

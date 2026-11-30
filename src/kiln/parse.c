@@ -127,6 +127,32 @@ struct Node *parse_primary(void) {
   struct Node *nd; char *nm; int v;
   if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
   if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
+  if (tok == TRef) {                            // &name or &mut name: the check pass
+    lex();                                      // allows it only as a call argument,
+    nd = nnew(NBorrow);                         // and Task 4's rules give &mut teeth
+    if (tok == TId && !strcmp(name, "mut")) { nd->val = 1; lex(); }
+    if (tok != TId) { perr_at(TId); return 0; }
+    nd->s = nsave(name);
+    nd->sym = sym_find(curfn, nd->s);
+    if (!nd->sym) nd->sym = stat_find(nd->s);
+    lex();
+    return nd;
+  }
+  if (tok == TLBrack) {                         // [byte; n] / [int; n]: an array lives
+    lex();                                      // in a region, and only a let with
+    if (tok == TByte) v = 1;                    // 'in' gives it one (check.c sees to
+    else if (tok == TId && !strcmp(name, "int")) v = 4;   // that, and to the count)
+    else { perr("an array wants byte or int"); return 0; }
+    lex();
+    if (expect(TSemi)) return 0;
+    if (tok != TInt) { perr_at(TInt); return 0; }
+    nd = nnew(NArrNew);
+    nd->val = v;
+    nd->off = num;
+    lex();
+    if (expect(TRBrack)) return 0;
+    return nd;
+  }
   if (tok == TLParen) {
     lex();
     nd = parse_expr();
@@ -237,14 +263,14 @@ struct Node *parse_expr(void) {
   e = parse_bin(1);
   if (!e) return 0;
   if (tok != TAssign) return e;
-  if (e->kind != NVar) { perr("cannot assign to this"); return 0; }
-  s = e->sym;
+  if (e->kind != NVar && e->kind != NIndex) { perr("cannot assign to this"); return 0; }
   lex();
   v = parse_expr();
   if (!v) return 0;
   nd = nnew(NAssign);
   nd->s = e->s;                               // the check pass names it in the error
-  nd->sym = s;
+  nd->sym = e->sym;                           // 0 for an array store: the target is
+  if (e->kind == NIndex) nd->b = e;           // the NIndex node, base and index and all
   nd->a = v;
   return nd;
 }
@@ -302,13 +328,23 @@ struct Node *parse_stmt(void) {
     if (expect(TAssign)) return 0;
     v = parse_expr();
     if (!v) return 0;
+    if (v->kind == NArrNew && tok == TIn) {     // an array's region: checked against
+      lex();                                    // the innermost open one in check.c
+      if (tok != TId) { perr_at(TId); return 0; }
+      v->s = nsave(name);
+      lex();
+    }
     if (expect(TSemi)) return 0;
     off = sym_count(curfn->locals);
     curfn->locals = sym_link(curfn->locals, nm, off, 0);
     s = curfn->locals;
     while (s->next) s = s->next;                     // sym_link appends: the new cell
-    s->depth = curdepth;                              // its region (task 4's escape
-    nd = nnew(NLet);                                  // rule reads this)
+    s->depth = curdepth;                              // its region: task 4's escape
+    if (v->kind == NArrNew) {                           // the element count rides the
+      s->kind = v->val == 1 ? KArrByte : KArrInt;       // symbol: bounds checks and
+      s->size = v->off;                                 // emission both read it there
+    }                                                   // rule will read this one
+    nd = nnew(NLet);
     nd->sym = s;
     nd->a = v;
     return nd;
