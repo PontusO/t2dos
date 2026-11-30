@@ -137,6 +137,14 @@ def check_error_case(case):
                    'it was written')
     if case.error not in r.stderr:
         return bad('stderr', case, case.error, r.stderr)
+    # -S is the pre-board review gate: an error there too, and no assembly written
+    sp = os.path.join(WORK, case.name + '.err.s')
+    r2 = compile_case(case, sp, asm=True)
+    if r2.returncode == 0:
+        return bad('-S', case, 'a nonzero exit, stderr with %r' % case.error, 'exit 0')
+    if os.path.exists(sp):
+        return bad('-S output of a failed compile', case, 'no %s' % os.path.relpath(sp, ROOT),
+                   'it was written')
     return True
 
 

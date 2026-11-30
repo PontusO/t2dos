@@ -21,7 +21,7 @@ char *ssave(char *s, int n) { char *p; int i; p = amalloc(n + 1); i = 0; while (
 
 struct Node *nnew(int kind) {
   struct Node *nd;
-  nd = amalloc(sizeof(struct Node));      // amalloc zeroes it
+  nd = (struct Node *)amalloc(sizeof(struct Node));   // amalloc zeroes it
   nd->kind = kind;
   nd->line = tkline;
   return nd;
@@ -31,7 +31,7 @@ struct Node *nnew(int kind) {
 // the cell for nm at the end of the list head; returns that list's head
 struct Sym *sym_link(struct Sym *head, char *nm, int off, int isparam) {
   struct Sym *s; struct Sym *t;
-  s = amalloc(sizeof(struct Sym));
+  s = (struct Sym *)amalloc(sizeof(struct Sym));
   s->name = nsave(nm);
   s->off = off;
   s->isparam = isparam;
@@ -196,6 +196,7 @@ struct Node *parse_expr(void) {
   v = parse_expr();
   if (!v) return 0;
   nd = nnew(NAssign);
+  nd->s = e->s;                               // the check pass names it in the error
   nd->sym = s;
   nd->a = v;
   return nd;
@@ -245,6 +246,10 @@ struct Node *parse_stmt(void) {
     if (sym_find(curfn, nm)) {                  // one flat scope per function: a let
       perr("redefinition of a name in this function");   // cannot shadow a parameter or
       return 0;                                 // an earlier let
+    }
+    if (builtin_nargs(nm) >= 0 || !strcmp(nm, "len")) {  // calls and the len prefix
+      perr("cannot use a builtin or 'len' as a name");   // read these names their own way
+      return 0;
     }
     lex();
     if (expect(TAssign)) return 0;
@@ -334,8 +339,9 @@ int parse_program(void) {
     if (tok != TFn) { perr_at(TFn); return nerr; }
     lex();
     if (tok != TId) { perr_at(TId); return nerr; }
-    f = amalloc(sizeof(struct Fn));
-    f->name = nsave(name);
+    if (fn_find(name)) { perr("redefinition of a function"); return nerr; }   // ld
+    f = (struct Fn *)amalloc(sizeof(struct Fn));                                          // would say
+    f->name = nsave(name);                                                   // it too late
     lex();
     if (expect(TLParen)) return nerr;
     np = 0;
@@ -345,6 +351,7 @@ int parse_program(void) {
       lex();
       if (tok == TId) { pn = nsave(name); lex(); }         // "int n": tn held "int"
       else { pn = tn; tn = 0; }
+      if (sym_find(f, pn)) { perr("redefinition of a parameter"); return nerr; }
       f->params = sym_link(f->params, pn, np, 1);
       np = np + 1;
       if (tok == TComma) lex();

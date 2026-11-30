@@ -10,11 +10,16 @@ int mainseen;       // one of the sources this run defined main (the driver asks
 int chk_depth;      // while bodies open around the node being checked (break/continue)
 
 // NAME.kiln:LINE: msg, on stderr. Every error counts: the driver stops when the
-// count is not 0, so a program with an error never runs.
+// count is not 0, so a program with an error never runs. The line goes out in
+// pieces: srcname is whatever argv gave and msg can carry a full name, and the
+// subset has no length-bounded sprintf to size a whole-line buffer against.
 int kerr(int ln, char *msg) {
-  char m[512];
-  sprintf(m, "%s:%d: %s\n", srcname, ln, msg);
+  char m[32];
+  kwrite2(srcname);
+  sprintf(m, ":%d: ", ln);
   kwrite2(m);
+  kwrite2(msg);
+  kwrite2("\n");
   nerr = nerr + 1;
   return nerr;
 }
@@ -39,7 +44,7 @@ int check_stmts(struct Node *l);
 // its parameter list. The 'S' contract characters are checked when strings arrive
 // with their borrow types (Task 5).
 int check_call(struct Node *nd) {
-  struct Fn *f; char m[192]; int want; int have; int i; int c; struct Node *arg;
+  struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; struct Node *arg;
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
@@ -73,10 +78,22 @@ int check_call(struct Node *nd) {
   return 0;
 }
 
-// every call under a node. Names (an NVar with no Sym) are Task 2's business: it owns
-// the locals, so it is the one that knows when a name is really missing.
+// every node under this one: calls (check_call) and names. An NVar or an assignment
+// target with no Sym is a name nothing declared: the parser resolved it against the
+// function's table already, so a null here is the whole "no such name" story, and it
+// belongs to this pass: what it rejects never reaches emit.c.
 int check_expr(struct Node *nd) {
+  char m[NAMEMAX + 32];
   if (!nd) return 0;
+  if (nd->kind == NVar) {
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    return 0;
+  }
+  if (nd->kind == NAssign) {
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    check_expr(nd->a);
+    return 0;
+  }
   if (nd->kind == NCall) { check_call(nd); check_stmts(nd->a); return 0; }
   if (nd->kind == NBin) { check_expr(nd->a); check_expr(nd->b); return 0; }
   if (nd->kind == NIndex) {
@@ -85,7 +102,7 @@ int check_expr(struct Node *nd) {
     if (nd->a && nd->a->kind != NStr) return kerr(nd->line, "indexing wants a string (buffers come with regions)");
     return 0;
   }
-  if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet) { check_expr(nd->a); return 0; }
+  if (nd->kind == NUn || nd->kind == NLet) { check_expr(nd->a); return 0; }
   if (nd->kind == NLen) {
     check_expr(nd->a);
     if (nd->a && nd->a->kind == NStr) return 0;

@@ -65,7 +65,9 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
   NBreak, NCont, NRet, NBlock, NLen, NIndex };
 
 struct Sym { char *name; int off; int isparam; struct Sym *next; };
-struct Node { int kind; int line; int val; char *s; struct Node *a, *b, *c; struct Sym *sym; };
+// off: an NStr's byte offset in the .Ldata image (its own field, so no int ever
+// travels through a struct Node *). a, b, c: the children by kind (see the AST note)
+struct Node { int kind; int line; int val; int off; char *s; struct Node *a, *b, *c; struct Sym *sym; };
 struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
             int nlocals; int frame; struct Fn *next; };
 
@@ -121,6 +123,13 @@ int arg_count(struct Node *a);
 // emit.c: the .s goes to the file path, which emit opens, writes and closes itself (a
 // FILE has no type in the subset the compiler is written in, so it takes a name)
 int emit_program(char *path);
+int emit_expr(struct Node *e);
+int emit_stmt(struct Node *st);
+int emit_stmts(struct Node *l);
+int emit_assign(struct Node *nd);
+int emit_call(struct Node *c);
+int emit_args(struct Node *a);
+int str_addr(int off);
 // main.c: builtins is "name:number:contracts" entries in one string, one contract
 // character per argument: 'i' an int, 'S' a NUL-string borrow (Task 5 checks those).
 int builtin_num(char *nm);

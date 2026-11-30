@@ -114,10 +114,15 @@ int lex(void) {
         else if (c == 'r') c = '\r';
         else if (c == '0') c = 0;
         else if (c == 'x') {
-          v = 0;
-          h = hex_val(*srcp & 255);
-          while (h >= 0 && v < 256) { v = v * 16 + h; srcp = srcp + 1; h = hex_val(*srcp & 255); }
-          c = v & 255;
+          v = 0;                                          // \xNN: exactly two hex
+          h = hex_val(*srcp & 255);                       // digits, no more, so
+          if (h >= 0) {                                   // "\x1bc" is ESC then 'c'
+            v = h;
+            srcp = srcp + 1;
+            h = hex_val(*srcp & 255);
+            if (h >= 0) { v = v * 16 + h; srcp = srcp + 1; }
+          }
+          c = v;
         }
       }
       if (n < STRMAX - 1) str[n] = c;

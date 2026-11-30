@@ -1,0 +1,7 @@
+## error: redefinition
+fn f(int a, int a) -> int {
+  return a;
+}
+fn main() -> int {
+  exit(f(1, 2));
+}

@@ -40,7 +40,7 @@ int oput(char *s) {
 // has no user variadic functions, so the shapes are spelled out one by one)
 int ol1(char *f, int a) { char b[192]; sprintf(b, f, a); return oput(b); }
 int ol2(char *f, int a, int b) { char t[224]; sprintf(t, f, a, b); return oput(t); }
-int ols(char *f, char *a) { char b[192]; sprintf(b, f, a); return oput(b); }
+int ols(char *f, char *a) { char b[NAMEMAX + 128]; sprintf(b, f, a); return oput(b); }
 
 // ------------------------------------------------------------------ the shapes cc emits
 // movw, plus movt when the upper half is not 0 (cc's imm)
@@ -88,9 +88,7 @@ int notyet(struct Node *nd) {
 }
 
 // ------------------------------------------------------------------ expressions
-int emit_stmts(struct Node *l);
-int emit_call(struct Node *c);
-int emit_args(struct Node *a);
+// (the prototypes are in kiln.h: these functions call each other in a ring)
 
 // the address of a name in rd (cc's shapes: a local below r7, a parameter above it.
 // The caller pushed the arguments left to right, so the last parameter is the
@@ -103,7 +101,8 @@ int var_addr(int rd, struct Sym *s) {
 // sym = the value, and the value stays in r0 (cc's store shape: the address goes
 // under the value, which is evaluated after it)
 int emit_assign(struct Node *nd) {
-  var_addr(0, nd->sym);
+  if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate;
+  var_addr(0, nd->sym);                                   // this is the belt
   oput("\tpush\t{r0}\n");
   emit_expr(nd->a);
   oput("\tpop\t{r1}\n");
@@ -172,10 +171,10 @@ int emit_expr(struct Node *e) {
   char m[300];
   if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
   if (e->kind == NInt) return imm(0, e->val);
-  if (e->kind == NStr) return str_addr(e->c);          // registered by the pre-walk
+  if (e->kind == NStr) return str_addr(e->off);           // registered by the pre-walk
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
   if (e->kind == NIndex) {
-    str_addr(e->a->c);
+    str_addr(e->a->off);
     oput("\tpush\t{r0}\n");
     emit_expr(e->b);
     oput("\tpop\t{r1}\n");
@@ -250,7 +249,7 @@ struct Node *littail;
 int dataoff;
 
 int lit_reg(struct Node *nd) {
-  nd->c = dataoff;
+  nd->off = dataoff;
   dataoff = dataoff + nd->val + 1;                    // the bytes and the NUL
   if (!lithead) lithead = nd; else littail->b = nd;
   littail = nd;
@@ -282,7 +281,7 @@ int str_addr(int off) {
 
 // the data image: cc's .byte lines, 16 to a line, every literal after .Ldata
 int emit_data(void) {
-  struct Node *n; int i; int j; int v; char ln[128]; char *q; char part[8];
+  struct Node *n; int i; int j; int v; char ln[128]; char *q;
   n = lithead;
   while (n) {
     i = 0;
@@ -372,8 +371,9 @@ int emit_stmt(struct Node *st) {
   }
   if (st->kind == NCall) return emit_call(st);         // its result, if any, is dropped
   if (st->kind == NLet || st->kind == NAssign) return emit_assign(st);
-  return notyet(st);
-}
+  return emit_expr(st);       // an expression statement: the value is dropped (every
+}                             // other kind has a generator above, and the check pass
+                              // has already said what it says about the node itself)
 
 // a chain of list cells, in order
 int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return 0; }

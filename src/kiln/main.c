@@ -222,7 +222,7 @@ int main(int argc, char **argv) {
     }
   }
   if (!nin) { printf("usage: kiln [-S] -o out file.kiln...\n"); return 1; }
-  if (mode && nin != 1) { printf("kiln: -S needs exactly one source\n"); return 1; }
+  if (nin != 1) { printf("kiln: one source file per program (no separate compilation)\n"); return 1; }
   if (!out) out = "a.bin";
   init_tools(argv[0]);
   make_tmpdir();
@@ -239,8 +239,9 @@ int main(int argc, char **argv) {
     if (parse_program()) { cleanup(); return 1; }       // kerr said where and why
     if (check_program()) { cleanup(); return 1; }
     if (mode) {
-      if (emit_program(out)) { unlink(out); cleanup(); return 1; }
-      cleanup();
+      if (check_main()) { cleanup(); return 1; }        // -S is the pre-board review
+      if (emit_program(out)) { unlink(out); cleanup(); return 1; }   // gate: it needs a
+      cleanup();                                        // main like the link does
       return 0;
     }
     s = newtmp(i + 1, in[i], "s");
