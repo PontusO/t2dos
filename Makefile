@@ -4,7 +4,7 @@ PROGS = $(patsubst src/userland/%.c,root/bin/%.bin,$(wildcard src/userland/*.c))
 BINUTILS = nm ar objdump
 BIN_BINS = $(patsubst %,root/bin/%.bin,$(BINUTILS))
 HOST_BINS = $(patsubst %,build/host/%,$(BINUTILS))
-all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
+all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
 # Board binaries: src/compiler/cc compiles to assembly and runs build/host/as and build/host/ld
 # itself (temporary files in /tmp). TOOLS is what every such build needs.
 TOOLS = $(CC_HOST) build/host/as build/host/ld sys.h
@@ -55,6 +55,15 @@ build/host/ld: src/linker/ld.c src/lib/t2obj.h src/lib/t2obj.c
 	gcc -O2 -w -I src/lib -I . -o $@ src/linker/ld.c
 root/bin/ld.bin: src/linker/ld.c $(TOOLS) src/lib/t2obj.h src/lib/t2obj.c
 	$(call CCBIN,src/linker/ld.c,-I src/lib)
+# the kiln compiler: a host build for the PC (tools/check_kiln.py drives it) and a board
+# build with src/compiler/cc, which is what proves src/kiln stays in the subset cc
+# compiles. Adding a file to src/kiln lands here free.
+KILN_SRC = $(sort $(wildcard src/kiln/*.c))
+build/host/kiln: $(KILN_SRC) src/kiln/kiln.h
+	@mkdir -p build/host
+	gcc -O2 -w -I . -I src/kiln -o $@ $(KILN_SRC)
+root/bin/kiln.bin: $(KILN_SRC) src/kiln/kiln.h $(TOOLS)
+	$(call CCBIN,$(KILN_SRC),-I src/kiln)
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
 root/lib/t2obj.c: src/lib/t2obj.c

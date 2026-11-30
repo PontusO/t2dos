@@ -1,0 +1,235 @@
+// parse.c - the whole source file to an AST: fnlist, in source order.
+//
+// The grammar here is what phase 1's first task needs: a list of fn definitions, a
+// block of statements, and the statements 'return', a nested block, an expression
+// statement and ';'. An expression is a primary (a number, a string, a name, a call,
+// parentheses) until Task 2 adds the operator ladder in front of parse_expr; the
+// kinds for everything later is already in kiln.h, so no name changes there.
+
+#include "kiln.h"
+
+struct Fn *curfn;         // the function whose body is being read (its names)
+struct Fn *prevfns;       // the functions of the sources parsed before this one
+
+// a copy of s out of the arena: name and str are the lexer's one buffers, so nothing
+// may keep a pointer into them
+char *nsave(char *s) { char *p; p = amalloc(strlen(s) + 1); strcpy(p, s); return p; }
+
+// the same for a string literal: its slen bytes, then a NUL (a copy by hand, because
+// a literal may hold a NUL byte and strcpy would stop at it)
+char *ssave(char *s, int n) { char *p; int i; p = amalloc(n + 1); i = 0; while (i < n) { p[i] = s[i]; i = i + 1; } p[n] = 0; return p; }
+
+struct Node *nnew(int kind) {
+  struct Node *nd;
+  nd = amalloc(sizeof(struct Node));      // amalloc zeroes it
+  nd->kind = kind;
+  nd->line = tkline;
+  return nd;
+}
+
+// ------------------------------------------------------------------ names
+// the cell for nm at the end of the list head; returns that list's head
+struct Sym *sym_link(struct Sym *head, char *nm, int off, int isparam) {
+  struct Sym *s; struct Sym *t;
+  s = amalloc(sizeof(struct Sym));
+  s->name = nsave(nm);
+  s->off = off;
+  s->isparam = isparam;
+  if (!head) return s;
+  t = head;
+  while (t->next) t = t->next;
+  t->next = s;
+  return head;
+}
+
+struct Sym *sym_find(struct Fn *f, char *nm) {
+  struct Sym *s;
+  if (!f) return 0;
+  s = f->locals;
+  while (s) { if (!strcmp(s->name, nm)) return s; s = s->next; }
+  s = f->params;
+  while (s) { if (!strcmp(s->name, nm)) return s; s = s->next; }
+  return 0;
+}
+
+int sym_count(struct Sym *s) { int n; n = 0; while (s) { n = n + 1; s = s->next; } return n; }
+
+// the last cell of a list
+struct Node *list_tail(struct Node *l) { while (l->b) l = l->b; return l; }
+
+// ------------------------------------------------------------------ errors
+int perr(char *msg) { kerr(tkline, msg); return 1; }
+
+int perr_at(int t) {
+  char m[160];
+  sprintf(m, "expected %s, got %s", tok_name(t), tok_name(tok));
+  return perr(m);
+}
+
+int expect(int t) {
+  if (tok == t) { lex(); return 0; }
+  return perr_at(t);
+}
+
+// ------------------------------------------------------------------ expressions
+struct Node *parse_expr(void);
+struct Node *parse_args(void);
+
+struct Node *parse_primary(void) {
+  struct Node *nd; char *nm;
+  if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
+  if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
+  if (tok == TLParen) {
+    lex();
+    nd = parse_expr();
+    if (!nd) return 0;
+    if (expect(TRParen)) return 0;
+    return nd;
+  }
+  if (tok == TId) {
+    nm = nsave(name);
+    lex();
+    if (tok == TLParen) {                     // a call: a builtin or a fn of this file
+      lex();
+      nd = nnew(NCall);
+      nd->s = nm;
+      nd->a = parse_args();
+      if (!nd->a && tok != TRParen) return 0;  // an argument did not parse
+      if (expect(TRParen)) return 0;
+      return nd;
+    }
+    nd = nnew(NVar);                          // a local or parameter name
+    nd->s = nm;
+    nd->sym = sym_find(curfn, nm);            // check.c reports what is not there
+    return nd;
+  }
+  perr_at(TId);
+  return 0;
+}
+
+// Task 2 puts the precedence ladder in front of this (assignment, ||, &&, the
+// comparisons, + - * / %, unary - and !, then the primary)
+struct Node *parse_expr(void) { return parse_primary(); }
+
+// the argument list of a call: a chain of list cells in a, or 0 for no argument
+struct Node *parse_args(void) {
+  struct Node *head; struct Node *tail; struct Node *cell; struct Node *e;
+  head = 0; tail = 0;
+  if (tok == TRParen) return 0;
+  while (1) {
+    e = parse_expr();
+    if (!e) return 0;
+    cell = nnew(NBlock);
+    cell->a = e;
+    if (!head) head = cell; else tail->b = cell;
+    tail = cell;
+    if (tok != TComma) break;
+    lex();
+  }
+  return head;
+}
+
+// ------------------------------------------------------------------ statements
+struct Node *parse_block(void);
+
+// one statement, or 0 for nothing (an empty statement, a block with nothing in it, or
+// a statement that failed to parse: then nerr says so)
+struct Node *parse_stmt(void) {
+  struct Node *nd; char m[160];
+  if (tok == TSemi) { lex(); return 0; }
+  if (tok == TLBrace) return parse_block();           // a block: its cells splice in
+  if (tok == TReturn) {
+    lex();
+    nd = nnew(NRet);
+    if (tok != TSemi) {
+      nd->a = parse_expr();
+      if (!nd->a) return 0;
+    }
+    if (expect(TSemi)) return 0;
+    return nd;
+  }
+  if (tok == TIf || tok == TElse || tok == TWhile || tok == TLet ||
+      tok == TBreak || tok == TContinue) {
+    sprintf(m, "cannot compile %s yet", tok_name(tok));   // emit.c words its own the same way
+    return perr(m);
+  }
+  nd = parse_expr();                                  // an expression statement
+  if (!nd) return 0;
+  if (expect(TSemi)) return 0;
+  return nd;
+}
+
+// '{' statements '}': the statements as a chain of list cells (0: no statement)
+struct Node *parse_block(void) {
+  struct Node *head; struct Node *tail; struct Node *cell; struct Node *st; char *was;
+  if (expect(TLBrace)) return 0;
+  head = 0; tail = 0;
+  while (tok != TRBrace && tok != TEOF) {
+    was = srcp;                             // progress is the cursor moving, not the
+    st = parse_stmt();                      // token changing: two statements in a row
+                                            // can start with the same kind of token
+    if (nerr) return head;
+    if (st) {
+      if (st->kind == NBlock) {                 // a nested block: splice its cells in
+        if (!head) head = st; else tail->b = st;
+        tail = list_tail(st);
+      }
+      else {
+        cell = nnew(NBlock);
+        cell->a = st;
+        if (!head) head = cell; else tail->b = cell;
+        tail = cell;
+      }
+    }
+    if (srcp == was && tok != TEOF) lex();      // no ground covered: skip, do not spin
+  }
+  if (nerr) return head;
+  expect(TRBrace);
+  return head;
+}
+
+// ------------------------------------------------------------------ top level
+// fn NAME ( params ) [ -> type ] { statements }, one after another, in source order.
+// The parameter list already takes "int n" as well as "n": the first name is then the
+// type's, and Task 4 is where the types get checked. The return type is skipped
+// because the arrow needs no token of its own (TMinus TGt) and the type names are
+// plain identifiers; a later phase can check it instead of skipping it.
+int parse_program(void) {
+  struct Fn *f; struct Fn *tail; char *tn; char *pn; int np;
+  prevfns = fnlist;       // earlier sources stay callable
+  fnlist = 0; tail = 0; curfn = 0;
+  while (tok != TEOF) {
+    if (nerr) return nerr;
+    if (tok != TFn) { perr_at(TFn); return nerr; }
+    lex();
+    if (tok != TId) { perr_at(TId); return nerr; }
+    f = amalloc(sizeof(struct Fn));
+    f->name = nsave(name);
+    lex();
+    if (expect(TLParen)) return nerr;
+    np = 0;
+    while (tok != TRParen && tok != TEOF) {
+      if (tok != TId) { perr_at(TId); return nerr; }
+      tn = nsave(name);
+      lex();
+      if (tok == TId) { pn = nsave(name); lex(); }         // "int n": tn held "int"
+      else { pn = tn; tn = 0; }
+      f->params = sym_link(f->params, pn, np, 1);
+      np = np + 1;
+      if (tok == TComma) lex();
+      else break;
+    }
+    if (expect(TRParen)) return nerr;
+    while (tok != TLBrace && tok != TEOF) lex();
+    if (tok != TLBrace) { perr_at(TLBrace); return nerr; }
+    curfn = f;
+    f->body = parse_block();
+    curfn = 0;
+    if (nerr) return nerr;
+    f->nlocals = sym_count(f->locals);        // 'let' lands in Task 2
+    f->frame = (4 * f->nlocals + 7) & -8;     // the same 8-aligned frame cc reserves
+    if (!fnlist) fnlist = f; else tail->next = f;
+    tail = f;
+  }
+  return nerr;
+}

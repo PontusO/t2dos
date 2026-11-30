@@ -1,0 +1,258 @@
+// main.c - the kiln driver: arguments, the builtin table, and running as and ld the
+// way cc's driver does (docs/architecture.md "Toolchain").
+//
+//   kiln [-S] -o out file.kiln...
+//
+// Without -S every source becomes a temporary .s, then a .o (as), and ld links the
+// objects into out; with -S the assembly goes to out, which is the review step: read
+// the .s before its code ever runs on a board. The temporaries live in root/tmp (build
+// output, created here if it is missing) and are removed again; the process id and the
+// source's index keep two kiln runs of a parallel make from colliding.
+
+#include "kiln.h"
+
+// The builtins: "name:number:contracts" entries, a space between them, one contract
+// character per argument ('i' an int, 'S' a NUL-string borrow). The numbers are sys.h's
+// the way cc's builtin string reads them; malloc and free stay out on purpose (a region
+// owns allocation in Kiln, so a raw address has nowhere to live in the type system).
+// Task 1 needs these two: Task 4 adds the rest of the phase-1 set, Task 5 the string
+// contracts. A plain global, because the bootstrap subset has no static.
+char *builtins = "exit:0:i putchar:16:i";
+
+// the entry whose name is nm, or 0. An entry runs from its name to the next space.
+char *bi_entry(char *nm) {
+  char *p; char *q; int i; char w[NAMEMAX];
+  p = builtins;
+  while (*p) {
+    while (*p == ' ') p = p + 1;
+    if (!*p) return 0;
+    q = p; i = 0;
+    while (*q != 0 && *q != ':' && *q != ' ' && i < NAMEMAX - 1) { w[i] = *q; i = i + 1; q = q + 1; }
+    w[i] = 0;
+    if (!strcmp(w, nm)) return p;
+    while (*q != 0 && *q != ' ') q = q + 1;
+    p = q;
+  }
+  return 0;
+}
+
+// the contract string of nm (what follows "name:number:"), or 0 if it is no builtin
+char *bi_contracts(char *nm) {
+  char *e;
+  e = bi_entry(nm);
+  if (!e) return 0;
+  while (*e != 0 && *e != ':') e = e + 1;
+  if (*e != ':') return 0;
+  e = e + 1;
+  while (*e >= '0' && *e <= '9') e = e + 1;
+  if (*e != ':') return 0;
+  return e + 1;
+}
+
+// the syscall number (-1: no such builtin), its argument count (-1: no such builtin),
+// and the contract character of argument i (0: none). The contracts are checked by
+// Task 5, when strings carry their borrow type.
+int builtin_num(char *nm) {
+  char *e; int v;
+  e = bi_entry(nm);
+  if (!e) return -1;
+  while (*e != 0 && *e != ':') e = e + 1;
+  if (*e != ':') return -1;
+  e = e + 1;
+  v = 0;
+  while (*e >= '0' && *e <= '9') { v = v * 10 + (*e - '0'); e = e + 1; }
+  return v;
+}
+
+int builtin_nargs(char *nm) {
+  char *e; int n;
+  e = bi_contracts(nm);
+  if (!e) return -1;
+  n = 0;
+  while (*e != 0 && *e != ' ') { n = n + 1; e = e + 1; }
+  return n;
+}
+
+int builtin_contract(char *nm, int i) {
+  char *e; int k;
+  e = bi_contracts(nm);
+  if (!e) return 0;
+  k = 0;
+  while (*e != 0 && *e != ' ' && k < i) { k = k + 1; e = e + 1; }
+  if (*e == 0 || *e == ' ') return 0;
+  return *e & 255;
+}
+
+// ------------------------------------------------------------------ running as and ld
+// tmp_id(): the number in the temporary names. make_tmpdir(): the directory they live
+// in. init_tools(argv0): where as and ld are. run_tool(name, argc, argv): a tool's exit
+// status (argv[0] is its name), exactly cc's contract.
+char *tmpdir;                 // where the temporaries go
+char *tmppre;                 // a temporary name is tmppre + index + _ + source + ext
+char *toolsdir;               // where as and ld are
+char *tmpf[32]; int ntmp;     // the temporaries, removed again when kiln ends
+
+#ifdef __T2CC__
+// the board: /bin/as.bin and /bin/ld.bin, run with exec, temporaries in /tmp
+int tmp_id(void) { return millis(); }
+int make_tmpdir(void) { mkdir("/tmp"); return 0; }      // an error means it is there already
+int init_tools(char *argv0) { tmpdir = "/tmp/"; toolsdir = "/bin"; return 0; }
+int run_tool(char *name, int argc, char **argv) {
+  char *path; int r;
+  path = malloc(strlen(name) + 14);
+  sprintf(path, "%s/%s.bin", toolsdir, name);
+  r = exec(path, argc, argv);
+  if (r < 0) { printf("kiln: cannot run %s (%d)\n", path, r); r = 1; }
+  free(path);
+  return r;
+}
+#endif
+
+#ifndef __T2CC__
+// the PC (gcc) build: build/host/as and build/host/ld, or $T2_TOOLS, run with system().
+// The temporaries go in root/tmp, the build output directory, so a kiln run from the
+// repo root needs nothing installed (and no /tmp of its own).
+int tmp_id(void) { return getpid(); }
+int make_tmpdir(void) { mkdir(tmpdir, 0777); return 0; }        // an error means it is there
+int init_tools(char *argv0) {
+  char buf[1024]; int k; int j; char *sl; char *e;
+  tmpdir = "root/tmp/";
+  e = getenv("T2_TOOLS");
+  if (e && *e) { toolsdir = e; return 0; }
+  k = readlink("/proc/self/exe", buf, 1023);              // kiln itself, resolved
+  if (k > 0) buf[k] = 0;
+  else { strncpy(buf, argv0, 1023); buf[1023] = 0; }
+  j = 0;
+  while (j < 3) { sl = strrchr(buf, '/'); if (!sl) break; *sl = 0; j = j + 1; }   // <root>/build/host/kiln -> <root>
+  toolsdir = malloc(strlen(buf) + 16);
+  if (strrchr(buf, '/')) sprintf(toolsdir, "%s/build/host", buf);   // the binutils of this tree
+  else strcpy(toolsdir, "build/host");                              // kiln called from the root
+  return 0;
+}
+char *shquote(char *o, char *s) {
+  *o = '\''; o = o + 1;
+  while (*s) {
+    if (*s == '\'') { strcpy(o, "'\\''"); o = o + 4; }
+    else { *o = *s; o = o + 1; }
+    s = s + 1;
+  }
+  *o = '\''; o = o + 1;
+  *o = 0;
+  return o;
+}
+int run_tool(char *name, int argc, char **argv) {
+  int n; int i; int st; char *cmd; char *o; char *path;
+  path = malloc(strlen(toolsdir) + strlen(name) + 2);
+  sprintf(path, "%s/%s", toolsdir, name);
+  n = 4 * strlen(path) + 8;
+  i = 1;
+  while (i < argc) { n = n + 4 * strlen(argv[i]) + 3; i = i + 1; }
+  cmd = malloc(n);
+  o = shquote(cmd, path);
+  i = 1;
+  while (i < argc) { *o = ' '; o = o + 1; o = shquote(o, argv[i]); i = i + 1; }
+  fflush(stdout);
+  st = system(cmd);                                   // the tool's own messages are the report
+  free(cmd);
+  free(path);
+  if (st < 0) { printf("kiln: cannot run %s\n", toolsdir); return 1; }
+  return (st >> 8) & 255;                             // the exit status of the shell's child
+}
+#endif
+
+// ------------------------------------------------------------------ the driver
+// the temporary files are gone again, also when a tool or a pass failed
+int cleanup(void) {
+  int i;
+  i = 0;
+  while (i < ntmp) { unlink(tmpf[i]); i = i + 1; }
+  ntmp = 0;
+  return 0;
+}
+
+// a temporary name for source number i (from 1): its own base name, so as's and ld's
+// messages point at the source that produced them
+char *newtmp(int i, char *src, char *ext) {
+  char *t; char *b; char *q; int n;
+  b = src; q = src;
+  while (*q) { if (*q == '/') b = q + 1; q = q + 1; }
+  n = strlen(b);
+  if (n > 5 && !strcmp(b + n - 5, ".kiln")) n = n - 5;
+  t = malloc(strlen(tmppre) + n + 24);
+  sprintf(t, "%s%d.", tmppre, i);
+  q = t + strlen(t);
+  memcpy(q, b, n);
+  q[n] = '.';
+  q = q + n + 1;
+  strcpy(q, ext);
+  if (ntmp >= 32) { printf("kiln: too many temporary files\n"); exit(1); }
+  tmpf[ntmp] = t;
+  ntmp = ntmp + 1;
+  return t;
+}
+
+// as -o obj src; its own message and status are the report, so kiln ends with them
+int assemble(char *src, char *obj) {
+  char **av; int r;
+  av = malloc(5 * sizeof(char *));
+  av[0] = "as"; av[1] = "-o"; av[2] = obj; av[3] = src; av[4] = 0;
+  r = run_tool("as", 4, av);
+  free(av);
+  if (r) { cleanup(); exit(r); }
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  int i; int mode; int nin; int nav; int r; char **in; char **av; char *a; char *out; char *s; char *o;
+  out = 0; mode = 0; nin = 0; ntmp = 0; nerr = 0;
+  amalloc_init();                       // the arena the AST is built in
+  in = malloc(64 * sizeof(char *));
+  i = 1;
+  while (i < argc) {
+    a = argv[i];
+    if (!strcmp(a, "-o")) {
+      if (i + 1 >= argc) { printf("kiln: -o needs an argument\n"); return 1; }
+      out = argv[i + 1]; i = i + 2;
+    }
+    else if (!strcmp(a, "-S")) { mode = 1; i = i + 1; }
+    else if (a[0] == '-' && a[1]) { printf("kiln: unknown option %s\n", a); return 1; }
+    else {
+      if (nin >= 64) { printf("kiln: too many sources\n"); return 1; }
+      in[nin] = a; nin = nin + 1; i = i + 1;
+    }
+  }
+  if (!nin) { printf("usage: kiln [-S] -o out file.kiln...\n"); return 1; }
+  if (mode && nin != 1) { printf("kiln: -S needs exactly one source\n"); return 1; }
+  if (!out) out = "a.bin";
+  init_tools(argv[0]);
+  make_tmpdir();
+  tmppre = malloc(strlen(tmpdir) + 32);
+  sprintf(tmppre, "%skiln%d_", tmpdir, tmp_id() & 65535);
+  av = malloc((nin + 4) * sizeof(char *));
+  nav = 3;
+  i = 0;
+  while (i < nin) {
+    srcname = in[i];                    // what the error lines name
+    srcp = readfile(in[i]);
+    line = 1;
+    lex();
+    if (parse_program()) { cleanup(); return 1; }       // kerr said where and why
+    if (check_program()) { cleanup(); return 1; }
+    if (mode) {
+      if (emit_program(out)) { unlink(out); cleanup(); return 1; }
+      cleanup();
+      return 0;
+    }
+    s = newtmp(i + 1, in[i], "s");
+    if (emit_program(s)) { unlink(s); cleanup(); return 1; }
+    o = newtmp(i + 1, in[i], "o");
+    assemble(s, o);
+    av[nav] = o; nav = nav + 1;
+    i = i + 1;
+  }
+  if (check_main()) { cleanup(); return 1; }          // only the program needs a main
+  av[0] = "ld"; av[1] = "-o"; av[2] = out; av[nav] = 0;
+  r = run_tool("ld", nav, av);
+  cleanup();
+  return r;
+}

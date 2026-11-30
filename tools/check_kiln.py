@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Check the kiln compiler against the cases in tests/kiln/.
+
+A case is tests/kiln/NAME.kiln. Its header lines (the '#' comments at the top) say what
+must happen; everything after them is the program:
+
+  ## expect: TEXT    the literal stdout the program must print (C escapes allowed,
+                     nothing means it must print no output). Default: no output.
+  ## exit: N         the exit code it must end with. Default: 0.
+  ## error: TEXT     a substring expected in kiln's stderr: the case must fail to
+                     compile (kiln exits nonzero, writes no .bin) and nothing runs.
+
+  check_kiln.py --pc [case ...]   compile each case (all of them, or only the ones
+                       named: bare names or paths) with ./build/host/kiln into
+                       root/tmp/kilntest/, run it under qemu-arm with host_linux as
+                       /tmp/kilntest/NAME.bin, and compare stdout and the exit code.
+                       An ## error: case is only compiled, and never run.
+  check_kiln.py --pc --bless      rewrite the golden assembly: every case that
+                       compiles gets its `kiln -S` output in tests/kiln/golden/
+                       NAME.s (the goldens are Task 5's; --bless is how they move).
+  check_kiln.py --pc -v           print the commands, what each program printed and
+                       exited with, and the golden diff when a golden differs.
+
+tests/kiln/golden/NAME.s, once it exists, is compared with the case's `kiln -S` output
+too: that pins deterministic emission (our version of check_ref, since there is no
+earlier kiln to diff against). Exit status 0 when every case passed.
+"""
+import difflib
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KILN = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'kiln'), ROOT)
+HOST = os.path.join(ROOT, 'host_linux')
+CASES = os.path.join(ROOT, 'tests', 'kiln')
+GOLDEN = os.path.join(CASES, 'golden')
+WORK = os.path.join(ROOT, 'root', 'tmp', 'kilntest')   # build output; the program's /tmp
+RUNTMP = '/tmp/kilntest'
+HDR = re.compile(r'^##\s*(expect|exit|error)\s*:\s*(.*)$')
+verbose = False
+bless = False
+
+
+def unescape(s):
+    """a header value: C escapes, every other byte as it stands in the file"""
+    return s.encode('utf-8').decode('unicode_escape').encode('latin-1')
+
+
+class Case:
+    def __init__(self, path):
+        self.path = path
+        self.name = os.path.splitext(os.path.basename(path))[0]
+        self.rel = os.path.relpath(path, ROOT)
+        self.expect = b''
+        self.exit = 0
+        self.error = None
+        self.compiled = False             # --bless only rewrites what compiled
+        # the '#' comments at the top are the header; the rest of the file is the
+        # program, and it goes to kiln as it stands (kiln reads '#' as a comment)
+        for line in open(path, 'r', encoding='utf-8').read().split('\n'):
+            m = HDR.match(line)
+            if not m:
+                continue
+            key, val = m.group(1), m.group(2)
+            if key == 'expect':
+                self.expect = unescape(val)
+            elif key == 'exit':
+                self.exit = int(val.strip(), 0)
+            else:
+                self.error = val
+
+
+def load_cases(only):
+    paths = sorted(glob.glob(os.path.join(CASES, '*.kiln')))
+    if only:
+        have = [os.path.basename(p) for p in paths]
+        want = []
+        for a in only:
+            b = os.path.basename(a)
+            want.append(b if b.endswith('.kiln') else b + '.kiln')
+        missing = [a for a in only if (a.endswith('.kiln') and os.path.basename(a) not in have)
+                   or (not a.endswith('.kiln') and os.path.basename(a) + '.kiln' not in have)]
+        if missing:
+            raise SystemExit('no such case: %s' % ', '.join(missing))
+        paths = [p for p in paths if os.path.basename(p) in want]
+    return [Case(p) for p in paths]
+
+
+def show(v):
+    return repr(v.decode('utf-8', 'replace')) if isinstance(v, bytes) else repr(v)
+
+
+def bad(where, case, want, got):
+    print('FAIL %s (%s)' % (case.name, where))
+    print('  expected: %s' % show(want))
+    print('  got:      %s' % show(got))
+    return False
+
+
+# ------------------------------------------------------------------ the three steps
+def compile_case(case, out, asm=False):
+    """kiln [-S] -o out SRC; the CompletedProcess (kiln writes its errors to stderr)"""
+    cmd = [KILN] + (['-S'] if asm else []) + ['-o', out, case.rel]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=60)
+    if verbose:
+        print('  $ %s -> %d' % (' '.join(cmd), r.returncode))
+        if r.stderr:
+            print('    ' + r.stderr.strip().replace('\n', '\n    '))
+    return r
+
+
+def run_case(case):
+    """qemu-arm host_linux -r root /tmp/kilntest/NAME.bin"""
+    r = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
+                        RUNTMP + '/' + case.name + '.bin'],
+                       capture_output=True, cwd=ROOT, timeout=30)
+    if verbose:
+        print('  ran %s/%s.bin -> exit %d, stdout %s'
+              % (RUNTMP, case.name, r.returncode, show(r.stdout)))
+    return r
+
+
+def check_error_case(case):
+    """an ## error: case: kiln must fail, say the expected thing and write no .bin"""
+    binp = os.path.join(WORK, case.name + '.bin')
+    if os.path.exists(binp):
+        os.remove(binp)
+    r = compile_case(case, binp)
+    if r.returncode == 0:
+        return bad('compile', case, 'a nonzero exit, stderr with %r' % case.error, 'exit 0')
+    if os.path.exists(binp):
+        return bad('output of a failed compile', case, 'no %s' % os.path.relpath(binp, ROOT),
+                   'it was written')
+    if case.error not in r.stderr:
+        return bad('stderr', case, case.error, r.stderr)
+    return True
+
+
+def check_golden(case):
+    """the case's `kiln -S` output against tests/kiln/golden/NAME.s (--bless rewrites)"""
+    gold = os.path.join(GOLDEN, case.name + '.s')
+    tmp = os.path.join(WORK, case.name + '.s')
+    r = compile_case(case, tmp, asm=True)
+    if r.returncode != 0:
+        return bad('kiln -S', case, 'assembly on the output path', r.stderr)
+    got = open(tmp, 'rb').read()
+    if bless:
+        os.makedirs(GOLDEN, exist_ok=True)
+        open(gold, 'wb').write(got)
+        if verbose:
+            print('  blessed %s' % os.path.relpath(gold, ROOT))
+        return True
+    if not os.path.exists(gold):
+        return True                             # no golden for this case: nothing to pin
+    want = open(gold, 'rb').read()
+    if want != got:
+        if verbose:
+            for l in difflib.unified_diff(want.decode('utf-8', 'replace').split('\n'),
+                                          got.decode('utf-8', 'replace').split('\n'),
+                                          'golden', 'kiln -S', lineterm=''):
+                print('  ' + l)
+        return bad('golden assembly', case, want, got)
+    return True
+
+
+def check_case(case):
+    """a positive case: compile, run it under qemu, compare stdout and the exit code"""
+    binp = os.path.join(WORK, case.name + '.bin')
+    r = compile_case(case, binp)
+    if r.returncode != 0:
+        return bad('compile', case, 'exit 0', 'exit %d: %s' % (r.returncode, r.stderr.strip()))
+    if not os.path.exists(binp):
+        return bad('compile', case, 'an output .bin', 'none was written')
+    case.compiled = True
+    q = run_case(case)
+    ok = True
+    if q.stdout != case.expect:
+        ok = bad('stdout', case, case.expect, q.stdout)
+    if q.returncode != case.exit:
+        ok = bad('exit code', case, case.exit, q.returncode) and ok
+    return ok
+
+
+def main():
+    global verbose, bless
+    verbose = '-v' in sys.argv
+    bless = '--bless' in sys.argv
+    only = [a for a in sys.argv[1:] if not a.startswith('-')]
+    if '--pc' not in sys.argv:
+        print(__doc__.strip())
+        return 1
+    if not os.path.exists(os.path.join(ROOT, KILN)):
+        print('no %s binary, run `make`' % KILN)
+        return 1
+    cases = load_cases(only)
+    if not cases:
+        print('no cases in %s' % os.path.relpath(CASES, ROOT))
+        return 1
+    if not bless and not os.path.exists(HOST):
+        print('no host_linux binary, run `make host`')
+        return 1
+    shutil.rmtree(WORK, ignore_errors=True)
+    os.makedirs(WORK, exist_ok=True)
+    bad_n = 0
+    for case in cases:
+        if case.error is not None:
+            ok = check_error_case(case)
+        else:
+            ok = check_case(case)
+            if case.compiled:
+                ok = check_golden(case) and ok
+        if ok:
+            print('PASS %s' % case.name)
+        else:
+            bad_n = bad_n + 1
+    if bad_n:
+        print('FAIL: %d of %d case(s)' % (bad_n, len(cases)))
+        return 1
+    print('ok: %d case(s)' % len(cases))
+    return 0
+
+
+sys.exit(main())
