@@ -1,0 +1,9 @@
+## error: do not move
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    let c = b;
+  }
+  exit(0);
+}

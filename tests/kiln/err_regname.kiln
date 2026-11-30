@@ -1,0 +1,9 @@
+## error: innermost region
+fn main() -> int {
+  region outer {
+    region inner {
+      let b = buf in outer;
+    }
+  }
+  exit(0);
+}

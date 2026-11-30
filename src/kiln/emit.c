@@ -345,10 +345,10 @@ int emit_expr(struct Node *e) {
   }
   if (e->kind == NStr) return str_addr(e->off);           // registered by the pre-walk
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
-  if (e->kind == NBorrow) {                   // a borrow is its array's base; a buf
-    var_base(0, e->sym);                      // lends its bytes, not the header
-    if (e->sym && e->sym->kind == KBuf) oput("\tldr\tr0, [r0, #8]\n");
-    return 0;
+  if (e->kind == NBorrow) {                   // a borrow is its array's base; a Buf's
+    var_base(0, e->sym);                      // syscall argument is its bytes, while a
+    if (e->sym && e->sym->kind == KBuf && !e->off) oput("\tldr\tr0, [r0, #8]\n");
+    return 0;                                 // fn argument is its header (Task 4)
   }
   if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
     ebs = e->a->sym;                                  // borrow off a call argument

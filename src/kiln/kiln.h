@@ -43,7 +43,10 @@
 //   NArrNew val = the element size (1: byte, 4: int), off = the count,
 //           s = the 'in' region name, sym = its KMark cell (check resolves both)
 //   NBorrow s = the name, val = 0 for & and 1 for &mut, sym = what it borrows
-//           (a borrow is only legal as a call argument: check.c's position rule)
+//           (a borrow is only legal as a call argument: check.c's position rule),
+//           off = 1 when a builtin's B/M position set it: the borrow then lends its
+//           target's BYTES; a borrow argument to a fn's own borrow parameter lends
+//           the OBJECT (a buf's header, where its length lives)
 //   NAssign with no sym: b = the NIndex target, a = the value (an array store)
 
 #include <stdio.h>
@@ -77,7 +80,8 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 // scalar types, or a borrowing parameter (read-only / writable). Depths: 0 is the
 // file (program) region, 1 the first region block inside a function, and so on.
 #define KScalar 0
-#define KBuf 1
+#define KBuf 1            // a buf: and a parameter of this kind is a borrow parameter
+                          // (& or &mut, Sym.ismut tells which: phase 2 Task 4)
 #define KArrByte 2
 #define KArrInt 3
 #define KRef 4
@@ -93,6 +97,7 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 
 struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
              int size;                  // an array's element count (bounds checks)
+             int ismut;                 // a &mut parameter: 1 (a & parameter: 0)
              struct Sym *next; };
 // off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
 // own field, so no int ever travels through a struct Node *). a, b, c: the children

@@ -8,10 +8,10 @@ move semantics), self-hosting like `cc`. Spec:
 ## Phase map (spec section 8)
 
 1. Skeleton (done, reviewed): scalar Kiln to `.bin` through `as`/`ld`.
-2. Memory (in progress, plan `2026-11-30-kiln-memory.md`): `Buf`, arrays,
-   borrows, `region`, escape check. Tasks 1-3 (statics/regions/arena,
-   arrays/borrows/bounds traps, `Buf`/static bufs/milestone) complete;
-   task 4 (borrow parameters, the error catalogue) pending.
+2. Memory (tasks 1-4 complete, plan `2026-11-30-kiln-memory.md`): `Buf`,
+   arrays, borrows, `region`, escape check, borrow parameters and the
+   error catalogue. Phase 2 awaits its whole-phase review; the phase map's
+   remaining work (moves, structs, the prelude) is phases 3-4.
 3. Structs, move semantics, use-after-move errors.
 4. Prelude in Kiln, `argc`/`arg` and `spawn` contracts, the editor port.
    Do not forget `Makefile.board` when the board builds kiln: the
@@ -30,9 +30,23 @@ move semantics), self-hosting like `cc`. Spec:
   `Buf` (`let b = buf in r;`, cap 256 growing by copy, `push b, v;`,
   `clear b;`, `len b`, `b[i]` bounded by `len`), static bufs (1024-byte
   blocks, one buffer shared by name across functions) and borrows
-  (`&x` / `&mut x` accepted only as call arguments, contracts `i`/`S`/`B`/`M`
+  (`&x` / `&mut x`: a call argument, never a value; contracts `i`/`S`/`B`/`M`
   on `write open close read seek`). The escape rule is nesting depth: a
   compound value cannot be stored, returned, or passed by value.
+- Borrow parameters: `fn count(&b)` and `fn shout(&mut b, int c)`. A
+  borrowing parameter borrows a **Buf** (v1): the caller pushes the header,
+  so `len b`, `b[i]` (bounded by the live length), `push b, v` and a
+  re-borrow all work in the callee. An array borrow stays at the syscall
+  boundary, where the length is an explicit argument: an array's length
+  cannot travel yet. `&` is read-only inside the callee (store, `push` and
+  `clear` say so); a `&mut` parameter wants a `&mut` argument and a `&`
+  parameter takes either, the same pair of rules as the `B`/`M` contracts.
+- The phase 2 error catalogue, one message per rule: moves refused with the
+  phase 3 promise, borrow outside an argument list, borrow of a non-compound,
+  borrow parameter misuse (value given, `&` where `&mut` is wanted, an array
+  offered), `cannot return`, in-region naming a region that is not the
+  innermost one, and the runtime traps (bounds with index and length, pool
+  exhaustion).
 - New builtins: `open:32:Si close:33:i read:34:iMi seek:36:iii`; `write`
   is `iBi` (its second argument takes a literal, an array or a buf).
 - `tests/kiln/file.kiln` is the phase milestone: create, fill, read back,
@@ -47,7 +61,7 @@ move semantics), self-hosting like `cc`. Spec:
   literals with `\n \t \r \0 \\ \" \xNN` escapes carried as raw bytes into
   `.Ldata`, `len` folded at parse, `lit[i]`, builtins `write exit putchar
   getchar kbhit conctl millis sleep` with per-argument contracts.
-- Gates: `python3 tools/check_kiln.py --pc` (31 cases: programs run under
+- Gates: `python3 tools/check_kiln.py --pc` (36 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
   byte-identical `root/bin/kiln.bin` rebuild (checked 2026-12-02, see the

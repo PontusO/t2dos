@@ -49,7 +49,7 @@ int check_stmts(struct Node *l);
 // any scalar. The arguments are checked first: their kinds are what the contracts read.
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
-  struct Node *arg;
+  struct Node *arg; struct Node *a2; struct Sym *p;
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
@@ -93,17 +93,42 @@ int check_call(struct Node *nd) {
     sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
     return kerr(nd->line, m);
   }
-  save = chk_arg;                                // borrowing parameters are Task 4;
-  chk_arg = 1;                                   // until then a call passes plain
-  check_stmts(nd->a);                            // scalars only
+  save = chk_arg;                                // the arguments first: their kinds are
+  chk_arg = 1;                                   // what the parameters judge
+  check_stmts(nd->a);
   chk_arg = save;
   arg = nd->a;
+  p = f->params;
+  i = 0;
   while (arg) {
-    if (arg->a && arg->a->tk != KScalar) {
-      sprintf(m, "'%s' takes scalars: pass an array or a borrow is Task 4", nd->s);
+    a2 = arg->a;
+    if (is_ref_param(p)) {                        // the parameter borrows a Buf
+      if (!a2 || a2->kind != NBorrow) {
+        if (!is_compound_name(a2)) {              // a bare name: the move rule spoke
+          sprintf(m, "argument %d of '%s': this parameter borrows, pass & or &mut",
+                  i + 1, nd->s);
+          kerr(nd->line, m);
+        }
+      } else if (p->ismut && a2->tk != KRefMut) {  // &mut only (the M contract's rule)
+        sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut", i + 1, nd->s);
+        kerr(nd->line, m);
+      } else if (a2->sym && a2->sym->kind != KBuf) {   // a borrow parameter borrows a
+        sprintf(m, "argument %d of '%s': a borrowing parameter borrows a Buf (an array's"
+                   " length cannot travel yet)", i + 1, nd->s);   // Buf: its header
+        kerr(nd->line, m);                                        // carries the length
+      } else {
+        a2->off = 1;                              // lend the header, not the bytes
+      }
+    } else if (a2 && a2->kind == NBorrow) {       // a plain parameter takes a value
+      sprintf(m, "argument %d of '%s': this parameter is a value, a borrow does not fit",
+              i + 1, nd->s);
       kerr(nd->line, m);
-      break;
+    } else if (a2 && a2->tk != KScalar && !is_compound_name(a2)) {
+      sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
+      kerr(nd->line, m);
     }
+    p = p->next;
+    i = i + 1;
     arg = arg->b;
   }
   return 0;
@@ -129,21 +154,43 @@ int expr_depth(struct Node *nd) {
   return 0;
 }
 
+// a compound name used bare: that is a move, which this phase refuses. The branch
+// that reads it says so once; the parents (let, assignment, return, an argument)
+// stay quiet about a child this names, so one mistake is one message.
+int is_compound_name(struct Node *nd) {
+  struct Sym *s;
+  if (!nd || nd->kind != NVar) return 0;
+  s = nd->sym;
+  if (!s) return 0;
+  return s->kind == KBuf || s->kind == KArrByte || s->kind == KArrInt;
+}
+
+// a parameter that borrows (kind KBuf, set by the parser for & and &mut)
+int is_ref_param(struct Sym *s) { return s && s->isparam && s->kind == KBuf; }
+
 // the safety walk: names, arity and contracts (check_call), the borrow position rule
 // (a borrow is a value only directly in a call's argument list), what may be stored
 // and returned (scalars: an array or a borrow has no move in v1), and the in-region
 // of an array. Every path that is not an argument list clears chk_arg first, so a
 // borrow can only reach a check_expr that was entered as one.
 int check_expr1(struct Node *nd) {
-  char m[NAMEMAX + 32];
+  char m[2 * NAMEMAX + 128];      // the move message names the same name twice
   struct Sym *s;
   struct Node *s2;
   int i;
   if (!nd) return 0;
   if (nd->kind == NVar) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt || nd->sym->kind == KBuf)
-      return kerr(nd->line, "an array is a value only through & or an index");
+    if (nd->sym->kind == KBuf) {                // a bare compound name is a move, and
+      sprintf(m, "'%s' is a Buf: buffers do not move yet (next phase), pass &mut '%s'"
+                 " or index it", nd->s, nd->s); // Phase 3 gives it move semantics
+      return kerr(nd->line, m);
+    }
+    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt) {
+      sprintf(m, "'%s' is an array: arrays do not move yet (next phase), pass &mut '%s'"
+                 " or index it", nd->s, nd->s);
+      return kerr(nd->line, m);
+    }
     return 0;
   }
   if (nd->kind == NBorrow) {
@@ -158,6 +205,8 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NPush) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf) return kerr(nd->line, "push wants a buf");
+    if (nd->sym->isparam && !nd->sym->ismut)
+      return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
     chk_arg = 0;
     check_expr(nd->b);
     if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "push wants a scalar byte");
@@ -166,6 +215,8 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NClear) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf) return kerr(nd->line, "clear wants a buf");
+    if (nd->sym->isparam && !nd->sym->ismut)
+      return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
     return 0;
   }
   if (nd->kind == NAssign) {
@@ -176,6 +227,8 @@ int check_expr1(struct Node *nd) {
       s = s2->sym;
       if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
         return kerr(nd->line, "cannot index this");
+      if (s->isparam && !s->ismut)               // a & parameter is read-only
+        return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
       chk_arg = 0;
       check_expr(nd->b->b);
       if (nd->b->b && nd->b->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
@@ -188,7 +241,8 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "an array is assigned element by element");
     chk_arg = 0;
     check_expr(nd->a);
-    if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "only scalars can be stored");
+    if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a))
+      return kerr(nd->line, "only scalars can be stored");
     return 0;
   }
   if (nd->kind == NCall) return check_call(nd);
@@ -227,7 +281,9 @@ int check_expr1(struct Node *nd) {
       return 0;
     }
     check_expr(nd->a);
-    if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a let binds a scalar or an array");
+    if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a)
+        && nd->a->kind != NBorrow)          // a move or a misplaced borrow: the child
+      return kerr(nd->line, "a let binds a scalar or an array");   // named the reason
     return 0;
   }
   if (nd->kind == NLen) {
@@ -266,8 +322,12 @@ int check_expr1(struct Node *nd) {
   }
   if (nd->kind == NRet) {
     chk_arg = 0;
+    if (is_compound_name(nd->a))            // named here: the move rule would say
+      return kerr(nd->line, "cannot return a Buf or an array: return a scalar or a"
+                            " borrow");     // "do not move" about the same mistake
     check_expr(nd->a);
-    if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "cannot return an array or a borrow");
+    if (nd->a && nd->a->tk != KScalar)
+      return kerr(nd->line, "cannot return a Buf, an array or a borrow");
     return 0;
   }
   return 0;

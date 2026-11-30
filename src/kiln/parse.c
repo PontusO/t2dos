@@ -479,7 +479,7 @@ struct Node *parse_block(void) {
 // because the arrow needs no token of its own (TMinus TGt) and the type names are
 // plain identifiers; a later phase can check it instead of skipping it.
 int parse_program(void) {
-  struct Fn *f; struct Fn *tail; char *tn; char *pn; int np;
+  struct Fn *f; struct Fn *tail; char *tn; char *pn; int np; int m; struct Sym *s;
   prevfns = fnlist;       // earlier sources stay callable
   fnlist = 0; tail = 0; curfn = 0;
   statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DEND)
@@ -496,6 +496,26 @@ int parse_program(void) {
     if (expect(TLParen)) return nerr;
     np = 0;
     while (tok != TRParen && tok != TEOF) {
+      if (tok == TRef) {                          // &name / &mut name: a borrowing
+        lex();                                    // parameter lends the caller's Buf
+        m = 0;
+        if (tok == TId && !strcmp(name, "mut")) { m = 1; lex(); }
+        if (tok != TId) { perr_at(TId); return nerr; }
+        pn = nsave(name);
+        lex();
+        if (sym_find(f, pn)) { perr("redefinition of a parameter"); return nerr; }
+        if (builtin_nargs(pn) >= 0 || !strcmp(pn, "len") || !strcmp(pn, "push")
+            || !strcmp(pn, "clear")) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
+        f->params = sym_link(f->params, pn, np, 1);
+        s = f->params;
+        while (s->next) s = s->next;              // the cell sym_link just appended
+        s->kind = KBuf;                           // a borrow parameter is a Buf view:
+        s->ismut = m;                             // its slot holds the header
+        np = np + 1;
+        if (tok == TComma) lex();
+        else break;
+        continue;
+      }
       if (tok != TId) { perr_at(TId); return nerr; }
       tn = nsave(name);
       lex();

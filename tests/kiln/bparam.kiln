@@ -1,0 +1,35 @@
+## expect: kiln 5
+fn count(&b) -> int {         # a shared borrow: read-only, its own walk
+  let n = 0;
+  let i = 0;
+  while (i < len b) {
+    if (b[i] >= 32) { n = n + 1; }
+    i = i + 1;
+  }
+  return n;
+}
+
+fn shout(&mut b, int c) -> int {   # a mutable borrow: it pushes
+  push b, c;
+  return 0;
+}
+
+fn echo(&b) -> int {          # a borrow re-borrowed to a B contract
+  write(1, &b, len b);
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 107;
+    push b, 105;
+    push b, 108;
+    push b, 110;
+    shout(&mut b, 32);
+    echo(&b);
+    let n = count(&b);
+    putchar(48 + n);
+  }
+  exit(0);
+}
