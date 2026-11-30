@@ -49,7 +49,7 @@ int check_stmts(struct Node *l);
 // any scalar. The arguments are checked first: their kinds are what the contracts read.
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
-  struct Node *arg; struct Node *a2; struct Sym *p;
+  struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
@@ -78,12 +78,14 @@ int check_call(struct Node *nd) {
         sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
         kerr(nd->line, m);
       }
-      if (c == 'M' && arg->a && arg->a->kind == NBorrow && arg->a->sym &&
-          arg->a->sym->kind == KBuf) {
-        sprintf(m, "argument %d of '%s': a Buf is not a read target: the M contract wants"
-                   " a &mut array (a Buf keeps its own length)", i + 1, nd->s);
-        kerr(nd->line, m);        // read cannot grow or re-length a Buf: the bytes it
-      }                           // took would stay unreachable behind len == 0
+      if (c == 'M' && arg->a && arg->a->kind == NBorrow && arg->a->sym) {
+        bs = arg->a->sym;
+        if (bs->kind == KBuf) {
+          sprintf(m, "argument %d of '%s': a Buf is not a read target: the M contract wants"
+                     " a &mut array (a Buf keeps its own length)", i + 1, nd->s);
+          kerr(nd->line, m);      // read cannot grow or re-length a Buf: the bytes it
+        }                         // took would stay unreachable behind len == 0
+      }
       i = i + 1;
       arg = arg->b;
     }

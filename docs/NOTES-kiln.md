@@ -87,7 +87,7 @@ move semantics), self-hosting like `cc`. Spec:
   literals with `\n \t \r \0 \\ \" \xNN` escapes carried as raw bytes into
   `.Ldata`, `len` folded at parse, `lit[i]`, builtins `write exit putchar
   getchar kbhit conctl millis sleep` with per-argument contracts.
-- Gates: `python3 tools/check_kiln.py --pc` (44 cases: programs run under
+- Gates: `python3 tools/check_kiln.py --pc` (45 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
   byte-identical `root/bin/kiln.bin` rebuild (checked 2026-12-02, see the

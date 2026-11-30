@@ -603,7 +603,10 @@ int emit_len_check(struct Node *c, int nargs) {
       if (b && b->kind == NBorrow && b->sym) {
         s = b->sym;
         if (s->kind == KBuf) dyn = 1;
-        else lim = s->size;
+        else {
+          lim = s->size;                     // the target is bytes: an int array
+          if (s->kind == KArrInt) lim = lim * 4;   // lends 4*N of them
+        }
       }
       if (lim >= 0 || dyn) {
         ol1("\tldr\tr0, [sp, #%d]\n", 4 * (nargs - 2 - i));
