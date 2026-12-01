@@ -14,6 +14,7 @@ fn main() -> int {
     let b = buf in r;
     read(0, &a, 8);
     add(&b);
+    add(b);          # a bare name grants no &mut: the sigil is required
     peek(&a);
   }
   exit(0);

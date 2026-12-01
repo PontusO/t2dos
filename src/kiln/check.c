@@ -210,8 +210,12 @@ int check_call(struct Node *nd) {
       if (!a2 || a2->kind != NBorrow) {           // struct (Task 1's KStructB)
         if (!is_compound_name(a2)) {              // a bare name reads (and never
           sprintf(m, "argument %d of '%s': this parameter borrows, pass & or &mut",
-                  i + 1, nd->s);                  // moves) the caller's name
-          kerr(nd->line, m);
+                  i + 1, nd->s);                  // moves) the caller's name, but
+          kerr(nd->line, m);                      // mutation asks for the sigil
+        } else if (p->ismut) {                    // too: a bare name must not
+          sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
+                  i + 1, nd->s);                  // mint &mut access it never
+          kerr(nd->line, m);                      // took
         } else if (a2->sym) mv_use(nd, a2->sym);
       } else if (p->ismut && a2->tk != KRefMut) {  // &mut only (the M contract's rule)
         sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
