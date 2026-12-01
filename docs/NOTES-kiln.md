@@ -12,13 +12,19 @@ move semantics), self-hosting like `cc`. Spec:
    `Buf`, arrays, borrows, `region`, escape check, borrow parameters and
    the error catalogue. The phase map's remaining work (moves, structs,
    the prelude) is phases 3-4.
-3. Structs, move semantics, use-after-move errors.
+3. Structs, move semantics, use-after-move errors (done, all task reviews
+   clean, plan `2026-12-01-kiln-moves.md`, ledger
+   `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`): structs end-to-end, move table with branch/loop joins,
+   `clone`, the shapes milestone. Gates green at the phase head and the
+   board fixed point re-tied: `kiln2.bin` from the board's own cc is
+   byte-identical to `root/bin/kiln.bin` (sha256 6619cf1c...) and the
+   board-built kiln runs `shapes.kiln` on hardware (`5 6 9`, 2026-12-01).
 4. Prelude in Kiln, `argc`/`arg` and `spawn` contracts, the editor port.
    Do not forget `Makefile.board` when the board builds kiln: the
    `check_make` plan-board fixture and its tool list must gain kiln
    (pattern: the cc split commit, Makefile comment).
 
-## Current state (Phase 2 complete)
+## Current state (Phase 3 complete)
 
 - Memory is in: `region name { }` blocks (cursor marks in frame slots;
   leaving a region - fallthrough or `break`/`continue`/`return` - restores
@@ -87,11 +93,21 @@ move semantics), self-hosting like `cc`. Spec:
   literals with `\n \t \r \0 \\ \" \xNN` escapes carried as raw bytes into
   `.Ldata`, `len` folded at parse, `lit[i]`, builtins `write exit putchar
   getchar kbhit conctl millis sleep` with per-argument contracts.
-- Gates: `python3 tools/check_kiln.py --pc` (45 cases: programs run under
+- Language today (plus phase 3): `struct` definitions with typed fields and
+  `p.x` access (also through `&`/`&mut` borrows, which lend the struct's raw
+  bytes), owned compound parameters ("Point p" / "p Point" / "out buf"),
+  name-to-name and argument moves that transfer the base and poison the
+  source (use-after-move cites the move's line), `clone` as the only copy
+  (a use, never a move), and the branch/loop move-join rules; the phase 3
+  milestone is `tests/kiln/shapes.kiln` (prints `5 6 9`). Deliberately not
+  yet (later phases): moves through returns, struct statics, arrays of
+  structs, nested structs.
+- Gates: `python3 tools/check_kiln.py --pc` (70 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
-  byte-identical `root/bin/kiln.bin` rebuild (checked 2026-12-02, see the
-  phase ledger `.superpowers/sdd/2026-11-30-kiln-memory/progress.md`).
+  byte-identical `root/bin/kiln.bin` rebuild; all green at the phase 3 head
+  2026-12-01, see the phase ledger
+  `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`).
 - Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
   slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
   nothing was invented, `cc -S` was the oracle.
