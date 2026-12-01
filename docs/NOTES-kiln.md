@@ -14,7 +14,8 @@ move semantics), self-hosting like `cc`. Spec:
    the prelude) is phases 3-4.
 3. Structs, move semantics, use-after-move errors (done, all task reviews
    clean, plan `2026-12-01-kiln-moves.md`, ledger
-   `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`): structs end-to-end, move table with branch/loop joins,
+   `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`): structs
+   end-to-end, move table with branch/loop joins,
    `clone`, the shapes milestone. Gates green at the phase head and the
    board fixed point re-tied: `kiln2.bin` from the board's own cc is
    byte-identical to `root/bin/kiln.bin` (sha256 5b90fc50..., re-verified
@@ -172,8 +173,9 @@ move semantics), self-hosting like `cc`. Spec:
   condition against the entry state, and when the exit state holds any moved
   name the body is re-walked ONCE more against that exit state on a shadow
   copy (bookkeeping runs for real on the shadow, restored after; nested
-  loops do not re-enter it), the bounded second pass for a use positioned before the
-  body's own move, which runs again moved on pass 2 (review-wave ruling:
+  loops do not re-enter it), the bounded second pass for a use positioned
+  before the body's own move, which runs again moved on pass 2 (review-wave
+  ruling:
   one extra walk, not fixpoint iteration; shadowing per the RESOLVED note
   below). A body move poisons at the exit
   unless a re-own at the body's top statement level revives the name on
@@ -236,7 +238,9 @@ move semantics), self-hosting like `cc`. Spec:
   arrays + mvn saved flat, restored byte-for-byte after; entries the walk
   appended are dropped with mvn), so a re-own at the body's top revives
   the name DURING it, and bind/move/sticky/join bookkeeping runs for real
-  on the shadow - nothing below the loop ever sees it. Still one bounded
+  on the shadow - nothing below the loop ever sees it. The walk models the
+  real union join: an `if` in the body unions its arms for real on the
+  shadow, so pass 2 judges moves by the same rule as pass 1. Still one bounded
   pass (the nested-loop and trigger `mv_secondwalk` guards stay), and a
   body whose first walk already grew `nerr` skips the re-walk, so a
   message never repeats. Pinned by loopreownearly; err_loopreentry still

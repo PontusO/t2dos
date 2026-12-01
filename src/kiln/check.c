@@ -84,8 +84,6 @@ int mv_secondwalk;     // 1 during a loop's one bounded re-entry walk: that
                        // the loop never sees the walk's bookkeeping
 int mvssav[5 * 64];    // the shadow save: mvstate, mvline, mvesc, mvdep,
 int mvsnav;            // mvbody (64 each, in that order) and mvn
-int chk_nerr0;         // error count at the function's walk: a body that
-                       // already reported skips the re-entry walk
 
 int mv_find(char *nm) {
   int i;
@@ -689,6 +687,10 @@ int check_expr1(struct Node *nd) {
   int sp;
   int eb;
   int re;
+  int nb;                         // error count at this loop body's first
+                                  // walk: a body that reported skips the
+                                  // re-entry walk (per-body, per frame:
+                                  // recursion keeps the enclosing loop's)
   if (!nd) return 0;
   // a bare compound name is a use: moved is the error, and an array name never
   // moves. A direct call argument (chk_arg) is the parameter loop's to judge
@@ -1139,6 +1141,7 @@ int check_expr1(struct Node *nd) {
       mvessp = mvessp + 1;
       sp = 1;
     }
+    nb = nerr;                        // this body's own error baseline
     chk_depth = chk_depth + 1;
     check_stmts(nd->b);
     chk_depth = chk_depth - 1;
@@ -1172,7 +1175,7 @@ int check_expr1(struct Node *nd) {
         i = i + 1;
       }
     }
-    if (re && nerr == chk_nerr0) {
+    if (re && nerr == nb) {
       i = 0;
       while (i < 64) {                  // the shadow save: five arrays, flat
         mvssav[i] = mvstate[i];
@@ -1299,8 +1302,7 @@ int check_program(void) {
       if (p->kind == KBufOwn || p->kind == KStruct) mv_bind(p->name, 0, 1);
       p = p->next;
     }
-    chk_nerr0 = nerr;                       // a body that already reported
-    check_stmts(f->body);                   // skips the loop's re-entry walk
+    check_stmts(f->body);                   // a loop's re-entry skip is per-body (nb)
     f = f->next;
   }
   return nerr;

@@ -14,6 +14,8 @@ must happen; everything after them is the program:
                        named: bare names or paths) with ./build/host/kiln into
                        root/tmp/kilntest/, run it under qemu-arm with host_linux as
                        /tmp/kilntest/NAME.bin, and compare stdout and the exit code.
+                       A case may ship a sibling NAME.data: it is copied into the run
+                       dir first, so the program finds it at /tmp/kilntest/NAME.data.
                        An ## error: case is only compiled, and never run.
   check_kiln.py --pc --bless      rewrite the golden assembly: every case that
                        compiles gets its `kiln -S` output in tests/kiln/golden/
@@ -115,6 +117,10 @@ def compile_case(case, out, asm=False):
 
 def run_case(case):
     """qemu-arm host_linux -r root /tmp/kilntest/NAME.bin"""
+    data = os.path.join(CASES, case.name + '.data')
+    if os.path.exists(data):      # a sibling .data rides into the run dir,
+        shutil.copyfile(data, os.path.join(WORK, case.name + '.data'))
+        # which the root mapping shows the program as /tmp/kilntest/
     r = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
                         RUNTMP + '/' + case.name + '.bin'],
                        capture_output=True, cwd=ROOT, timeout=30)

@@ -1,0 +1,46 @@
+## expect: \x1b[HABCZ\n4
+# the phase 4a milestone: the editor's primitives in one program. Consts
+# fold through keyname; the Cursor static takes a field write and feeds
+# put_int; an empty literal binds to a region Buf the clear sequence is
+# pushed into; and the file legs are the M contract's read-into-an-array
+# pattern (the transform input is the runner's sibling termprog.data).
+const UP = 1000;
+const DOWN = 1001;
+
+struct Cursor { int r; int c; }
+
+Cursor cur;
+
+fn keyname(int k) -> int {      # the key-code idiom: both compares fold
+  if (k == UP) { return 1; }    # to constant compares against 1000/1001
+  if (k == DOWN) { return 2; }
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let b = "" in r;            # a bound empty literal: a fresh Buf copy
+    push b, 27;                 # the ANSI clear composed by hand - ESC,
+    push b, 91;                 # '[', 'H' - and lent to print whole
+    push b, 72;
+    print(&b);
+    region io {
+      let a = [byte; 64] in io;
+      let fd = open("/tmp/kilntest/termprog.data", 0);
+      let n = read(fd, &mut a, 64);
+      let i = 0;
+      while (i < n) {
+        if (a[i] >= 97 && a[i] <= 122) { a[i] = a[i] - 32; }
+        i = i + 1;
+      }
+      close(fd);
+      let wf = open("/tmp/kilntest/termprog.data", 1);
+      write(wf, &a, n);         # the transform written back through
+      close(wf);                # a second fd: both legs are closed
+      write(1, &a, n);          # and echoed to stdout
+    }
+    cur.r = 2;
+    put_int(keyname(DOWN) + cur.r);   # 2 + 2: the fold, then the static
+  }
+  exit(0);
+}
