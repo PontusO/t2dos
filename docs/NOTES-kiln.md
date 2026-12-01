@@ -169,6 +169,31 @@ move semantics), self-hosting like `cc`. Spec:
   enough: rebind it in its own region` (params, dep 0, rebind at the body's
   top level).
 
+- Phase 3 Task 4 rulings: `clone` is a USE, never a move - the operand passes
+  `mv_use` and stays live, and a moved source answers with clone's own wording
+  (`clone wants a live value: '%s' was moved (line %d)`, never the NVar one);
+  the operand must be a name the caller owns (`clone wants an owned value`
+  refuses borrows and statics), compound (`clone wants a buf, struct or
+  array`) and in the innermost region (the `lit_in_region` rule). A Buf clone
+  copies the CAPACITY: the header bumps at DCUR and the block comes from
+  DGROW and is never rewound - the clone's bytes outlive every region its
+  name is in, one more entry in the documented leak model, and the word copy
+  rounds up to a power-of-2 cap that is always >= len so it stays in block.
+  Structs and int arrays copy by word, byte arrays by byte; arrays carry the
+  length and re-check pool fit. The owned Buf parameter gets its capability
+  here: `clone` is how a `KBufOwn` becomes a local `KBuf` (`let` and rebinds
+  of clones bind the receiving region), and a clone at an owned parameter is
+  the fresh value that moves in while the source stays live; the KBufOwn
+  widenings keep the `&mut` rule: an owned name may mint it, a read-only `&`
+  parameter may not (`is_ref_param`). A bare name at a borrow parameter must
+  now kind-match (`wants %s, this is %s`): a struct base is no header and an
+  array's length cannot travel - refusing beats silently aliasing. Two
+  pre-existing holes closed on the way: an anonymous compound value
+  (`NStructNew` since Task 2, `NClone` now) slipped the builtins' `i` scalar
+  contract (`is_compound_value`), and an argument's arm that cleared `chk_arg`
+  disabled the borrow-argument rules for its later siblings (`check_expr`
+  saves and restores it).
+
 ## Settled / next step
 
 - The final branch review's minors ride into phase 2 (full list in the branch

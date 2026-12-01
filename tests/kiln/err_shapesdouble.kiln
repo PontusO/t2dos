@@ -1,0 +1,33 @@
+## error: moved
+# the milestone shape, then the one mistake it exists to refuse: the Tag
+# moves into the printer and is read again below, through its field.
+struct Point { int x; int y; }
+struct Size { int w; int h; }
+struct Tag { int w; int h; int k; }
+
+fn area(s Size, &Point origin) -> int {
+  return (s.w - origin.x) * (s.h - origin.y);
+}
+
+fn emit(t Tag, out buf) -> int {
+  push out, 84;
+  push out, 32 + t.w;
+  write(2, &out, len out);
+  return out[0];
+}
+
+fn main() -> int {
+  region r {
+    let s = Size { 4, 7 } in r;
+    let t = Tag { 3, 4, 2 } in r;
+    region q {
+      let out = buf in q;
+      push out, 65;
+      let n = emit(t, out);         # both names move here
+      putchar(48 + n);
+      putchar(48 + t.w);            # the double use: t.w reads a moved name
+      putchar(10);
+      exit(0);
+    }
+  }
+}

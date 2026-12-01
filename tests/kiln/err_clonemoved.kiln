@@ -1,0 +1,15 @@
+## error: moved
+# a clone reads its source: a moved name is refused with clone's own
+# wording, and it names the line of the move.
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+    take(p);
+    let p2 = clone p in r;        # 'p' was moved on the line above
+    exit(p2.x);
+  }
+}

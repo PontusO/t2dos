@@ -204,7 +204,7 @@ int emit_ixstore(struct Node *nd) {
   int lok;
   bx = nd->b;                                 // (the check pass proved this chain)
   s = bx->a->sym;
-  if (s->kind == KBuf) {                      // runtime bounds against len, then
+  if (s->kind == KBuf || s->kind == KBufOwn) {  // runtime bounds against len, then
     emit_expr(nd->b->b);                      // the byte lands at data[len..]
     var_base(1, s);
     oput("\tldr\tr2, [r1]\n");
@@ -301,6 +301,92 @@ int emit_clear(struct Node *nd) {
   return 0;
 }
 
+// clone: the only copy. The fresh value bumps like any new one; a Buf's
+// header comes from the region's DCUR and its BLOCK from DGROW, exactly like
+// a push growth (checked against DCUR the other way, committed so no region
+// rewind can reach it): the clone's bytes outlive the regions its name does
+// - one more entry in the documented leak model, so the clone can grow past
+// the source's view and never touches it. The new base/header ends in r0, so
+// the let, the argument and the rebind positions all ride the existing store.
+int emit_clone(struct Node *nd) {
+  struct Sym *s;
+  int sz; int lok;
+  s = nd->a->sym;                         // (the check pass proved the operand)
+  if (s->kind == KBuf || s->kind == KBufOwn) {
+    var_base(1, s);                       // r1 = the source header
+    oput("\tldr\tr0, [r1, #4]\n");        // cap: the clone copies the capacity,
+    oput("\tldr\tr3, [r1, #8]\n");        // so it can grow on its own
+    ol1("\taddw\tr1, r9, #%d\n", DGROW);  // r3 (the source block) rides the
+    oput("\tldr\tr1, [r1]\n");            // alloc untouched below
+    oput("\tsubs\tr1, r1, r0\n");         // the new block hangs below DGROW
+    ol1("\taddw\tr0, r9, #%d\n", DCUR);
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tcmp\tr1, r0\n");              // the cursors meet only when full
+    lok = labn;
+    labn = labn + 4;                      // fit, loop top, loop done: three,
+    ol1("\tbhs.w\tkL%d\n", lok);          // reserved before the bump so its
+    ol1("\tb.w\tkL%d\n", get_oom());      // own labels cannot land on them
+    ol1("kL%d:\n", lok);
+    ol1("\taddw\tr0, r9, #%d\n", DGROW);
+    oput("\tstr\tr1, [r0]\n");            // commit the grow cursor
+    oput("\tpush\t{r1, r3}\n");           // the new block, the source block
+    emit_bump(12);                        // the fresh header: the let's slot
+    var_base(1, s);                       // and the borrow read it through
+    oput("\tldr\tr2, [r1]\n");            // the header {len, cap, block}
+    oput("\tstr\tr2, [r0]\n");
+    oput("\tldr\tr2, [r1, #4]\n");
+    oput("\tstr\tr2, [r0, #4]\n");
+    oput("\tldr\tr2, [sp]\n");
+    oput("\tstr\tr2, [r0, #8]\n");
+    oput("\tldr\tr2, [r0]\n");            // copy ceil(len) bytes by words:
+    oput("\tadd\tr2, #3\n");              // the round-up stays inside the
+    oput("\tbic.w\tr2, r2, #3\n");        // cap (a multiple of 4 >= len), so
+    oput("\tldr\tr1, [sp]\n");            // neither side reads or writes a
+    oput("\tadds\tr2, r1, r2\n");         // byte it does not own
+    oput("\tpush\t{r2}\n");
+    oput("\tldr\tr3, [sp, #8]\n");        // the source block: the bump filled
+    ol1("kL%d:\n", lok + 1);              // its block with r3 - read it back
+    oput("\tldr\tr2, [sp]\n");
+    oput("\tcmp\tr1, r2\n");
+    ol1("\tbhs.w\tkL%d\n", lok + 2);
+    oput("\tldr\tr2, [r3]\n");
+    oput("\tstr\tr2, [r1]\n");
+    oput("\tadd\tr3, #4\n");
+    oput("\tadd\tr1, #4\n");
+    ol1("\tb.w\tkL%d\n", lok + 1);
+    ol1("kL%d:\n", lok + 2);
+    oput("\tadd\tsp, #12\n");             // the limit, the block, the source:
+    return 0;                             // r0 (the header) is the value
+  }
+  sz = s->size;                           // a struct: 4 bytes a field; an int
+  if (s->kind == KArrInt) sz = 4 * s->size;   // array: 4 bytes an element
+  emit_bump(sz);                          // (a byte array copies byte by byte)
+  oput("\tpush\t{r0}\n");                 // the new base, under the loop
+  var_base(1, s);
+  imm2(2, sz);
+  oput("\tadds\tr2, r1, r2\n");           // the source's end
+  lok = labn;
+  labn = labn + 2;
+  ol1("kL%d:\n", lok);
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbhs.w\tkL%d\n", lok + 1);
+  if (s->kind == KArrByte) {
+    oput("\tldrb\tr3, [r1]\n");
+    oput("\tstrb\tr3, [r0]\n");
+    oput("\tadd\tr1, #1\n");
+    oput("\tadd\tr0, #1\n");
+  } else {
+    oput("\tldr\tr3, [r1]\n");
+    oput("\tstr\tr3, [r0]\n");
+    oput("\tadd\tr1, #4\n");
+    oput("\tadd\tr0, #4\n");
+  }
+  ol1("\tb.w\tkL%d\n", lok);
+  ol1("kL%d:\n", lok + 1);
+  oput("\tpop\t{r0}\n");                  // the new base is the value
+  return 0;
+}
+
 int emit_assign(struct Node *nd) {
   if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
                 || nd->a->kind == NStructNew)) return emit_alloc(nd);
@@ -383,7 +469,7 @@ int emit_expr(struct Node *e) {
   if (e->kind == NClear) return emit_clear(e);
   if (e->kind == NLen && e->a && e->a->kind == NVar) {   // len of a name: a buf's
     ebs = e->a->sym;                                      // header word, an array's
-    if (ebs->kind == KBuf) {                              // compile-time count
+    if (ebs->kind == KBuf || ebs->kind == KBufOwn) {     // compile-time count
       var_base(0, ebs);
       oput("\tldr\tr0, [r0]\n");
       return 0;
@@ -394,7 +480,8 @@ int emit_expr(struct Node *e) {
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
   if (e->kind == NBorrow) {                   // a borrow is its array's base; a Buf's
     var_base(0, e->sym);                      // syscall argument is its bytes, while a
-    if (e->sym && e->sym->kind == KBuf && !e->off) oput("\tldr\tr0, [r0, #8]\n");
+    if (e->sym && (e->sym->kind == KBuf || e->sym->kind == KBufOwn) && !e->off)
+      oput("\tldr\tr0, [r0, #8]\n");          // an owned param lends the same bytes
     return 0;                                 // fn argument is its header (Task 4)
   }
   if (e->kind == NStructNew) {                // a struct literal is its block's base,
@@ -402,6 +489,8 @@ int emit_expr(struct Node *e) {
     emit_bump(4 * d->nfields);                // above routes through emit_alloc, and
     return emit_fields(e);                    // a call argument rides this one
   }
+  if (e->kind == NClone) return emit_clone(e);   // the copy: a fresh header/base
+                                                 // in r0, like any fresh value
   if (e->kind == NDot) {                      // p.x: the base's slot through var_base,
     ebs = e->a->sym;                          // the field four bytes per index in
     var_base(0, ebs);                         // (the check pass kept the base a name)
@@ -409,7 +498,7 @@ int emit_expr(struct Node *e) {
   }
   if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
     ebs = e->a->sym;                                  // borrow off a call argument
-    if (ebs && ebs->kind == KBuf) {                   // a buf index: bounds against
+    if (ebs && (ebs->kind == KBuf || ebs->kind == KBufOwn)) {   // a buf index: bounds against
       emit_expr(e->b);                                // the header's len, runtime
       var_base(1, ebs);
       oput("\tldr\tr2, [r1]\n");
@@ -659,7 +748,7 @@ int emit_len_check(struct Node *c, int nargs) {
       if (b && b->kind == NStr) lim = b->val;
       if (b && b->kind == NBorrow && b->sym) {
         s = b->sym;
-        if (s->kind == KBuf) dyn = 1;
+        if (s->kind == KBuf || s->kind == KBufOwn) dyn = 1;
         else {
           lim = s->size;                     // the target is bytes: an int array
           if (s->kind == KArrInt) lim = lim * 4;   // lends 4*N of them

@@ -196,9 +196,15 @@ int sym_word(char *out, struct Sym *s) {
 // value the parameter receives)
 int arg_word(char *out, struct Node *a2) {
   struct SDef *d;
+  struct Sym *s;
   if (a2 && a2->kind == NStructNew) {
     d = def_find(a2->s);
     if (d) { sprintf(out, "a %s", d->name); return 0; }
+  }
+  if (a2 && a2->kind == NClone) {               // a clone answers with its
+    s = 0;                                      // source's word
+    if (a2->a && a2->a->kind == NVar) s = a2->a->sym;
+    if (s) return sym_word(out, s);
   }
   if (a2 && (a2->kind == NVar || a2->kind == NBorrow) && a2->sym) return sym_word(out, a2->sym);
   strcpy(out, "a scalar");
@@ -245,14 +251,14 @@ int check_call(struct Node *nd) {
       }
       if (c == 'M' && arg->a && arg->a->kind == NBorrow && arg->a->sym) {
         bs = arg->a->sym;
-        if (bs->kind == KBuf) {
+        if (bs->kind == KBuf || bs->kind == KBufOwn) {
           sprintf(m, "argument %d of '%s': a Buf is not a read target: the M contract wants"
                      " a &mut array (a Buf keeps its own length)", i + 1, nd->s);
           kerr(nd->line, m);      // read cannot grow or re-length a Buf: the bytes it
         }                         // took would stay unreachable behind len == 0
       }
-      if (c != 'S' && c != 'B' && c != 'M' && is_compound_name(arg->a)
-          && !is_arr_name(arg->a)) {        // the i contract reads the word: a
+      if (c != 'S' && c != 'B' && c != 'M' && is_compound_value(arg->a)
+          && !is_arr_name(arg->a)) {     // the i contract reads the word: a
         sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
         kerr(nd->line, m);                  // compound name is a value, not a
       }                                     // scalar (an array named itself at
@@ -292,7 +298,23 @@ int check_call(struct Node *nd) {
           sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
                   i + 1, nd->s);                  // mint &mut access it never
           kerr(nd->line, m);                      // took
-        } else if (a2->sym) mv_use(nd, a2->sym);
+        } else if (a2->sym) {                     // a bare name reads, and it
+          if (!mv_use(nd, a2->sym)) {             // must be of the borrowed
+            ok = 1;                               // kind: a struct base is no
+            if (p->kind == KBuf                   // header, and an array's
+                && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) ok = 0;   // length cannot
+            if (p->kind == KStructB               // travel: reading one as
+                && !(a2->sym->sdef == p->sdef     // the other silently
+                     && (a2->sym->kind == KStruct // aliases
+                         || a2->sym->kind == KStructB))) ok = 0;
+            if (!ok) {
+              sym_word(w1, a2->sym);
+              sym_word(w2, p);
+              sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+              kerr(nd->line, m);
+            }
+          }
+        }
       } else if (p->ismut && a2->tk != KRefMut) {  // &mut only (the M contract's rule)
         sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
                 i + 1, nd->s);
@@ -308,7 +330,7 @@ int check_call(struct Node *nd) {
             kerr(nd->line, m);
           }
         }
-      } else if (a2->sym && a2->sym->kind != KBuf) {   // a borrow parameter borrows a
+      } else if (a2->sym && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) {
         sprintf(m, "argument %d of '%s': a borrowing parameter borrows a Buf (an array's"
                    " length cannot travel yet)", i + 1, nd->s);   // Buf: its header
         kerr(nd->line, m);                                        // carries the length
@@ -348,6 +370,13 @@ int check_call(struct Node *nd) {
           ok = 1;                                 // direct argument's name (the
           mv_move(bs, nd->line);                  // NVar arm stays quiet there),
         }                                         // and a live one now moves
+      } else if (a2 && a2->kind == NClone) {      // a clone at an owned parameter:
+        bs = 0;                                   // the fresh copy moves in,
+        if (a2->a && a2->a->kind == NVar) bs = a2->a->sym;   // the source stays live
+        if (p->kind == KBufOwn                    // (the argument walk already
+            && bs && (bs->kind == KBuf || bs->kind == KBufOwn)) ok = 1;   // judged the
+        else if (p->kind == KStruct && bs         // operand: live, owned, and
+                 && bs->kind == KStruct && bs->sdef == p->sdef) ok = 1;   // in this region
       }
       if (!ok && a2 && a2->kind != NBorrow && !is_compound_name(a2)) {
         sym_word(w2, p);
@@ -379,6 +408,8 @@ int expr_kind(struct Node *nd) {
   if (nd->kind == NBorrow) return nd->val ? KRefMut : KRef;
   if (nd->kind == NArrNew) return nd->val == 1 ? KArrByte : KArrInt;
   if (nd->kind == NStructNew) return KStruct;
+  if (nd->kind == NClone && nd->a && nd->a->kind == NVar && nd->a->sym)
+    return nd->a->sym->kind;                    // a clone is its source's kind
   if (nd->kind == NVar && nd->sym) return nd->sym->kind;
   return KScalar;
 }
@@ -404,6 +435,15 @@ int is_compound_name(struct Node *nd) {
   if (!s) return 0;
   return s->kind == KBuf || s->kind == KBufOwn || s->kind == KStruct
       || s->kind == KArrByte || s->kind == KArrInt;
+}
+
+// any compound VALUE: a name, an anonymous struct literal or a clone. The
+// scalar positions (a builtin's i contract) read this: a literal or a clone
+// pushed as an int argument is the same mistake as a bare name, and only
+// the owned-parameter paths are the compound positions a value can fit.
+int is_compound_value(struct Node *nd) {
+  if (!nd) return 0;
+  return is_compound_name(nd) || nd->kind == NStructNew || nd->kind == NClone;
 }
 
 // a bare array name: the one compound name the NVar arm still refuses (the
@@ -597,6 +637,7 @@ int check_expr1(struct Node *nd) {
   struct SDef *d;
   char *rn;
   int i;
+  int ok;
   int sv;
   int sl;
   int sp;
@@ -622,13 +663,34 @@ int check_expr1(struct Node *nd) {
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;      // a borrow reads the name too (it
     if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt && nd->sym->kind != KBuf
-        && nd->sym->kind != KStruct && nd->sym->kind != KStructB)
+        && nd->sym->kind != KBufOwn && nd->sym->kind != KStruct
+        && nd->sym->kind != KStructB)
       return kerr(nd->line, "borrow wants an array or a struct");
-    if (nd->val == 1 && nd->sym->isparam && !nd->sym->ismut)
+    if (nd->val == 1 && is_ref_param(nd->sym) && !nd->sym->ismut)
+      // &mut stays with the owner: only a read-only BORROW parameter may not
+      // mint it (an owned parameter owns its bytes outright)
       return kerr(nd->line, "cannot mint &mut from a &: this name is borrowed read-only");
     return 0;
   }
   if (nd->kind == NStructNew) { check_struct_lit(nd); return 0; }
+  if (nd->kind == NClone) {                   // clone x in r: the only copy. The
+    if (!nd->a || nd->a->kind != NVar)        // operand is a USE, never a move:
+      return kerr(nd->line, "clone wants a buf, struct or array");   // the source
+    s = nd->a->sym;                           // keeps its bytes and stays live
+    if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
+    if (region_open(nd, s)) return 1;
+    if (s->kind != KBuf && s->kind != KBufOwn && s->kind != KStruct
+        && s->kind != KStructB && s->kind != KArrByte && s->kind != KArrInt)
+      return kerr(nd->line, "clone wants a buf, struct or array");
+    if (is_ref_param(s) || s->isstatic)       // a borrow lends the owner's view,
+      return kerr(nd->line, "clone wants an owned value");   // a static never
+    i = mv_find(s->name);                     // travels: neither is a source
+    if (i >= 0 && mvstate[i] != LIVE) {       // clone's own moved wording
+      sprintf(m, "clone wants a live value: '%s' was moved (line %d)", s->name, mvline[i]);
+      return kerr(nd->line, m);
+    }
+    return lit_in_region(nd, nd);             // the NArrNew region rule
+  }
   if (nd->kind == NDot) {                 // p.x: a field of a struct name (the NIndex
     if (!nd->a || nd->a->kind != NVar)    // arm's rule: no check_expr tripwire, a
       return kerr(nd->line, "cannot take a field of this");   // compound reads through
@@ -648,11 +710,13 @@ int check_expr1(struct Node *nd) {
     return kerr(nd->line, "an array wants a let with 'in'");
   if (nd->kind == NPush) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind != KBuf) return kerr(nd->line, "push wants a buf");
+    if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
+      return kerr(nd->line, "push wants a buf");
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;
-    if (nd->sym->isparam && !nd->sym->ismut)
+    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)
       return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
+    // an OWNED buf parameter (KBufOwn) is not a read-only borrow: it pushes
     chk_arg = 0;
     check_expr(nd->b);
     if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "push wants a scalar byte");
@@ -660,10 +724,11 @@ int check_expr1(struct Node *nd) {
   }
   if (nd->kind == NClear) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind != KBuf) return kerr(nd->line, "clear wants a buf");
+    if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
+      return kerr(nd->line, "clear wants a buf");
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;
-    if (nd->sym->isparam && !nd->sym->ismut)
+    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)
       return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
     return 0;
   }
@@ -690,11 +755,12 @@ int check_expr1(struct Node *nd) {
         if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a struct field wants a scalar");
         return 0;
       }
-      if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
+      if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf
+          && s->kind != KBufOwn)                 // an owned param indexes too
         return kerr(nd->line, "cannot index this");
       if (region_open(nd, s)) return 1;
       if (mv_use(nd, s)) return 1;
-      if (s->isparam && !s->ismut)               // a & parameter is read-only
+      if (s->kind == KBuf && s->isparam && !s->ismut)  // a & parameter is read-only
         return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
       chk_arg = 0;
       check_expr(nd->b->b);
@@ -732,6 +798,27 @@ int check_expr1(struct Node *nd) {
         check_struct_lit(nd->a);
         mv_bind(s->name, regchkn);          // re-owning revives the name (the old
         return 0;                           // block is abandoned: the leak model)
+      }
+      if (nd->a && nd->a->kind == NClone) { // rebind to a fresh copy: the clone's
+        check_expr(nd->a);                  // arms spoke for the operand, and
+        if (nd->a->a && nd->a->a->kind == NVar && nd->a->a->sym) {
+          src = nd->a->a->sym;              // the copy lands in the target's
+          ok = 0;                           // slot: the target's own region
+          if ((s->kind == KBuf || s->kind == KBufOwn)
+              && (src->kind == KBuf || src->kind == KBufOwn)) ok = 1;
+          if (s->kind == KStruct
+              && src->kind == KStruct && src->sdef == s->sdef) ok = 1;
+          if (!ok) {
+            sym_word(w1, s);
+            arg_word(w2, nd->a);
+            sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
+            return kerr(nd->line, m);
+          }
+          if (rebind_region(nd, s, 0)) return 1;
+          mv_bind(s->name, regchkn);        // the source stays live: only the
+          return 0;                         // target re-owns
+        }
+        return 0;
       }
       check_expr(nd->a);                    // the RHS walk speaks first: a moved
       if (nd->a && nd->a->kind == NBorrow)  // source is named there, and a
@@ -803,7 +890,8 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "indexing wants an array");
     s = nd->a->sym;
     if (!s) return kerr(nd->line, "indexing wants an array");
-    if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
+    if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf
+        && s->kind != KBufOwn)
       return kerr(nd->line, "cannot index this");
     if (region_open(nd, s)) return 1;
     if (mv_use(nd, s)) return 1;
@@ -843,6 +931,28 @@ int check_expr1(struct Node *nd) {
       return 0;
     }
     check_expr(nd->a);
+    if (nd->a && nd->a->kind == NClone) {     // let with a clone: the fresh name
+      if (nd->a->a && nd->a->a->kind == NVar  // owns the copy: its kind is the
+          && nd->a->a->sym) {                 // source's kind and layout (the
+        s = nd->a->a->sym;                    // NClone arm judged operand and
+        nd->sym->kind = s->kind;              // in-region above). A local owns
+        if (nd->sym->kind == KBufOwn)         // a buf as a plain KBuf name:
+          nd->sym->kind = KBuf;               // isparam says which one borrows
+        nd->sym->size = s->size;
+        nd->sym->sdef = s->sdef;
+        if (s->kind == KArrByte || s->kind == KArrInt) {   // an array clone
+          i = 1;                                          // binds a new array
+          if (s->kind == KArrInt) i = 4;                  // of the same count
+          if (s->size < 0 || s->size > POOL / i) {        // (the NArrNew fit
+            sprintf(m, "an array of %d elements does not fit the pool", s->size);
+            return kerr(nd->line, m);                     // check, on 4 or 1)
+          }
+        }
+        if (nd->sym->kind == KBuf || nd->sym->kind == KStruct)
+          mv_bind(nd->sym->name, regchkn);    // a fresh owner, live from here
+      }                                       // (arrays stay out: they never
+      return 0;                               // move)
+    }
     if (nd->a && is_compound_name(nd->a)) {   // let q = p: the name moves. A
       s = nd->a->sym;                         // moved source and an array were
       if (!is_arr_name(nd->a)) {              // named by the NVar arm above
@@ -878,7 +988,8 @@ int check_expr1(struct Node *nd) {
       if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
       if (region_open(nd, s)) return 1;
       if (mv_use(nd, s)) return 1;
-      if (s->kind == KBuf || s->kind == KArrByte || s->kind == KArrInt) return 0;
+      if (s->kind == KBuf || s->kind == KBufOwn || s->kind == KArrByte
+          || s->kind == KArrInt) return 0;
       return kerr(nd->line, "len wants a string, a buf or an array");
     }
     check_expr(nd->a);
@@ -987,10 +1098,16 @@ int check_expr1(struct Node *nd) {
 
 // one walk, then the stash: every caller (and the contracts) may read the kinds the
 // moment this returns, so the fields are set on every path, errors included.
+// The position flag belongs to the caller's walk: an arm that clears it for
+// its own children must not speak for the next sibling (f(x + 1, &b): the
+// arithmetic is not what puts &b out of position), so check_expr restores it.
 int check_expr(struct Node *nd) {
   int r;
+  int sv;
   if (!nd) return 0;
+  sv = chk_arg;
   r = check_expr1(nd);
+  chk_arg = sv;
   nd->tk = expr_kind(nd);
   nd->td = expr_depth(nd);
   return r;

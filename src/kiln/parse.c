@@ -255,6 +255,18 @@ struct Node *parse_primary(void) {
       nl->a = nd;
       return nl;
     }
+    if (!strcmp(nm, "clone")) {                   // clone is a prelude word: an
+      nd = parse_primary();                       // owned compound name, copied
+      if (!nd) return 0;                          // into the named region (the
+      if (nd->kind != NVar) { perr("clone wants a name to copy"); return 0; }   // check pass
+      nl = nnew(NClone);                                                            // judges what
+      nl->a = nd;                                                                   // it names)
+      if (expect(TIn)) return 0;
+      if (tok != TId) { perr_at(TId); return 0; }
+      nl->s = nsave(name);
+      lex();
+      return nl;
+    }
     if (tok == TLBrace) {                     // Name { ... }: a struct literal (a name
       d = def_find(nm);                       // followed by '{' reads no other way: a
       if (!d) {                               // block is a statement, never an

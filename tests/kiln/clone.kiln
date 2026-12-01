@@ -1,0 +1,61 @@
+## expect: ABAB 3 9\n
+# clone is the only copy: the source stays live and untouched, the clone
+# owns a fresh block and grows on its own. The silent if-lines assert what
+# must hold without printing it (a broken copy prints an X).
+struct Tag { int w; int h; }
+
+fn shout(b buf) -> int {          # an owned Buf param has full capability:
+  push b, 33;                     # push, index, and a clone of the param
+  region rr {
+    let cp = clone b in rr;       # the callee can copy its own owned buf
+    if (cp[0] != b[0]) { putchar(88); }
+    if (len cp != len b) { putchar(88); }
+  }
+  return b[0];
+}
+
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    push b, 66;                   # source: A B
+    let c2 = clone b in r;
+    push c2, 65;                  # the clone grows on its own list
+    putchar(b[0]);
+    putchar(b[1]);                # AB: the source reads untouched
+    putchar(c2[0]);
+    putchar(c2[1]);               # AB: the copy is real
+    if (len b != 2) { putchar(88); }
+    if (b[1] != 66) { putchar(88); }
+    if (len c2 != 3) { putchar(88); }   # it grew, the source did not
+    let c3 = clone c2 in r;       # a clone of a clone: a copy of a copy
+    if (len c3 != 3) { putchar(88); }
+    if (c3[2] != 65) { putchar(88); }
+    let m = shout(clone c2 in r); # an anonymous clone at an owned parameter
+    if (m != 65) { putchar(88); }
+    if (len c2 != 3) { putchar(88); }   # the source of that clone lived on
+    let n = shout(b);             # the live source still moves normally
+    if (n != 65) { putchar(88); }
+    let t = Tag { 2, 5 } in r;
+    let t2 = clone t in r;
+    t2.w = t.w + 1;               # one field changed on the copy
+    putchar(32);
+    putchar(48 + t2.w);           # 3
+    if (t.w != 2) { putchar(88); }
+    if (t2.h != 5) { putchar(88); }
+    t2 = clone t in r;            # a rebind by clone: a fresh copy lands
+    if (t2.w != 2) { putchar(88); }   # in the target's slot, revived
+    let a = [byte; 4] in r;
+    a[0] = 1;
+    a[1] = 2;
+    a[2] = 4;
+    a[3] = 9;
+    let a2 = clone a in r;        # an array clone binds a new array name
+    putchar(32);
+    putchar(48 + a2[3]);          # 9
+    if (a2[0] != 1) { putchar(88); }
+    if (len a2 != 4) { putchar(88); }
+    putchar(10);
+  }
+  exit(0);
+}
