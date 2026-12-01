@@ -120,6 +120,14 @@ move semantics), self-hosting like `cc`. Spec:
   against the borrowed target; a `byte` **static** is an int-sized slot
   (only `[byte; n]` elements are real bytes) - a phase 3 polish item,
   documented here so nobody "fixes" it silently.
+- Phase 3 Task 1 rulings: owned compound parameters may name the type second
+  ("p Point", "out buf" read as "Point p", "buf p" - the spec's examples use
+  both orders, so the parser swaps when the second word is a declared struct
+  or `buf`); a `&`-form parameter stays strictly type first ("&Point p").
+  A struct borrows lend their BYTES (base, no header): the borrow-parameter
+  header rule (`off = 1`) stays KBuf-only, and the fit bound at a builtin
+  B/M position is the compile-time `4*nfields`. `clone` and `struct` join
+  `len push clear` as prelude words no name may use.
 
 ## Settled / next step
 

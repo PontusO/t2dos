@@ -1,0 +1,9 @@
+## error: redefinition
+# a struct name is declared once, and a field name once per struct.
+struct Point { int x; int y; }
+struct Point { int w; }
+struct Seg { int a; int a; }
+
+fn main() -> int {
+  exit(0);
+}

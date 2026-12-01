@@ -46,6 +46,7 @@ char *tok_name(int t) {
   if (t == TRBrack) return "']'";
   if (t == TComma) return "','";
   if (t == TSemi) return "';'";
+  if (t == TDot) return "'.'";
   if (t == TAssign) return "'='";
   if (t == TLet) return "'let'";
   if (t == TFn) return "'fn'";
@@ -161,6 +162,7 @@ int lex(void) {
   else if (c == ']') tok = TRBrack;
   else if (c == ',') tok = TComma;
   else if (c == ';') tok = TSemi;
+  else if (c == '.') tok = TDot;                // field access: p.x
   else if (c == '+') tok = TPlus;
   else if (c == '-') tok = TMinus;
   else if (c == '*') tok = TMul;

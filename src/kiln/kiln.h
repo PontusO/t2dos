@@ -42,12 +42,20 @@
 //           KMark cell linked in the function's locals (phase 2 Task 1)
 //   NArrNew val = the element size (1: byte, 4: int), off = the count,
 //           s = the 'in' region name, sym = its KMark cell (check resolves both)
+//   NStructNew s = the struct name, s2 = the 'in' region name, a = the field
+//           expressions (list cells, positional: check matches them to the def).
+//           A literal is a value: let, argument and rebind positions all build it
+//           through the one emit_expr path
+//   NDot    a = the base (a struct name), s = the field name, val = the field's
+//           index in its struct once check has resolved it
+//   NClone  a = the operand (an owned NVar), s = the region name (Task 4)
 //   NBorrow s = the name, val = 0 for & and 1 for &mut, sym = what it borrows
 //           (a borrow is only legal as a call argument: check.c's position rule),
 //           off = 1 when a builtin's B/M position set it: the borrow then lends its
 //           target's BYTES; a borrow argument to a fn's own borrow parameter lends
 //           the OBJECT (a buf's header, where its length lives)
-//   NAssign with no sym: b = the NIndex target, a = the value (an array store)
+//   NAssign with no sym: b = the NIndex or NDot target, a = the value (an array
+//           or field store)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,7 +70,7 @@
 // lexes as TFn TId ( ) TMinus TGt TId and parse skips the return type (a later phase
 // can add TArrow and the type keywords; nothing here has to be renamed for that).
 enum { TEOF = 0, TInt, TStr, TId,
-  TLBrace, TRBrace, TLParen, TRParen, TLBrack, TRBrack, TComma, TSemi,
+  TLBrace, TRBrace, TLParen, TRParen, TLBrack, TRBrack, TComma, TSemi, TDot,
   TAssign, TEq, TNe, TLt, TGt, TLe, TGe, TNot, TAnd, TOr,
   TPlus, TMinus, TMul, TDiv, TPercent,
   TLet, TIf, TElse, TWhile, TBreak, TContinue, TReturn, TFn,
@@ -74,11 +82,12 @@ enum { TEOF = 0, TInt, TStr, TId,
 // ------------------------------------------------------------------ the AST
 enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
   NBreak, NCont, NRet, NBlock, NLen, NIndex, NRegion, NBufNew, NArrNew,
-  NBorrow, NPush, NClear };
+  NBorrow, NPush, NClear, NStructNew, NDot, NClone };
 
 // the region kinds (Sym.kind): a name is a scalar, a Buf, an array of one of the
-// scalar types, or a borrowing parameter (read-only / writable). Depths: 0 is the
-// file (program) region, 1 the first region block inside a function, and so on.
+// scalar types, a struct (Sym.sdef says which), a borrowing parameter (read-only /
+// writable), or an owned compound parameter. Depths: 0 is the file (program) region,
+// 1 the first region block inside a function, and so on.
 #define KScalar 0
 #define KBuf 1            // a buf: and a parameter of this kind is a borrow parameter
                           // (& or &mut, Sym.ismut tells which: phase 2 Task 4)
@@ -88,6 +97,9 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define KRefMut 5
 #define KMark 6           // a region's frame slot (its bump mark): never a value
 #define KStr 7            // a string literal: S/B contract positions accept it
+#define KBufOwn 8         // an owned Buf parameter: the caller moves one in (Task 2)
+#define KStruct 9         // a struct value, owned name or parameter: Sym.sdef says which
+#define KStructB 10       // a borrowed struct parameter (kind + ismut rule like KBuf's)
 
 // the runtime words every emitted program starts reserving in .Ldata, and the size
 // of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1).
@@ -102,13 +114,18 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
              int size;                  // an array's element count (bounds checks)
              int ismut;                 // a &mut parameter: 1 (a & parameter: 0)
+             struct SDef *sdef;         // a struct-typed name: which struct (parse resolves)
              struct Sym *next; };
+// a declared struct (parse.c keeps them all in deflist, source order): the fields
+// ride a plain Sym list (their names are scoped to the struct), and the layout is
+// four bytes per field in declaration order.
+struct SDef { char *name; struct Sym *fields; int nfields; struct SDef *next; };
 // off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
 // own field, so no int ever travels through a struct Node *). a, b, c: the children
 // by kind (see the AST note). tk/td: the check pass's kind/depth answers for an
 // expression (expr_kind/expr_depth compute them once, emit and later rules read).
 struct Node { int kind; int line; int val; int off; int tk; int td;
-              char *s; struct Node *a; struct Node *b; struct Node *c;
+              char *s; char *s2; struct Node *a; struct Node *b; struct Node *c;
               struct Sym *sym; };   // one member per declaration on purpose: the
                                     // bootstrapped cc types only the first name of
                                     // a comma-chained pointer declaration
@@ -135,6 +152,7 @@ extern struct Fn *prevfns;            // the functions of the sources before it
 extern struct Sym *statlist;          // parse.c: file-scope names (statics), in order
 extern int statoff;                   // parse.c: bytes of .Ldata the statics use
 extern int curdepth;                  // parse.c: the region depth being read (0 = file)
+extern struct SDef *deflist;          // parse.c: the declared structs, source order
 
 // check.c: the error count (kerr prints and counts it)
 extern int nerr;
@@ -160,6 +178,8 @@ struct Node *nnew(int kind);
 struct Sym *sym_link(struct Sym *head, char *nm, int off, int isparam);
 struct Sym *sym_find(struct Fn *f, char *nm);
 struct Sym *stat_find(char *nm);      // a file-scope name, or 0
+struct SDef *def_find(char *nm);      // a declared struct, or 0 (declare-before-use)
+struct Sym *field_find(struct SDef *d, char *nm);   // a field name, or 0
 int sym_count(struct Sym *s);
 struct Node *list_tail(struct Node *l);
 // check.c

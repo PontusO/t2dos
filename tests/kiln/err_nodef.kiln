@@ -1,0 +1,10 @@
+## error: no such struct
+# Point is never declared: it fails as a parameter type and as a literal.
+fn f(&Point p) -> int { return 0; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+  }
+  exit(0);
+}

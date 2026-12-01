@@ -41,6 +41,34 @@ struct Fn *fn_find(char *nm) {
 // the length of a call's argument list (the NBlock cells parse built)
 int arg_count(struct Node *a) { int n; n = 0; while (a) { n = n + 1; a = a->b; } return n; }
 
+// how a type reads in a mismatch message: "a Point", "a Buf", "an array", "a
+// scalar". A name or parameter answers from its symbol; sdef says which struct.
+int sym_word(char *out, struct Sym *s) {
+  struct SDef *d;
+  if (s && (s->kind == KStruct || s->kind == KStructB)) {
+    d = s->sdef;
+    sprintf(out, "a %s", d->name);
+    return 0;
+  }
+  if (s && (s->kind == KBuf || s->kind == KBufOwn)) { strcpy(out, "a Buf"); return 0; }
+  if (s && (s->kind == KArrByte || s->kind == KArrInt)) { strcpy(out, "an array"); return 0; }
+  strcpy(out, "a scalar");
+  return 0;
+}
+
+// what an argument carries (a borrow answers with what it borrows: that is the
+// value the parameter receives)
+int arg_word(char *out, struct Node *a2) {
+  struct SDef *d;
+  if (a2 && a2->kind == NStructNew) {
+    d = def_find(a2->s);
+    if (d) { sprintf(out, "a %s", d->name); return 0; }
+  }
+  if (a2 && (a2->kind == NVar || a2->kind == NBorrow) && a2->sym) return sym_word(out, a2->sym);
+  strcpy(out, "a scalar");
+  return 0;
+}
+
 int check_stmts(struct Node *l);
 
 // one call: a builtin's argument count comes from the table, a fn of this file's from
@@ -50,6 +78,7 @@ int check_stmts(struct Node *l);
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
+  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok;
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
@@ -110,16 +139,28 @@ int check_call(struct Node *nd) {
   i = 0;
   while (arg) {
     a2 = arg->a;
-    if (is_ref_param(p)) {                        // the parameter borrows a Buf
-      if (!a2 || a2->kind != NBorrow) {
+    if (is_ref_param(p)) {                        // the parameter borrows: a Buf or a
+      if (!a2 || a2->kind != NBorrow) {           // struct (Task 1's KStructB)
         if (!is_compound_name(a2)) {              // a bare name: the move rule spoke
           sprintf(m, "argument %d of '%s': this parameter borrows, pass & or &mut",
                   i + 1, nd->s);
           kerr(nd->line, m);
         }
       } else if (p->ismut && a2->tk != KRefMut) {  // &mut only (the M contract's rule)
-        sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut", i + 1, nd->s);
+        sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
+                i + 1, nd->s);
         kerr(nd->line, m);
+      } else if (p->kind == KStructB) {           // a struct borrow: the target is
+        bs = a2->sym;                             // that struct, owned or re-borrowed
+        if (bs) {                                 // (its base rides, no header at all)
+          ok = (bs->kind == KStruct || bs->kind == KStructB) && bs->sdef == p->sdef;
+          if (!ok) {
+            sym_word(w1, bs);
+            sym_word(w2, p);
+            sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+            kerr(nd->line, m);
+          }
+        }
       } else if (a2->sym && a2->sym->kind != KBuf) {   // a borrow parameter borrows a
         sprintf(m, "argument %d of '%s': a borrowing parameter borrows a Buf (an array's"
                    " length cannot travel yet)", i + 1, nd->s);   // Buf: its header
@@ -127,11 +168,27 @@ int check_call(struct Node *nd) {
       } else {
         a2->off = 1;                              // lend the header, not the bytes
       }
+    } else if (p && (p->kind == KStruct || p->kind == KBufOwn)) {
+      ok = 0;                                     // an owned parameter takes a value:
+      if (a2 && a2->kind == NBorrow) {            // this phase has one value form,
+        sprintf(m, "argument %d of '%s': this parameter is a value, a borrow does not fit",
+                i + 1, nd->s);                    // the matching anonymous literal
+        kerr(nd->line, m);                        // (names move in with Task 2)
+      } else if (a2 && a2->kind == NStructNew && p->kind == KStruct
+                 && def_find(a2->s) == p->sdef) {
+        ok = 1;
+      }
+      if (!ok && a2 && a2->kind != NBorrow && !is_compound_name(a2)) {
+        sym_word(w2, p);
+        arg_word(w1, a2);
+        sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+        kerr(nd->line, m);
+      }
     } else if (a2 && a2->kind == NBorrow) {       // a plain parameter takes a value
       sprintf(m, "argument %d of '%s': this parameter is a value, a borrow does not fit",
               i + 1, nd->s);
       kerr(nd->line, m);
-    } else if (a2 && a2->tk != KScalar && !is_compound_name(a2)) {
+    } else if (a2 && a2->tk != KScalar) {
       sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
       kerr(nd->line, m);
     }
@@ -150,6 +207,7 @@ int expr_kind(struct Node *nd) {
   if (nd->kind == NStr) return KStr;
   if (nd->kind == NBorrow) return nd->val ? KRefMut : KRef;
   if (nd->kind == NArrNew) return nd->val == 1 ? KArrByte : KArrInt;
+  if (nd->kind == NStructNew) return KStruct;
   if (nd->kind == NVar && nd->sym) return nd->sym->kind;
   return KScalar;
 }
@@ -159,6 +217,7 @@ int expr_depth(struct Node *nd) {
   if (nd->kind == NVar && nd->sym) return nd->sym->depth;   // a static lives at 0
   if (nd->kind == NBorrow && nd->sym) return nd->sym->depth;
   if (nd->kind == NArrNew && nd->sym) return nd->sym->depth;  // its region's mark cell
+  if (nd->kind == NStructNew && nd->sym) return nd->sym->depth;
   return 0;
 }
 
@@ -170,20 +229,58 @@ int is_compound_name(struct Node *nd) {
   if (!nd || nd->kind != NVar) return 0;
   s = nd->sym;
   if (!s) return 0;
-  return s->kind == KBuf || s->kind == KArrByte || s->kind == KArrInt;
+  return s->kind == KBuf || s->kind == KBufOwn || s->kind == KStruct
+      || s->kind == KArrByte || s->kind == KArrInt;
 }
 
-// a parameter that borrows (kind KBuf, set by the parser for & and &mut)
-int is_ref_param(struct Sym *s) { return s && s->isparam && s->kind == KBuf; }
+// a parameter that borrows (kind KBuf or KStructB, set by the parser for & and &mut)
+int is_ref_param(struct Sym *s) {
+  return s && s->isparam && (s->kind == KBuf || s->kind == KStructB);
+}
 
 // a compound name lives in a region: it is usable only while that region is open.
 // Past the closing brace its arena is released, so reading or lending it there is
 // use-after-free - the depth rule that makes "escape is nesting depth" true.
 int region_open(struct Node *nd, struct Sym *s) {
   if (!s || s->isparam || s->isstatic) return 0;
-  if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt) return 0;
+  if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt && s->kind != KStruct)
+    return 0;
   if (s->depth <= regchkn) return 0;
   return kerr(nd->line, "this name's region is closed: move the use inside it");
+}
+
+// the field's position in its struct: the layout is four bytes per field in
+// declaration order, so the index is the offset's other name. -1: not a field.
+int field_index(struct SDef *d, char *nm) {
+  struct Sym *s; int i;
+  i = 0;
+  s = d->fields;
+  while (s) { if (!strcmp(s->name, nm)) return i; s = s->next; i = i + 1; }
+  return -1;
+}
+
+// a struct literal against its declaration: the def, the field count, and every
+// field expression a scalar (or a name the move rule already spoke about). The
+// def comes back for the let's symbol; 0 when there is nothing to bind. The
+// expression arm and the NLet region block share this.
+struct SDef *check_struct_lit(struct Node *nd) {
+  char m[NAMEMAX + 128]; struct SDef *d; struct Node *c; int n;
+  d = def_find(nd->s);
+  if (!d) { sprintf(m, "no such struct %s", nd->s); kerr(nd->line, m); return 0; }
+  n = arg_count(nd->a);
+  if (n != d->nfields) {
+    sprintf(m, "struct '%s' takes %d field(s), this literal gives %d", nd->s, d->nfields, n);
+    kerr(nd->line, m);
+  }
+  chk_arg = 0;
+  c = nd->a;
+  while (c) {
+    check_expr(c->a);
+    if (c->a && c->a->tk != KScalar && !is_compound_name(c->a))
+      kerr(nd->line, "struct field wants an int");
+    c = c->b;
+  }
+  return d;
 }
 
 // the safety walk: names, arity and contracts (check_call), the borrow position rule
@@ -195,14 +292,21 @@ int check_expr1(struct Node *nd) {
   char m[2 * NAMEMAX + 128];      // the move message names the same name twice
   struct Sym *s;
   struct Node *s2;
+  struct SDef *d;
+  char *rn;
   int i;
   if (!nd) return 0;
   if (nd->kind == NVar) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (region_open(nd, nd->sym)) return 1;
-    if (nd->sym->kind == KBuf) {                // a bare compound name is a move, and
+    if (nd->sym->kind == KBuf || nd->sym->kind == KBufOwn) {   // a bare compound name
       sprintf(m, "'%s' is a Buf: buffers do not move yet (next phase), pass &mut '%s'"
-                 " or index it", nd->s, nd->s); // Phase 3 gives it move semantics
+                 " or index it", nd->s, nd->s);                // is a move, and Phase 3
+      return kerr(nd->line, m);                                // gives it move semantics
+    }
+    if (nd->sym->kind == KStruct) {
+      sprintf(m, "'%s' is a struct: structs do not move yet (next phase), pass &mut"
+                 " '%s' or use its fields", nd->s, nd->s);
       return kerr(nd->line, m);
     }
     if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt) {
@@ -216,10 +320,26 @@ int check_expr1(struct Node *nd) {
     if (!chk_arg) return kerr(nd->line, "borrow wants a call argument");
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (region_open(nd, nd->sym)) return 1;
-    if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt && nd->sym->kind != KBuf)
-      return kerr(nd->line, "borrow wants an array");
+    if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt && nd->sym->kind != KBuf
+        && nd->sym->kind != KStruct && nd->sym->kind != KStructB)
+      return kerr(nd->line, "borrow wants an array or a struct");
     if (nd->val == 1 && nd->sym->isparam && !nd->sym->ismut)
       return kerr(nd->line, "cannot mint &mut from a &: this name is borrowed read-only");
+    return 0;
+  }
+  if (nd->kind == NStructNew) { check_struct_lit(nd); return 0; }
+  if (nd->kind == NDot) {                 // p.x: a field of a struct name (the NIndex
+    if (!nd->a || nd->a->kind != NVar)    // arm's rule: no check_expr tripwire, a
+      return kerr(nd->line, "cannot take a field of this");   // compound reads through
+    s = nd->a->sym;                       // its fields only
+    if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
+    if (region_open(nd, s)) return 1;
+    if (s->kind != KStruct && s->kind != KStructB)
+      return kerr(nd->line, "cannot take a field of this");
+    d = s->sdef;
+    i = field_index(d, nd->s);
+    if (i < 0) { sprintf(m, "no field '%s' in '%s'", nd->s, d->name); return kerr(nd->line, m); }
+    nd->val = i;                          // the field's slot: emit's offset
     return 0;
   }
   if (nd->kind == NArrNew || nd->kind == NBufNew)
@@ -244,11 +364,27 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NAssign) {
-    if (nd->b) {                              // an array or buf store: a[i] = v
-      s2 = nd->b->a;                          // (the board cc reads a triple -> as
-      if (!s2 || s2->kind != NVar || !s2->sym)// prose: the base lives in a local)
-        return kerr(nd->line, "no such name");
+    if (nd->b) {                              // a store through a target node: the
+      s2 = nd->b->a;                          // index store a[i] = v or the field
+      if (!s2 || s2->kind != NVar || !s2->sym)// store p.x = v (the board cc reads a
+        return kerr(nd->line, "no such name");// triple -> as prose: the base lives here)
       s = s2->sym;
+      if (nd->b->kind == NDot) {              // a field store mirrors the index
+        if (s->kind != KStruct && s->kind != KStructB)   // store below: the region,
+          return kerr(nd->line, "cannot take a field of this");    // the mut rule, a
+        if (region_open(nd, s)) return 1;                      // scalar value. An
+        if (s->kind == KStructB && s->isparam && !s->ismut)    // owned parameter mutates
+          return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
+        d = s->sdef;
+        i = field_index(d, nd->b->s);
+        if (i < 0) { sprintf(m, "no field '%s' in '%s'", nd->b->s, d->name);
+                     return kerr(nd->line, m); }
+        nd->b->val = i;                       // emit's offset rides the NDot node
+        chk_arg = 0;
+        check_expr(nd->a);
+        if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a struct field wants a scalar");
+        return 0;
+      }
       if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf)
         return kerr(nd->line, "cannot index this");
       if (region_open(nd, s)) return 1;
@@ -264,6 +400,8 @@ int check_expr1(struct Node *nd) {
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt || nd->sym->kind == KBuf)
       return kerr(nd->line, "an array is assigned element by element");
+    if (nd->sym->kind == KStruct)             // whole-value assignment is the move
+      return kerr(nd->line, "a struct is assigned field by field");   // rule's Task 2 work
     chk_arg = 0;
     check_expr(nd->a);
     if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a)
@@ -272,7 +410,16 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NCall) return check_call(nd);
-  if (nd->kind == NBin) { chk_arg = 0; check_expr(nd->a); check_expr(nd->b); return 0; }
+  if (nd->kind == NBin) {                   // every operator (comparisons included)
+    chk_arg = 0;                            // reads scalars; a compound operand was
+    check_expr(nd->a);                      // named by its own arm, not twice here
+    check_expr(nd->b);
+    if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a))
+      return kerr(nd->line, "arithmetic wants scalars");
+    if (nd->b && nd->b->tk != KScalar && !is_compound_name(nd->b))
+      return kerr(nd->line, "arithmetic wants scalars");
+    return 0;
+  }
   if (nd->kind == NIndex) {
     if (nd->a && nd->a->kind == NStr) {          // a literal's byte (phase 1)
       chk_arg = 0;
@@ -292,19 +439,39 @@ int check_expr1(struct Node *nd) {
     if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
     return 0;
   }
-  if (nd->kind == NUn) { chk_arg = 0; check_expr(nd->a); return 0; }
+  if (nd->kind == NUn) {
+    chk_arg = 0;
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a))
+      return kerr(nd->line, "arithmetic wants scalars");
+    return 0;
+  }
   if (nd->kind == NLet) {
     chk_arg = 0;
-    if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew)) {   // the region
-      if (!nd->a->s) return kerr(nd->line, "an array wants 'in' with a region");
+    if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
+                  || nd->a->kind == NStructNew)) {   // the region
+      rn = nd->a->kind == NStructNew ? nd->a->s2 : nd->a->s;
+      if (!rn) {
+        if (nd->a->kind == NStructNew) return kerr(nd->line, "a struct wants 'in' with a region");
+        return kerr(nd->line, "an array wants 'in' with a region");
+      }
       i = -1;                                    // name must be the innermost open one
       if (regchkn) {
         s = regchk[regchkn - 1];
-        if (!strcmp(s->name, nd->a->s)) i = regchkn - 1;
+        if (!strcmp(s->name, rn)) i = regchkn - 1;
       }
-      if (i < 0) { sprintf(m, "'%s' is not the innermost region here", nd->a->s);
+      if (i < 0) { sprintf(m, "'%s' is not the innermost region here", rn);
                    return kerr(nd->line, m); }
       nd->a->sym = regchk[i];
+      if (nd->a->kind == NStructNew) {           // the let's name owns the struct:
+        d = check_struct_lit(nd->a);             // its slot holds the block's base,
+        if (d) {                                 // and sdef says which struct the
+          nd->sym->kind = KStruct;               // fields resolve against
+          nd->sym->size = 4 * d->nfields;
+          nd->sym->sdef = d;
+        }
+        return 0;
+      }
       if (nd->a->kind == NArrNew &&
           (nd->a->off < 0 || nd->a->off > POOL / nd->a->val)) {
         sprintf(m, "an array of %d elements does not fit the pool", nd->a->off);
@@ -356,11 +523,11 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NRet) {
     chk_arg = 0;
     if (is_compound_name(nd->a))            // named here: the move rule would say
-      return kerr(nd->line, "cannot return a Buf or an array: return a scalar or a"
+      return kerr(nd->line, "cannot return a Buf, struct or array: return a scalar or a"
                             " borrow");     // "do not move" about the same mistake
     check_expr(nd->a);
     if (nd->a && nd->a->tk != KScalar && nd->a->kind != NBorrow)
-      return kerr(nd->line, "cannot return a Buf, an array or a borrow");
+      return kerr(nd->line, "cannot return a Buf, struct or array");
     return 0;
   }
   return 0;

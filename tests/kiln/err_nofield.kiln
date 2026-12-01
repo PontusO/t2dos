@@ -1,0 +1,11 @@
+## error: no field
+# a field store names the struct's own field; 'z' is not one.
+struct Point { int x; int y; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+    p.z = 1;
+  }
+  exit(0);
+}

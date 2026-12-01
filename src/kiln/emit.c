@@ -111,12 +111,9 @@ int var_base(int rd, struct Sym *s) {
 // sym = the value, and the value stays in r0 (cc's store shape: the address goes
 // under the value, which is evaluated after it)
 // the region bump: take sz bytes off the cursor (8-aligned, so ints stay aligned),
-// fatal OOM past the end, zero the new block, and leave the base in r0. The let's
-// frame slot records it: that slot is where the name's addresses come from.
-int emit_alloc(struct Node *nd) {
-  int sz; int lok;
-  if (nd->a->kind == NBufNew) sz = 12 + 256;      // the header and its first block
-  else sz = nd->a->off * nd->a->val;
+// fatal OOM past the end, zero the new block, and leave the base in r0.
+int emit_bump(int sz) {
+  int lok;
   sz = (sz + 7) & ~7;
   lok = labn;
   labn = labn + 1;
@@ -143,15 +140,61 @@ int emit_alloc(struct Node *nd) {
   oput("\tadd\tr1, #4\n");
   ol1("\tb.w\tkL%d\n", lok);
   ol1("kL%d:\n", lok + 1);
+  return 0;
+}
+
+// the struct literal's fields, left to right into the fresh block: the base rides
+// on the stack under each evaluation (a field expression may call), the value in
+// r0, the store at the field's offset. The base comes back in r0.
+int emit_fields(struct Node *lit) {
+  struct Node *c; int off;
+  off = 0;
+  oput("\tpush\t{r0}\n");
+  c = lit->a;
+  while (c) {
+    emit_expr(c->a);
+    oput("\tldr\tr1, [sp]\n");
+    ol1("\tstr\tr0, [r1, #%d]\n", off);
+    off = off + 4;
+    c = c->b;
+  }
+  oput("\tpop\t{r0}\n");
+  return 0;
+}
+
+// the bump plus the kind's own story: a Buf writes its header, a struct its fields,
+// and the let's frame slot records the base: that slot is where the name's
+// addresses come from.
+int emit_alloc(struct Node *nd) {
+  int sz; struct SDef *d;
+  if (nd->a->kind == NBufNew) sz = 12 + 256;      // the header and its first block
+  else if (nd->a->kind == NStructNew) {
+    d = def_find(nd->a->s);                       // 4 bytes per field, no header
+    sz = 4 * d->nfields;
+  }
+  else sz = nd->a->off * nd->a->val;
+  emit_bump(sz);
   if (nd->a->kind == NBufNew) {                   // the header: {0, cap 256, block}
     imm(1, 256);
     oput("\tstr\tr1, [r0, #4]\n");
     oput("\tadd\tr1, r0, #12\n");
     oput("\tstr\tr1, [r0, #8]\n");
   }
+  if (nd->a->kind == NStructNew) emit_fields(nd->a);
   var_addr(1, nd->sym);
   oput("\tstr\tr0, [r1]\n");
   return 0;
+}
+
+// p.x = v: the value first, then the base through var_base (the one path every
+// field access takes), stored at the field's offset: the mirror of emit_expr's
+// NDot read.
+int emit_fstore(struct Node *nd) {
+  struct Sym *s;
+  s = nd->b->a->sym;                    // (the check pass proved this chain)
+  emit_expr(nd->a);
+  var_base(1, s);
+  return ol1("\tstr\tr0, [r1, #%d]\n", 4 * nd->b->val);
 }
 
 // a[i] = v: index first (its trap wants r0), the value after, the store last
@@ -259,7 +302,9 @@ int emit_clear(struct Node *nd) {
 }
 
 int emit_assign(struct Node *nd) {
-  if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew)) return emit_alloc(nd);
+  if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
+                || nd->a->kind == NStructNew)) return emit_alloc(nd);
+  if (nd->b && nd->b->kind == NDot) return emit_fstore(nd);
   if (nd->b) return emit_ixstore(nd);
   if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate;
   var_addr(0, nd->sym);                                   // this is the belt
@@ -330,6 +375,7 @@ int emit_logic(struct Node *e, int isor) {
 int emit_expr(struct Node *e) {
   char m[300];
   struct Sym *ebs;
+  struct SDef *d;
   int lok;
   if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
   if (e->kind == NInt) return imm(0, e->val);
@@ -350,6 +396,16 @@ int emit_expr(struct Node *e) {
     var_base(0, e->sym);                      // syscall argument is its bytes, while a
     if (e->sym && e->sym->kind == KBuf && !e->off) oput("\tldr\tr0, [r0, #8]\n");
     return 0;                                 // fn argument is its header (Task 4)
+  }
+  if (e->kind == NStructNew) {                // a struct literal is its block's base,
+    d = def_find(e->s);                       // wherever it is read: the let path
+    emit_bump(4 * d->nfields);                // above routes through emit_alloc, and
+    return emit_fields(e);                    // a call argument rides this one
+  }
+  if (e->kind == NDot) {                      // p.x: the base's slot through var_base,
+    ebs = e->a->sym;                          // the field four bytes per index in
+    var_base(0, ebs);                         // (the check pass kept the base a name)
+    return ol1("\tldr\tr0, [r0, #%d]\n", 4 * e->val);
   }
   if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
     ebs = e->a->sym;                                  // borrow off a call argument
@@ -483,6 +539,7 @@ int lit_walk(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NStr) return lit_reg(nd);
   if (nd->kind == NCall) { lit_walk_stmts(nd->a); return 0; }
+  if (nd->kind == NStructNew) { lit_walk_stmts(nd->a); return 0; }   // field values
   if (nd->kind == NBin || nd->kind == NIndex) { lit_walk(nd->a); lit_walk(nd->b); return 0; }
   if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) {
     lit_walk(nd->a);                           // an index store's target can hold

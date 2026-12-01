@@ -68,6 +68,35 @@ struct Sym *stat_find(char *nm) {
   return 0;
 }
 
+// ------------------------------------------------------------------ structs
+// declare-before-use: the parser resolves a type word or literal against the defs
+// read so far in source order, so structs interleave freely with fns but must
+// precede their first use. The fields ride a plain Sym list: their names are
+// scoped to the struct, and lookup reads like any other name table.
+struct SDef *deflist;
+struct SDef *deftail;
+
+struct SDef *def_find(char *nm) {
+  struct SDef *d;
+  d = deflist;
+  while (d) { if (!strcmp(d->name, nm)) return d; d = d->next; }
+  return 0;
+}
+
+struct Sym *field_find(struct SDef *d, char *nm) {
+  struct Sym *s;
+  s = d->fields;
+  while (s) { if (!strcmp(s->name, nm)) return s; s = s->next; }
+  return 0;
+}
+
+// words no name may use: the builtins and the prelude words read their own way,
+// and so do struct (the def spelling) and clone (Task 4's copy form)
+int reserved(char *nm) {
+  return builtin_nargs(nm) >= 0 || !strcmp(nm, "len") || !strcmp(nm, "push")
+      || !strcmp(nm, "clear") || !strcmp(nm, "clone") || !strcmp(nm, "struct");
+}
+
 // a file-scope type word: "int" (a TId today: TInt is the number literal), byte,
 // or buf (a static buffer: header and block live in .Ldata, Task 3)
 int stat_type(void) {
@@ -91,6 +120,7 @@ int parse_stat(void) {
   lex();                                          // the type word
   if (tok != TId) { perr_at(TId); return nerr; }
   if (stat_find(name)) { perr("redefinition of a static"); return nerr; }
+  if (reserved(name)) { perr("cannot use a builtin or prelude word as a name"); return nerr; }
   s = (struct Sym *)amalloc(sizeof(struct Sym));
   s->name = nsave(name);
   s->isstatic = 1;
@@ -123,6 +153,43 @@ int expect(int t) {
   return perr_at(t);
 }
 
+// ------------------------------------------------------------------ struct defs
+// struct Name { int x; byte y; } - fields are scalars only (compound fields are a
+// later phase), separated by ',' or ';' with no trailing separator required. The
+// name reads like any other name: reserved words and redefinition are errors.
+int parse_def(void) {
+  struct SDef *d; char *nm; char m[NAMEMAX + 128];
+  lex();                                        // the word "struct"
+  if (tok != TId) { perr_at(TId); return 1; }
+  nm = nsave(name);
+  if (def_find(nm)) { sprintf(m, "redefinition of struct '%s'", nm); return perr(m); }
+  if (reserved(nm)) { perr("cannot use a builtin or prelude word as a struct name"); return 1; }
+  lex();
+  if (expect(TLBrace)) return 1;
+  d = (struct SDef *)amalloc(sizeof(struct SDef));   // amalloc zeroes it
+  d->name = nm;
+  while (tok != TRBrace && tok != TEOF) {
+    if (tok != TByte && !(tok == TId && !strcmp(name, "int"))) {
+      perr("a struct field wants int or byte");
+      return 1;
+    }
+    lex();                                        // the type word
+    if (tok != TId) { perr_at(TId); return 1; }
+    if (field_find(d, name)) { sprintf(m, "redefinition of field '%s'", name); return perr(m); }
+    if (reserved(name)) { perr("cannot use a builtin or prelude word as a field name"); return 1; }
+    d->fields = sym_link(d->fields, name, d->nfields, 0);
+    d->nfields = d->nfields + 1;
+    lex();
+    if (tok == TComma || tok == TSemi) lex();     // separators: a trailing one is noise
+  }
+  if (expect(TRBrace)) return 1;
+  if (!d->nfields) { sprintf(m, "struct '%s' needs at least one field", nm); return perr(m); }
+  if (tok == TSemi) lex();                        // "struct P { int x; };" reads too
+  if (!deflist) deflist = d; else deftail->next = d;
+  deftail = d;
+  return 0;
+}
+
 // ------------------------------------------------------------------ expressions
 struct Node *parse_expr(void);
 struct Node *parse_args(void);
@@ -130,7 +197,8 @@ struct Node *parse_un(void);
 struct Node *parse_bin(int minprec);
 
 struct Node *parse_primary(void) {
-  struct Node *nd; char *nm; int v; struct Node *nl;
+  struct Node *nd; struct Node *dt; char *nm; int v; struct Node *nl; char m[300];
+  struct SDef *d;
   if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
   if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
   if (tok == TRef) {                            // &name or &mut name: the check pass
@@ -187,6 +255,27 @@ struct Node *parse_primary(void) {
       nl->a = nd;
       return nl;
     }
+    if (tok == TLBrace) {                     // Name { ... }: a struct literal (a name
+      d = def_find(nm);                       // followed by '{' reads no other way: a
+      if (!d) {                               // block is a statement, never an
+        sprintf(m, "no such struct %s", nm);  // expression, and 'if'/'while' take
+        perr(m);                              // their braces themselves
+        return 0;
+      }
+      lex();
+      nd = nnew(NStructNew);
+      nd->s = nm;
+      nd->a = parse_args();                   // the positional field expressions
+      if (!nd->a && tok != TRBrace) return 0;
+      if (expect(TRBrace)) return 0;
+      if (tok == TIn) {                       // the 'in' is optional here: a let must
+        lex();                                // name one (check.c), and an argument
+        if (tok != TId) { perr_at(TId); return 0; }
+        nd->s2 = nsave(name);                 // lands in the caller's region without
+        lex();                                // one
+      }
+      return nd;
+    }
     if (tok == TLParen) {                     // a call: a builtin or a fn of this file
       lex();
       nd = nnew(NCall);
@@ -200,6 +289,15 @@ struct Node *parse_primary(void) {
     nd->s = nm;
     nd->sym = sym_find(curfn, nm);            // check.c reports what is not there
     if (!nd->sym) nd->sym = stat_find(nm);    // a static reads like any other name
+    while (tok == TDot) {                     // postfix field access: p.x (a field is
+      lex();                                  // a scalar, so no postfix reads follow
+      if (tok != TId) { perr_at(TId); return 0; }   // it: the loop cannot chain)
+      dt = nnew(NDot);
+      dt->a = nd;
+      dt->s = nsave(name);
+      lex();
+      nd = dt;
+    }
     return nd;
   }
   perr_at(TId);
@@ -272,15 +370,15 @@ struct Node *parse_expr(void) {
   e = parse_bin(1);
   if (!e) return 0;
   if (tok != TAssign) return e;
-  if (e->kind != NVar && e->kind != NIndex) { perr("cannot assign to this"); return 0; }
+  if (e->kind != NVar && e->kind != NIndex && e->kind != NDot) { perr("cannot assign to this"); return 0; }
   lex();
   v = parse_expr();
   if (!v) return 0;
   nd = nnew(NAssign);
   nd->s = e->s;                               // the check pass names it in the error
-  nd->sym = e->sym;                           // 0 for an array store: the target is
-  if (e->kind == NIndex) nd->b = e;           // the NIndex node, base and index and all
-  nd->a = v;
+  nd->sym = e->sym;                           // 0 for an array or field store: the
+  if (e->kind == NIndex || e->kind == NDot) nd->b = e;   // target is the target node,
+  nd->a = v;                                  // base and index (or field) and all
   return nd;
 }
 
@@ -329,10 +427,9 @@ struct Node *parse_stmt(void) {
       perr("redefinition of a name in this function");   // cannot shadow a parameter or
       return 0;                                 // an earlier let
     }
-    if (builtin_nargs(nm) >= 0 || !strcmp(nm, "len") || !strcmp(nm, "push")
-        || !strcmp(nm, "clear")) {                   // calls and the prelude words
-      perr("cannot use a builtin or 'len', 'push', 'clear' as a name");   // read their
-      return 0;                                      // own way
+    if (reserved(nm)) {                       // calls and the prelude words
+      perr("cannot use a builtin or prelude word as a name");   // read their own way
+      return 0;
     }
     lex();
     if (expect(TAssign)) return 0;
@@ -480,12 +577,19 @@ struct Node *parse_block(void) {
 // plain identifiers; a later phase can check it instead of skipping it.
 int parse_program(void) {
   struct Fn *f; struct Fn *tail; char *tn; char *pn; int np; int m; struct Sym *s;
+  struct SDef *d; char cm[160]; char *tmp;
   prevfns = fnlist;       // earlier sources stay callable
   fnlist = 0; tail = 0; curfn = 0;
   statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DGROW)
   while (tok != TEOF) {
     if (nerr) return nerr;
     if (stat_type()) { if (parse_stat()) return nerr; continue; }   // statics, then fns
+    if (tok == TId && !strcmp(name, "struct")) { if (parse_def()) return nerr; continue; }
+    if (tok == TId && def_find(name)) {         // a file-scope "Point o;": struct-typed
+      sprintf(cm, "'%s' is not a type here", name);   // statics are deferred, and the
+      perr(cm);                                   // word must name itself here rather
+      return nerr;                                // than fall through to "expected fn"
+    }
     if (tok != TFn) { perr_at(TFn); return nerr; }
     lex();
     if (tok != TId) { perr_at(TId); return nerr; }
@@ -497,20 +601,30 @@ int parse_program(void) {
     np = 0;
     while (tok != TRParen && tok != TEOF) {
       if (tok == TRef) {                          // &name / &mut name: a borrowing
-        lex();                                    // parameter lends the caller's Buf
+        lex();                                    // parameter lends the caller's buf
         m = 0;
         if (tok == TId && !strcmp(name, "mut")) { m = 1; lex(); }
         if (tok != TId) { perr_at(TId); return nerr; }
-        pn = nsave(name);
+        tn = nsave(name);
         lex();
+        pn = 0;
+        if (tok == TId) { pn = nsave(name); lex(); }    // "&Type name": tn is a type word
+        if (!pn) { pn = tn; tn = 0; }             // "&name": the phase 2 buf form
         if (sym_find(f, pn)) { perr("redefinition of a parameter"); return nerr; }
-        if (builtin_nargs(pn) >= 0 || !strcmp(pn, "len") || !strcmp(pn, "push")
-            || !strcmp(pn, "clear")) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
+        if (reserved(pn)) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
         f->params = sym_link(f->params, pn, np, 1);
         s = f->params;
         while (s->next) s = s->next;              // the cell sym_link just appended
-        s->kind = KBuf;                           // a borrow parameter is a Buf view:
-        s->ismut = m;                             // its slot holds the header
+        if (tn) {                                 // a struct borrow: the slot holds
+          d = def_find(tn);                       // the struct's base, not a header
+          if (!d) { sprintf(cm, "no such struct %s", tn); perr(cm); return nerr; }
+          s->kind = KStructB;
+          s->size = 4 * d->nfields;               // its bytes: the fit limit at a syscall
+          s->sdef = d;
+        } else {
+          s->kind = KBuf;                         // a borrow parameter is a Buf view:
+        }                                         // its slot holds the header
+        s->ismut = m;
         np = np + 1;
         if (tok == TComma) lex();
         else break;
@@ -521,10 +635,25 @@ int parse_program(void) {
       lex();
       if (tok == TId) { pn = nsave(name); lex(); }         // "int n": tn held "int"
       else { pn = tn; tn = 0; }
+      if (tn && strcmp(tn, "int") && strcmp(tn, "buf") && !def_find(tn)
+          && (def_find(pn) || !strcmp(pn, "buf"))) {       // "p Point" and "out buf"
+        tmp = tn; tn = pn; pn = tmp;                       // name the type second: the
+      }                                                    // swap reads them type first
       if (sym_find(f, pn)) { perr("redefinition of a parameter"); return nerr; }
-      if (builtin_nargs(pn) >= 0 || !strcmp(pn, "len") || !strcmp(pn, "push")
-          || !strcmp(pn, "clear")) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
+      if (reserved(pn)) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
       f->params = sym_link(f->params, pn, np, 1);
+      s = f->params;
+      while (s->next) s = s->next;
+      if (tn) {                                   // a typed parameter: a declared
+        d = def_find(tn);                         // struct, an owned buf, or the
+        if (d) {                                  // decorative "int" (a scalar as
+          s->kind = KStruct;                      // before); anything else is no
+          s->size = 4 * d->nfields;               // type at all
+          s->sdef = d;
+        }
+        else if (!strcmp(tn, "buf")) s->kind = KBufOwn;
+        else if (strcmp(tn, "int")) { sprintf(cm, "'%s' is not a type here", tn); perr(cm); return nerr; }
+      }
       np = np + 1;
       if (tok == TComma) lex();
       else break;
