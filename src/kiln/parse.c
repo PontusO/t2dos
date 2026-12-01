@@ -91,10 +91,13 @@ struct Sym *field_find(struct SDef *d, char *nm) {
 }
 
 // words no name may use: the builtins and the prelude words read their own way,
-// and so do struct (the def spelling) and clone (Task 4's copy form)
+// and so do struct (the def spelling) and clone (Task 4's copy form). const is
+// the same kind of word with teeth: the file-scope definition reads the word
+// itself, so a name spelled "const" could never be reached by that reading.
 int reserved(char *nm) {
   return builtin_nargs(nm) >= 0 || !strcmp(nm, "len") || !strcmp(nm, "push")
-      || !strcmp(nm, "clear") || !strcmp(nm, "clone") || !strcmp(nm, "struct");
+      || !strcmp(nm, "clear") || !strcmp(nm, "clone") || !strcmp(nm, "struct")
+      || !strcmp(nm, "const");
 }
 
 // a file-scope type word: "int" (a TId today: TInt is the number literal), byte,
@@ -153,6 +156,130 @@ int expect(int t) {
   return perr_at(t);
 }
 
+// ------------------------------------------------------------------ consts
+// `const NAME = <int expr>;` at file scope: the init folds to an integer here and
+// the name joins the static table as a KConst - no .Ldata slot, no move-table row.
+// check.c's NVar arm turns every use into that literal before the move rules or
+// emit ever see the name.
+//
+// The fold walks the same ladder parse_bin climbs, but over integers, and below
+// the comparisons: ==, && and friends only read true/false at run time. A name
+// the fold cannot resolve yet stays fold-pending rather than a parse error: the
+// file may define that const further down, and only the check pass - reading the
+// whole table - can tell a forward use (its own message, at the use's line) from
+// no name at all. So the name rides into the const's own pend slot as a plain
+// NVar, the use's line and all, and the rest of the definition is skipped: a
+// half-folded value would read as a plain wrong number somewhere else in the file.
+struct Node *foldpend;    // the first name this fold could not resolve (0: none)
+
+int fold_un(void);
+int fold_mul(void);
+int fold_add(void);
+
+int fold_primary(void) {
+  struct Sym *k;
+  struct Node *pend;
+  int v;
+  if (tok == TInt) { v = num; lex(); return v; }
+  if (tok == TLParen) {
+    lex();
+    v = fold_add();
+    if (foldpend || nerr) return 0;
+    if (expect(TRParen)) return 0;
+    return v;
+  }
+  if (tok == TId) {
+    k = stat_find(name);                        // an earlier const: the fold takes
+    if (k && k->kind == KConst) { v = k->val; lex(); return v; }   // its value
+    pend = nnew(NVar);                          // a forward const or no name at all:
+    pend->s = nsave(name);                      // a static too, which has no value to
+    lex();                                      // fold - check's walk of the complete
+    foldpend = pend;                            // table is the one that speaks
+    return 0;
+  }
+  perr_at(TId);
+  return 0;
+}
+
+int fold_un(void) {
+  int v;
+  if (tok == TMinus) {
+    lex();
+    v = fold_un();
+    if (foldpend || nerr) return 0;
+    return 0 - v;
+  }
+  return fold_primary();
+}
+
+// the zero test reads the operand and says so where the division is: the value
+// is already gone by the time the operator could ask the run time for it
+int fold_mul(void) {
+  int left, right, t;
+  left = fold_un();
+  while (tok == TMul || tok == TDiv || tok == TPercent) {
+    if (foldpend || nerr) return left;          // the value means nothing any more
+    t = tok;
+    lex();
+    right = fold_un();
+    if (foldpend || nerr) return left;
+    if (t == TMul) left = left * right;
+    else {
+      if (!right) { perr("cannot divide by zero in a const"); return left; }
+      if (t == TDiv) left = left / right;
+      else left = left % right;
+    }
+  }
+  return left;
+}
+
+int fold_add(void) {
+  int left, right, t;
+  left = fold_mul();
+  while (tok == TPlus || tok == TMinus) {
+    if (foldpend || nerr) return left;
+    t = tok;
+    lex();
+    right = fold_mul();
+    if (foldpend || nerr) return left;
+    if (t == TPlus) left = left + right;
+    else left = left - right;
+  }
+  return left;
+}
+
+// the definition itself: tok is the word "const" (a TId: the keyword reads the way
+// struct and clone do, and reserved() keeps it out of every name position).
+int parse_const(void) {
+  struct Sym *s;
+  char *nm;
+  int ln;
+  char m[NAMEMAX + 40];
+  ln = tkline;                                // the definition's line: a use above
+  lex();                                      // the word "const"
+  if (tok != TId) { perr_at(TId); return 1; }
+  nm = nsave(name);
+  if (stat_find(nm)) { sprintf(m, "redefinition of const '%s'", nm); return perr(m); }
+  if (reserved(nm)) { perr("cannot use a builtin or prelude word as a name"); return 1; }
+  lex();
+  if (expect(TAssign)) return 1;
+  foldpend = 0;
+  s = (struct Sym *)amalloc(sizeof(struct Sym));   // amalloc zeroes it: no off, no slot
+  s->name = nm;
+  s->kind = KConst;
+  s->line = ln;                               // a use reading above this is a forward one
+  s->val = fold_add();
+  if (nerr) return 1;                         // a hard fold error perr'd itself
+  if (foldpend) {
+    s->pend = foldpend;                       // the val is a partial fold now: it is
+    while (tok != TSemi && tok != TEOF) lex();      // only ever read by the compile the
+  }                                           // pending name has already failed
+  if (expect(TSemi)) return 1;
+  if (!statlist) statlist = s; else stattail->next = s;
+  stattail = s;
+  return 0;
+}
+
 // ------------------------------------------------------------------ struct defs
 // struct Name { int x; byte y; } - fields are scalars only (compound fields are a
 // later phase), separated by ',' or ';' with no trailing separator required. The
@@ -203,7 +330,7 @@ struct Node *parse_bin(int minprec);
 
 struct Node *parse_primary(void) {
   struct Node *nd; struct Node *dt; char *nm; int v; struct Node *nl; char m[300];
-  struct SDef *d;
+  struct SDef *d; struct Sym *k;
   if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
   if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
   if (tok == TRef) {                            // &name or &mut name: the check pass
@@ -224,11 +351,13 @@ struct Node *parse_primary(void) {
     else { perr("an array wants byte or int"); return 0; }
     lex();
     if (expect(TSemi)) return 0;
-    if (tok != TInt) { perr_at(TInt); return 0; }
-    nd = nnew(NArrNew);
-    nd->val = v;
-    nd->off = num;
-    lex();
+    k = 0;                                      // the count is a literal - or, the
+    if (tok == TId) k = stat_find(name);        // consts being folded by now, an
+    nd = nnew(NArrNew);                         // earlier const (check and emit read
+    nd->val = v;                                // the count as a plain number either
+    if (tok == TInt) { nd->off = num; lex(); }  // way, from the literal or the fold)
+    else if (k && k->kind == KConst) { nd->off = k->val; lex(); }
+    else { perr_at(TInt); return 0; }
     if (expect(TRBrack)) return 0;
     return nd;
   }
@@ -600,6 +729,10 @@ int parse_program(void) {
   statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DGROW)
   while (tok != TEOF) {
     if (nerr) return nerr;
+    if (tok == TId && !strcmp(name, "const")) {   // a const definition claims the word
+      if (parse_const()) return nerr;             // before any type word or struct name
+      continue;                                   // can read it (it is a hard keyword)
+    }
     if (stat_type()) { if (parse_stat()) return nerr; continue; }   // statics, then fns
     if (tok == TId && !strcmp(name, "struct")) { if (parse_def()) return nerr; continue; }
     if (tok == TId && def_find(name)) {         // a file-scope "Point o;": struct-typed

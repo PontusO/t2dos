@@ -669,7 +669,20 @@ int check_expr1(struct Node *nd) {
   // moves. A direct call argument (chk_arg) is the parameter loop's to judge
   // instead, so a name moved twice by one call is still one message per use.
   if (nd->kind == NVar) {
+    if (!nd->sym) {                             // a const defined on a later line read
+      s = stat_find(nd->s);                     // as no name when parse got here: only
+      if (s && s->kind == KConst) nd->sym = s;  // consts get this second look, a late
+    }                                           // static stays the error it always was
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind == KConst) {              // the fold: the use becomes the const's
+      if (nd->sym->line > nd->line) {           // literal, so no name reaches the moves
+        sprintf(m, "'%s' is not defined before this const", nd->s);   // or emit below
+        return kerr(nd->line, m);
+      }
+      nd->kind = NInt;                          // in place: nd->line is already the
+      nd->val = nd->sym->val;                   // use's line, and the int keeps no name
+      return 0;
+    }
     if (region_open(nd, nd->sym)) return 1;
     if (!chk_arg && mv_use(nd, nd->sym)) return 1;
     if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt) {   // arrays never
@@ -793,6 +806,10 @@ int check_expr1(struct Node *nd) {
     }
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     s = nd->sym;
+    if (s->kind == KConst) {                    // refuse the name while it is still a
+      sprintf(m, "'%s' is a const: it cannot be assigned to", nd->s);   // name: read on
+      return kerr(nd->line, m);                 // as a use it would fold to a literal
+    }
     if (is_ref_param(s)) {                  // a borrowed name cannot re-lend the
       sprintf(m, "borrow '%s' cannot be assigned to", nd->s);   // slot it borrows
       return kerr(nd->line, m);
@@ -1216,6 +1233,22 @@ int check_stmts(struct Node *l) { while (l) { check_stmt(l->a); l = l->b; } retu
 int check_program(void) {
   struct Fn *f;
   struct Sym *p;
+  struct Sym *k;
+  struct Node *u;
+  char m[NAMEMAX + 64];
+  k = statlist;                             // a const whose fold stopped on a name
+  while (k) {                               // reads the table complete now: a forward
+    if (k->kind == KConst && k->pend) {     // use gets its own message at the use's
+      u = k->pend;                          // line, and any other stopped name is
+      p = stat_find(u->s);                  // still the plain no-such-name it was
+      if (p && p->kind == KConst && p->line > u->line) {
+        sprintf(m, "'%s' is not defined before this const", u->s);
+        kerr(u->line, m);
+      }
+      else { sprintf(m, "no such name '%s'", u->s); kerr(u->line, m); }
+    }
+    k = k->next;
+  }
   f = fnlist;
   while (f) {
     if (!strcmp(f->name, "main")) mainseen = 1;

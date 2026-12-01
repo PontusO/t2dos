@@ -100,6 +100,9 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define KBufOwn 8         // an owned Buf parameter: the caller moves one in (Task 2)
 #define KStruct 9         // a struct value, owned name or parameter: Sym.sdef says which
 #define KStructB 10       // a borrowed struct parameter (kind + ismut rule like KBuf's)
+#define KConst 11         // a file-scope const: the name is folded to its literal by
+                          // check.c's NVar arm, so this kind lives only in the static
+                          // table - never in an expression, and never in emit.c
 
 // the runtime words every emitted program starts reserving in .Ldata, and the size
 // of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1).
@@ -114,7 +117,12 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
              int size;                  // an array's element count (bounds checks)
              int ismut;                 // a &mut parameter: 1 (a & parameter: 0)
+             int val;                   // a KConst: the value its fold computed
+             int line;                  // a KConst: the line of its definition
              struct SDef *sdef;         // a struct-typed name: which struct (parse resolves)
+             struct Node *pend;         // a KConst whose fold stopped on a name that was
+                                        // no const yet: that NVar, the use's line and all
+                                        // (check.c judges it once the file is complete)
              struct Sym *next; };
 // a declared struct (parse.c keeps them all in deflist, source order): the fields
 // ride a plain Sym list (their names are scoped to the struct), and the layout is

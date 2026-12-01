@@ -1,0 +1,6 @@
+## error: not defined before this const
+const EARLY = 2 * LATER - 1;
+const LATER = 4;
+fn main() -> int {
+  exit(EARLY - 7);
+}

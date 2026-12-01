@@ -1,0 +1,24 @@
+## expect: 5
+const UP = 1000;
+const DOWN = UP + 1;
+const NEG = 0 - 5;
+const MAX = 3 * (UP / 500) % 4;
+const LEN = UP / 500;
+fn key() -> int {
+  return ((UP + DOWN + NEG + 1) / 200) % 8 + (0 - (0 - 4)) * 1;
+}
+fn main() -> int {
+  let n = key();
+  let i = MAX - MAX;
+  while (i < MAX) {
+    i = i + 1;
+    if (i > UP - DOWN + 1) { break; }
+  }
+  region r {
+    let a = [byte; LEN] in r;
+    a[LEN - 1] = 4;
+    n = n + a[LEN - 1] - (0 - (0 - 4));
+  }
+  putchar(48 + n);
+  exit(MAX - MAX);
+}
