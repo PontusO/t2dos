@@ -143,15 +143,21 @@ int parse_stat(void) {
   s = (struct Sym *)amalloc(sizeof(struct Sym));
   s->name = nsave(name);
   s->isstatic = 1;
-  s->off = statoff;
-  if (ty == 2) { s->kind = KBuf; s->size = STATIC_BUF; statoff = statoff + 12 + STATIC_BUF; }
+  s->off = statoff;                               // the parse-order layout; emit
+  if (ty == 2) {                                  // repacks it around the statics
+    s->kind = KBuf;                               // a marked body named (emit.c's
+    s->size = STATIC_BUF;                         // stat_compact), so these off and
+    s->span = 12 + STATIC_BUF;                    // span values are only its own
+    statoff = statoff + s->span;                  // first, provisional answer
+  }
   else if (ty == 3) {                             // a struct static: the .Ldata image
     s->kind = KStruct;                            // already zero-fills every byte it
     s->sdef = d;                                  // spans, so the fields start zero
     s->size = 4 * d->nfields;                     // with nothing to emit per field
-    statoff = statoff + 4 * d->nfields;
+    s->span = s->size;
+    statoff = statoff + s->span;
   }
-  else { s->size = 1; statoff = statoff + 4; }
+  else { s->size = 1; s->span = 4; statoff = statoff + 4; }
   if (!statlist) statlist = s; else stattail->next = s;
   stattail = s;
   lex();

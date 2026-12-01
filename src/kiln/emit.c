@@ -981,7 +981,9 @@ int emit_glue(void) {
   oput("\tstr\tr1, [r2]\n");                  // grow cursor = pool + POOL, falling down
   s = statlist;                               // static bufs: their cap and data are
   while (s) {                                 // fixed in .Ldata, so the header can
-    if (s->kind == KBuf) {                    // be filled in right here
+    if (s->used && s->kind == KBuf) {         // be filled in right here - and only
+                                              // for a buf a marked body named: the
+                                              // dropped ones get neither slot nor init
       ol1("\taddw\tr1, r9, #%d\n", s->off);
       imm(0, s->size);
       oput("\tstr\tr0, [r1, #4]\n");
@@ -1196,7 +1198,8 @@ int mark_fn(struct Fn *f);
 int mark_body(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NCall) mark_fn(fn_find(nd->s));
-  mark_body(nd->a);
+  if (nd->sym && nd->sym->isstatic) nd->sym->used = 1;   // a body that names a
+  mark_body(nd->a);                                      // static keeps its bytes
   mark_body(nd->b);
   mark_body(nd->c);
   return 0;
@@ -1206,6 +1209,26 @@ int mark_fn(struct Fn *f) {
   if (!f || f->marked) return 0;            // the mark is also the visited set
   f->marked = 1;                            // for the call graph's cycles
   return mark_body(f->body);
+}
+
+// the same discipline pays for data: a static no marked body names (the prelude's
+// pnum scratch in a program that never calls put_int) is dropped whole, and the
+// used ones pack down from 8 - the runtime words stay at .Ldata+0..+7. Parse
+// laid the statics out by source order with no view of the call graph, so this
+// is where the image learns its true statics area: every off read after here
+// (var_base's addw immediates, the header init, the zero span, dataoff) follows
+// the packed values, and a program that names no prelude static keeps the
+// exact bytes it had before the prelude owned one.
+int stat_compact(void) {
+  struct Sym *s; int cur;
+  cur = 8;
+  s = statlist;
+  while (s) {
+    if (s->used) { s->off = cur; cur = cur + s->span; }
+    s = s->next;
+  }
+  statoff = cur;
+  return 0;
 }
 
 // the whole program to the file path: the header, the functions in source order, and
@@ -1224,6 +1247,8 @@ int emit_program(char *path) {
   hdrhead = 0;
   hdrtail = 0;
   hdrarea = 0;
+  mark_fn(fn_find("main"));                 // the program is what its main reaches,
+  stat_compact();                           // and its data only what that walk names
   dataoff = statoff;                        // past DCUR/DGROW and the static slots
   oomoff = dataoff;
   dataoff = dataoff + strlen(oommsg);         // the pool's message joins the image
@@ -1231,7 +1256,6 @@ int emit_program(char *path) {
   dataoff = dataoff + strlen(trapfmt) + 1;    // (printf reads it as a C string)
   fitoff = dataoff;                           // and the syscall fit trap's
   dataoff = dataoff + strlen(fitfmt) + 1;
-  mark_fn(fn_find("main"));               // the program is what its main reaches
   f = prevfns;                            // assign literal offsets first, and
   while (f) { if (f->marked) lit_walk_stmts(f->body); f = f->next; }   // only the
   f = fnlist;                             // reachable fns (the prelude reads

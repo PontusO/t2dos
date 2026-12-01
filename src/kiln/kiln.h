@@ -122,6 +122,9 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 
 struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
              int size;                  // an array's element count (bounds checks)
+             int span;                  // a static: the bytes its .Ldata area takes
+             int used;                  // a static: a marked body named it (emit.c's
+                                        // mark walk sets it, stat_compact packs on it)
              int ismut;                 // a &mut parameter: 1 (a & parameter: 0)
              int val;                   // a KConst: the value its fold computed
              int line;                  // a KConst: the line of its definition

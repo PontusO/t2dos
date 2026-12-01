@@ -1,0 +1,15 @@
+## expect: hi-5121\n
+# Batch 1 in one program: main reaches print, append_int and put_int, so
+# the golden emits all three - and names every static, so pnum keeps its
+# slot first at .Ldata+8 and the user's note packs in right after it.
+buf note;
+
+fn main() -> int {
+  print("hi");
+  put_int(0 - 5);
+  put_int(12);
+  let k = append_int(&mut note, 7);
+  put_int(k);                     # "1": the count append_int reported
+  putchar(10);
+  exit(0);
+}
