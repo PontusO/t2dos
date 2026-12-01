@@ -17,7 +17,8 @@ move semantics), self-hosting like `cc`. Spec:
    `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`): structs end-to-end, move table with branch/loop joins,
    `clone`, the shapes milestone. Gates green at the phase head and the
    board fixed point re-tied: `kiln2.bin` from the board's own cc is
-   byte-identical to `root/bin/kiln.bin` (sha256 6619cf1c...) and the
+   byte-identical to `root/bin/kiln.bin` (sha256 5b90fc50..., re-verified
+   at the shadow-fix head 3d3d50c) and the
    board-built kiln runs `shapes.kiln` on hardware (`5 6 9`, 2026-12-01).
 4. Prelude in Kiln, `argc`/`arg` and `spawn` contracts, the editor port.
    Do not forget `Makefile.board` when the board builds kiln: the
@@ -102,11 +103,11 @@ move semantics), self-hosting like `cc`. Spec:
   milestone is `tests/kiln/shapes.kiln` (prints `5 6 9`). Deliberately not
   yet (later phases): moves through returns, struct statics, arrays of
   structs, nested structs.
-- Gates: `python3 tools/check_kiln.py --pc` (70 cases: programs run under
+- Gates: `python3 tools/check_kiln.py --pc` (77 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
-  byte-identical `root/bin/kiln.bin` rebuild; all green at the phase 3 head
-  2026-12-01, see the phase ledger
+  byte-identical `root/bin/kiln.bin` rebuild; all green at the shadow-fix
+  head 3d3d50c, 2026-12-01, see the phase ledger
   `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`).
 - Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
   slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
