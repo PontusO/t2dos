@@ -283,6 +283,29 @@ struct SDef *check_struct_lit(struct Node *nd) {
   return d;
 }
 
+// the 'in' region rule shared by every position that builds a fresh compound:
+// the name must be the innermost open one, and the region's mark cell rides the
+// literal (the bump and the escape rules read it there). The NLet arm and a
+// struct rebind (an assignment's fresh-literal RHS) call it; Task 3's deeper
+// region rule will widen both callers at once.
+int lit_in_region(struct Node *nd, struct Node *lit) {
+  char m[NAMEMAX + 128]; char *rn; struct Sym *s; int i;
+  rn = lit->kind == NStructNew ? lit->s2 : lit->s;
+  if (!rn) {
+    if (lit->kind == NStructNew) return kerr(nd->line, "a struct wants 'in' with a region");
+    return kerr(nd->line, "an array wants 'in' with a region");
+  }
+  i = -1;                                    // the name must be the innermost open one
+  if (regchkn) {
+    s = regchk[regchkn - 1];
+    if (!strcmp(s->name, rn)) i = regchkn - 1;
+  }
+  if (i < 0) { sprintf(m, "'%s' is not the innermost region here", rn);
+               return kerr(nd->line, m); }
+  lit->sym = regchk[i];
+  return 0;
+}
+
 // the safety walk: names, arity and contracts (check_call), the borrow position rule
 // (a borrow is a value only directly in a call's argument list), what may be stored
 // and returned (scalars: an array or a borrow has no move in v1), and the in-region
@@ -398,10 +421,27 @@ int check_expr1(struct Node *nd) {
       return 0;
     }
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt || nd->sym->kind == KBuf)
+    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt || nd->sym->kind == KBuf
+        || nd->sym->kind == KBufOwn)
       return kerr(nd->line, "an array is assigned element by element");
-    if (nd->sym->kind == KStruct)             // whole-value assignment is the move
-      return kerr(nd->line, "a struct is assigned field by field");   // rule's Task 2 work
+    if (nd->sym->kind == KStruct) {           // rebinding to a fresh literal is the
+      if (region_open(nd, nd->sym)) return 1; // one whole-value store Task 1 owns
+      if (nd->a && nd->a->kind == NStructNew  // (the let's region rule, the target
+          && !nd->sym->isparam                // keeps its slot: Task 2 layers the
+          && !nd->sym->isstatic) {            // move tracking on this path)
+        if (lit_in_region(nd, nd->a)) return 1;
+        check_struct_lit(nd->a);
+        return 0;
+      }
+      chk_arg = 0;
+      check_expr(nd->a);                      // a bare name is a move and refused
+      if (nd->a && (is_compound_name(nd->a)   // itself (the move rule names the
+                    || nd->a->kind == NBorrow))   // reason); a borrow is refused
+        return 1;                             // by its own position rule
+      return kerr(nd->line, "a struct is assigned field by field");
+    }
+    if (nd->sym->kind == KStructB)            // a borrowed name cannot re-lend
+      return kerr(nd->line, "a struct is assigned field by field");   // its slot
     chk_arg = 0;
     check_expr(nd->a);
     if (nd->a && nd->a->tk != KScalar && !is_compound_name(nd->a)
@@ -450,19 +490,7 @@ int check_expr1(struct Node *nd) {
     chk_arg = 0;
     if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
                   || nd->a->kind == NStructNew)) {   // the region
-      rn = nd->a->kind == NStructNew ? nd->a->s2 : nd->a->s;
-      if (!rn) {
-        if (nd->a->kind == NStructNew) return kerr(nd->line, "a struct wants 'in' with a region");
-        return kerr(nd->line, "an array wants 'in' with a region");
-      }
-      i = -1;                                    // name must be the innermost open one
-      if (regchkn) {
-        s = regchk[regchkn - 1];
-        if (!strcmp(s->name, rn)) i = regchkn - 1;
-      }
-      if (i < 0) { sprintf(m, "'%s' is not the innermost region here", rn);
-                   return kerr(nd->line, m); }
-      nd->a->sym = regchk[i];
+      if (lit_in_region(nd, nd->a)) return 1;
       if (nd->a->kind == NStructNew) {           // the let's name owns the struct:
         d = check_struct_lit(nd->a);             // its slot holds the block's base,
         if (d) {                                 // and sdef says which struct the
