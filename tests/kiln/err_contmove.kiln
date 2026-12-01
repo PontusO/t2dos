@@ -1,7 +1,9 @@
 ## error: moved
-# continue-stickiness (controller ruling): a continue exits the pass with p
-# moved, skipping the top-level re-own below it - the next pass would take(p)
-# a second time, the exact double use this checker exists to reject.
+# continue-stickiness plus re-entry: the take(p) in the if-arm sits before
+# the top-level re-own and a continue skips it on that pass, so the name is
+# moved at the loop exit (the sticky mark) and again on every re-entered
+# pass. The re-entry walk cites the take(p) itself; the exit poison cites
+# the use below the loop.
 struct Point { int x; int y; }
 
 fn take(p Point) -> int { return p.x; }

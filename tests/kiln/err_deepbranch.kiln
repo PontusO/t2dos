@@ -1,0 +1,44 @@
+## error: nested branches
+# the snapshot rows are the branch-tracking budget: overflow is an
+# error, never a silent linear walk.
+struct Point { int x; int y; }
+fn main() -> int {
+  let c = 1;
+  let x = 0;
+    if (c) {
+      if (c) {
+        if (c) {
+          if (c) {
+            if (c) {
+              if (c) {
+                if (c) {
+                  if (c) {
+                    if (c) {
+                      if (c) {
+                        if (c) {
+                          if (c) {
+                            if (c) {
+                              if (c) {
+                                if (c) {
+                                  if (c) {
+                                    if (c) {
+                                      x = x + 1;
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  exit(x);
+}

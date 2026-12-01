@@ -168,7 +168,12 @@ move semantics), self-hosting like `cc`. Spec:
   A joined entry cites the first arm's move line, and the snapshot carries
   the move lines with the states: an entry MOVED before the if keeps citing
   that move even when an arm re-owns it (never "line 0"). Loops check body and
-  condition once against the entry state; a body move poisons at the exit
+  condition against the entry state, and when the exit state holds any moved
+  name the body is re-walked ONCE more against that exit state - read-only
+  (uses report; moves, re-owns and escapes mutate nothing; nested loops do
+  not re-enter it), the bounded second pass for a use positioned before the
+  body's own move, which runs again moved on pass 2 (review-wave ruling:
+  one extra walk, not fixpoint iteration). A body move poisons at the exit
   unless a re-own at the body's top statement level revives the name on
   every pass (chk_top: outermost loop only, never inside an arm - nested
   loops and arms stay conservative). A break is the exception the flag may
@@ -209,6 +214,16 @@ move semantics), self-hosting like `cc`. Spec:
   contract (`is_compound_value`), and an argument's arm that cleared `chk_arg`
   disabled the borrow-argument rules for its later siblings (`check_expr`
   saves and restores it).
+- Phase 3 review wave rulings: the snapshot rows (16) and the 64-entry move
+  table are now tracked-or-error - past either the compile gets a named
+  error (never a silent linear walk or an untracked name, both of which
+  under-reported); the loop's bounded second walk is ruled above; source-side
+  rebind wording names the misplaced statement, not the source name
+  (`'q' cannot be assigned here: rebind 'p' in the region where 'q' lives`);
+  struct names take no type word (`int`/`byte`/`in`) and `&buf` answers with
+  the `&name` spelling. Documented quirk, no code: a compound assignment used
+  as a VALUE answers with the block's base word - confined (no borrow/B-M
+  position is possible through it), left as is.
 
 ## Settled / next step
 

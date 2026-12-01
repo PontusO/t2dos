@@ -1,4 +1,4 @@
-## error: moved
+## error: was moved (line
 # a clone reads its source: a moved name is refused with clone's own
 # wording, and it names the line of the move.
 struct Point { int x; int y; }

@@ -1,0 +1,73 @@
+## error: too many owned
+# the 64-entry move table is not a silent ceiling: a 65th owned name
+# is an error, not an untracked double-use hole.
+fn main() -> int {
+  region r {
+    let v1 = buf in r;
+    let v2 = buf in r;
+    let v3 = buf in r;
+    let v4 = buf in r;
+    let v5 = buf in r;
+    let v6 = buf in r;
+    let v7 = buf in r;
+    let v8 = buf in r;
+    let v9 = buf in r;
+    let v10 = buf in r;
+    let v11 = buf in r;
+    let v12 = buf in r;
+    let v13 = buf in r;
+    let v14 = buf in r;
+    let v15 = buf in r;
+    let v16 = buf in r;
+    let v17 = buf in r;
+    let v18 = buf in r;
+    let v19 = buf in r;
+    let v20 = buf in r;
+    let v21 = buf in r;
+    let v22 = buf in r;
+    let v23 = buf in r;
+    let v24 = buf in r;
+    let v25 = buf in r;
+    let v26 = buf in r;
+    let v27 = buf in r;
+    let v28 = buf in r;
+    let v29 = buf in r;
+    let v30 = buf in r;
+    let v31 = buf in r;
+    let v32 = buf in r;
+    let v33 = buf in r;
+    let v34 = buf in r;
+    let v35 = buf in r;
+    let v36 = buf in r;
+    let v37 = buf in r;
+    let v38 = buf in r;
+    let v39 = buf in r;
+    let v40 = buf in r;
+    let v41 = buf in r;
+    let v42 = buf in r;
+    let v43 = buf in r;
+    let v44 = buf in r;
+    let v45 = buf in r;
+    let v46 = buf in r;
+    let v47 = buf in r;
+    let v48 = buf in r;
+    let v49 = buf in r;
+    let v50 = buf in r;
+    let v51 = buf in r;
+    let v52 = buf in r;
+    let v53 = buf in r;
+    let v54 = buf in r;
+    let v55 = buf in r;
+    let v56 = buf in r;
+    let v57 = buf in r;
+    let v58 = buf in r;
+    let v59 = buf in r;
+    let v60 = buf in r;
+    let v61 = buf in r;
+    let v62 = buf in r;
+    let v63 = buf in r;
+    let v64 = buf in r;
+    let v65 = buf in r;
+  }
+  exit(0);
+}

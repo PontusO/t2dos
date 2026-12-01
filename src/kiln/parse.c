@@ -164,6 +164,11 @@ int parse_def(void) {
   nm = nsave(name);
   if (def_find(nm)) { sprintf(m, "redefinition of struct '%s'", nm); return perr(m); }
   if (reserved(nm)) { perr("cannot use a builtin or prelude word as a struct name"); return 1; }
+  if (!strcmp(nm, "int") || !strcmp(nm, "byte") || !strcmp(nm, "in")) {
+    perr("cannot use a type word as a struct name");   // the field parser reads
+    return 1;                                          // these as the type word:
+  }                                                    // a struct of one name
+                                                       // would poison it
   lex();
   if (expect(TLBrace)) return 1;
   d = (struct SDef *)amalloc(sizeof(struct SDef));   // amalloc zeroes it
@@ -629,7 +634,13 @@ int parse_program(void) {
         while (s->next) s = s->next;              // the cell sym_link just appended
         if (tn) {                                 // a struct borrow: the slot holds
           d = def_find(tn);                       // the struct's base, not a header
-          if (!d) { sprintf(cm, "no such struct %s", tn); perr(cm); return nerr; }
+          if (!d) {
+            if (!strcmp(tn, "buf")) {             // &buf reads as a type word, but
+              perr("a Buf borrow is spelled &b, no type word");   // a Buf borrow is
+              return nerr;                                        // the bare &name
+            }                                                     // form itself
+            sprintf(cm, "no such struct %s", tn); perr(cm); return nerr;
+          }
           s->kind = KStructB;
           s->size = 4 * d->nfields;               // its bytes: the fit limit at a syscall
           s->sdef = d;

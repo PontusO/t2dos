@@ -1,0 +1,20 @@
+## error: moved
+# loop re-entry: the body's only use of p is its own move take(p), and there
+# is no use after the loop - the single walk at entry state accepts this, yet
+# pass 2 runs take(p) on the moved name. The bounded second walk (the body
+# re-checked once against the exit state, read-only) is what rejects it.
+# (The review's repro carried "+ p.y" after the call: that one already errors
+# today through same-statement order - p.y reads the name the call just
+# moved - so this file isolates the re-entry itself.)
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  let c = 2;
+  region r {
+    let p = Point { 1, 2 } in r;
+    while (c > 0) { take(p); c = c - 1; }
+  }
+  exit(0);
+}

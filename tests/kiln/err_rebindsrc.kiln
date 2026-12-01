@@ -1,0 +1,16 @@
+## error: cannot be assigned here
+# the source side of the rebind region rule: q is fine where it lives - the
+# STATEMENT is misplaced (inside inner, where taking q's outer block would
+# outlive the statement's region); the message says so.
+struct Point { int x; int y; }
+
+fn main() -> int {
+  region outer {
+    let q = Point { 1, 1 } in outer;
+    region inner {
+      let p = Point { 2, 2 } in inner;
+      p = q;
+    }
+  }
+  exit(0);
+}

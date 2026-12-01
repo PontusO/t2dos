@@ -1,0 +1,7 @@
+## error: no type word
+# &buf spells nothing: a Buf borrow is the bare &name form.
+fn f(&buf b) -> int { return 0; }
+
+fn main() -> int {
+  exit(0);
+}
