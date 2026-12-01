@@ -1,0 +1,19 @@
+## error: cannot be assigned to
+# a borrow parameter names the caller's value: re-owning the name would drop
+# the lend, so a whole-name store to it is refused (r is not in scope in a
+# callee, hence the region wrapper around the two lines).
+fn f(&mut b) -> int {
+  region rr {
+    let t = buf in rr;
+    b = t;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    f(&mut b);
+  }
+  exit(0);
+}

@@ -1,0 +1,26 @@
+## expect: AB 6 9\n
+# moves end to end: a let of a bare name moves it (the new name shares the
+# block), a call argument at an owned parameter moves it, and a rebind to a
+# fresh literal re-owns the moved name. clone is Task 4: none here.
+struct Point { int x; int y; }
+
+fn first(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let p = buf in r;
+    push p, 65;
+    push p, 66;
+    let q = p;                # move: p is done, q owns the block
+    putchar(q[0]);
+    putchar(q[1]);
+    putchar(32);
+    let s = Point { 6, 1 } in r;
+    putchar(48 + first(s));   # the call moves s
+    putchar(32);
+    s = Point { 9, 1 } in r;  # re-owning revives the moved name
+    putchar(48 + s.x);
+    putchar(10);
+  }
+  exit(0);
+}

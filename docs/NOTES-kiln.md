@@ -128,6 +128,20 @@ move semantics), self-hosting like `cc`. Spec:
   header rule (`off = 1`) stays KBuf-only, and the fit bound at a builtin
   B/M position is the compile-time `4*nfields`. `clone` and `struct` join
   `len push clear` as prelude words no name may use.
+- Phase 3 Task 2 rulings: a direct call argument (chk_arg) is the parameter
+  loop's to judge for use-after-move, not the NVar arm's - a name moved twice
+  by one call is one message per use; the scalar holes that opened where
+  phase 2 relied on the NVar refusal are closed at the builtin `i` contract
+  and at the `if`/`while` test ("arithmetic wants scalars", "this parameter
+  wants a scalar"). A name-to-name move emits exactly one word through the
+  existing let/assign store (`var_addr` + `ldr` is the base), so emit.c is
+  unchanged. The NLet node's line lands late (the `;` is read before it is
+  built): a let-move cites the source name's node line so "moved at line N"
+  names the line the move is written on. An owned Buf parameter is live in
+  the callee's table, but the phase-2 use gates (push/clear/index/len/borrow
+  read `kind == KBuf`) still refuse `KBufOwn`: making owned buf parameters
+  useful is Task 4's (the shapes printer). The compound-literal rebind now
+  checks struct identity: `p = Wing { ... }` on a Point is refused.
 
 ## Settled / next step
 

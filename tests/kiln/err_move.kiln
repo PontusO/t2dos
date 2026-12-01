@@ -1,9 +1,29 @@
-## error: do not move
+## error: moved
+# a moved name is only usable by re-owning it: every use site - index, push,
+# clear, len, field, borrow, a second move - says so (one shared substring).
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return 0; }
+
+fn peak(&Point t) -> int { return t.x; }
+
+fn show(&b) -> int { write(1, &b, len b); return 0; }
+
 fn main() -> int {
   region r {
     let b = buf in r;
-    push b, 65;
-    let c = b;
+    let q = b;          # the move: every line below it is an error
+    let n = b[0];       # index
+    push b, 65;         # push
+    clear b;            # clear
+    let m = len b;      # len
+    show(&b);           # borrow
+    let q2 = b;         # a second move
+    let s = Point { 1, 2 } in r;
+    take(s);            # the struct's move
+    let f = s.x;        # field
+    peak(&s);           # borrow
+    take(s);            # a second move
   }
   exit(0);
 }
