@@ -101,11 +101,14 @@ int reserved(char *nm) {
 }
 
 // a file-scope type word: "int" (a TId today: TInt is the number literal), byte,
-// or buf (a static buffer: header and block live in .Ldata, Task 3)
+// buf (a static buffer: header and block live in .Ldata, Task 3), or the name of
+// a declared struct (a struct static: one .Ldata word per field, and the def must
+// precede it exactly like a literal's struct name does: declare-before-use)
 int stat_type(void) {
   if (tok == TByte) return 1;
   if (tok == TId && !strcmp(name, "buf")) return 2;
   if (tok == TId && !strcmp(name, "int")) return 1;
+  if (tok == TId && def_find(name)) return 3;
   return 0;
 }
 
@@ -118,17 +121,36 @@ int expect(int t);
 
 int parse_stat(void) {
   struct Sym *s;
+  struct SDef *d;
   int ty;
+  char m[NAMEMAX + 40];
   ty = stat_type();
+  d = 0;
+  if (ty == 3) d = def_find(name);                // the struct this static's type spells
   lex();                                          // the type word
   if (tok != TId) { perr_at(TId); return nerr; }
-  if (stat_find(name)) { perr("redefinition of a static"); return nerr; }
+  s = stat_find(name);
+  if (s) {
+    if (s->kind == KConst) {                      // a const owns its name for the
+      sprintf(m, "redefinition of const '%s'", name);   // whole file (design 5.1): a
+      perr(m);                                    // static may not re-take it either
+      return nerr;
+    }
+    perr("redefinition of a static");
+    return nerr;
+  }
   if (reserved(name)) { perr("cannot use a builtin or prelude word as a name"); return nerr; }
   s = (struct Sym *)amalloc(sizeof(struct Sym));
   s->name = nsave(name);
   s->isstatic = 1;
   s->off = statoff;
   if (ty == 2) { s->kind = KBuf; s->size = STATIC_BUF; statoff = statoff + 12 + STATIC_BUF; }
+  else if (ty == 3) {                             // a struct static: the .Ldata image
+    s->kind = KStruct;                            // already zero-fills every byte it
+    s->sdef = d;                                  // spans, so the fields start zero
+    s->size = 4 * d->nfields;                     // with nothing to emit per field
+    statoff = statoff + 4 * d->nfields;
+  }
   else { s->size = 1; statoff = statoff + 4; }
   if (!statlist) statlist = s; else stattail->next = s;
   stattail = s;
@@ -552,7 +574,7 @@ struct Node *parse_block(void);
 // one statement, or 0 for nothing (an empty statement, a block with nothing in it, or
 // a statement that failed to parse: then nerr says so)
 struct Node *parse_stmt(void) {
-  struct Node *nd; struct Node *v; struct Sym *s; char m[160], *nm; int off;
+  struct Node *nd; struct Node *v; struct Sym *s; char m[NAMEMAX + 40], *nm; int off;
   if (tok == TSemi) { lex(); return 0; }
   if (tok == TLBrace) return parse_block();           // a block: its cells splice in
   if (tok == TReturn) {
@@ -572,6 +594,12 @@ struct Node *parse_stmt(void) {
     if (sym_find(curfn, nm)) {                  // one flat scope per function: a let
       perr("redefinition of a name in this function");   // cannot shadow a parameter or
       return 0;                                 // an earlier let
+    }
+    s = stat_find(nm);
+    if (s && s->kind == KConst) {               // and a const's name belongs to the
+      sprintf(m, "redefinition of const '%s'", nm);     // whole file (design 5.1):
+      perr(m);                                  // a local shadows nothing, it is the
+      return 0;                                 // const's wording from parse_const
     }
     if (reserved(nm)) {                       // calls and the prelude words
       perr("cannot use a builtin or prelude word as a name");   // read their own way
@@ -723,7 +751,7 @@ struct Node *parse_block(void) {
 // plain identifiers; a later phase can check it instead of skipping it.
 int parse_program(void) {
   struct Fn *f; struct Fn *tail; char *tn; char *pn; int np; int m; struct Sym *s;
-  struct SDef *d; char cm[160]; char *tmp;
+  struct SDef *d; char cm[NAMEMAX + 40]; char *tmp;
   prevfns = fnlist;       // earlier sources stay callable
   fnlist = 0; tail = 0; curfn = 0;
   statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DGROW)
@@ -735,11 +763,11 @@ int parse_program(void) {
     }
     if (stat_type()) { if (parse_stat()) return nerr; continue; }   // statics, then fns
     if (tok == TId && !strcmp(name, "struct")) { if (parse_def()) return nerr; continue; }
-    if (tok == TId && def_find(name)) {         // a file-scope "Point o;": struct-typed
-      sprintf(cm, "'%s' is not a type here", name);   // statics are deferred, and the
-      perr(cm);                                   // word must name itself here rather
-      return nerr;                                // than fall through to "expected fn"
-    }
+    if (tok == TId && name[0] >= 'A' && name[0] <= 'Z') {  // a capitalised word here
+      sprintf(cm, "no such struct '%s'", name);            // began the struct-static
+      perr(cm);                                   // reading: stat_type already took
+      return nerr;                                // the declared ones, so what is
+    }                                             // missing is the def: name it
     if (tok != TFn) { perr_at(TFn); return nerr; }
     lex();
     if (tok != TId) { perr_at(TId); return nerr; }
@@ -761,6 +789,10 @@ int parse_program(void) {
         if (tok == TId) { pn = nsave(name); lex(); }    // "&Type name": tn is a type word
         if (!pn) { pn = tn; tn = 0; }             // "&name": the phase 2 buf form
         if (sym_find(f, pn)) { perr("redefinition of a parameter"); return nerr; }
+        s = stat_find(pn);                        // a parameter may not shadow a
+        if (s && s->kind == KConst) {             // const either (design 5.1)
+          sprintf(cm, "redefinition of const '%s'", pn); perr(cm); return nerr;
+        }
         if (reserved(pn)) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
         f->params = sym_link(f->params, pn, np, 1);
         s = f->params;
@@ -796,6 +828,10 @@ int parse_program(void) {
         tmp = tn; tn = pn; pn = tmp;                       // name the type second: the
       }                                                    // swap reads them type first
       if (sym_find(f, pn)) { perr("redefinition of a parameter"); return nerr; }
+      s = stat_find(pn);                          // a parameter may not shadow a
+      if (s && s->kind == KConst) {               // const either (design 5.1)
+        sprintf(cm, "redefinition of const '%s'", pn); perr(cm); return nerr;
+      }
       if (reserved(pn)) { perr("cannot use a builtin or prelude word as a parameter"); return nerr; }
       f->params = sym_link(f->params, pn, np, 1);
       s = f->params;

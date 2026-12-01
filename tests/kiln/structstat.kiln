@@ -1,0 +1,33 @@
+## expect: 0 1 2 2 3 3\n
+# A struct-typed static: `Cursor cur;` at file scope keeps one zero-filled
+# .Ldata slot (the image carries a .word 0 per field) and lends it to the
+# & and &mut parameters like any region-bound struct. The nested region is
+# the probe's positive pin: a static lives in the program region, so its
+# borrow is legal at every depth and outlives the regions that opened.
+struct Cursor { int r; int c; }
+
+fn bump(&mut Cursor p) -> int { p.c = p.c + 1; return p.c; }
+
+fn peek(&Cursor p) -> int { return p.c; }
+
+Cursor cur;
+
+fn main() -> int {
+  putchar(48 + cur.r);              # 0: the slot reads zero before any store
+  putchar(32);
+  putchar(48 + bump(&mut cur));     # 1: the &mut lends the static's slot
+  putchar(32);
+  putchar(48 + bump(&mut cur));     # 2: the writes stayed in it
+  putchar(32);
+  putchar(48 + peek(&cur));         # 2: a read-only borrow sees them too
+  putchar(32);
+  region r {
+    region r2 {
+      putchar(48 + bump(&mut cur)); # 3: a static borrows from any depth
+      putchar(32);
+    }
+  }
+  putchar(48 + peek(&cur));         # 3: the static outlives both regions
+  putchar(10);
+  exit(0);
+}

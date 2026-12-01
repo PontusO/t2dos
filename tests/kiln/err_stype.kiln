@@ -1,6 +1,7 @@
 ## error: not a type
-# a parameter's type word must name a declared struct (or int/byte/buf), and a
-# struct-typed static is deferred: the word names itself, it is not a type here.
+# a parameter's type word must name a declared struct (or int/byte/buf): the
+# word names itself, it is not a type here. (The struct-typed static below the
+# fn never runs: parse stops at the first error.)
 struct Point { int x; int y; }
 
 fn flap(Wing w) -> int { return 0; }

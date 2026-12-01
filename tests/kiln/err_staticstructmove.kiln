@@ -1,0 +1,14 @@
+## error: static values do not move
+# The phase 3 rule holds for struct statics: a bare static name at an owned
+# parameter would be a second owner of the one .Ldata slot, so it stays
+# refused exactly like a buf or scalar static.
+struct Point { int x; int y; }
+
+Point o;
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  take(o);
+  exit(0);
+}

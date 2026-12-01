@@ -1,0 +1,9 @@
+## error: no such struct 'Point'
+# A struct-typed static needs its struct declared before it: the file reads
+# defs in source order and the slot wants the field count, so a use above
+# the def names the missing struct rather than falling through to "fn".
+Point o;
+
+fn main() -> int {
+  exit(0);
+}
