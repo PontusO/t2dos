@@ -1,0 +1,11 @@
+## expect: A 3\n
+fn first(&s) -> int { return s[0]; }   # a bare literal lends at a plain &
+fn sz(&s) -> int { return len s; }     # parameter: bytes and length travel
+
+fn main() -> int {
+  putchar(first("A"));
+  putchar(32);
+  putchar(48 + sz("abc"));
+  putchar(10);
+  exit(0);
+}

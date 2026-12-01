@@ -625,6 +625,12 @@ struct Node *parse_stmt(void) {
         v->s = nsave(name);
         lex();
       }
+      if (v->kind == NStr && tok == TIn) {        // a literal's region: s holds the
+        lex();                                    // bytes, so the name rides s2 (the
+        if (tok != TId) { perr_at(TId); return 0; }   // struct literal's field); check
+        v->s2 = nsave(name);                      // binds the name to a fresh Buf
+        lex();                                    // copy of the literal
+      }
     }
     if (expect(TSemi)) return 0;
     off = sym_count(curfn->locals);

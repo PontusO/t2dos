@@ -166,9 +166,10 @@ int emit_fields(struct Node *lit) {
 // and the let's frame slot records the base: that slot is where the name's
 // addresses come from.
 int emit_alloc(struct Node *nd) {
-  int sz; struct SDef *d;
+  int sz; struct SDef *d; int n; int lok;
   if (nd->a->kind == NBufNew) sz = 12 + 256;      // the header and its first block
-  else if (nd->a->kind == NStructNew) {
+  else if (nd->a->kind == NStr) sz = 12 + 256;    // a bound string: the same standard
+  else if (nd->a->kind == NStructNew) {           // Buf block a buf let bumps
     d = def_find(nd->a->s);                       // 4 bytes per field, no header
     sz = 4 * d->nfields;
   }
@@ -179,6 +180,34 @@ int emit_alloc(struct Node *nd) {
     oput("\tstr\tr1, [r0, #4]\n");
     oput("\tadd\tr1, r0, #12\n");
     oput("\tstr\tr1, [r0, #8]\n");
+  }
+  if (nd->a->kind == NStr) {                      // the header: {len, cap 256, block}
+    n = nd->a->val;                               // (check proved n <= 256). The
+    imm(1, 256);                                  // copy is real: pushing through
+    oput("\tstr\tr1, [r0, #4]\n");                // the bound name must never write
+    oput("\tadd\tr1, r0, #12\n");                 // into .Ldata, where the literal
+    oput("\tstr\tr1, [r0, #8]\n");                // itself stays read-only
+    imm(1, n);
+    oput("\tstr\tr1, [r0]\n");                    // len = the byte count
+    oput("\tpush\t{r0}\n");
+    str_addr(nd->a->off);                         // the literal's bytes: the
+    oput("\tmov\tr1, r0\n");                      // pre-walk put them here
+    imm(2, n);
+    oput("\tadds\tr2, r1, r2\n");                 // the source's end
+    oput("\tldr\tr0, [sp]\n");                    // the destination: the fresh
+    oput("\tadd\tr0, #12\n");                     // block, under the loop
+    lok = labn;
+    labn = labn + 2;                              // loop top and done: both
+    ol1("kL%d:\n", lok);                          // belong to this loop
+    oput("\tcmp\tr1, r2\n");
+    ol1("\tbhs.w\tkL%d\n", lok + 1);
+    oput("\tldrb\tr3, [r1]\n");                   // byte by byte: .Ldata literals
+    oput("\tstrb\tr3, [r0]\n");                   // are not word-aligned
+    oput("\tadd\tr1, #1\n");
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lok);
+    ol1("kL%d:\n", lok + 1);
+    oput("\tpop\t{r0}\n");                        // the header is the let's value
   }
   if (nd->a->kind == NStructNew) emit_fields(nd->a);
   var_addr(1, nd->sym);
@@ -389,7 +418,8 @@ int emit_clone(struct Node *nd) {
 
 int emit_assign(struct Node *nd) {
   if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
-                || nd->a->kind == NStructNew)) return emit_alloc(nd);
+                || nd->a->kind == NStructNew
+                || (nd->a->kind == NStr && nd->a->s2))) return emit_alloc(nd);
   if (nd->b && nd->b->kind == NDot) return emit_fstore(nd);
   if (nd->b) return emit_ixstore(nd);
   if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate;
@@ -569,10 +599,30 @@ int emit_expr(struct Node *e) {
   return notyet(e);
 }
 
+// a literal at a fn's own & parameter lends a header: the callee's borrow view
+// reads the header {len, cap, block}, so bump a fresh one over the literal's
+// .Ldata bytes (the block is not copied: the callee only reads, and a & never
+// stores; check refused everything else). The header is the caller's region
+// bump - the documented leak model, like every other fresh compound. The
+// check pass marked the argument's list cell (val) to route here.
+int emit_lit_hdr(struct Node *e) {
+  emit_bump(12);
+  imm(1, e->val);
+  oput("\tstr\tr1, [r0]\n");                    // len = the byte count, and the
+  oput("\tstr\tr1, [r0, #4]\n");                // same as the cap: nothing grows
+  oput("\tpush\t{r0}\n");                       // through a & (check's rule)
+  str_addr(e->off);                             // the literal's bytes, registered
+  oput("\tpop\t{r1}\n");                        // by the pre-walk
+  oput("\tstr\tr0, [r1, #8]\n");                // block = the .Ldata bytes
+  oput("\tmov\tr0, r1\n");                      // the header is the argument
+  return 0;
+}
+
 // the arguments, first pushed deepest, each evaluated into r0 (cc's shape for a call)
 int emit_args(struct Node *a) {
   while (a) {
-    emit_expr(a->a);
+    if (a->val && a->a && a->a->kind == NStr) emit_lit_hdr(a->a);
+    else emit_expr(a->a);
     oput("\tpush\t{r0}\n");
     a = a->b;
   }

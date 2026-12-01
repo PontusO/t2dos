@@ -224,8 +224,9 @@ int arg_word(char *out, struct Node *a2) {
     if (s) return sym_word(out, s);
   }
   if (a2 && (a2->kind == NVar || a2->kind == NBorrow) && a2->sym) return sym_word(out, a2->sym);
-  strcpy(out, "a scalar");
-  return 0;
+  if (a2 && a2->kind == NStr) { strcpy(out, "a string"); return 0; }   // KStr's word:
+  strcpy(out, "a scalar");                                             // the wants family
+  return 0;                                                            // names literals too
 }
 
 int check_stmts(struct Node *l);
@@ -307,7 +308,18 @@ int check_call(struct Node *nd) {
     a2 = arg->a;
     if (is_ref_param(p)) {                        // the parameter borrows: a Buf or a
       if (!a2 || a2->kind != NBorrow) {           // struct (Task 1's KStructB)
-        if (!is_compound_name(a2)) {              // a bare name reads (and never
+        if (a2 && a2->kind == NStr) {             // a bare literal lends its bytes and
+          if (p->ismut) {                         // length at a plain &: it has no
+            kerr(nd->line, "cannot mutably borrow a string literal");   // owner to grant
+          } else if (p->kind == KStructB) {       // writes, and no name to mv_use
+            sym_word(w2, p);                      // (a literal lives at depth 0: no
+            arg_word(w1, a2);                     // region_open to consult either). A
+            sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);   // struct
+            kerr(nd->line, m);                    // borrow reads no header: wants
+          } else {                                // family, like every mismatch
+            arg->val = 1;                         // emit: lend a header over the
+          }                                       // literal's bytes (litarg)
+        } else if (!is_compound_name(a2)) {       // a bare name reads (and never
           sprintf(m, "argument %d of '%s': this parameter borrows, pass & or &mut",
                   i + 1, nd->s);                  // moves) the caller's name, but
           kerr(nd->line, m);                      // mutation asks for the sigil
@@ -406,8 +418,15 @@ int check_call(struct Node *nd) {
               i + 1, nd->s);
       kerr(nd->line, m);
     } else if (a2 && a2->tk != KScalar) {
-      sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
-      kerr(nd->line, m);
+      if (a2->tk == KStr) {                       // a literal at a scalar parameter:
+        sym_word(w2, p);                          // the wants family names both sides
+        arg_word(w1, a2);                         // (a compound's word is its own
+        sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);   // message
+        kerr(nd->line, m);                        // with a name on one side: here
+      } else {                                    // there is none but the literal's
+        sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
+        kerr(nd->line, m);
+      }
     }
     p = p->next;
     i = i + 1;
@@ -531,7 +550,7 @@ struct SDef *check_struct_lit(struct Node *nd) {
 // born at the current depth, so only the rebind caller has something to check).
 int lit_in_region(struct Node *nd, struct Node *lit) {
   char m[NAMEMAX + 128]; char *rn; struct Sym *s; int i;
-  rn = lit->kind == NStructNew ? lit->s2 : lit->s;
+  rn = (lit->kind == NStructNew || lit->kind == NStr) ? lit->s2 : lit->s;
   if (!rn) {
     if (lit->kind == NStructNew) return kerr(nd->line, "a struct wants 'in' with a region");
     return kerr(nd->line, "an array wants 'in' with a region");
@@ -953,8 +972,18 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NLet) {
     chk_arg = 0;
     if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
-                  || nd->a->kind == NStructNew)) {   // the region
+                  || nd->a->kind == NStructNew
+                  || (nd->a->kind == NStr && nd->a->s2))) {   // the region
       if (lit_in_region(nd, nd->a)) return 1;
+      if (nd->a->kind == NStr) {                  // a literal bound to a name: the
+        if (nd->a->val > 256) {                   // name owns a fresh standard Buf
+          sprintf(m, "a string of %d bytes does not fit a Buf", nd->a->val);   // (emit
+          return kerr(nd->line, m);               // copies: cap 256 stays, so the
+        }                                         // name pushes from byte one, and
+        nd->sym->kind = KBuf;                     // the literal's .Ldata bytes are
+        mv_bind(nd->sym->name, regchkn, nd->line);   // never written through it)
+        return 0;                                 // (an owner like any fresh Buf)
+      }
       if (nd->a->kind == NStructNew) {           // the let's name owns the struct:
         d = check_struct_lit(nd->a);             // its slot holds the block's base,
         if (d) {                                 // and sdef says which struct the

@@ -23,7 +23,9 @@
 //
 //   NInt    val = the number
 //   NStr    s = the bytes (NUL terminated), val = their length. When literals land in
-//           .data (Task 5) emit rewrites val to the r9 offset of its .LK label.
+//           .data (Task 5) emit rewrites val to the r9 offset of its .LK label. As a
+//           let's initialiser an 'in' region name rides s2 (the bytes hold s): the
+//           name binds a fresh standard Buf that emit copies the literal into.
 //   NVar    s = the name, sym = its Sym once resolved (0: still unresolved)
 //   NAssign sym = the target, a = the value                                   (Task 2)
 //   NCall   s = the callee name, a = its argument list (NBlock cells, 0: no argument)
@@ -35,7 +37,9 @@
 //   NBreak  NCont  loop targets: emit fills in what to branch to              (Task 3)
 //   NRet    a = the value, 0: return with no value
 //   NBlock  a list cell: a = its element, b = the next cell (0: the end). The empty
-//           list, and so an empty block, is the null pointer.
+//           list, and so an empty block, is the null pointer. A bare literal marked
+//           by check.c's borrow-parameter rule (cell val = 1) lends a header over
+//           its bytes at a fn's own & parameter: emit_args reads the mark.
 //   NLen    a = the string                                                    (Task 5)
 //   NIndex  a = the string, b = the index                                     (Task 5)
 //   NRegion s = the region name, a = the body list; the frame's mark slot is the

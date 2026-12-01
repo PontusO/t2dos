@@ -1,0 +1,10 @@
+## error: redefinition
+# The same refusal at a borrowing parameter: the shadow guard after the
+# sigil reads the static table too, so &WIDTH cannot shadow a const either.
+const WIDTH = 4;
+
+fn edge(&WIDTH) -> int { return 0; }
+
+fn main() -> int {
+  exit(0);
+}

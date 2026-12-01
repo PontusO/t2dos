@@ -1,0 +1,8 @@
+## error: string literal
+# A literal has no owner to grant writable bytes: &mut refuses it.
+fn add(&mut s) -> int { return 0; }
+
+fn main() -> int {
+  add("x");
+  exit(0);
+}

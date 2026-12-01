@@ -1,0 +1,9 @@
+## error: wants a Buf, this is a string
+# An owned parameter takes a value that moves; an anonymous literal has
+# no region to move from (binding is let b = "..." in r).
+fn eat(b buf) -> int { return 0; }
+
+fn main() -> int {
+  eat("x");
+  exit(0);
+}
