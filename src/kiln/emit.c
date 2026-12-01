@@ -599,30 +599,27 @@ int emit_expr(struct Node *e) {
   return notyet(e);
 }
 
-// a literal at a fn's own & parameter lends a header: the callee's borrow view
-// reads the header {len, cap, block}, so bump a fresh one over the literal's
-// .Ldata bytes (the block is not copied: the callee only reads, and a & never
-// stores; check refused everything else). The header is the caller's region
-// bump - the documented leak model, like every other fresh compound. The
-// check pass marked the argument's list cell (val) to route here.
-int emit_lit_hdr(struct Node *e) {
-  emit_bump(12);
-  imm(1, e->val);
-  oput("\tstr\tr1, [r0]\n");                    // len = the byte count, and the
-  oput("\tstr\tr1, [r0, #4]\n");                // same as the cap: nothing grows
-  oput("\tpush\t{r0}\n");                       // through a & (check's rule)
-  str_addr(e->off);                             // the literal's bytes, registered
-  oput("\tpop\t{r1}\n");                        // by the pre-walk
-  oput("\tstr\tr0, [r1, #8]\n");                // block = the .Ldata bytes
-  oput("\tmov\tr0, r1\n");                      // the header is the argument
+// the call-site half of the static lend header (see hdr_reg): point r1 at the
+// site's slot, point r0 at the literal's bytes, store the one word the image
+// cannot bake - and hand the slot to the callee. No pool arithmetic: this is
+// the whole cost of a lend, and a loop passing it a thousand times leaves the
+// pool exactly as it found it. The slot's len and cap are already in .Ldata.
+int emit_lit_hdr(struct Node *c) {
+  if (c->off < 4096) ol1("\taddw\tr1, r9, #%d\n", c->off);
+  else { imm(1, c->off); oput("\tadds\tr1, r9, r1\n"); }   // str_addr's far shape
+  oput("\tpush\t{r1}\n");                        // rides through that far shape,
+  str_addr(c->a->off);                           // and through str_addr itself
+  oput("\tpop\t{r1}\n");
+  oput("\tstr\tr0, [r1, #8]\n");                 // block = the .Ldata bytes
+  oput("\tmov\tr0, r1\n");                       // the header is the argument
   return 0;
 }
 
 // the arguments, first pushed deepest, each evaluated into r0 (cc's shape for a call)
 int emit_args(struct Node *a) {
   while (a) {
-    if (a->val && a->a && a->a->kind == NStr) emit_lit_hdr(a->a);
-    else emit_expr(a->a);
+    if (a->val && a->a && a->a->kind == NStr) emit_lit_hdr(a);   // the cell: its
+    else emit_expr(a->a);                               // slot + the literal in a
     oput("\tpush\t{r0}\n");
     a = a->b;
   }
@@ -671,8 +668,38 @@ int lit_reg(struct Node *nd) {
   return 0;
 }
 
+// the lend-site headers: a literal at a fn's own & parameter lends a header
+// {len, cap, block}, and the site gets a 12-byte slot of its own at the
+// image's end, never the pool: a per-execution bump cost 16 bytes (rounded)
+// per pass, which no region rewinds until the region closes - a status line
+// lending inside a loop would eat the whole heap in minutes of use. The
+// slot is idempotent: len and cap are baked constants of the site, the one
+// word the image cannot hold (a pointer, while r9 is a runtime fact) is
+// refilled at the call, and check's rules keep the borrow inside the call -
+// so recursion and loops just rewrite bytes that never change. The argument's
+// list cell is the site: registration order is the layout, its c chains the
+// next site (cells use a and b, never c).
+struct Node *hdrhead;
+struct Node *hdrtail;
+int hdrarea;
+
+int hdr_reg(struct Node *cell) {
+  cell->off = hdrarea;                        // relative for now: the walk's
+  hdrarea = hdrarea + 12;                     // end turns it into the r9 slot
+  if (!hdrhead) hdrhead = cell; else hdrtail->c = cell;
+  hdrtail = cell;
+  return 0;
+}
+
 int lit_walk(struct Node *nd);
-int lit_walk_stmts(struct Node *l) { while (l) { lit_walk(l->a); l = l->b; } return 0; }
+int lit_walk_stmts(struct Node *l) {
+  while (l) {
+    if (l->val && l->a && l->a->kind == NStr) hdr_reg(l);   // check's borrow-
+    lit_walk(l->a);                                           // param mark: this
+    l = l->b;                                                 // site lends a slot
+  }
+  return 0;
+}
 
 int lit_walk(struct Node *nd) {
   if (!nd) return 0;
@@ -722,7 +749,7 @@ int emit_bytes(char *s, int count) {
 }
 
 int emit_data(void) {
-  struct Node *n; char *z; int zn;
+  struct Node *n; char *z; int zn; char w[12]; int v;
   zn = statoff;                             // the runtime words and the statics (a
   z = amalloc(zn);                          // buf's block rides along, all zero)
   emit_bytes(z, zn);
@@ -733,6 +760,16 @@ int emit_data(void) {
   while (n) {
     emit_bytes(n->s, n->val + 1);                   // the NUL at s[val] counts too
     n = n->b;
+  }
+  n = hdrhead;                              // the lend-site headers follow the
+  while (n) {                               // literals, in registration order:
+    v = n->a->val;                          // len and cap are the site's own
+    w[0] = v & 255; w[1] = (v / 256) & 255; // constants, baked little-endian
+    w[2] = (v / 65536) & 255; w[3] = v / 16777216;          // (no shifts: subset),
+    w[4] = w[0]; w[5] = w[1]; w[6] = w[2]; w[7] = w[3];     // cap = len: nothing
+    w[8] = 0; w[9] = 0; w[10] = 0; w[11] = 0;               // grows through a &
+    emit_bytes(w, 12);                      // block: the call fills the zero
+    n = n->c;
   }
   return 0;
 }
@@ -1137,7 +1174,7 @@ int emit_fn(struct Fn *f) {
 // the whole program to the file path: the header, the functions in source order, and
 // the data image (cc's write_data shape; the string literals join it in Task 5)
 int emit_program(char *path) {
-  struct Fn *f;
+  struct Fn *f; struct Node *h;
   obuf = malloc(OBUFSZ);
   if (!obuf) { kwrite2("kiln: out of memory\n"); return 1; }
   opos = 0;
@@ -1147,6 +1184,9 @@ int emit_program(char *path) {
   oput("\t.syntax unified\n\t.thumb\n\t.text\n");
   lithead = 0;
   littail = 0;
+  hdrhead = 0;
+  hdrtail = 0;
+  hdrarea = 0;
   dataoff = statoff;                        // past DCUR/DGROW and the static slots
   oomoff = dataoff;
   dataoff = dataoff + strlen(oommsg);         // the pool's message joins the image
@@ -1156,6 +1196,8 @@ int emit_program(char *path) {
   dataoff = dataoff + strlen(fitfmt) + 1;
   f = fnlist;
   while (f) { lit_walk_stmts(f->body); f = f->next; }  // assign literal offsets first
+  h = hdrhead;                              // the lend-site slots join the end
+  while (h) { h->off = h->off + dataoff; h = h->c; }   // of the finished image
   f = fnlist;
   while (f) {
     emit_fn(f);

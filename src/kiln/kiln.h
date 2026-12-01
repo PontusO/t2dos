@@ -22,8 +22,8 @@
 // nested block's names are already resolved by the parser that read it.
 //
 //   NInt    val = the number
-//   NStr    s = the bytes (NUL terminated), val = their length. When literals land in
-//           .data (Task 5) emit rewrites val to the r9 offset of its .LK label. As a
+//   NStr    s = the bytes (NUL terminated), val = their length; the emit pre-walk
+//           assigns off = their r9 offset in .Ldata, where they stay read-only. As a
 //           let's initialiser an 'in' region name rides s2 (the bytes hold s): the
 //           name binds a fresh standard Buf that emit copies the literal into.
 //   NVar    s = the name, sym = its Sym once resolved (0: still unresolved)
@@ -39,7 +39,9 @@
 //   NBlock  a list cell: a = its element, b = the next cell (0: the end). The empty
 //           list, and so an empty block, is the null pointer. A bare literal marked
 //           by check.c's borrow-parameter rule (cell val = 1) lends a header over
-//           its bytes at a fn's own & parameter: emit_args reads the mark.
+//           its bytes at a fn's own & parameter: the emit pre-walk assigns the site
+//           a static 12-byte slot of .Ldata in the cell's off (its c chains the
+//           sites), and emit_args reads the mark.
 //   NLen    a = the string                                                    (Task 5)
 //   NIndex  a = the string, b = the index                                     (Task 5)
 //   NRegion s = the region name, a = the body list; the frame's mark slot is the
