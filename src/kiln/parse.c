@@ -760,7 +760,9 @@ int parse_program(void) {
   struct SDef *d; char cm[NAMEMAX + 40]; char *tmp;
   prevfns = fnlist;       // earlier sources stay callable
   fnlist = 0; tail = 0; curfn = 0;
-  statoff = 8;            // the runtime words live at .Ldata +0..+7 (kiln.h DCUR/DGROW)
+  if (!statoff) statoff = 8;  // the runtime words live at .Ldata +0..+7 (kiln.h
+                              // DCUR/DGROW): claim the area before the FIRST pass
+                              // only - the prelude pass and this one share it
   while (tok != TEOF) {
     if (nerr) return nerr;
     if (tok == TId && !strcmp(name, "const")) {   // a const definition claims the word

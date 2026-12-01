@@ -144,7 +144,7 @@ struct Node { int kind; int line; int val; int off; int tk; int td;
                                     // bootstrapped cc types only the first name of
                                     // a comma-chained pointer declaration
 struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
-            int nlocals; int frame; struct Fn *next; };
+            int nlocals; int frame; int marked; struct Fn *next; };
 
 // ------------------------------------------------------------------ globals
 // state.c: the arena the AST lives in (a malloc'd block: a static array of that size
@@ -167,6 +167,9 @@ extern struct Sym *statlist;          // parse.c: file-scope names (statics), in
 extern int statoff;                   // parse.c: bytes of .Ldata the statics use
 extern int curdepth;                  // parse.c: the region depth being read (0 = file)
 extern struct SDef *deflist;          // parse.c: the declared structs, source order
+extern char prelude_img[];            // prelude_img.c: src/kiln/prelude.kiln as
+                                      // bytes (tools/genprelude.py generates it,
+                                      // and the driver lexes it as the first source)
 
 // check.c: the error count (kerr prints and counts it)
 extern int nerr;

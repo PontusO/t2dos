@@ -233,8 +233,9 @@ int check_stmts(struct Node *l);
 
 // one call: a builtin's argument count comes from the table, a fn of this file's from
 // its parameter list. A builtin's contract characters then judge each argument:
-// S a string literal, B a string literal or a borrow, M a &mut borrow, i (or none)
-// any scalar. The arguments are checked first: their kinds are what the contracts read.
+// S a string literal, B a string literal, a borrow or a live Buf name, M a &mut
+// borrow, i (or none) any scalar. The arguments are checked first: their kinds are
+// what the contracts read.
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
@@ -258,8 +259,13 @@ int check_call(struct Node *nd) {
         sprintf(m, "argument %d of '%s': S contract wants a string literal", i + 1, nd->s);
         kerr(nd->line, m);
       }
+      if (c == 'B' && arg->a && arg->a->kind == NVar && arg->a->tk == KBuf)
+        arg->val = 1;                    // a live Buf name at a B position lends
+                                         // its bytes and live len (the prelude's
+                                         // print passes its own & parameter; the
+                                         // mutation of read's M keeps its sigil)
       if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
-          arg->a->tk != KRefMut) {
+          arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
         sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);
         kerr(nd->line, m);
       }

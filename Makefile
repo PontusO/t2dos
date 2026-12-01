@@ -59,10 +59,16 @@ root/bin/ld.bin: src/linker/ld.c $(TOOLS) src/lib/t2obj.h src/lib/t2obj.c
 # build with src/compiler/cc, which is what proves src/kiln stays in the subset cc
 # compiles. Adding a file to src/kiln lands here free.
 KILN_SRC = $(sort $(wildcard src/kiln/*.c))
-build/host/kiln: $(KILN_SRC) src/kiln/kiln.h
+# the prelude: prelude.kiln is the source, prelude_img.c the committed generated
+# image (the board build has no python, so the generated file is what compiles
+# there). make regenerates it when the source moves; make check diffs a fresh
+# run against the committed file.
+src/kiln/prelude_img.c: src/kiln/prelude.kiln tools/genprelude.py
+	python3 tools/genprelude.py $< $@
+build/host/kiln: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c
 	@mkdir -p build/host
 	gcc -O2 -w -I . -I src/kiln -o $@ $(KILN_SRC)
-root/bin/kiln.bin: $(KILN_SRC) src/kiln/kiln.h $(TOOLS)
+root/bin/kiln.bin: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c $(TOOLS)
 	$(call CCBIN,$(KILN_SRC),-I src/kiln)
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
@@ -123,6 +129,11 @@ check: build/host/nm build/host/ar build/host/objdump build/host/as build/host/l
 	python3 tools/check_toolchain.py --pc
 	@# the tz DST engine: native unit tests of src/kernel/tz.c
 	gcc -Wall -o build/host/tz_test tests/tz/test_tz.c && build/host/tz_test
+	@# the prelude image: a fresh generation must be byte-identical to the
+	@# committed one (a stale image, or a generator that is not deterministic)
+	python3 tools/genprelude.py src/kiln/prelude.kiln build/prelude_img.check.c
+	@diff build/prelude_img.check.c src/kiln/prelude_img.c || { echo "FAIL prelude_img.c is stale: regenerate with python3 tools/genprelude.py src/kiln/prelude.kiln src/kiln/prelude_img.c"; exit 1; }
+	@rm -f build/prelude_img.check.c
 .PHONY: ref check
 clean:
 	rm -rf $(CC_HOST) host_linux root/bin/*.bin build/s

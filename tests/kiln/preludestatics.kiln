@@ -1,0 +1,18 @@
+## expect: x40\n
+## exit: 7
+# The prelude pass and the user file share the .Ldata statics area: the user's
+# struct and buf statics keep their own offsets (statoff must not restart at 8
+# for the second parse pass) and print's lend slot lands past all of them.
+struct Point { int x; int y; }
+
+Point origin;
+buf log;
+
+fn main() -> int {
+  origin.x = 4;
+  print("x");
+  putchar(48 + origin.x);
+  putchar(48 + len log);            # 0: the static buf starts empty
+  putchar(10);
+  exit(7);
+}

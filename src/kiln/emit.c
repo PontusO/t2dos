@@ -618,8 +618,14 @@ int emit_lit_hdr(struct Node *c) {
 // the arguments, first pushed deepest, each evaluated into r0 (cc's shape for a call)
 int emit_args(struct Node *a) {
   while (a) {
-    if (a->val && a->a && a->a->kind == NStr) emit_lit_hdr(a);   // the cell: its
-    else emit_expr(a->a);                               // slot + the literal in a
+    if (a->val && a->a && a->a->kind == NStr) emit_lit_hdr(a);   // the marked cell:
+                                                                 // its slot + the
+                                                                 // literal in it
+    else if (a->val && a->a && a->a->kind == NVar) {   // check's B-name mark: a
+      var_base(0, a->a->sym);                          // live Buf name at a builtin
+      oput("\tldr\tr0, [r0, #8]\n");                   // lends its bytes, like &b
+    }
+    else emit_expr(a->a);                               // without a mark: the value
     oput("\tpush\t{r0}\n");
     a = a->b;
   }
@@ -653,6 +659,9 @@ int emit_call(struct Node *c) {
 struct Node *lithead;       // the literal chain, threaded through NStr->b (unused there)
 struct Node *littail;
 int dataoff;
+int hdrbase;       // where the lend-site slot area begins in .Ldata
+int hdrpad;        // pad before it: the slot area starts 8-aligned, so the header
+                   // words are aligned in every image (the repo's invariant)
 int oomoff;                                   // the pool's message, in .Ldata (emit.c)
 char *oommsg = "kiln: out of memory\n";
 int trapoff;                                  // the bounds trap's message, likewise
@@ -749,9 +758,10 @@ int emit_bytes(char *s, int count) {
 }
 
 int emit_data(void) {
-  struct Node *n; char *z; int zn; char w[12]; int v;
+  struct Node *n; char *z; char *zeros; int zn; char w[12]; int v;
   zn = statoff;                             // the runtime words and the statics (a
   z = amalloc(zn);                          // buf's block rides along, all zero)
+  zeros = amalloc(8);                       // (amalloc zeroes: the slot-area pad too)
   emit_bytes(z, zn);
   emit_bytes(oommsg, strlen(oommsg));
   emit_bytes(trapfmt, strlen(trapfmt) + 1);                 // NUL included: printf's
@@ -762,8 +772,9 @@ int emit_data(void) {
     n = n->b;
   }
   n = hdrhead;                              // the lend-site headers follow the
-  while (n) {                               // literals, in registration order:
-    v = n->a->val;                          // len and cap are the site's own
+  if (hdrpad) emit_bytes(zeros, hdrpad);    // literals (past the pad that keeps
+  while (n) {                               // them 8-aligned), in registration
+    v = n->a->val;                          // order: len and cap are the site's
     w[0] = v & 255; w[1] = (v / 256) & 255; // constants, baked little-endian
     w[2] = (v / 65536) & 255; w[3] = v / 16777216;          // (no shifts: subset),
     w[4] = w[0]; w[5] = w[1]; w[6] = w[2]; w[7] = w[3];     // cap = len: nothing
@@ -841,6 +852,10 @@ int emit_len_check(struct Node *c, int nargs) {
           if (s->kind == KArrInt) lim = lim * 4;   // lends 4*N of them
         }
       }
+      if (b && b->kind == NVar && b->sym && b->sym->kind == KBuf) {
+        s = b->sym;                          // a live Buf name at a B position
+        dyn = 1;                             // (check's mark): its live len bounds
+      }                                      // the count, exactly like &b's header
       if (lim >= 0 || dyn) {
         ol1("\tldr\tr0, [sp, #%d]\n", 4 * (nargs - 2 - i));
         lok = labn;
@@ -1171,6 +1186,28 @@ int emit_fn(struct Fn *f) {
   return 0;
 }
 
+// ------------------------------------------------------------------ reachability
+// the prelude rides along with every source, so only what the program reaches
+// is code: mark from main through direct calls by name (a builtin resolves to
+// no fn and ends that edge), and emit only the marked functions. A program
+// that never calls the prelude gets the byte-identical image it got before
+// the prelude existed - the goldens' discipline for the invisible prelude.
+int mark_fn(struct Fn *f);
+int mark_body(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NCall) mark_fn(fn_find(nd->s));
+  mark_body(nd->a);
+  mark_body(nd->b);
+  mark_body(nd->c);
+  return 0;
+}
+
+int mark_fn(struct Fn *f) {
+  if (!f || f->marked) return 0;            // the mark is also the visited set
+  f->marked = 1;                            // for the call graph's cycles
+  return mark_body(f->body);
+}
+
 // the whole program to the file path: the header, the functions in source order, and
 // the data image (cc's write_data shape; the string literals join it in Task 5)
 int emit_program(char *path) {
@@ -1194,14 +1231,28 @@ int emit_program(char *path) {
   dataoff = dataoff + strlen(trapfmt) + 1;    // (printf reads it as a C string)
   fitoff = dataoff;                           // and the syscall fit trap's
   dataoff = dataoff + strlen(fitfmt) + 1;
-  f = fnlist;
-  while (f) { lit_walk_stmts(f->body); f = f->next; }  // assign literal offsets first
+  mark_fn(fn_find("main"));               // the program is what its main reaches
+  f = prevfns;                            // assign literal offsets first, and
+  while (f) { if (f->marked) lit_walk_stmts(f->body); f = f->next; }   // only the
+  f = fnlist;                             // reachable fns (the prelude reads
+  while (f) { if (f->marked) lit_walk_stmts(f->body); f = f->next; }   // as the
+                                          // source before the user's)
+  hdrbase = dataoff;
+  if (hdrhead) {                          // the slots hold header words: start
+    hdrpad = (8 - (hdrbase & 7)) & 7;     // the area 8-aligned and let emit_data
+    hdrbase = hdrbase + hdrpad;           // pad the image to match
+  }
+  else hdrpad = 0;
   h = hdrhead;                              // the lend-site slots join the end
-  while (h) { h->off = h->off + dataoff; h = h->c; }   // of the finished image
+  while (h) { h->off = h->off + hdrbase; h = h->c; }   // of the finished image
+  f = prevfns;
+  while (f) {
+    if (f->marked) { emit_fn(f); if (nerr) break; }
+    f = f->next;
+  }
   f = fnlist;
   while (f) {
-    emit_fn(f);
-    if (nerr) break;
+    if (f->marked) { emit_fn(f); if (nerr) break; }
     f = f->next;
   }
   oput("\t.data\n.Ldata:\n");

@@ -1,0 +1,5 @@
+# prelude.kiln - the compiler's implicit first source. tools/genprelude.py
+# turns it into src/kiln/prelude_img.c, which kiln checks before the user
+# file and emits only as far as the program reaches. Batch 1 is just print;
+# Task 5 adds the rest of the helpers.
+fn print(&s) -> int { return write(1, s, len s); }

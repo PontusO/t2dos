@@ -228,6 +228,18 @@ int main(int argc, char **argv) {
   make_tmpdir();
   tmppre = malloc(strlen(tmpdir) + 32);
   sprintf(tmppre, "%skiln%d_", tmpdir, tmp_id() & 65535);
+  // the prelude: the program's implicit first source, carried in the binary as
+  // prelude_img (src/kiln/prelude.kiln through tools/genprelude.py). Its error
+  // lines read "prelude:LINE: ...", and one ends the whole run: this is the
+  // compiler's own code, so a failure here is a compiler bug, not the user's.
+  // Its functions reach the user pass through prevfns, exactly like the
+  // functions of a source parsed before this one.
+  srcname = "prelude";
+  srcp = prelude_img;
+  line = 1;
+  lex();
+  if (parse_program()) return 1;
+  if (check_program()) return 1;
   av = malloc((nin + 4) * sizeof(char *));
   nav = 3;
   i = 0;

@@ -139,7 +139,7 @@ kL4:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	addw	r1, r9, #131
+	addw	r1, r9, #136
 	push	{r1}
 	addw	r0, r9, #119
 	pop	{r1}
@@ -177,7 +177,7 @@ kL4:
 	add	sp, #4
 	movw	r0, #48
 	push	{r0}
-	addw	r1, r9, #143
+	addw	r1, r9, #148
 	push	{r1}
 	addw	r0, r9, #121
 	pop	{r1}
@@ -232,7 +232,7 @@ kL6:
 	movge	r0, #0
 	cmp	r0, #0
 	beq.w	kL7
-	addw	r1, r9, #155
+	addw	r1, r9, #160
 	push	{r1}
 	addw	r0, r9, #125
 	pop	{r1}
@@ -242,7 +242,7 @@ kL6:
 	bl	sz
 	add	sp, #4
 	push	{r0}
-	addw	r1, r9, #167
+	addw	r1, r9, #172
 	push	{r1}
 	addw	r0, r9, #129
 	pop	{r1}
@@ -349,6 +349,7 @@ kL5:
 	.byte	97, 98, 99, 0
 	.byte	97, 98, 99, 0
 	.byte	65, 0
+	.byte	0, 0, 0, 0, 0
 	.byte	1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0
 	.byte	3, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0
 	.byte	3, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0

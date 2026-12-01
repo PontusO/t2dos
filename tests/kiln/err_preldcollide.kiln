@@ -1,0 +1,5 @@
+## error: redefinition of a function
+# The prelude's names belong to the program too: a user fn that collides with
+# one hits the ordinary redefinition path (both fns live in the one list).
+fn print(x) -> int { return 0; }
+fn main() -> int { return 0; }
