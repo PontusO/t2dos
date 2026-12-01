@@ -78,8 +78,14 @@ int chk_ifn;           // if arms entered around the node being checked
 int chk_top;           // 1 while checking the loop body's direct statement list
 int chk_loop;          // 1 anywhere inside a loop body walk
 int mv_secondwalk;     // 1 during a loop's one bounded re-entry walk: that
-                       // walk may only report - moves, re-owns and escapes
-                       // are guarded below and mutate nothing
+                       // walk models a genuine second pass on a SHADOW copy
+                       // of the state (saved below, restored after), so a
+                       // body-top re-own revives during it while code after
+                       // the loop never sees the walk's bookkeeping
+int mvssav[5 * 64];    // the shadow save: mvstate, mvline, mvesc, mvdep,
+int mvsnav;            // mvbody (64 each, in that order) and mvn
+int chk_nerr0;         // error count at the function's walk: a body that
+                       // already reported skips the re-entry walk
 
 int mv_find(char *nm) {
   int i;
@@ -95,7 +101,6 @@ int mv_find(char *nm) {
 int mv_bind(char *nm, int dep, int ln) {
   char m[64];
   int i;
-  if (mv_secondwalk) return 0;              // the re-entry walk is read-only
   i = mv_find(nm);
   if (i < 0 && mvn < 64) { i = mvn; mvn = mvn + 1; mvname[i] = nm; }
   if (i < 0) {
@@ -126,7 +131,6 @@ int mv_use(struct Node *nd, struct Sym *s) {
 // a use, and mv_use reported it before this runs)
 int mv_move(struct Sym *s, int ln) {
   int i;
-  if (mv_secondwalk) return 0;         // the re-entry walk is read-only
   if (!s) return 0;
   i = mv_find(s->name);
   if (i < 0) return 0;
@@ -553,8 +557,8 @@ int lit_in_region(struct Node *nd, struct Node *lit) {
 // The two sides answer apart: a target bound elsewhere says the name outlives
 // the block it would take; a SOURCE bound elsewhere says what is actually
 // misplaced - the statement, not the name. A name the table does not hold
-// has no dep to judge (mv_bind refuses the overflow now, so that is the
-// second walk's path only).
+// has no dep to judge (mv_bind refuses the overflow, so it only stands
+// where a binding already failed to be tracked).
 int rebind_region(struct Node *nd, struct Sym *s, struct Sym *src) {
   char m[3 * NAMEMAX + 128];
   int i;
@@ -603,11 +607,6 @@ int arm_exits(struct Node *l) {
 // table already holds. A joined entry cites the first arm that moved it.
 int chk_if(struct Node *nd) {
   int te; int ee; int cp; int i; int moved; int ln; int sv; int si;
-  if (mv_secondwalk) {                 // the re-entry walk is read-only: moves
-    check_stmts(nd->b);                // and re-owns cannot mutate the table
-    check_stmts(nd->c);                // anyway, so no snapshot and no join
-    return 0;
-  }
   if (!mv_push(nd->line)) return 0;    // past the rows the error names itself
   te = arm_exits(nd->b);
   ee = 0;
@@ -1045,7 +1044,8 @@ int check_expr1(struct Node *nd) {
     // poison alone cannot see that, so when the exit state holds any MOVED
     // entry the body is re-walked ONCE against it (controller ruling: one
     // bounded re-entry walk, not fixpoint iteration - mv_secondwalk keeps
-    // that walk read-only and keeps nested loops from re-entering it). Nested loops share one flag epoch: only the
+    // nested loops from re-entering it, and the walk runs on a shadow copy
+    // of the state, restored after, see below). Nested loops share one flag epoch: only the
     // outermost loop zeroes it, so an inner move poisons at the inner exit
     // too - sound, and the inner body is no top level, so its re-owns cannot
     // clear (the conservatism is deliberate: chk_top is 1 only for the
@@ -1106,20 +1106,46 @@ int check_expr1(struct Node *nd) {
     }
     chk_loop = sl;
     chk_top = sv;
-    if (!mv_secondwalk) {               // the bounded re-entry walk (the
-      re = 0;                           // ruling above): once, against the
-      i = 0;                            // exit state, reporting only
-      while (i < mvn) {
-        if (mvstate[i] == MOVED) re = 1;   // the poison loop just merged
-        i = i + 1;                         // mvbody and mvesc into mvstate
+    // The bounded re-entry walk (the ruling above): once, against the exit
+    // state on a SHADOW copy of it - the walk models a genuine second pass,
+    // so a body-top re-own revives during it, and the state the loop leaves
+    // is restored byte-for-byte (one region is enough: the trigger is guarded
+    // by mv_secondwalk, so a walk can never nest another). Skipped when the
+    // body's first walk already reported: that message would only repeat.
+    re = 0;
+    if (!mv_secondwalk) {
+      i = 0;                            // the poison loop just merged
+      while (i < mvn) {                 // mvbody and mvesc into mvstate
+        if (mvstate[i] == MOVED) re = 1;
+        i = i + 1;
       }
-      if (re) {
-        mv_secondwalk = 1;
-        chk_depth = chk_depth + 1;
-        check_stmts(nd->b);
-        chk_depth = chk_depth - 1;
-        mv_secondwalk = 0;
+    }
+    if (re && nerr == chk_nerr0) {
+      i = 0;
+      while (i < 64) {                  // the shadow save: five arrays, flat
+        mvssav[i] = mvstate[i];
+        mvssav[64 + i] = mvline[i];
+        mvssav[128 + i] = mvesc[i];
+        mvssav[192 + i] = mvdep[i];
+        mvssav[256 + i] = mvbody[i];
+        i = i + 1;
       }
+      mvsnav = mvn;
+      mv_secondwalk = 1;
+      chk_depth = chk_depth + 1;
+      check_stmts(nd->b);               // moves, re-owns and joins run for
+      chk_depth = chk_depth - 1;        // real: on the shadow only
+      mv_secondwalk = 0;
+      i = 0;
+      while (i < 64) {                  // restore: what the first walk left
+        mvstate[i] = mvssav[i];         // stands below the loop; entries the
+        mvline[i] = mvssav[64 + i];     // walk appended are dropped with mvn
+        mvesc[i] = mvssav[128 + i];
+        mvdep[i] = mvssav[192 + i];     // (they would be duplicates anyway)
+        mvbody[i] = mvssav[256 + i];
+        i = i + 1;
+      }
+      mvn = mvsnav;
     }
     return 0;
   }
@@ -1128,7 +1154,7 @@ int check_expr1(struct Node *nd) {
       if (nd->kind == NBreak) return kerr(nd->line, "break outside loop");
       return kerr(nd->line, "continue outside loop");
     }
-    if (chk_loop && !mv_secondwalk) {   // the sticky mark of the loop rule
+    if (chk_loop) {                     // the sticky mark of the loop rule
       i = 0;                            // above: this break/continue leaves
       while (i < mvn) {                 // the pass with what it moved here,
         if (mvstate[i] == MOVED) mvesc[i] = 1;
@@ -1205,7 +1231,8 @@ int check_program(void) {
       if (p->kind == KBufOwn || p->kind == KStruct) mv_bind(p->name, 0, 1);
       p = p->next;
     }
-    check_stmts(f->body);
+    chk_nerr0 = nerr;                       // a body that already reported
+    check_stmts(f->body);                   // skips the loop's re-entry walk
     f = f->next;
   }
   return nerr;

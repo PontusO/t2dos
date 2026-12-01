@@ -1,0 +1,23 @@
+## expect: 33
+# re-own before the move (the mirror of loopreown): the body's FIRST statement
+# re-owns p, then the body moves it - every real pass revives the name before
+# the move, so the loop is legal. The exit state is MOVED, which triggers the
+# bounded second walk; that walk runs on a shadow copy, so the top-level
+# re-own revives p during it and take(p) is legal again. (Under the earlier
+# read-only freeze this shape was a false positive - the shadow ruling.)
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x + p.y; }
+
+fn main() -> int {
+  let c = 2;
+  region r {
+    let p = Point { 0, 0 } in r;
+    while (c > 0) {
+      p = Point { 1, 2 } in r;   # revives p on every pass, before the move
+      putchar(48 + take(p));     # moves p: the loop's exit state is MOVED
+      c = c - 1;
+    }
+  }
+  exit(0);
+}

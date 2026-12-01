@@ -169,11 +169,12 @@ move semantics), self-hosting like `cc`. Spec:
   the move lines with the states: an entry MOVED before the if keeps citing
   that move even when an arm re-owns it (never "line 0"). Loops check body and
   condition against the entry state, and when the exit state holds any moved
-  name the body is re-walked ONCE more against that exit state - read-only
-  (uses report; moves, re-owns and escapes mutate nothing; nested loops do
-  not re-enter it), the bounded second pass for a use positioned before the
+  name the body is re-walked ONCE more against that exit state on a shadow
+  copy (bookkeeping runs for real on the shadow, restored after; nested
+  loops do not re-enter it), the bounded second pass for a use positioned before the
   body's own move, which runs again moved on pass 2 (review-wave ruling:
-  one extra walk, not fixpoint iteration). A body move poisons at the exit
+  one extra walk, not fixpoint iteration; shadowing per the RESOLVED note
+  below). A body move poisons at the exit
   unless a re-own at the body's top statement level revives the name on
   every pass (chk_top: outermost loop only, never inside an arm - nested
   loops and arms stay conservative). A break is the exception the flag may
@@ -217,23 +218,28 @@ move semantics), self-hosting like `cc`. Spec:
 - Phase 3 review wave rulings: the snapshot rows (16) and the 64-entry move
   table are now tracked-or-error - past either the compile gets a named
   error (never a silent linear walk or an untracked name, both of which
-  under-reported); the loop's bounded second walk is ruled above; source-side
+  under-reported); the loop's bounded second walk is ruled above (and is
+  shadowed, see the RESOLVED note); source-side
   rebind wording names the misplaced statement, not the source name
   (`'q' cannot be assigned here: rebind 'p' in the region where 'q' lives`);
   struct names take no type word (`int`/`byte`/`in`) and `&buf` answers with
   the `&name` spelling. Documented quirk, no code: a compound assignment used
   as a VALUE answers with the block's base word - confined (no borrow/B-M
   position is possible through it), left as is.
-- PARKED for phase 4 (final-review adjudication): the loop's second walk
-  freezes state, so `while c { p = Point { .. } in r; take(p); }` - re-own
-  BEFORE the move, a shape the loop rule positively guarantees - is
-  rejected (confirmed live; the mirror order passes, so the refusal is
-  order-arbitrary). Not load-bearing for the compiler itself; a user
-  restructures by re-owning after the move. Fix direction (reviewer-vetted):
-  shadow `mvstate`/`mvline`/`mvesc` around the second walk, let the mutators
-  run during it, restore after - still one bounded pass, `err_loopreentry`
-  keeps rejecting. While there: skip the re-walk when the body's first walk
-  already grew `nerr` (dedups reports of pre-existing body errors).
+- RESOLVED (owner ruling, supersedes the phase-4 booking): the second walk
+  SHADOWS instead of freezing. It ran against the loop's exit state with
+  state frozen, so `while c { p = Point { .. } in r; take(p); }` - re-own
+  BEFORE the move, a shape the loop rule positively guarantees - was
+  rejected (the mirror order passed only because its exit state is LIVE:
+  order-arbitrary). Now the walk runs on a discarded shadow copy (five
+  arrays + mvn saved flat, restored byte-for-byte after; entries the walk
+  appended are dropped with mvn), so a re-own at the body's top revives
+  the name DURING it, and bind/move/sticky/join bookkeeping runs for real
+  on the shadow - nothing below the loop ever sees it. Still one bounded
+  pass (the nested-loop and trigger `mv_secondwalk` guards stay), and a
+  body whose first walk already grew `nerr` skips the re-walk, so a
+  message never repeats. Pinned by loopreownearly; err_loopreentry still
+  rejects.
 
 ## Settled / next step
 
