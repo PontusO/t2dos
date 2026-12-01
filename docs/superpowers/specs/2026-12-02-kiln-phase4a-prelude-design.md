@@ -177,8 +177,10 @@ file pushed by the runner, reads it into a region `Buf`, uppercases ASCII
 bytes by index, writes it back, exits 0. Under `host_linux` the read-back
 is verified by the case's expect text. Error cases: assign to const,
 forward const ref, const redefinition, `Point o;` before its struct def
-(`no such struct`), borrow of a static struct across a region close
-(escape rule), `&mut` argument at a literal (`string literal`), literal
+(`no such struct`), a static-struct borrow reaching through closed regions
+(a POSITIVE: probe 2026-12-02 — a static at a borrow param from inside any
+region is legal, depth 0 by design; there is no let-bound-borrow syntax to
+misuse, so the escape error is unreachable), `&mut` argument at a literal (`string literal`), literal
 at an owned or scalar param, plus prelude-collision and a prelude-error
 pin (a scratch suite dir or a `--pc` special case — builder's call, keep
 it honest). Positive literal cases: `let b = "hi" in r;` then index/len
