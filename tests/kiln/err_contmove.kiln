@@ -1,0 +1,21 @@
+## error: moved
+# continue-stickiness (controller ruling): a continue exits the pass with p
+# moved, skipping the top-level re-own below it - the next pass would take(p)
+# a second time, the exact double use this checker exists to reject.
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+    let c = 1;
+    while (c > 0) {
+      if (c > 1) { take(p); continue; }
+      p = Point { 2, 1 } in r;
+      c = c - 1;
+    }
+    putchar(48 + p.x);
+  }
+  exit(0);
+}

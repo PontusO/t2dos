@@ -149,15 +149,21 @@ move semantics), self-hosting like `cc`. Spec:
   -level list ENDS in `return`/`break`/`continue` or in an `if`/`if`-`else`
   whose arms all recursively exit; anything else - a mid-arm `return` with
   statements after it included - conservatively contributes its end state.
-  A joined entry cites the first arm's move line. Loops check body and
+  A joined entry cites the first arm's move line, and the snapshot carries
+  the move lines with the states: an entry MOVED before the if keeps citing
+  that move even when an arm re-owns it (never "line 0"). Loops check body and
   condition once against the entry state; a body move poisons at the exit
   unless a re-own at the body's top statement level revives the name on
   every pass (chk_top: outermost loop only, never inside an arm - nested
   loops and arms stay conservative). A break is the exception the flag may
   not miss: it exits while skipping the later top-level re-own, so names
-  moved at a break join the exit through a sticky per-loop set (mvesc);
-  continue keeps the spec's plain rule (a moved name at a continue that a
-  later pass re-owns stays LIVE - the known conservative gap). The rebind
+  moved at a break or a continue join the exit through a sticky per-loop set
+  (mvesc, stacked per loop level - a single save slot loses the outer marks
+  under a third nested loop): both leave the pass in a way that can skip a
+  later re-own, and the controller ruling is that the false positive (a loop
+  whose every exit path re-owns after `take(p); continue;`) is one
+  restructurable pattern while the false negative is the second pass on a
+  moved name, the exact double use this checker exists to reject. The rebind
   region rule: a compound assignment is legal only in the region its target
   was bound in, and a bare-name source must share it: `does not live long
   enough: rebind it in its own region` (params, dep 0, rebind at the body's

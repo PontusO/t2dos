@@ -1,0 +1,25 @@
+## error: moved
+# break-stickiness through three nested loops: the break moves p and exits
+# loop L1 skipping the top-level re-own; the two inner loops must not lose
+# the escape mark on their way out (the save area is a stack, not a slot).
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+    let c1 = 1;
+    let c2 = 1;
+    let c3 = 1;
+    let d = 1;
+    while (c1 > 0) {
+      if (d) { take(p); break; }
+      while (c2 > 0) { while (c3 > 0) { c3 = c3 - 1; } }
+      p = Point { 1, 1 } in r;
+      c1 = c1 - 1;
+    }
+    putchar(48 + p.x);
+  }
+  exit(0);
+}

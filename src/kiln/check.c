@@ -55,18 +55,25 @@ int mvline[64];
 int mvdep[64];
 
 // The walk context of the branch and loop rules. mvsnap is a stack of mvstate
-// copies, one row per if being checked: 16 levels x 64 entries, flat because
-// the committed cc's subset has no multi-dim arrays. mvsp counts the rows in
-// use; mvnlev remembers the table's size at each snapshot, so a name an arm
-// binds anew joins from the arms only, never from stale stack.
+// copies, one row per if being checked (mvlsnap the move lines with them: a
+// joined or propagated move must still cite its own line): 16 levels x 64
+// entries, flat because the committed cc's subset has no multi-dim arrays.
+// mvsp counts the rows in use; mvnlev remembers the table's size at each
+// snapshot, so a name an arm binds anew joins from the arms only, never from
+// stale stack. mvesc is the loop rule's sticky escape set (see the NWhile
+// comment); mvesave/mvessp stack it per loop level - a slot would do for one
+// loop, but with three nested the third entry overwrites the first loop's
+// saved marks.
 int mvsp;
 int mvsnap[1024];
+int mvlsnap[1024];
 int mvnlev[16];
 int mvsave[64];        // the then arm's end state, waiting for the join
 int mvlsave[64];       // ... and its move lines, so the join cites the arm
 int mvbody[64];        // the loop body's walk moved this name (the loop rule)
-int mvesc[64];         // moved where a break reaches the loop exit (sticky)
-int mvsc[64];          // the enclosing loop's mvesc, saved around a nested one
+int mvesc[64];         // moved where a break/continue escapes (sticky)
+int mvesave[1024];     // the enclosing loop's mvesc, one row per loop level
+int mvessp;            // rows in use
 int chk_ifn;           // if arms entered around the node being checked
 int chk_top;           // 1 while checking the loop body's direct statement list
 int chk_loop;          // 1 anywhere inside a loop body walk
@@ -128,7 +135,11 @@ int mv_push(void) {
   if (mvsp >= 16) return 0;
   b = mvsp * 64;
   i = 0;
-  while (i < 64) { mvsnap[b + i] = mvstate[i]; i = i + 1; }
+  while (i < 64) {                     // the lines ride along: an entry MOVED
+    mvsnap[b + i] = mvstate[i];        // at the if keeps its pre-if move line
+    mvlsnap[b + i] = mvline[i];        // through the arms and the join
+    i = i + 1;
+  }
   mvnlev[mvsp] = mvn;
   mvsp = mvsp + 1;
   return 1;
@@ -147,9 +158,11 @@ int mv_stash(void) {
   return 0;
 }
 
-// back to the entry state for the else arm. A live entry's move line goes
-// back to 0 too: a move the then arm made must not be cited by a join that
-// this side's walk decided nothing about.
+// back to the entry state for the else arm, lines included: an entry MOVED
+// at the if keeps the line of that pre-if move (the arm that re-owned it
+// reset it, the join's skip path must still cite it). A live entry's line
+// goes back to 0 too: a move the then arm made must not be cited by a join
+// that this side's walk decided nothing about.
 int mv_pop(void) {
   int i; int b;
   mvsp = mvsp - 1;
@@ -157,6 +170,7 @@ int mv_pop(void) {
   i = 0;
   while (i < mvnlev[mvsp]) {
     mvstate[i] = mvsnap[b + i];
+    mvline[i] = mvlsnap[b + i];
     if (mvstate[i] == LIVE) mvline[i] = 0;
     i = i + 1;
   }
@@ -585,6 +599,8 @@ int check_expr1(struct Node *nd) {
   int i;
   int sv;
   int sl;
+  int sp;
+  int eb;
   if (!nd) return 0;
   // a bare compound name is a use: moved is the error, and an array name never
   // moves. A direct call argument (chk_arg) is the parameter loop's to judge
@@ -889,25 +905,38 @@ int check_expr1(struct Node *nd) {
     // outermost loop zeroes it, so an inner move poisons at the inner exit
     // too - sound, and the inner body is no top level, so its re-owns cannot
     // clear (the conservatism is deliberate: chk_top is 1 only for the
-    // outermost loop, outside any if arm). A break is the one path no flag
-    // may miss: it reaches the loop exit while skipping the rest of the
-    // body, so a name moved where a break sits joins the exit through mvesc
-    // - sticky, because the re-own the break skips is exactly the one that
-    // clears mvbody. It belongs to this loop alone: a nested loop's breaks
-    // land in the OUTER body, where a later top-level re-own does cover
-    // them, so this loop's scope is consumed at its exit (into mvstate) and
-    // the saved outer one restored.
+    // outermost loop, outside any if arm). A break or a continue is the one
+    // pair of paths no flag may miss: each leaves the pass in a way that can
+    // skip a later re-own (a break straight out of the loop, a continue
+    // around the body to the next pass), so a name moved where one sits
+    // joins the loop exit through mvesc - sticky, because the re-own they
+    // skip is exactly the one that clears mvbody (controller ruling: the
+    // false positive is one restructurable pattern, the false negative is
+    // the double pass this checker exists to reject). The scope belongs to
+    // this loop alone: a nested loop's escapes land where that loop lands
+    // (a nested break into the OUTER body, where a later top-level re-own
+    // does cover them; a continue never leaves its own loop), so this loop's
+    // scope is consumed at its exit (into mvstate) and the saved one is
+    // restored from the per-loop stack - a slot would serve one loop, but
+    // three nested the third entry clobbers the first loop's marks. A full
+    // stack shares the enclosing scope instead: over-poisons, never misses.
     if (!chk_loop) {
       i = 0;
-      while (i < 64) { mvbody[i] = 0; mvesc[i] = 0; mvsc[i] = 0; i = i + 1; }
+      while (i < 64) { mvbody[i] = 0; mvesc[i] = 0; i = i + 1; }
     }
     sv = chk_top;
     sl = chk_loop;
     chk_top = 0;
     if (!chk_loop && !chk_ifn) chk_top = 1;
     chk_loop = 1;
-    i = 0;
-    while (i < 64) { mvsc[i] = mvesc[i]; mvesc[i] = 0; i = i + 1; }
+    sp = 0;
+    if (mvessp < 16) {
+      eb = mvessp * 64;
+      i = 0;
+      while (i < 64) { mvesave[eb + i] = mvesc[i]; mvesc[i] = 0; i = i + 1; }
+      mvessp = mvessp + 1;
+      sp = 1;
+    }
     chk_depth = chk_depth + 1;
     check_stmts(nd->b);
     chk_depth = chk_depth - 1;
@@ -919,8 +948,12 @@ int check_expr1(struct Node *nd) {
       }                                           // inside an arm: cite the
       i = i + 1;                                  // loop as the move
     }
-    i = 0;
-    while (i < 64) { mvesc[i] = mvsc[i]; i = i + 1; }  // then the outer scope
+    if (sp) {
+      mvessp = mvessp - 1;                // then the saved outer scope
+      eb = mvessp * 64;
+      i = 0;
+      while (i < 64) { mvesc[i] = mvesave[eb + i]; i = i + 1; }
+    }
     chk_loop = sl;
     chk_top = sv;
     return 0;
@@ -930,9 +963,9 @@ int check_expr1(struct Node *nd) {
       if (nd->kind == NBreak) return kerr(nd->line, "break outside loop");
       return kerr(nd->line, "continue outside loop");
     }
-    if (nd->kind == NBreak && chk_loop) {   // the sticky mark of the loop rule
-      i = 0;                                // above: this break reaches the
-      while (i < mvn) {                     // loop exit with what it moved here
+    if (chk_loop) {                     // the sticky mark of the loop rule
+      i = 0;                            // above: this break/continue leaves
+      while (i < mvn) {                 // the pass with what it moved here,
         if (mvstate[i] == MOVED) mvesc[i] = 1;
         i = i + 1;
       }
@@ -993,7 +1026,8 @@ int check_program(void) {
     chk_ifn = 0;
     chk_top = 0;
     chk_loop = 0;
-    mvsp = 0;                               // per-function resets (belt and braces)
+    mvsp = 0;
+    mvessp = 0;                         // per-function resets (belt and braces)
     p = f->params;                          // boundary: an owned parameter joins
     while (p) {                             // the callee's table live, at depth 0
       if (p->kind == KBufOwn || p->kind == KStruct) mv_bind(p->name, 0);
