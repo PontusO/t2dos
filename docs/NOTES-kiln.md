@@ -142,6 +142,26 @@ move semantics), self-hosting like `cc`. Spec:
   read `kind == KBuf`) still refuse `KBufOwn`: making owned buf parameters
   useful is Task 4's (the shapes printer). The compound-literal rebind now
   checks struct identity: `p = Wing { ... }` on a Point is refused.
+- Phase 3 Task 3 rulings: the branch join is a UNION - a name moved on any
+  arm that reaches the join is moved there (an all-paths join would accept
+  the exact double use the checker exists to reject). An arm contributes
+  only when it provably reaches the join: it counts as exiting when its top
+  -level list ENDS in `return`/`break`/`continue` or in an `if`/`if`-`else`
+  whose arms all recursively exit; anything else - a mid-arm `return` with
+  statements after it included - conservatively contributes its end state.
+  A joined entry cites the first arm's move line. Loops check body and
+  condition once against the entry state; a body move poisons at the exit
+  unless a re-own at the body's top statement level revives the name on
+  every pass (chk_top: outermost loop only, never inside an arm - nested
+  loops and arms stay conservative). A break is the exception the flag may
+  not miss: it exits while skipping the later top-level re-own, so names
+  moved at a break join the exit through a sticky per-loop set (mvesc);
+  continue keeps the spec's plain rule (a moved name at a continue that a
+  later pass re-owns stays LIVE - the known conservative gap). The rebind
+  region rule: a compound assignment is legal only in the region its target
+  was bound in, and a bare-name source must share it: `does not live long
+  enough: rebind it in its own region` (params, dep 0, rebind at the body's
+  top level).
 
 ## Settled / next step
 

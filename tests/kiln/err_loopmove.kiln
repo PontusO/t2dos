@@ -1,0 +1,16 @@
+## error: moved
+# a move in the loop body (no top-level re-own) invalidates the name at the
+# loop exit: a second pass would double-move it.
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let c = 1;
+    let p = Point { 1, 2 } in r;
+    while (c > 0) { take(p); c = c - 1; }
+    putchar(48 + p.x);
+  }
+  exit(0);
+}

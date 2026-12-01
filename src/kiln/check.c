@@ -42,11 +42,10 @@ struct Fn *fn_find(char *nm) {
 int arg_count(struct Node *a) { int n; n = 0; while (a) { n = n + 1; a = a->b; } return n; }
 
 // The move table: the owned names of the function being checked, walked
-// statement by statement (Task 3 wraps this in branch snapshots). Only names
-// that can own a block get an entry - a let bound to a fresh Buf or struct,
-// and owned parameters; borrows, statics and arrays never enter, they have
-// their own rules. dep is the binding's regchkn: Task 3's rebind region rule
-// reads it, Task 2 only keeps it current.
+// statement by statement. Only names that can own a block get an entry - a
+// let bound to a fresh Buf or struct, and owned parameters; borrows, statics
+// and arrays never enter, they have their own rules. dep is the binding's
+// regchkn: the rebind region rule (rebind_region) is what reads it.
 #define LIVE 0
 #define MOVED 1
 char *mvname[64];
@@ -54,6 +53,23 @@ int mvn;
 int mvstate[64];
 int mvline[64];
 int mvdep[64];
+
+// The walk context of the branch and loop rules. mvsnap is a stack of mvstate
+// copies, one row per if being checked: 16 levels x 64 entries, flat because
+// the committed cc's subset has no multi-dim arrays. mvsp counts the rows in
+// use; mvnlev remembers the table's size at each snapshot, so a name an arm
+// binds anew joins from the arms only, never from stale stack.
+int mvsp;
+int mvsnap[1024];
+int mvnlev[16];
+int mvsave[64];        // the then arm's end state, waiting for the join
+int mvlsave[64];       // ... and its move lines, so the join cites the arm
+int mvbody[64];        // the loop body's walk moved this name (the loop rule)
+int mvesc[64];         // moved where a break reaches the loop exit (sticky)
+int mvsc[64];          // the enclosing loop's mvesc, saved around a nested one
+int chk_ifn;           // if arms entered around the node being checked
+int chk_top;           // 1 while checking the loop body's direct statement list
+int chk_loop;          // 1 anywhere inside a loop body walk
 
 int mv_find(char *nm) {
   int i;
@@ -74,8 +90,9 @@ int mv_bind(char *nm, int dep) {
   mvstate[i] = LIVE;
   mvline[i] = 0;                       // a fresh owner: the next move cites itself
   mvdep[i] = dep;
-  return i;
-}
+  if (chk_top && !chk_ifn) mvbody[i] = 0;   // a re-own at the loop body's top
+  return i;                                // statement level revives the name
+}                                          // on every pass (the loop rule)
 
 // reading a moved name is the use-after-move error, at every use site; a name
 // with no entry (a borrow, a static, an array) answers silently.
@@ -98,6 +115,51 @@ int mv_move(struct Sym *s, int ln) {
   if (i < 0) return 0;
   mvstate[i] = MOVED;
   if (mvline[i] == 0) mvline[i] = ln;
+  if (chk_loop) mvbody[i] = 1;         // the loop body's walk saw this move:
+  return 0;                            // the loop rule poisons at the exit
+}
+
+// The branch snapshot (the if's arms are checked against copies of the table,
+// joined at the end). A full snapshot stack answers 0: the caller then checks
+// the arms linearly, which over-poisons (a move on the first arm becomes
+// visible to the second) but never under-reports.
+int mv_push(void) {
+  int i; int b;
+  if (mvsp >= 16) return 0;
+  b = mvsp * 64;
+  i = 0;
+  while (i < 64) { mvsnap[b + i] = mvstate[i]; i = i + 1; }
+  mvnlev[mvsp] = mvn;
+  mvsp = mvsp + 1;
+  return 1;
+}
+
+// the then arm's end state, with its lines: a joined move cites its own
+int mv_stash(void) {
+  int i;
+  i = 0;
+  while (i < 64) {                     // slots past the entry's table answer 0
+    mvsave[i] = 0;                     // (the arms' own bindings join from the
+    mvlsave[i] = 0;                    // arms alone): no stale stack in the
+    if (i < mvn) { mvsave[i] = mvstate[i]; mvlsave[i] = mvline[i]; }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// back to the entry state for the else arm. A live entry's move line goes
+// back to 0 too: a move the then arm made must not be cited by a join that
+// this side's walk decided nothing about.
+int mv_pop(void) {
+  int i; int b;
+  mvsp = mvsp - 1;
+  b = mvsp * 64;
+  i = 0;
+  while (i < mvnlev[mvsp]) {
+    mvstate[i] = mvsnap[b + i];
+    if (mvstate[i] == LIVE) mvline[i] = 0;
+    i = i + 1;
+  }
   return 0;
 }
 
@@ -393,8 +455,9 @@ struct SDef *check_struct_lit(struct Node *nd) {
 // the 'in' region rule shared by every position that builds a fresh compound:
 // the name must be the innermost open one, and the region's mark cell rides the
 // literal (the bump and the escape rules read it there). The NLet arm and a
-// struct rebind (an assignment's fresh-literal RHS) call it; Task 3's deeper
-// region rule will widen both callers at once.
+// struct rebind (an assignment's fresh-literal RHS) call it; the deeper rebind
+// rule below judges where the rebind itself may sit (a let's fresh name is
+// born at the current depth, so only the rebind caller has something to check).
 int lit_in_region(struct Node *nd, struct Node *lit) {
   char m[NAMEMAX + 128]; char *rn; struct Sym *s; int i;
   rn = lit->kind == NStructNew ? lit->s2 : lit->s;
@@ -413,6 +476,99 @@ int lit_in_region(struct Node *nd, struct Node *lit) {
   return 0;
 }
 
+// The rebind region rule: a compound assignment (a fresh literal or a bare
+// name) lands its block in the target's slot, and that block must outlive the
+// name. Both the target and a bare-name source must therefore have been bound
+// in the region the statement is written in: a deeper binding's block dies at
+// that region's pop while the name lives on dangling, and a shallower source
+// would carry its block inward against the region rule's grain. A param
+// (binding depth 0) rebinds at the function body's top level, its region.
+// A name the table does not hold (it was full) has no dep to judge: skipped,
+// as every other move rule skips it.
+int rebind_region(struct Node *nd, struct Sym *s, struct Sym *src) {
+  char m[NAMEMAX + 128];
+  int i;
+  i = mv_find(s->name);
+  if (i < 0) return 0;
+  if (mvdep[i] != regchkn) {
+    sprintf(m, "'%s' does not live long enough: rebind it in its own region", s->name);
+    return kerr(nd->line, m);
+  }
+  if (src) {
+    i = mv_find(src->name);
+    if (i >= 0 && mvdep[i] != regchkn) {
+      sprintf(m, "'%s' does not live long enough: rebind it in its own region", src->name);
+      return kerr(nd->line, m);
+    }
+  }
+  return 0;
+}
+
+// Does this arm's statement list provably not reach the join: its LAST top-
+// level statement exits, or ends in an if whose every arm exits - both arms
+// when there is an else, and never without one: that if's skip path reaches
+// the join. A return mid-arm followed by more statements still contributes
+// its end state: walking every path through the arm is the explosion this
+// rule exists to avoid, and the extra poisoning only ever costs a
+// legal-looking program its compile.
+int arm_exits(struct Node *l) {
+  struct Node *last;
+  last = 0;
+  while (l) { last = l->a; l = l->b; }
+  if (!last) return 0;
+  if (last->kind == NRet || last->kind == NBreak || last->kind == NCont) return 1;
+  if (last->kind == NIf)
+    return last->c && arm_exits(last->b) && arm_exits(last->c);
+  return 0;
+}
+
+// The branch: each arm is checked against its own copy of the entry table
+// (the condition was checked against the entry state before the snapshot).
+// At the join an entry is moved iff moved on ANY arm that reaches the join -
+// an all-paths join would accept exactly the double use this checker exists
+// to reject: the arm that moved would read the moved name below the if. An
+// arm that provably exits reaches no join and contributes nothing; without
+// an else the skip path contributes the entry state, which the restored
+// table already holds. A joined entry cites the first arm that moved it.
+int chk_if(struct Node *nd) {
+  int sn; int te; int ee; int cp; int i; int moved; int ln; int sv; int si;
+  sn = mv_push();
+  te = arm_exits(nd->b);
+  ee = 0;
+  if (nd->c) ee = arm_exits(nd->c);
+  sv = chk_top;
+  si = chk_ifn;
+  chk_top = 0;                         // an arm's re-own does not revive the
+  chk_ifn = chk_ifn + 1;               // name on every path: no loop clears
+  check_stmts(nd->b);
+  if (sn) { mv_stash(); mv_pop(); }
+  check_stmts(nd->c);                  // no else: rests at the entry state
+  chk_top = sv;
+  chk_ifn = si;
+  if (!sn) return 0;                   // stack full: the linear walk stands
+  i = 0;
+  while (i < mvn) {
+    moved = 0;
+    ln = 0;
+    if (!te && mvsave[i]) { moved = 1; ln = mvlsave[i]; }
+    cp = 1;
+    if (nd->c && ee) cp = 0;           // the else arm's end state contributes
+    if (cp && mvstate[i]) {            // unless it exits; with no else this
+      moved = 1;                       // is the skip path: the entry state
+      if (!ln || mvline[i] < ln) ln = mvline[i];
+    }
+    if (moved) {
+      mvstate[i] = MOVED;
+      mvline[i] = ln;                  // the first mover cites itself: the
+    } else {                           // smaller of the two arms' lines
+      mvstate[i] = LIVE;
+      mvline[i] = 0;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
 // the safety walk: names, arity and contracts (check_call), the borrow position rule
 // (a borrow is a value only directly in a call's argument list), what may be stored
 // and returned (scalars: an array or a borrow has no move in v1), and the in-region
@@ -427,6 +583,8 @@ int check_expr1(struct Node *nd) {
   struct SDef *d;
   char *rn;
   int i;
+  int sv;
+  int sl;
   if (!nd) return 0;
   // a bare compound name is a use: moved is the error, and an array name never
   // moves. A direct call argument (chk_arg) is the parameter loop's to judge
@@ -553,7 +711,8 @@ int check_expr1(struct Node *nd) {
           sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
           return kerr(nd->line, m);
         }
-        if (lit_in_region(nd, nd->a)) return 1;
+        if (rebind_region(nd, s, 0)) return 1;   // the statement must sit in
+        if (lit_in_region(nd, nd->a)) return 1;  // the target's own region
         check_struct_lit(nd->a);
         mv_bind(s->name, regchkn);          // re-owning revives the name (the old
         return 0;                           // block is abandoned: the leak model)
@@ -589,8 +748,9 @@ int check_expr1(struct Node *nd) {
           sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
           return kerr(nd->line, m);
         }
-        mv_move(src, nd->line);
-        mv_bind(s->name, regchkn);
+        if (rebind_region(nd, s, src)) return 1;  // target and source must sit
+        mv_move(src, nd->line);                   // in the region the target
+        mv_bind(s->name, regchkn);                // was bound in
         return 0;
       }
       if (is_arr_name(nd->a)) return 0;     // an array source: the NVar arm spoke
@@ -714,8 +874,7 @@ int check_expr1(struct Node *nd) {
     check_expr(nd->a);
     if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
       return kerr(nd->line, "arithmetic wants scalars");   // the test reads a word
-    check_stmts(nd->b);
-    check_stmts(nd->c);
+    chk_if(nd);                       // the arms, against snapshots, joined
     return 0;
   }
   if (nd->kind == NWhile) {
@@ -723,15 +882,60 @@ int check_expr1(struct Node *nd) {
     check_expr(nd->a);
     if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
       return kerr(nd->line, "arithmetic wants scalars");   // as in the if's test
+    // The loop rule: condition and body are checked once against the entry
+    // state. A name the body moved is moved at the loop exit (a second pass
+    // would double-move it) unless a re-own at the body's top statement level
+    // revives it on every pass. Nested loops share one flag epoch: only the
+    // outermost loop zeroes it, so an inner move poisons at the inner exit
+    // too - sound, and the inner body is no top level, so its re-owns cannot
+    // clear (the conservatism is deliberate: chk_top is 1 only for the
+    // outermost loop, outside any if arm). A break is the one path no flag
+    // may miss: it reaches the loop exit while skipping the rest of the
+    // body, so a name moved where a break sits joins the exit through mvesc
+    // - sticky, because the re-own the break skips is exactly the one that
+    // clears mvbody. It belongs to this loop alone: a nested loop's breaks
+    // land in the OUTER body, where a later top-level re-own does cover
+    // them, so this loop's scope is consumed at its exit (into mvstate) and
+    // the saved outer one restored.
+    if (!chk_loop) {
+      i = 0;
+      while (i < 64) { mvbody[i] = 0; mvesc[i] = 0; mvsc[i] = 0; i = i + 1; }
+    }
+    sv = chk_top;
+    sl = chk_loop;
+    chk_top = 0;
+    if (!chk_loop && !chk_ifn) chk_top = 1;
+    chk_loop = 1;
+    i = 0;
+    while (i < 64) { mvsc[i] = mvesc[i]; mvesc[i] = 0; i = i + 1; }
     chk_depth = chk_depth + 1;
     check_stmts(nd->b);
     chk_depth = chk_depth - 1;
+    i = 0;
+    while (i < mvn) {                     // the exit rule, this loop's mvesc
+      if (mvbody[i] || mvesc[i]) {        // still in place
+        mvstate[i] = MOVED;
+        if (mvline[i] == 0) mvline[i] = nd->line;  // moved, then re-owned
+      }                                           // inside an arm: cite the
+      i = i + 1;                                  // loop as the move
+    }
+    i = 0;
+    while (i < 64) { mvesc[i] = mvsc[i]; i = i + 1; }  // then the outer scope
+    chk_loop = sl;
+    chk_top = sv;
     return 0;
   }
   if (nd->kind == NBreak || nd->kind == NCont) {
     if (!chk_depth) {
       if (nd->kind == NBreak) return kerr(nd->line, "break outside loop");
       return kerr(nd->line, "continue outside loop");
+    }
+    if (nd->kind == NBreak && chk_loop) {   // the sticky mark of the loop rule
+      i = 0;                                // above: this break reaches the
+      while (i < mvn) {                     // loop exit with what it moved here
+        if (mvstate[i] == MOVED) mvesc[i] = 1;
+        i = i + 1;
+      }
     }
     return 0;
   }
@@ -786,6 +990,10 @@ int check_program(void) {
   while (f) {
     if (!strcmp(f->name, "main")) mainseen = 1;
     mvn = 0;                                // move state never crosses a function
+    chk_ifn = 0;
+    chk_top = 0;
+    chk_loop = 0;
+    mvsp = 0;                               // per-function resets (belt and braces)
     p = f->params;                          // boundary: an owned parameter joins
     while (p) {                             // the callee's table live, at depth 0
       if (p->kind == KBufOwn || p->kind == KStruct) mv_bind(p->name, 0);
