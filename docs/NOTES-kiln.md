@@ -224,6 +224,16 @@ move semantics), self-hosting like `cc`. Spec:
   the `&name` spelling. Documented quirk, no code: a compound assignment used
   as a VALUE answers with the block's base word - confined (no borrow/B-M
   position is possible through it), left as is.
+- PARKED for phase 4 (final-review adjudication): the loop's second walk
+  freezes state, so `while c { p = Point { .. } in r; take(p); }` - re-own
+  BEFORE the move, a shape the loop rule positively guarantees - is
+  rejected (confirmed live; the mirror order passes, so the refusal is
+  order-arbitrary). Not load-bearing for the compiler itself; a user
+  restructures by re-owning after the move. Fix direction (reviewer-vetted):
+  shadow `mvstate`/`mvline`/`mvesc` around the second walk, let the mutators
+  run during it, restore after - still one bounded pass, `err_loopreentry`
+  keeps rejecting. While there: skip the re-walk when the body's first walk
+  already grew `nerr` (dedups reports of pre-existing body errors).
 
 ## Settled / next step
 
