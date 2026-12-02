@@ -390,12 +390,13 @@ console: every 0a cooks to 0d 0a. Throwaway scripts, nothing else committed.
 ## 4b2 legs
 
 Task 6, captured 2026-12-02 on the bench board (192.168.1.150:2323, HEAD
-kernel, fresh edit/editk/basic staged). Targeted runner pass first:
-`check_edit.py --board -v nawsresize rmbasexit idle` -> `ok: 3 case(s)`,
-both legs of each case, rc and streams equal. The bytes below come from a
-throwaway capture (check_edit loaded as a module, its FOLD wrapped to also
-keep the pre-fold region - the runner untouched, nothing committed but this
-section). Why each leg proves what it promises:
+kernel, fresh edit/editk/basic staged). Targeted runner passes:
+`check_edit.py --board -v nawsresize rmbasexit idle` -> `ok: 3 case(s)`;
+after the idle was made a real idle (`## keys-delay:`, committed with this
+section) `--board -v idle` -> `ok: 1 case(s)` and a full `--pc` -> 13 green.
+The bytes below come from throwaway captures (check_edit loaded as a module,
+its FOLD wrapped to also keep the pre-fold region; plus a byte-arrival
+timeline script). Why each leg proves what it promises:
 
 - nawsresize (both legs 3243 B, folded streams equal, rc 0/0): the startup
   draw is 80x24 - max CUP row 24, menu bar truncated mid-word at col 80:
@@ -422,13 +423,15 @@ section). Why each leg proves what it promises:
 - idle (both legs 574 B, equal to each other AND byte-identical to the PC
   golden idle.out, rc 0/0): pure draw + quit, zero poll noise - head
   `\x1b[?1049h\x1b[999;999H\x1b[6n\x1b[?25l\x1b[1;1H\x1b[Kidle data`,
-  tail `\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`. Byte-arrival timeline
-  over one leg (send = 0): command echo 0.02-0.16 s, probe bytes 0.20 s,
-  draw + quit + prompt by 0.24 s - editor lifetime ~50 ms, the PC shape:
-  the ^X is in the buffer before the first getkey, so the 20 ms INFO_CONSOLE
-  poll body spins ZERO-to-one times, not the ~2 s the 4b2 brief hoped. The
-  case never idles by construction (idle.txt: a multi-second idle is not
-  expressible without a new header). What the leg does prove: the real
-  kernel console getkey path, through telnet, reproduces the golden byte
-  for byte. A genuine multi-second spin needs a keys-after-delay header on
-  the board leg - logged as follow-up, not forced here.
+  tail `\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`. The leg idles FOR
+  REAL: the case carries `## keys-delay: 2`, the board legs send the
+  sacrificial byte with the command and the ^X two seconds later, so
+  getkey's 20 ms INFO_CONSOLE poll body really spins (~90 ticks) across a
+  silent window. Byte-arrival timeline of one leg (send = 0): command echo
+  0.04-0.28 s, probe + draws by 0.34 s, NOTHING until the delayed ^X at
+  2.01 s, quit bytes `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h` at 2.11 s (the
+  poll noticed within a few ticks), prompt 2.13 s - editor lifetime ~1.8 s.
+  The streams are still golden-byte-identical: the poll body draws nothing,
+  silence is its contract (eofkeys' 4 s silent golden spin corroborates).
+  PC legs ignore the header - `--pc` after the change: 13 green, idle
+  unchanged.

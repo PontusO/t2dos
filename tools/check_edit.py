@@ -36,6 +36,15 @@ data files (any extension, none of them .txt) are the files the editor opens:
   ## naws: W H      announce a W x H window (IAC SB NAWS) once the editor's
                     startup draws go quiet, board legs only: getkey's
                     INFO_CONSOLE poll then returns K_RESIZE mid-run.
+  ## keys-delay: SEC  send the sacrificial first key with the command line,
+                    pause SEC seconds, then send the rest of the script - the
+                    editor sits in its getkey poll loop the whole pause, so the
+                    poll body REALLY runs (and must stay silent). Board legs
+                    only: PC ignores the header (communicate() has nowhere to
+                    pause, and the golden is byte-identical either way - the
+                    poll loop draws nothing). The case timeout counts after
+                    the pause. Ignored with ## naws:, whose keys ride the
+                    NAWS packet instead.
 
 Prose comments use a single '#': any line starting '## ' that is not one of the
 headers above is a broken header (a typo'd ## tymout: or a misplaced colon) and is
@@ -117,7 +126,7 @@ CASES = os.path.join(ROOT, 'tests', 'edit')
 GOLDEN = os.path.join(CASES, 'golden')
 WORK = os.path.join(ROOT, 'root', 'tmp', 'edittest')   # run dirs; the programs' /tmp
 RUNTMP = '/tmp/edittest'
-HDR = re.compile(r'^##\s*(args|keys|timeout|mkdir|skip-4b2|kiln-pending|board-only|naws)\s*:\s*(.*)$')
+HDR = re.compile(r'^##\s*(args|keys-delay|keys|timeout|mkdir|skip-4b2|kiln-pending|board-only|naws)\s*:\s*(.*)$')
 verbose = False
 
 
@@ -138,6 +147,7 @@ class Case:
         self.pending = False
         self.board_only = None              # None, or the WHY of the board-only mark
         self.naws = None                    # None, or the (w, h) of a ## naws: window
+        self.keys_delay = None              # None, or the SECS of a ## keys-delay:
         # data siblings: every sibling file, the .txt case itself excluded
         self.sibs = sorted(os.path.basename(p)[len(self.name) + 1:]
                            for p in glob.glob(os.path.join(CASES, self.name + '.*'))
@@ -150,8 +160,9 @@ class Case:
                 # silently-dropped ## keys: would surface as a confusing TIMEOUT rc
                 if line.startswith('##'):
                     raise SystemExit('%s line %d: broken header (not one of args, keys, '
-                                     'timeout, mkdir, skip-4b2, kiln-pending, board-only, '
-                                     'naws): %r' % (os.path.relpath(path, ROOT), lineno, line))
+                                     'keys-delay, timeout, mkdir, skip-4b2, kiln-pending, '
+                                     'board-only, naws): %r'
+                                     % (os.path.relpath(path, ROOT), lineno, line))
                 continue
             key, val = m.group(1), m.group(2).rstrip()   # a stray space or CRLF must
                                                          # never append real key bytes
@@ -159,6 +170,8 @@ class Case:
                 self.args = val.split()
             elif key == 'keys':
                 self.keys = unescape(val)
+            elif key == 'keys-delay':
+                self.keys_delay = float(val)
             elif key == 'timeout':
                 self.timeout = float(val)
             elif key == 'mkdir':
@@ -473,8 +486,10 @@ def run_board(binary, case):
         stage_run('mkdir -p %s/%s' % (rd, d))
     cmd = binary + ''.join(' ' + a for a in case.arg_list())   # argv exactly as bless
     if verbose:                                                # saw it (the title bar
-        print('  $ %s\n      keys %s timeout %.0fs%s'          # prints the path!)
-              % (cmd, repr(case.keys), case.timeout, ' naws %dx%d' % case.naws if case.naws else ''))
+        print('  $ %s\n      keys %s timeout %.0fs%s%s'        # prints the path!)
+              % (cmd, repr(case.keys), case.timeout,
+                 ' naws %dx%d' % case.naws if case.naws else '',
+                 ' delay %.1fs' % case.keys_delay if case.keys_delay else ''))
     timed_out = False
     c = tdsession.Client(tip, BOARD_PORT, board_fail)
     try:
@@ -489,9 +504,9 @@ def run_board(binary, case):
         # in T_DATA, \x00 reaches the console inside the ~500 ms ESC[6n probe window:
         # the probe eats it and the editor starts at keys[1:] - exactly the PC
         # communicate()-all-keys semantics.
-        if case.naws:                                  # the resize script must idle the
-            c.send(cmd.encode() + b'\r\n' + case.keys[:1])   # editor: keys ride the NAWS
-        else:                                          # packet instead (see below)
+        if case.naws or case.keys_delay:       # idle scripts split the script: keys[0]
+            c.send(cmd.encode() + b'\r\n' + case.keys[:1])   # rides the command packet,
+        else:                                          # the rest comes later (below)
             c.send(cmd.encode() + b'\r\n' + case.keys)
         c.r.wait(cmd.encode(), 10.0, name=case.name + ' run echo')
         eat_eol(c)                                   # the capture starts after the
@@ -501,6 +516,10 @@ def run_board(binary, case):
             c.send(tdsession.send_naws(*case.naws))  # (resize repaint behind the
             board_quiet(c)                           # keys), THEN the rest of the
             c.send(case.keys[1:])                    # script - so K_RESIZE really fires
+        elif case.keys_delay:                        # the real idle: SECS of editor
+            time.sleep(case.keys_delay)              # poll-loop SILENCE (the poll
+            c.send(case.keys[1:])                    # body must draw nothing) before
+                                                     # the rest of the script lands
         region, hit = wait_prompt(c, case.timeout)
         timed_out = not hit
     except BaseException:
