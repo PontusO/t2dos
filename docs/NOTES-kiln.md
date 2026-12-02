@@ -386,3 +386,49 @@ console: every 0a cooks to 0d 0a. Throwaway scripts, nothing else committed.
    checked under qemu). Through the editor ^R the note is
    `\r\r\nPress any key (exit 1)` (the doubled CR: edit's own \r\n, cooked). The
    editor itself still exits 0, so the shell shows no [exit line after its ^X.
+
+## 4b2 legs
+
+Task 6, captured 2026-12-02 on the bench board (192.168.1.150:2323, HEAD
+kernel, fresh edit/editk/basic staged). Targeted runner pass first:
+`check_edit.py --board -v nawsresize rmbasexit idle` -> `ok: 3 case(s)`,
+both legs of each case, rc and streams equal. The bytes below come from a
+throwaway capture (check_edit loaded as a module, its FOLD wrapped to also
+keep the pre-fold region - the runner untouched, nothing committed but this
+section). Why each leg proves what it promises:
+
+- nawsresize (both legs 3243 B, folded streams equal, rc 0/0): the startup
+  draw is 80x24 - max CUP row 24, menu bar truncated mid-word at col 80:
+  `\x1b[7m /tmp/.../nawsresize.data  line 1 col 1   ^O save ^X quit ^R ru\x1b[0m`
+  At offset 553, directly after that bar - i.e. after the NAWS packet
+  (ff fa 1f 00 64 00 1e ff f0 = IAC SB NAWS 100 30 IAC SE) and before any
+  keystroke - sits the K_RESIZE repaint: `\x1b[2J\x1b[?25l\x1b[1;1H\x1b[Kresize me...`
+  Repainted at the NEW size: max CUP row 30, and the bar now carries the
+  menu further than before: `^O save ^X quit ^R run ^F find ^B mark ^K\x1b[0m`
+  (truncated at 100). The rest of the script then lands at 100 cols: typed
+  `ab` -> `line 1 col 3`, ^O -> `saved 12 bytes` padded with 27 spaces to
+  the 100-col bar. Both legs byte-equal before AND after offset 553; the
+  stream's only other `2J` (offset 3222) is the quit cleanup
+  `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`, identical to idle's tail.
+- rmbasexit (both legs 1200 B folded / 1202 B raw, equal, rc 0/0): the
+  basic child rejects the file and exits 1; raw capture, both legs identical
+  down to the offset of ` (exit 1)` (raw 643, folded 641):
+  `...rmbasexit.bas:1: Syntax error\r\n\x1b[37;40m\r\r\nPress any key (exit 1)`
+  The doubled CR of the cooked console is visible pre-fold and survives
+  folding as `\r\nPress any key (exit 1)` - the surviving \r is the cooking
+  evidence. rc is '0' on both legs: the 1 belongs to basic (shown in edit's
+  tail note), edit repaints after any key and ^X-quits clean, so sh prints
+  no [exit line.
+- idle (both legs 574 B, equal to each other AND byte-identical to the PC
+  golden idle.out, rc 0/0): pure draw + quit, zero poll noise - head
+  `\x1b[?1049h\x1b[999;999H\x1b[6n\x1b[?25l\x1b[1;1H\x1b[Kidle data`,
+  tail `\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`. Byte-arrival timeline
+  over one leg (send = 0): command echo 0.02-0.16 s, probe bytes 0.20 s,
+  draw + quit + prompt by 0.24 s - editor lifetime ~50 ms, the PC shape:
+  the ^X is in the buffer before the first getkey, so the 20 ms INFO_CONSOLE
+  poll body spins ZERO-to-one times, not the ~2 s the 4b2 brief hoped. The
+  case never idles by construction (idle.txt: a multi-second idle is not
+  expressible without a new header). What the leg does prove: the real
+  kernel console getkey path, through telnet, reproduces the golden byte
+  for byte. A genuine multi-second spin needs a keys-after-delay header on
+  the board leg - logged as follow-up, not forced here.
