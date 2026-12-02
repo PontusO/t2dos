@@ -20,7 +20,7 @@ the code on the last line, write no NAME.bin and leave no /tmp/cc* files.
                                  PSRAM: files and directories there, mv between /tmp and the
                                  flash (or SD) filesystem both ways, a program run from /tmp,
                                  and PSRAM fully returned when the files are gone
-  check_toolchain.py --selfhost  on the board, cc.bin rebuilds cc, as, ld, ar, nm and objdump
+  check_toolchain.py --selfhost  on the board, cc.bin rebuilds cc, as, ld, ar, nm, objdump and kiln
                                  from source with plain cc; each must equal root/bin/X.bin. Then
                                  the board-built cc compiles src/compiler/tests/test4..12 and test15 on the
                                  board and their output is compared with gcc -m32 (SSE floats)
@@ -528,9 +528,13 @@ def check_ramtmp(r):
 
 # (name, sources): sources are repo-relative and staged at /src/<that path>, so a
 # multi-file tool (cc) keeps its layout; the board compiles them in one command.
+# The kiln sources below: sorted() IS the load-bearing link order (prelude_img.c
+# before state.c); a hand-order links but does not byte-match root/bin/kiln.bin.
 SELFHOST = [('cc', sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, 'src', 'compiler', '*.c')))),
             ('as', ['src/assembler/as.c']), ('ld', ['src/linker/ld.c']),
-            ('ar', ['src/binutils/ar.c']), ('nm', ['src/binutils/nm.c']), ('objdump', ['src/binutils/objdump.c'])]
+            ('ar', ['src/binutils/ar.c']), ('nm', ['src/binutils/nm.c']), ('objdump', ['src/binutils/objdump.c']),
+            ('kiln', sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, 'src', 'kiln', '*.c'))))]
+SELFHOST_TIMEOUT = {'kiln': 120.0}   # per-tool board compile caps; default 300.0 (kiln measured 20.5 s on the board)
 
 
 def check_selfhost():
@@ -543,6 +547,7 @@ def check_selfhost():
     for f in ('sys.h', 'src/lib/t2obj.h', 'src/lib/t2obj.c', 'src/lib/net.c'):
         r.put(os.path.join(ROOT, f), '/lib/' + os.path.basename(f))
     r.put(os.path.join(ROOT, 'src', 'compiler', 'cc.h'), '/lib/cc.h')   # always: a split cc build without it is broken anyway
+    r.put(os.path.join(ROOT, 'src', 'kiln', 'kiln.h'), '/lib/kiln.h')   # same for the split kiln build
     ok = True
     made = {'/src'}
     for name, srcs in SELFHOST:
@@ -557,7 +562,7 @@ def check_selfhost():
             r.put(os.path.join(ROOT, src), bp)
         cmd = 'cc -I /lib -o /src/%s2.bin %s' % (name, ' '.join(bpaths))
         t0 = time.time()
-        out, code = r.run(cmd, 300.0)
+        out, code = r.run(cmd, SELFHOST_TIMEOUT.get(name, 300.0))
         dt = time.time() - t0
         if out or code != 0:
             ok = fail('selfhost %s: %s: exit %d, %r' % (name, cmd, code, out))

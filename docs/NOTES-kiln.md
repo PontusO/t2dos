@@ -329,3 +329,204 @@ move semantics), self-hosting like `cc`. Spec:
   literals not deduped.
 - Phase 2 starts from the spec's syscall-boundary section (borrow vs the S
   contract, `Buf`, `region`, escape rule); its own plan, as agreed.
+
+## 4b2 bench
+
+- 2026-12-02 preflight (task 1): flashed the HEAD kernel to the bench Challenger
+  2350 WiFi (challenger_2350_wifi6_ble5, esp_hosted, third_party/ESPHost);
+  build/kernel/kernel.ino.bin 289404 bytes (sketch reports 262804 of flash).
+  Flash fs survived: `ls /bin` shows 58 files after the flash.
+- Board ip 192.168.1.150 (`wifi` -> `connected, ip 192.168.1.150`, FarmNet
+  join from /etc/wifi was automatic). telnetd.bin (2710 B) sits in /bin.
+- Staged into /bin from this tree's make, each acked `ok, N bytes` (sha256):
+  - edit.bin  22103 B  614dce96595d5f483f4405727662ea5cbb4d4cc248294826b7fdfb29f4ef7ac3
+  - editk.bin 37258 B  8d9ff4f688c84a45533f4eaf70f79eaac86d5ceb7474639a014aad572ef7385f
+  - basic.bin 181980 B a78dbee4e1f2335eb23ab36587188f65b48a78dd57bed00fedc7ed780860d092
+- Reference (not staged, per brief): this tree's kiln.bin 143559 B
+  100a7ac00b1b376bf4332b98af90a8a2f49eab29ac8e2b59d61a0d780818198b; the board
+  still holds the older 2026-11-30 kiln.bin (74371 B).
+
+## 4b2 spike
+
+Task 4 answers, captured 2026-12-02 on the bench board (192.168.1.150:2323,
+HEAD kernel, telnetd + fresh edit/editk/basic). The telnet stream is the raw
+console: every 0a cooks to 0d 0a. Throwaway scripts, nothing else committed.
+
+1. Echo: the command line echoes onto the stream (`/> /bin/date.bin\r\n`);
+   inside the editor typed keys are NOT echoed - they show up only as buffer
+   repaints: keys `abc` (sacrificial X eaten) into `hi` -> `\x1b[1;1H\x1b[Kabchi`
+   plus status `line 1 col 4`. Script-vs-typed must be inferred from repaints
+   and the status line, not from echo.
+2. Prompt glue: prompt is cwd+`> `, captured `\r\n/> ` - but it GLUES onto the
+   program's last byte when that is not a newline: editk ^X ends
+   `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h/> ` (no CRLF before `/> `). `[exit N, T ms]`
+   prints ONLY on nonzero rc: `/bin/cat.bin /nope` ->
+   `cat: /nope: not found\r\n[exit 1, 7 ms]\r\n/> `; rc-0 runs are silent - date
+   (`2026-12-02 19:51:20 +01:00\r\n/> `), a slow wc, and builtins alike.
+   Completion marker must cover both: rb'\r\n\S*> |/> ' (or exact `/> ` at cwd /).
+3. Reclaim: close the socket over a live editk leaves it RUNNING and holding the
+   console. A fresh Client still logs in (0.2 s, telnetd answers before the
+   console) but no prompt comes within 5 s; bytes typed land in the editor
+   (`echo back` -> repaint `\x1b[2;1H\x1b[Kecho back`, line 2). Serial is held
+   too: run_raw('echo serial-probe') -> BoardError, no pwd answer. Reclaim =
+   BLIND \x18 over any telnet session: once when the buffer is clean, TWICE when
+   dirty (^X answers `unsaved changes, press again to quit`). After that the
+   prompt arrives glued (`\x1b[?25h/> `) and `echo back` works. No stuck session
+   found - no kernel blocker.
+4. ^R -> basic: `/bin/editk.bin /tmp/ok.bas\rX\x12` in ONE packet -> runbas saves
+   (`saved 15 bytes`), clears, execs basic:
+   `\x1b[2J\x1b[H\x1b[?25h 42 \r\n\x1b[37;40m\r\r\nPress any key`; any key repaints
+   the editor (`line 1 col 1`) and one ^X (clean after save) quits. Gotcha: the
+   sacrificial byte must arrive inside the ESC[6n probe window (~0.5 s of exec) -
+   sent 1 s late it was NOT eaten, typed `X` over `A`, and basic printed ` 0 `.
+   Send keys in the same packet as the command line, or right after it.
+5. Nonzero exit: on-board controller baseline confirmed - basic FILE mode:
+   `/bin/basic.bin /tmp/bad.bas` -> `/tmp/bad.bas:1: Syntax error\r\n[exit 1, 63 ms]\r\n/> `
+   (rc 1); ok.bas -> ` 42 \r\n/> ` (rc 0 silent; REPL mode stays 0 either way,
+   checked under qemu). Through the editor ^R the note is
+   `\r\r\nPress any key (exit 1)` (the doubled CR: edit's own \r\n, cooked). The
+   editor itself still exits 0, so the shell shows no [exit line after its ^X.
+
+## 4b2 legs
+
+Task 6, captured 2026-12-02 on the bench board (192.168.1.150:2323, HEAD
+kernel, fresh edit/editk/basic staged). Targeted runner passes:
+`check_edit.py --board -v nawsresize rmbasexit idle` -> `ok: 3 case(s)`;
+after the idle was made a real idle (`## keys-delay:`, committed with this
+section) `--board -v idle` -> `ok: 1 case(s)` and a full `--pc` -> 13 green.
+The bytes below come from throwaway captures (check_edit loaded as a module,
+its FOLD wrapped to also keep the pre-fold region; plus a byte-arrival
+timeline script). Why each leg proves what it promises:
+
+- nawsresize (both legs 3243 B, folded streams equal, rc 0/0): the startup
+  draw is 80x24 - max CUP row 24, menu bar truncated mid-word at col 80:
+  `\x1b[7m /tmp/.../nawsresize.data  line 1 col 1   ^O save ^X quit ^R ru\x1b[0m`
+  At offset 553, directly after that bar - i.e. after the NAWS packet
+  (ff fa 1f 00 64 00 1e ff f0 = IAC SB NAWS 100 30 IAC SE) and before any
+  keystroke - sits the K_RESIZE repaint: `\x1b[2J\x1b[?25l\x1b[1;1H\x1b[Kresize me...`
+  Repainted at the NEW size: max CUP row 30, and the bar now carries the
+  menu further than before: `^O save ^X quit ^R run ^F find ^B mark ^K\x1b[0m`
+  (truncated at 100). The rest of the script then lands at 100 cols: typed
+  `ab` -> `line 1 col 3`, ^O -> `saved 12 bytes` padded with 27 spaces to
+  the 100-col bar. Both legs byte-equal before AND after offset 553; the
+  stream's only other `2J` (offset 3222) is the quit cleanup
+  `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`, identical to idle's tail.
+- rmbasexit (both legs 1200 B folded / 1202 B raw, equal, rc 0/0): the
+  basic child rejects the file and exits 1; raw capture, both legs identical
+  down to the offset of ` (exit 1)` (raw 643, folded 641):
+  `...rmbasexit.bas:1: Syntax error\r\n\x1b[37;40m\r\r\nPress any key (exit 1)`
+  The doubled CR of the cooked console is visible pre-fold and survives
+  folding as `\r\nPress any key (exit 1)` - the surviving \r is the cooking
+  evidence. rc is '0' on both legs: the 1 belongs to basic (shown in edit's
+  tail note), edit repaints after any key and ^X-quits clean, so sh prints
+  no [exit line.
+- idle (both legs 574 B, equal to each other AND byte-identical to the PC
+  golden idle.out, rc 0/0): pure draw + quit, zero poll noise - head
+  `\x1b[?1049h\x1b[999;999H\x1b[6n\x1b[?25l\x1b[1;1H\x1b[Kidle data`,
+  tail `\x1b[?25h\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`. The leg idles FOR
+  REAL: the case carries `## keys-delay: 2`, the board legs send the
+  sacrificial byte with the command and the ^X two seconds later, so
+  getkey's 20 ms INFO_CONSOLE poll body really spins (~90 ticks) across a
+  silent window. Byte-arrival timeline of one leg (send = 0): command echo
+  0.04-0.28 s, probe + draws by 0.34 s, NOTHING until the delayed ^X at
+  2.01 s, quit bytes `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h` at 2.11 s (the
+  poll noticed within a few ticks), prompt 2.13 s - editor lifetime ~1.8 s.
+  The streams are still golden-byte-identical: the poll body draws nothing,
+  silence is its contract (eofkeys' 4 s silent golden spin corroborates).
+  PC legs ignore the header - `--pc` after the change: 13 green, idle
+  unchanged.
+
+## 4b2 bigfile
+
+Task 7, measured 2026-12-02 on the bench board (192.168.1.150:2323, fresh
+edit/editk staged): what the two editors do PAST the 262144 grow ceiling.
+Divergence evidence for the owner - both sources stay frozen, no fix here.
+
+Input: big.txt, 300030 B, 4110 numbered lines (each <=72 cols), ends with a
+newline; served by `fileserver.py :7777`, board pulled it with
+`get 192.168.1.189:7777 big.txt /tmp/big.txt` -> `300030 bytes in 858 ms`.
+/tmp (PSRAM ramfs, TMP_MARGIN 1 MiB) held three 300 KB copies with room to
+spare - no flash-fs fallback was needed. Script per side, one packet after
+the command line: sacrificial \x00, ESC [ H, one char ('C' / 'K'), ^O (the
+save key edit.c advertises, ^S alias), ^X quit.
+
+- C (edit.bin /tmp/c.txt): FULL round trip, rc 0, prompt back within the
+  script wait, stream 8021 B. The 562 KB `malloc(size + 262144)` succeeds
+  from the pool, the bar shows `line 1 col 2` after the insert and
+  `saved 300031 bytes`; quit tail `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`.
+  Fetched 300031 B, byte-identical to b'C' + big.txt.
+- Kiln (editk.bin /tmp/k.txt): dies at LOAD, before its first draw. Whole
+  stream, 89 B: `kiln: index out of bounds: 262144 (length 262144)\r\n
+  [exit 1, 473 ms]\r\n/tmp/edittest/idle> ` - no `?1049h`, no bar, no save
+  msg. The loader indexes `b[gs]` up to gs=size but `b` was grown to
+  CAPC=262144 once, so the kiln runtime's bounds check traps at
+  b[262144] and exits 1. Nothing touched on disk: fetched k.txt is
+  byte-identical to the original.
+- Side note (why the stream is so small): the editor died before reading a
+  key, so the script leaked to the shell - \x00 eaten by telnetd's filter,
+  \x0f/\x18 inert at a prompt, and the stray 'K' prefixed the NEXT typed
+  command (`Kls: not found`). Console stayed free; no reclaim was needed
+  (both legs returned the prompt on their own), post-run serial probe ok.
+
+The divergence, plainly: C's buffer scales WITH the file (size+262144), so
+300 KB opens, edits and saves. The port's one-time grow to CAPC=262144 is
+an ABSOLUTE ceiling - past 262144 bytes of CONTENT it fails at open, not
+at gap exhaustion: the CAPC comment's "a file that big still loads, it is
+the gap that runs out first" is contradicted - the load itself traps.
+Gap exhaustion (size <= 262144 but size+edits > 262144) is a second, later
+divergence the corpus has also never exercised. PC/qemu never diverged on
+this: every golden is a small file; this is board-only behavior at scale.
+
+## Current state (Phase 4b2 complete)
+
+The board owns the truth now: the editor port runs on hardware, the self-host
+includes kiln, and every hardware leg the phase promised is a runner command.
+
+- What landed (branch `kiln-4b2`, spec `2026-12-02-kiln-phase4b2-board-design.md`,
+  plan `2026-12-02-kiln-phase4b2-board.md`, ledger `.superpowers/sdd/2026-12-02-kiln-phase4b2-board/progress.md`,
+  commits `f686668`..`9e734d7`, all tasks review clean):
+  `board.py run --raw` (raw capture: echo, prompt and exit line stripped,
+  nothing else filtered; cooked CRLF or fold); `tools/tdsession.py`
+  (telnet Client/Reader + `send_naws`, folded stream comparison);
+  `check_edit.py --board` (parity over telnet, both binaries per case, plus
+  `## board-only:`, `## naws:` and `## keys-delay:` headers - PC legs ignore
+  the timing header, board-only legs gate on C-vs-Kiln equality, no blessed
+  goldens); the three board-only legs really exercised (nawsresize repaints
+  at 100x30, rmbasexit carries basic's `(exit 1` with the cooked `\r`, idle
+  idles ~2 s through the poll loop); the bigfile divergence record (above);
+  kiln joined `check_toolchain.py --selfhost` - SEVEN tools byte-identical
+  on the board (sorted source order, the `prelude_img` before `state` trap),
+  kiln itself 15.2 s, sha `100a7ac0`; and the sanitizer + soup rigs promoted
+  from /tmp to `tools/san_kiln.sh` and `tools/soup_kiln.py`.
+- Gates at head `9e734d7` (2026-12-02, all green): `check_edit.py --board`
+  15/15 twice (stability), zero C-vs-Kiln divergences; `check_edit.py --pc`
+  13 + 2 SKIP (board-only); `check_kiln.py --pc` 111; `check_make.py --pc`
+  57; `check_make.py --board` green once incl. the FIRST hardware run of its
+  kiln leg (`board-kiln`: byte-identical to root/bin, 143559 bytes, 20 s);
+  `make check` rc 0; `check_ref.py` different: 0; goldens untouched since
+  phase start (`git diff f686668..HEAD -- tests/edit/golden tests/kiln/golden`
+  empty). `--selfhost` NOT re-run at this head per controller ruling:
+  `git diff a19c57e..HEAD -- src/ Makefile Makefile.board` is empty, so the
+  seven-tool byte-match measured at `a19c57e` stands.
+- Bench state left behind: kernel = HEAD bin 289404 B; telnetd 2323/sesame
+  running; `/tmp/tp.bin` and `/tmp/kilntest/` from the spike; board ip
+  192.168.1.150.
+- Deliberately 4c (documented, NOT fixed here): the bare string literal at a
+  builtin-`i` position still silently accepted (`putchar("x")`); the four
+  4a-ledger carry nits from the 4b1 phase review (dead NAssign routing,
+  fit-message pin timing, append_int-at-milestone, static-after-fn clash);
+  the kiln bigfile load-trap past 262144 (the CAPC mechanism pinned in
+  `## 4b2 bigfile`) together with making edit.kiln's CAPC comment tell the
+  truth ("still loads" is contradicted by the board).
+- Parked minors (ledger, for final-review triage): Task 2 - `run --raw` with
+  no CMD executes literal `--raw`; prompt-identical glued tail inherently
+  ambiguous, comment-worthy; pwd-scan space paths. Task 5 - case text
+  containing `/x> ` must be grepped vs MARKER (code comment carries it);
+  board-only vacuous pass if both kiln-pending AND board-only (dead today);
+  naws header parse raw ValueError; reclaim-failure abort message could say
+  console-wedged; put not retried; eat_eol CR/LF-first-byte assumption.
+  Task 6 - keys-delay ValueError on garbage (matches timeout pattern);
+  keys-delay: 0 = unsplit (defensible); ~90-vs-~100 tick comment drift.
+  Task 7 - report-side 904 KB arithmetic only. Task 8 - comment quotes the
+  20.5 s probe not the 15.2 s official (conservative, fine). Task 9 -
+  `mkdir -p build/` missing on fresh checkouts (fails loudly).

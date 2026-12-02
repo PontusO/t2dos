@@ -4,6 +4,8 @@
 CLI:
   board.py put LOCAL REMOTE
   board.py run 'COMMAND' [WAIT_SECONDS]
+  board.py run --raw 'COMMAND' [WAIT_SECONDS]  print the raw output bytes: only the echo, prompt
+                                               and exit line are stripped, nothing else filtered
   board.py fetch REMOTE LOCAL
   board.py expect TEST.c [CCFLAGS]   compare the board's run with gcc's (expect_gcc); a float
                                      test gets gcc -fsingle-precision-constant
@@ -23,6 +25,7 @@ import serial
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPT_RE = re.compile(r'^\S*> ?$')
 EXIT_RE = re.compile(r'^\[exit -?\d+, \d+ ms\]$')
+EXIT_B = re.compile(rb'\[exit -?\d+, \d+ ms\]\r?\n?\Z')  # run_raw: the exit line, glued or own-line
 HEX_RE = re.compile(r'^([0-9a-f]{6})  ((?:[0-9a-f]{2} ?)+)')
 
 
@@ -114,6 +117,50 @@ class Board:
             out.pop()
         return out
 
+    def run_raw(self, cmd, wait=15.0, quiet=0.5):
+        """Run a shell command; return the program's output as raw bytes.
+
+        Reads with the same quiet/prompt logic as run(), but strips ONLY the
+        echoed command line and the trailing prompt and [exit N, T ms] line:
+        the interior bytes come back exactly as the console sent them - CRLFs,
+        escape bytes and all, no folding, no line splits (run()'s filtering
+        hides the console's LF->CRLF cook; this shows it). The prompt is
+        located by the current directory, asked with pwd first, so it is also
+        found when glued: when a program's output does not end in a newline,
+        sh glues the [exit line and the prompt straight onto the last byte
+        written - termprog's trailing '4' followed directly by the prompt is
+        that case, expected prompt-adjacent content, not a truncated capture.
+        Raises BoardError if the echoed command or the prompt is missing."""
+        self.s.reset_input_buffer()
+        self._write(b'pwd\r')
+        cwd = None
+        for l in self._read(3.0, 0.3, True).replace(b'\r', b'\n').split(b'\n')[1:]:
+            l = l.strip()
+            if l.startswith(b'/'):
+                cwd = l
+                break
+        if cwd is None:
+            raise BoardError('run_raw: no pwd answer from the board')
+        self.s.reset_input_buffer()
+        self._write(cmd.encode() + b'\r')
+        raw = self._read(wait, quiet, True)
+        e = cmd.encode()
+        i = raw.find(e)
+        if i < 0:
+            raise BoardError('run_raw: no echo of %r (got %r)' % (cmd, raw[-120:]))
+        j = i + len(e)  # the echo line ends at its first \r or \n; skip it whole
+        if raw[j:j + 1] == b'\r':
+            j += 1
+        if raw[j:j + 1] == b'\n':
+            j += 1
+        body = raw[j:]
+        m = re.search(re.escape(cwd) + rb'> ?\Z', body)  # \Z: the prompt is the last byte
+        if not m:
+            raise BoardError('run_raw: no prompt %r at the end (got %r)' % (cwd, body[-120:]))
+        body = body[:m.start()]              # drop the prompt; a glued output byte stays
+        m = EXIT_B.search(body)             # and its [exit line, glued or own-line
+        return body[:m.start()] if m else body
+
     def fetch(self, remote, local=None, size=None):
         """Read a remote file via hexdump; check contiguous offsets and the optional size."""
         data = b''
@@ -164,6 +211,9 @@ def main(argv):
     try:
         if len(argv) >= 4 and argv[1] == 'put':
             Board().put(argv[2], argv[3])
+        elif len(argv) >= 4 and argv[1] == 'run' and argv[2] == '--raw':
+            sys.stdout.buffer.write(Board().run_raw(argv[3], float(argv[4]) if len(argv) > 4 else 15.0))
+            sys.stdout.buffer.flush()
         elif len(argv) >= 3 and argv[1] == 'run':
             for l in Board().run(argv[2], float(argv[3]) if len(argv) > 3 else 3.0):
                 print(l)

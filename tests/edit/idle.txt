@@ -1,14 +1,16 @@
-# A clean open->quit canary: open a file, take no action, quit clean with ^X -
-# the stream is draw + quit bytes exactly, no poll noise, no saved leg (the
-# buffer is clean), rc 0, and the case COMPLETES (it pays no fixed timeout tax).
-# Honest shape: getkey's sysinfo(5) poll body runs ZERO times here. check_edit
-# writes every key byte in one communicate() and then closes stdin, the editor
-# startup's ESC[6n probe eats the sacrificial \x00, ^X is already in the buffer
-# when input is first asked for, and the first getkey sees kbhit true - no spin
-# between draw and key. A scripted multi-second idle is not expressible without
-# a new header, and any EOF tail makes the ^X impossible - a real idle spin and
-# a resize that fires the KRESIZE arm are 4b2 board/telnet cases. The real
-# poll-silence proof is eofkeys' 4 s silent spin: a noisy poll would show in
-# that golden.
+# A clean open->idle->quit canary: open a file, let the editor SIT in its
+# getkey poll loop, quit clean with ^X - the stream is draw + quit bytes
+# exactly, no poll noise, no saved leg (the buffer is clean), rc 0, and the
+# case COMPLETES (it pays the keys-delay tax, never the timeout). Board legs
+# idle for real: ## keys-delay keeps keys[1:] off the socket for 2 s, so
+# getkey's 20 ms INFO_CONSOLE poll body spins ~90 times (measured) over silence - a
+# poll that drew anything would show up as a stream diff against the golden
+# and between the two legs (eofkeys' 4 s silent golden spin corroborates).
+# The PC leg IGNORES the header: check_edit writes every key byte in one
+# communicate(), the ESC[6n probe eats the sacrificial \x00, ^X is already in
+# the buffer when input is first asked for and the first getkey sees kbhit -
+# the poll body runs ZERO times there, and the golden is the same either way
+# precisely because the poll loop draws nothing.
 ## keys: \x00\x18
+## keys-delay: 2
 ## timeout: 4

@@ -12,9 +12,8 @@ also reboots the board to check that the setting is kept.  Exit status 0 when ev
 import os, re, socket, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IAC, DONT, DO, WONT, WILL, SB, SE, IP = 255, 254, 253, 252, 251, 250, 240, 244
-HELLO = bytes([IAC, WILL, 1, IAC, WILL, 3, IAC, DO, 31])
-PW = 'sesame'
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from tdsession import Reader, Client, IAC, DONT, DO, WONT, WILL, SB, SE, IP, HELLO, PW
 MTAB = open(os.path.join(ROOT, 'src', 'lib', 'mtab.c'), 'rb').read()
 bad = 0
 
@@ -23,65 +22,6 @@ def fail(msg):
     global bad
     bad += 1
     print('FAIL', msg)
-
-
-class Reader:
-    """Collects what a stream sends, so a check can wait for a pattern."""
-    def __init__(self, read):
-        self.buf = b''; self.seen = b''; self.eof = False; self.lock = threading.Lock()
-        threading.Thread(target=self._run, args=(read,), daemon=True).start()
-
-    def _run(self, read):
-        while True:
-            try: d = read()
-            except (OSError, ValueError): d = b''
-            if not d: self.eof = True; return
-            with self.lock: self.buf += d
-
-    def wait(self, what, timeout=10.0, name=''):
-        """Waits until the bytes or the regex turn up after the mark; True and moves the mark past them."""
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            with self.lock:
-                m = what.search(self.buf) if isinstance(what, re.Pattern) else None
-                i = -1 if isinstance(what, re.Pattern) else self.buf.find(what)
-                if m or i >= 0:
-                    end = m.end() if m else i + len(what)
-                    self.seen = self.buf[:end]; self.buf = self.buf[end:]
-                    return True
-            if self.eof: break
-            time.sleep(0.02)
-        fail('%s: no %r in %r' % (name, what, self.buf[-300:]))
-        return False
-
-    def closed(self, timeout=5.0, name=''):
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            if self.eof: return True
-            time.sleep(0.02)
-        fail('%s: still open' % name)
-        return False
-
-
-class Client:
-    def __init__(self, host, port):
-        self.s = socket.create_connection((host, port), 10)
-        self.s.settimeout(None)
-        self.r = Reader(lambda: self.s.recv(4096))
-
-    def send(self, b):
-        self.s.sendall(b.encode() if isinstance(b, str) else b)
-
-    def login(self, name):
-        self.r.wait(b'password: ', name=name + ' prompt')
-        self.send(PW + '\r\n')
-        return self.r.wait(b'Press Enter for a prompt.\r\n', name=name + ' login')
-
-    def close(self):                    # shutdown first: the reader thread's recv keeps a bare close from sending FIN
-        try: self.s.shutdown(socket.SHUT_RDWR)
-        except OSError: pass
-        try: self.s.close()
-        except OSError: pass
 
 
 def scenario(con, host, port, local_ip):
@@ -100,7 +40,7 @@ def scenario(con, host, port, local_ip):
     local('telnetd', re.compile(rb'telnetd on port %d\r?\n' % port), 'status on')
 
     # the greeting, refusing an option, a wrong password, a second login meanwhile
-    c1 = Client(host, port)
+    c1 = Client(host, port, fail)
     c1.r.wait(HELLO + b'T2DOS password: ', name='hello')
     if not c1.r.seen.startswith(HELLO): fail('hello: %r' % c1.r.seen)
     c1.send(bytes([IAC, WILL, 31, IAC, SB, 31, 0, 100, 0, 30, IAC, SE, IAC, DO, 24]))
@@ -108,7 +48,7 @@ def scenario(con, host, port, local_ip):
     t0 = time.time()
     c1.send('nope\r\0')
     c1.r.wait(b'\r\nwrong password\r\n', name='wrong password')
-    c2 = Client(host, port)
+    c2 = Client(host, port, fail)
     c2.r.wait(b'another login is in progress\r\n', name='busy')
     c2.r.closed(name='busy close'); c2.close()
     c1.r.wait(b'password: ', name='second prompt')
@@ -140,7 +80,7 @@ def scenario(con, host, port, local_ip):
     c1.r.wait(MTAB.replace(b'\n', b'\r\n') + b'/> ', name='long output')
 
     # a new login takes over
-    c3 = Client(host, port)
+    c3 = Client(host, port, fail)
     c3.login('takeover')
     c1.r.wait(b'[another login took over this console]\r\n', name='taken over')
     c1.r.closed(name='taken over close'); c1.close()
@@ -149,7 +89,7 @@ def scenario(con, host, port, local_ip):
     con.r.wait(b'telnetd: %s disconnected' % local_ip.encode(), name='disconnect note')
 
     # exit in the session logs it out and starts sh again, so USB keeps a shell
-    c10 = Client(host, port)
+    c10 = Client(host, port, fail)
     c10.login('before exit')
     c10.send('exit\r\n')
     c10.r.wait(b'[logged out]\r\n', name='exit logs out'); c10.r.closed(name='exit close'); c10.close()
@@ -158,47 +98,47 @@ def scenario(con, host, port, local_ip):
     time.sleep(0.3)
 
     # a wrong try then a new connection: the next prompt still waits 2 s
-    c8 = Client(host, port); c8.r.wait(b'password: ', name='retry prompt'); c8.send('bad\r\n')
+    c8 = Client(host, port, fail); c8.r.wait(b'password: ', name='retry prompt'); c8.send('bad\r\n')
     c8.r.wait(b'wrong password\r\n', name='retry wrong'); c8.close()
     t0 = time.time(); time.sleep(0.2)
-    c9 = Client(host, port); c9.r.wait(b'password: ', name='retry after reconnect')
+    c9 = Client(host, port, fail); c9.r.wait(b'password: ', name='retry after reconnect')
     if time.time() - t0 < 1.5: fail('a new connection got a prompt %.1f s after a wrong password' % (time.time() - t0))
     c9.send('bad\r\n'); c9.r.wait(b'wrong password\r\n', name='second wrong'); c9.close(); time.sleep(0.3)
     # the third wrong one in a row (whatever the connection) locks logins for a while
-    c4 = Client(host, port)
+    c4 = Client(host, port, fail)
     c4.r.wait(b'password: ', 10, 'third prompt'); c4.send('bad\r\n')
     c4.r.wait(b'wrong password\r\n', name='third wrong'); c4.r.closed(name='third wrong close'); c4.close()
     con.r.wait(b'failed to log in', name='failed note')
-    c5 = Client(host, port)
+    c5 = Client(host, port, fail)
     c5.r.wait(b'try again later\r\n', name='locked'); c5.r.closed(name='locked close'); c5.close()
     time.sleep(5.5)
     # three wrong passwords on one connection
-    c4 = Client(host, port)
+    c4 = Client(host, port, fail)
     for i in range(3):
         c4.r.wait(b'password: ', 10, 'lock prompt %d' % i); c4.send('bad\r\n')
     c4.r.wait(b'wrong password\r\n', name='third wrong'); c4.r.closed(name='third wrong close'); c4.close()
     con.r.wait(b'failed to log in', name='failed note')
-    c5 = Client(host, port)
+    c5 = Client(host, port, fail)
     c5.r.wait(b'try again later\r\n', name='locked'); c5.r.closed(name='locked close'); c5.close()
     time.sleep(5.5)
 
 
 def stop_check(con, host, port):
-    c6 = Client(host, port)
+    c6 = Client(host, port, fail)
     c6.login('before off')
     con.type('telnetd off\r')
     c6.r.wait(b'[telnetd stopped]\r\n', name='stopped'); c6.r.closed(name='stopped close'); c6.close()
     con.r.wait(b'telnetd is off', name='off')
     time.sleep(0.5)
     try:
-        c7 = Client(host, port); c7.r.closed(3, 'after off'); c7.close()
+        c7 = Client(host, port, fail); c7.r.closed(3, 'after off'); c7.close()
     except OSError:
         pass
 
 
 def edit_check(con, host, port):
     """conctl codes reach the session; edit redraws at a new size without a key, and still saves."""
-    c = Client(host, port); c.login('edit')
+    c = Client(host, port, fail); c.login('edit')
     c.send(bytes([IAC, SB, 31, 0, 100, 0, 30, IAC, SE]))
     c.send('/tmp/tdctl.bin\r\n')
     c.r.wait(b'\x1b[4;3H\x1b[31;44mctl\r\n', name='conctl reaches the session')
@@ -223,7 +163,7 @@ class PcConsole:
     def __init__(self):
         self.p = subprocess.Popen(['qemu-arm', os.path.join(ROOT, 'host_linux'), '-r', os.path.join(ROOT, 'root'), '/bin/sh.bin'],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
-        self.r = Reader(lambda: self.p.stdout.read1(4096) if hasattr(self.p.stdout, 'read1') else os.read(self.p.stdout.fileno(), 4096))
+        self.r = Reader(lambda: self.p.stdout.read1(4096) if hasattr(self.p.stdout, 'read1') else os.read(self.p.stdout.fileno(), 4096), fail)
 
     def type(self, text):
         self.p.stdin.write(text.encode()); self.p.stdin.flush()
@@ -253,9 +193,10 @@ def pc_main():
     return 0
 
 
-def serial_reader(ser):
+def serial_reader(ser, fail):
     class R(Reader):
         def __init__(self):
+            self.fail = fail
             self.buf = b''; self.seen = b''; self.eof = False; self.lock = threading.Lock(); self.stop = False
             threading.Thread(target=self.loop, daemon=True).start()
         def loop(self):
@@ -284,7 +225,7 @@ def board_main():
 
     class Con:
         pass
-    con = Con(); con.r = serial_reader(b.s)
+    con = Con(); con.r = serial_reader(b.s, fail)
     con.type = lambda text: [b._write(ch.encode()) for ch in text]
     scenario(con, ip, port, local_ip)
 
@@ -297,12 +238,12 @@ def board_main():
         except board.BoardError: time.sleep(0.5)
     c = None
     for _ in range(40):
-        try: c = Client(ip, port); break
+        try: c = Client(ip, port, fail); break
         except OSError: time.sleep(1)
     if not c: fail('no telnetd after the reboot')
     else:
         c.login('after reboot'); c.send('echo back\r\n'); c.r.wait(b'back\r\n', name='after reboot'); c.close()
-    con.r = serial_reader(b.s)
+    con.r = serial_reader(b.s, fail)
     stop_check(con, ip, port)
     con.r.stop = True
     if bad: print('%d failed' % bad); return 1
