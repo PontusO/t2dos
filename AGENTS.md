@@ -4,6 +4,10 @@ This file provides guidance to LLM's when working with code in this repository.
 
 T2DOS is a single-tasking, flat-memory, DOS-class OS for the RP2350. The kernel is an Arduino sketch; everything else (shell, tools, and the toolchain itself: `cc`, `as`, `ld`, `ar`, `nm`, `objdump`) is a binary built by that toolchain and loaded from the SD card. README.md has the user-facing details (bootstrapping, network protocol, language subset). Session conduct, current state and handover notes live in `docs/HANDOVER.md`; feature designs in `docs/superpowers/specs/`.
 
+## Dispatching subagents
+
+Never use the `qwen-worker` script (or the qwen-delegation skill) in this repository. Implementers, task reviewers and re-reviews are dispatched through the harness's native subagent calls.
+
 ## Working within the context window
 
 The context is compacted at about 200K tokens (opencode reserves a buffer against the
