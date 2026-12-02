@@ -1,0 +1,14 @@
+## args: hello -x
+## expect: 3hello-1\n
+# The program's arguments reach Kiln: argc() is the count the runner pushed
+# (arg 0 is the program name), arg(i, b) copies argv[i]'s bytes into a live
+# Buf and returns the byte count; -1 out of range, no trap.
+buf fb;
+fn main() -> int {
+  put_int(argc());          # the count: program name and both args
+  arg(1, fb);               # "hello" into the static Buf
+  print(&fb);               # its live bytes (the & lends the header)
+  put_int(arg(9, fb));      # past the end: -1, fb untouched
+  putchar(10);
+  exit(0);
+}

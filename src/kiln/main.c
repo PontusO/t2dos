@@ -17,7 +17,10 @@
 // owns allocation in Kiln, so a raw address has nowhere to live in the type system).
 // Task 1 needs these two: Task 4 adds the rest of the phase-1 set, Task 5 the string
 // contracts. A plain global, because the bootstrap subset has no static.
-char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i";
+// The numbers 200/201 sit outside every number sys.h defines (its highest is 130):
+// argc and arg are pseudo-builtins, kiln-internal answers with no syscall behind
+// them - emit.c reads the names and never lets these numbers near blx r8.
+char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM";
 
 // the entry whose name is nm, or 0. An entry runs from its name to the next space.
 char *bi_entry(char *nm) {
@@ -204,7 +207,7 @@ int assemble(char *src, char *obj) {
 
 int main(int argc, char **argv) {
   int i; int mode; int nin; int nav; int r; char **in; char **av; char *a; char *out; char *s; char *o;
-  out = 0; mode = 0; nin = 0; ntmp = 0; nerr = 0;
+  out = 0; mode = 0; nin = 0; ntmp = 0; nerr = 0; needsargs = 0;
   amalloc_init();                       // the arena the AST is built in
   in = malloc(64 * sizeof(char *));
   i = 1;

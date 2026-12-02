@@ -177,6 +177,11 @@ extern char prelude_img[];            // prelude_img.c: src/kiln/prelude.kiln as
 // check.c: the error count (kerr prints and counts it)
 extern int nerr;
 extern int mainseen;
+extern int needsargs;               // a call named argc or arg (check.c sets it the
+                                    // way the mark walk sets Sym.used): emit saves
+                                    // argc/argv into two appended .Ldata words only
+                                    // when a program names them (R1: the programs
+                                    // that do not keep today's image byte for byte)
 
 // ------------------------------------------------------------------ prototypes
 // state.c

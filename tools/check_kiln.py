@@ -9,6 +9,9 @@ must happen; everything after them is the program:
   ## exit: N         the exit code it must end with. Default: 0.
   ## error: TEXT     a substring expected in kiln's stderr: the case must fail to
                      compile (kiln exits nonzero, writes no .bin) and nothing runs.
+  ## args: A B C     program arguments appended to the qemu-arm command line after
+                     the .bin path (the program's argv[0] is that path, argc counts
+                     it). Default: no arguments, the command stays as it was.
 
   check_kiln.py --pc [case ...]   compile each case (all of them, or only the ones
                        named: bare names or paths) with ./build/host/kiln into
@@ -42,7 +45,7 @@ CASES = os.path.join(ROOT, 'tests', 'kiln')
 GOLDEN = os.path.join(CASES, 'golden')
 WORK = os.path.join(ROOT, 'root', 'tmp', 'kilntest')   # build output; the program's /tmp
 RUNTMP = '/tmp/kilntest'
-HDR = re.compile(r'^##\s*(expect|exit|error)\s*:\s*(.*)$')
+HDR = re.compile(r'^##\s*(expect|exit|error|args)\s*:\s*(.*)$')
 verbose = False
 bless = False
 
@@ -60,6 +63,8 @@ class Case:
         self.expect = b''
         self.exit = 0
         self.error = None
+        self.args = []                      # ## args: split on spaces, appended to
+                                            # the run command after the .bin path
         self.compiled = False             # --bless only rewrites what compiled
         # the '#' comments at the top are the header; the rest of the file is the
         # program, and it goes to kiln as it stands (kiln reads '#' as a comment)
@@ -72,6 +77,8 @@ class Case:
                 self.expect = unescape(val)
             elif key == 'exit':
                 self.exit = int(val.strip(), 0)
+            elif key == 'args':
+                self.args = val.split()
             else:
                 self.error = val
 
@@ -122,7 +129,7 @@ def run_case(case):
         shutil.copyfile(data, os.path.join(WORK, case.name + '.data'))
         # which the root mapping shows the program as /tmp/kilntest/NAME.data
     r = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
-                        RUNTMP + '/' + case.name + '.bin'],
+                        RUNTMP + '/' + case.name + '.bin'] + case.args,
                        capture_output=True, cwd=ROOT, timeout=30)
     if verbose:
         print('  ran %s/%s.bin -> exit %d, stdout %s'

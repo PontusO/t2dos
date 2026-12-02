@@ -7,6 +7,9 @@
 
 int nerr;
 int mainseen;       // one of the sources this run defined main (the driver asks at the end)
+int needsargs;      // a call named argc or arg: emit saves the two words the runners
+                    // pushed before entry (the pattern is Sym.used: the check answers,
+                    // the bill is paid in the image, only when a program names them)
 int chk_depth;      // while bodies open around the node being checked (break/continue)
 int chk_arg;        // 1 while checking a call's direct arguments: the borrow position
 struct Sym *regchk[64];   // the region blocks open at the node being checked (check)
@@ -229,6 +232,15 @@ int arg_word(char *out, struct Node *a2) {
 
 int check_stmts(struct Node *l);
 
+// the pseudo-builtins (kiln-internal table numbers, outside sys.h's range) read the
+// M position as a copy target: a live Buf name - static, let-bound or borrow param -
+// is accepted there, the exact widening Task 4 of 4a built for B. The name pays for
+// the write with its own cap, so no borrow form is wanted (or needed).
+int m_is_copy_target(struct Node *a, char *nm) {
+  if (builtin_num(nm) < 200) return 0;
+  return a && a->kind == NVar && a->tk == KBuf;
+}
+
 // one call: a builtin's argument count comes from the table, a fn of this file's from
 // its parameter list. A builtin's contract characters then judge each argument:
 // S a string literal, B a string literal, a borrow or a live Buf name, M a &mut
@@ -241,6 +253,8 @@ int check_call(struct Node *nd) {
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
+    if (builtin_num(nd->s) >= 200)
+      needsargs = 1;          // argc/arg named: main's preamble saves the two words
     if (have != want) {
       sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
       return kerr(nd->line, m);
@@ -267,11 +281,24 @@ int check_call(struct Node *nd) {
         sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);
         kerr(nd->line, m);
       }
-      if (c == 'M' && arg->a && arg->a->tk != KRefMut) {
-        sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
-        kerr(nd->line, m);
+      if (c == 'M' && arg->a && m_is_copy_target(arg->a, nd->s))
+        arg->val = 1;                // a live Buf name at a pseudo-builtin's M position
+                                     // is the copy target: the mark is check's answer
+                                     // and emit's cue (the 4a mark shape for B)
+      if (c == 'M' && arg->a) {
+        if (builtin_num(nd->s) >= 200) {
+          if (!arg->val) {           // for a pseudo-builtin the marked name above is
+            sprintf(m, "argument %d of '%s': the M contract wants a live Buf name"
+                       " (the copy goes into its block)", i + 1, nd->s);
+            kerr(nd->line, m);       // the only acceptance: a literal, a string, an
+          }                          // array or a &mut borrow all answer here too
+        } else if (arg->a->tk != KRefMut) {
+          sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
+          kerr(nd->line, m);
+        }
       }
-      if (c == 'M' && arg->a && arg->a->kind == NBorrow && arg->a->sym) {
+      if (c == 'M' && builtin_num(nd->s) < 200
+          && arg->a && arg->a->kind == NBorrow && arg->a->sym) {
         bs = arg->a->sym;
         if (bs->kind == KBuf || bs->kind == KBufOwn) {
           sprintf(m, "argument %d of '%s': a Buf is not a read target: the M contract wants"

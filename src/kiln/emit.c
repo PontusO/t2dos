@@ -648,9 +648,13 @@ int emit_args(struct Node *a) {
 // memory-safety promise does not stop at the syscall door (the check pass proved
 // the shapes; the limits themselves are read from the argument nodes here).
 int emit_len_check(struct Node *c, int nargs);
+int emit_argc(void);                 // the pseudo-builtins (main.c's numbers 200/201:
+int emit_arg(struct Node *c);        // kiln answers them, no syscall is behind them)
 
 int emit_call(struct Node *c) {
   int n;
+  if (builtin_num(c->s) == 200) return emit_argc();   // no arguments reach the stack
+  if (builtin_num(c->s) == 201) return emit_arg(c);   // and r8 stays untouched
   n = arg_count(c->a);
   emit_args(c->a);
   if (builtin_num(c->s) >= 0) {
@@ -674,10 +678,95 @@ int hdrpad;        // pad before it: the slot area starts 8-aligned, so the head
                    // words are aligned in every image (the repo's invariant)
 int oomoff;                                   // the pool's message, in .Ldata (emit.c)
 char *oommsg = "kiln: out of memory\n";
+int argcoff; int argvoff; int argpad;         // the argc/argv save words, appended
+                                              // to the image when needsargs (emit.c
+                                              // sets them in emit_program's pre-walk)
 int trapoff;                                  // the bounds trap's message, likewise
 char *trapfmt = "kiln: index out of bounds: %d (length %d)\n";
 int fitoff;                                   // and the syscall fit trap's
 char *fitfmt = "kiln: %d bytes does not fit the %d byte target\n";
+
+int get_dyfit(void);        // the runtime fit tail (with the traps below)
+
+// argc(): the saved count - the ldr the entry save was paid for.
+int emit_argc(void) {
+  r9_addr(0, argcoff);
+  oput("\tldr\tr0, [r0]\n");
+  return 0;
+}
+
+// arg(i, b): copy argument i's bytes into b's block and return the count; -1 when i
+// is not 0..argc-1 (unsigned compare: a negative i reads huge and gets the same -1
+// as one past the end - no trap, the caller reads argc() itself). The scan bounds
+// by b's live CAP word - exactly cap bytes still fits, because it is the NUL that
+// ends the copy, and one byte more takes the existing M-family fit trap (the count
+// wanted and the cap in its two registers). The count also lands in the header's
+// len word: indexing and print read that word - bytes no operation could name are
+// why the read path keeps refusing a Buf - and the copied argument comes back out
+// of print, without the NUL, at exactly the count the call returned.
+int emit_arg(struct Node *c) {
+  int lneg; int lscan; int latcap; int lcopy; int lmove; int lset; int ldone;
+  struct Node *b;
+  b = c->a->b->a;                        // check's mark: a live Buf name lives here
+  lneg = labn; lscan = labn + 1; latcap = labn + 2;
+  lcopy = labn + 3; lmove = labn + 4; lset = labn + 5; ldone = labn + 6;
+  labn = labn + 7;
+  emit_expr(c->a->a);                    // r0 = i
+  r9_addr(1, argcoff);
+  oput("\tldr\tr1, [r1]\n");             // the saved argc
+  oput("\tcmp\tr0, r1\n");
+  ol1("\tbhs.w\tkL%d\n", lneg);          // unsigned: out of range takes -1
+  r9_addr(1, argvoff);
+  oput("\tldr\tr1, [r1]\n");             // the saved argv base
+  oput("\tlsl\tr0, r0, #2\n");
+  oput("\tadds\tr0, r0, r1\n");
+  oput("\tldr\tr2, [r0]\n");             // r2 = argv[i], the source
+  var_base(0, b->sym);                   // the header: its cap bounds, its block
+  oput("\tldr\tr5, [r0, #4]\n");         // r5 = the live cap (a static's is fixed,
+  oput("\tldr\tr3, [r0, #8]\n");         // r3 = the block   a grown one has moved)
+  imm(0, 0);                             // r0 = n, the byte count
+  ol1("kL%d:\n", lscan);                 // the scan: to the NUL, but never past
+  oput("\tcmp\tr0, r5\n");               // the cap - at the cap only the NUL can
+  ol1("\tblo.w\tkL%d\n", latcap);        // still end the copy
+  oput("\tmov\tr6, r2\n");
+  oput("\tadds\tr6, r0\n");
+  oput("\tldrb\tr6, [r6]\n");
+  oput("\tcmp\tr6, #0\n");
+  ol1("\tbeq.w\tkL%d\n", lcopy);         // exactly cap bytes: it fits
+  oput("\tadd\tr0, #1\n");               // one byte wanted past the cap: the fit
+  oput("\tmov\tr2, r5\n");               // trap's dynamic tail reads the wanted
+  ol1("\tb.w\tkL%d\n", get_dyfit());     // count in r0 and the limit in r2
+  ol1("kL%d:\n", latcap);
+  oput("\tmov\tr6, r2\n");
+  oput("\tadds\tr6, r0\n");
+  oput("\tldrb\tr6, [r6]\n");
+  oput("\tcmp\tr6, #0\n");
+  ol1("\tbeq.w\tkL%d\n", lcopy);
+  oput("\tadd\tr0, #1\n");
+  ol1("\tb.w\tkL%d\n", lscan);
+  ol1("kL%d:\n", lcopy);                 // the copy: n bytes, r2's NUL not among
+  oput("\tmov\tr1, r0\n");               // them; r1 holds the count to the end
+  imm(0, 0);
+  ol1("kL%d:\n", lmove);
+  oput("\tcmp\tr0, r1\n");
+  ol1("\tbhs.w\tkL%d\n", lset);
+  oput("\tmov\tr6, r2\n");
+  oput("\tadds\tr6, r0\n");
+  oput("\tldrb\tr6, [r6]\n");
+  oput("\tmov\tr5, r3\n");
+  oput("\tadds\tr5, r0\n");
+  oput("\tstrb\tr6, [r5]\n");
+  oput("\tadd\tr0, #1\n");
+  ol1("\tb.w\tkL%d\n", lmove);
+  ol1("kL%d:\n", lset);                   // the count lands as the live len: this is
+  var_base(2, b->sym);                    // what makes the bytes readable (r2's src
+  oput("\tstr\tr0, [r2]\n");              // pointer is dead, the header is not)
+  ol1("\tb.w\tkL%d\n", ldone);
+  ol1("kL%d:\n", lneg);
+  imm(0, -1);                             // out of range: the answer, nothing written
+  ol1("kL%d:\n", ldone);
+  return 0;                               // r0 carries the count or the -1 out
+}
 
 int lit_reg(struct Node *nd) {
   nd->off = dataoff;
@@ -792,6 +881,10 @@ int emit_data(void) {
     emit_bytes(w, 12);                      // block: the call fills the zero
     n = n->c;
   }
+  if (needsargs) {                          // the argc/argv save words close the
+    if (argpad) emit_bytes(zeros, argpad);  // image: emit_arg_save overwrites them
+    emit_bytes(zeros, 8);                   // at entry, zero is their pre-run face
+  }
   return 0;
 }
 
@@ -848,7 +941,9 @@ int emit_len_check(struct Node *c, int nargs) {
   arg = c->a;
   while (arg) {
     ch = builtin_contract(c->s, i);
-    if (ch == 'B' || ch == 'M') {
+    if ((ch == 'B' || ch == 'M') && builtin_num(c->s) < 200) {
+      // (the pseudo-builtins answer their own M position inside emit_arg: no count
+      // argument rides the stack beside their borrow, so no tail belongs here)
       b = arg->a;
       lim = -1;
       dyn = 0;
@@ -1005,6 +1100,23 @@ int emit_glue(void) {
   return 0;
 }
 
+// the entry save argc and arg pay for (check's needsargs): both runners set r9 to
+// the data base and then push argc first and argv second before calling the entry
+// - kernel.ino run(): "push {r5}" (argc), "push {r6}" (argv), whose comment names
+// argc "arg 0 deepest", and host_linux.c run() is that asm word for word - so at
+// entry [sp] is the argv base and [sp+4] is argc. This is the program's first
+// instruction, before the frame, before the pool and before the DCUR init it
+// feeds: the only moment [sp] still holds what the runner left there.
+int emit_arg_save(void) {
+  oput("\tldr\tr1, [sp, #4]\n");              // argc
+  oput("\tldr\tr2, [sp]\n");                  // argv
+  r9_addr(3, argcoff);
+  oput("\tstr\tr1, [r3]\n");
+  r9_addr(3, argvoff);
+  oput("\tstr\tr2, [r3]\n");
+  return 0;
+}
+
 // ------------------------------------------------------------------ statements
 int emit_stmts(struct Node *l);
 int loop_brk;                 // the innermost loop's targets (-1: no loop, set per
@@ -1103,6 +1215,7 @@ int emit_fn(struct Fn *f) {
   dyfitlab = -1;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
+  if (!strcmp(f->name, "main") && needsargs) emit_arg_save();
   oput("\tpush\t{r7, lr}\n");
   oput("\tmov\tr7, sp\n");
   imm2(1, f->frame);                                   // the locals, 8-aligned
@@ -1279,6 +1392,12 @@ int emit_program(char *path) {
   else hdrpad = 0;
   h = hdrhead;                              // the lend-site slots join the end
   while (h) { h->off = h->off + hdrbase; h = h->c; }   // of the finished image
+  argcoff = 0; argvoff = 0; argpad = 0;
+  if (needsargs) {                          // argc/argv used: the two save words
+    argpad = (4 - ((hdrbase + hdrarea) & 3)) & 3;    // close the image, 4-aligned
+    argcoff = hdrbase + hdrarea + argpad;   // for the ldr pair (R1: a program
+    argvoff = argcoff + 4;                  // that names neither keeps its bytes)
+  }
   f = prevfns;
   while (f) {
     if (f->marked) { emit_fn(f); if (nerr) break; }
