@@ -1,0 +1,10 @@
+## error: takes
+# a literal must give exactly the declaration's fields, positionally.
+struct Point { int x; int y; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 1, 2, 3 } in r;
+  }
+  exit(0);
+}

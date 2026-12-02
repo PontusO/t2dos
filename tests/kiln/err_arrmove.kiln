@@ -1,0 +1,12 @@
+## error: arrays cannot be moved or assigned
+# arrays stay unmovable for good: clone (Task 4) or a borrow are their copies.
+fn take(b buf) -> int { return 0; }
+
+fn main() -> int {
+  region r {
+    let a = [byte; 4] in r;
+    let a2 = a;         # a bare array name is a move: refused
+    take(a);            # at an owned parameter too
+  }
+  exit(0);
+}

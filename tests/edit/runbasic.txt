@@ -1,0 +1,5 @@
+# ^R on a .bas file: saves, clears the screen, runs the program with
+# /bin/basic.bin (its output lands in the same stdout stream), prints "Press any
+# key", and any key returns to the editor; then ^X. The child basic takes no
+# input, so the trailing keys stay in the pipe for the editor.
+## keys: \x00\x12q\x18

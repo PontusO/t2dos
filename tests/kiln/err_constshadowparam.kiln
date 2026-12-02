@@ -1,0 +1,10 @@
+## error: redefinition of const
+# The same refusal at a parameter: the name position asks the static table
+# too, so a parameter cannot shadow a const.
+const WIDTH = 4;
+
+fn edge(WIDTH) -> int { return 0; }
+
+fn main() -> int {
+  exit(edge(1));
+}

@@ -1,0 +1,9 @@
+## exit: 1
+## expect: kiln: 20 bytes does not fit the 8 byte target\n
+fn main() -> int {
+  region r {
+    let a = [int; 2] in r;          # eight bytes lent: nine trap, eight fit
+    write(1, &a, 20);
+  }
+  exit(0);
+}

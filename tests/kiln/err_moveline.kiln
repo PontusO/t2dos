@@ -1,0 +1,12 @@
+## error: moved at line 7
+struct Point { int x; int y; }
+fn take(p Point) -> int { return p.x; }
+fn main() -> int {
+  region r {
+    let p = Point { 1, 1 } in r;
+    take(p);
+    if (1) { p = Point { 1, 2 } in r; }
+    putchar(48 + p.x);
+  }
+  exit(0);
+}

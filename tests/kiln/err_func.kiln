@@ -1,0 +1,5 @@
+## error: no such function
+fn main() -> int {
+  frob(1);
+  exit(0);
+}

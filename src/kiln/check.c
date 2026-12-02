@@ -1,0 +1,1389 @@
+// check.c - what a program can be caught of before any code is generated: names, call
+// arity against the builtin table, and the errors a later task adds here (escape and
+// move rules, the borrow contracts, redefinition). Anything this pass rejects never
+// reaches emit.c.
+
+#include "kiln.h"
+
+int nerr;
+int mainseen;       // one of the sources this run defined main (the driver asks at the end)
+int needsargs;      // a call named argc or arg: emit saves the two words the runners
+                    // pushed before entry (the pattern is Sym.used: the check answers,
+                    // the bill is paid in the image, only when a program names them)
+int chk_depth;      // while bodies open around the node being checked (break/continue)
+int chk_arg;        // 1 while checking a call's direct arguments: the borrow position
+struct Sym *regchk[64];   // the region blocks open at the node being checked (check)
+int regchkn;              // borrows and escape rules read this stack
+
+// NAME.kiln:LINE: msg, on stderr. Every error counts: the driver stops when the
+// count is not 0, so a program with an error never runs. The line goes out in
+// pieces: srcname is whatever argv gave and msg can carry a full name, and the
+// subset has no length-bounded sprintf to size a whole-line buffer against.
+int kerr(int ln, char *msg) {
+  char m[32];
+  kwrite2(srcname);
+  sprintf(m, ":%d: ", ln);
+  kwrite2(m);
+  kwrite2(msg);
+  kwrite2("\n");
+  nerr = nerr + 1;
+  return nerr;
+}
+
+// a fn of this source, or of one of the sources before it (each source is parsed,
+// checked and emitted on its own; ld ties the objects together)
+struct Fn *fn_find(char *nm) {
+  struct Fn *f;
+  f = fnlist;
+  while (f) { if (!strcmp(f->name, nm)) return f; f = f->next; }
+  f = prevfns;
+  while (f) { if (!strcmp(f->name, nm)) return f; f = f->next; }
+  return 0;
+}
+
+// the length of a call's argument list (the NBlock cells parse built)
+int arg_count(struct Node *a) { int n; n = 0; while (a) { n = n + 1; a = a->b; } return n; }
+
+// The move table: the owned names of the function being checked, walked
+// statement by statement. Only names that can own a block get an entry - a
+// let bound to a fresh Buf or struct, and owned parameters; borrows, statics
+// and arrays never enter, they have their own rules. dep is the binding's
+// regchkn: the rebind region rule (rebind_region) is what reads it.
+#define LIVE 0
+#define MOVED 1
+char *mvname[64];
+int mvn;
+int mvstate[64];
+int mvline[64];
+int mvdep[64];
+
+// The walk context of the branch and loop rules. mvsnap is a stack of mvstate
+// copies, one row per if being checked (mvlsnap the move lines with them: a
+// joined or propagated move must still cite its own line): 16 levels x 64
+// entries, flat because the committed cc's subset has no multi-dim arrays.
+// mvsp counts the rows in use; mvnlev remembers the table's size at each
+// snapshot, so a name an arm binds anew joins from the arms only, never from
+// stale stack. mvesc is the loop rule's sticky escape set (see the NWhile
+// comment); mvesave/mvessp stack it per loop level - a slot would do for one
+// loop, but with three nested the third entry overwrites the first loop's
+// saved marks.
+int mvsp;
+int mvsnap[1024];
+int mvlsnap[1024];
+int mvnlev[16];
+int mvsave[64];        // the then arm's end state, waiting for the join
+int mvlsave[64];       // ... and its move lines, so the join cites the arm
+int mvbody[64];        // the loop body's walk moved this name (the loop rule)
+int mvesc[64];         // moved where a break/continue escapes (sticky)
+int mvesave[1024];     // the enclosing loop's mvesc, one row per loop level
+int mvessp;            // rows in use
+int chk_ifn;           // if arms entered around the node being checked
+int chk_top;           // 1 while checking the loop body's direct statement list
+int chk_loop;          // 1 anywhere inside a loop body walk
+int mv_secondwalk;     // 1 during a loop's one bounded re-entry walk: that
+                       // walk models a genuine second pass on a SHADOW copy
+                       // of the state (saved below, restored after), so a
+                       // body-top re-own revives during it while code after
+                       // the loop never sees the walk's bookkeeping
+int mvssav[5 * 64];    // the shadow save: mvstate, mvline, mvesc, mvdep,
+int mvsnav;            // mvbody (64 each, in that order) and mvn
+
+int mv_find(char *nm) {
+  int i;
+  i = 0;
+  while (i < mvn) { if (!strcmp(mvname[i], nm)) return i; i = i + 1; }
+  return -1;
+}
+
+// a fresh owned binding, or a re-owning that revives a moved name (the old
+// block is abandoned: the documented leak model, as with growth). A full
+// table is an error, not a silent ceiling: an untracked 65th name would
+// accept its double uses without a word.
+int mv_bind(char *nm, int dep, int ln) {
+  char m[64];
+  int i;
+  i = mv_find(nm);
+  if (i < 0 && mvn < 64) { i = mvn; mvn = mvn + 1; mvname[i] = nm; }
+  if (i < 0) {
+    sprintf(m, "too many owned values in one function to track moves");
+    kerr(ln, m);
+    return -1;
+  }
+  mvstate[i] = LIVE;
+  mvline[i] = 0;                       // a fresh owner: the next move cites itself
+  mvdep[i] = dep;
+  if (chk_top && !chk_ifn) mvbody[i] = 0;   // a re-own at the loop body's top
+  return i;                                // statement level revives the name
+}                                          // on every pass (the loop rule)
+
+// reading a moved name is the use-after-move error, at every use site; a name
+// with no entry (a borrow, a static, an array) answers silently.
+int mv_use(struct Node *nd, struct Sym *s) {
+  char m[NAMEMAX + 128];
+  int i;
+  if (!s) return 0;
+  i = mv_find(s->name);
+  if (i < 0 || mvstate[i] == LIVE) return 0;
+  sprintf(m, "use of '%s' after it was moved (moved at line %d)", s->name, mvline[i]);
+  return kerr(nd->line, m);
+}
+
+// the name moves: the line of the first move sticks (a second move is itself
+// a use, and mv_use reported it before this runs)
+int mv_move(struct Sym *s, int ln) {
+  int i;
+  if (!s) return 0;
+  i = mv_find(s->name);
+  if (i < 0) return 0;
+  mvstate[i] = MOVED;
+  if (mvline[i] == 0) mvline[i] = ln;
+  if (chk_loop) mvbody[i] = 1;         // the loop body's walk saw this move:
+  return 0;                            // the loop rule poisons at the exit
+}
+
+// The branch snapshot (the if's arms are checked against copies of the table,
+// joined at the end). The rows are the branch-tracking budget: past them the
+// compile gets an error, because the old linear fallback UNDER-reported (a
+// then-move plus an else-re-own sailed through it).
+int mv_push(int ln) {
+  int i; int b;
+  if (mvsp >= 16) {
+    kerr(ln, "more than 16 nested branches to track moves here");
+    return 0;
+  }
+  b = mvsp * 64;
+  i = 0;
+  while (i < 64) {                     // the lines ride along: an entry MOVED
+    mvsnap[b + i] = mvstate[i];        // at the if keeps its pre-if move line
+    mvlsnap[b + i] = mvline[i];        // through the arms and the join
+    i = i + 1;
+  }
+  mvnlev[mvsp] = mvn;
+  mvsp = mvsp + 1;
+  return 1;
+}
+
+// the then arm's end state, with its lines: a joined move cites its own
+int mv_stash(void) {
+  int i;
+  i = 0;
+  while (i < 64) {                     // slots past the entry's table answer 0
+    mvsave[i] = 0;                     // (the arms' own bindings join from the
+    mvlsave[i] = 0;                    // arms alone): no stale stack in the
+    if (i < mvn) { mvsave[i] = mvstate[i]; mvlsave[i] = mvline[i]; }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// back to the entry state for the else arm, lines included: an entry MOVED
+// at the if keeps the line of that pre-if move (the arm that re-owned it
+// reset it, the join's skip path must still cite it). A live entry's line
+// goes back to 0 too: a move the then arm made must not be cited by a join
+// that this side's walk decided nothing about.
+int mv_pop(void) {
+  int i; int b;
+  mvsp = mvsp - 1;
+  b = mvsp * 64;
+  i = 0;
+  while (i < mvnlev[mvsp]) {
+    mvstate[i] = mvsnap[b + i];
+    mvline[i] = mvlsnap[b + i];
+    if (mvstate[i] == LIVE) mvline[i] = 0;
+    i = i + 1;
+  }
+  return 0;
+}
+
+// how a type reads in a mismatch message: "a Point", "a Buf", "an array", "a
+// scalar". A name or parameter answers from its symbol; sdef says which struct.
+int sym_word(char *out, struct Sym *s) {
+  struct SDef *d;
+  if (s && (s->kind == KStruct || s->kind == KStructB)) {
+    d = s->sdef;
+    sprintf(out, "a %s", d->name);
+    return 0;
+  }
+  if (s && (s->kind == KBuf || s->kind == KBufOwn)) { strcpy(out, "a Buf"); return 0; }
+  if (s && (s->kind == KArrByte || s->kind == KArrInt)) { strcpy(out, "an array"); return 0; }
+  strcpy(out, "a scalar");
+  return 0;
+}
+
+// what an argument carries (a borrow answers with what it borrows: that is the
+// value the parameter receives)
+int arg_word(char *out, struct Node *a2) {
+  struct SDef *d;
+  struct Sym *s;
+  if (a2 && a2->kind == NStructNew) {
+    d = def_find(a2->s);
+    if (d) { sprintf(out, "a %s", d->name); return 0; }
+  }
+  if (a2 && a2->kind == NClone) {               // a clone answers with its
+    s = 0;                                      // source's word
+    if (a2->a && a2->a->kind == NVar) s = a2->a->sym;
+    if (s) return sym_word(out, s);
+  }
+  if (a2 && (a2->kind == NVar || a2->kind == NBorrow) && a2->sym) return sym_word(out, a2->sym);
+  if (a2 && a2->kind == NStr) { strcpy(out, "a string"); return 0; }   // KStr's word:
+  strcpy(out, "a scalar");                                             // the wants family
+  return 0;                                                            // names literals too
+}
+
+int check_stmts(struct Node *l);
+
+// the pseudo-builtins (kiln-internal table numbers, outside sys.h's range) read the
+// M position as a copy target: a live Buf name - static, let-bound or borrow param -
+// is accepted there, the exact widening Task 4 of 4a built for B. The name pays for
+// the write with its own cap, so no borrow form is wanted (or needed).
+int m_is_copy_target(struct Node *a, char *nm) {
+  if (builtin_num(nm) < 200) return 0;
+  return a && a->kind == NVar && a->tk == KBuf;
+}
+
+// an array at a real syscall's M position: the fit rule (below) judges what it
+// lends. stat is element-agnostic - its stat_t lands in an [int; N] just like a
+// byte array - but the write still wants the &mut sigil, the uniform M discipline
+// phases 2-4a set: & is read-only, a syscall that writes takes &mut.
+int m_is_arr_borrow(struct Node *a) {
+  if (!a || a->kind != NBorrow || !a->sym) return 0;
+  return a->sym->kind == KArrByte || a->sym->kind == KArrInt;
+}
+
+// one call: a builtin's argument count comes from the table, a fn of this file's from
+// its parameter list. A builtin's contract characters then judge each argument:
+// S a string literal or a live Buf name (the path a program computed), B a string
+// literal, a borrow or a live Buf name, M a &mut borrow, i (or none) any scalar.
+// The arguments are checked first: their kinds are what the contracts read.
+int check_call(struct Node *nd) {
+  struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
+  struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
+  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim;
+  have = arg_count(nd->a);
+  want = builtin_nargs(nd->s);
+  if (want >= 0) {
+    if (builtin_num(nd->s) >= 200)
+      needsargs = 1;          // argc/arg named: main's preamble saves the two words
+    if (builtin_var(nd->s))
+      nd->val = 1;            // an exec site: check's mark, lit_walk's cue - the
+                              // call gets its own table area in .Ldata (emit.c)
+    if (have != want && !(builtin_var(nd->s) && have > want && have <= builtin_vmax(nd->s))) {
+      // a variadic builtin takes its fixed minimum up to its maximum: only
+      // outside that band is the count itself the error, and the message says so
+      if (builtin_var(nd->s)) {
+        sprintf(m, "'%s' takes %d to %d arguments, this call gives %d",
+                nd->s, want, builtin_vmax(nd->s), have);
+        return kerr(nd->line, m);
+      }
+      sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
+      return kerr(nd->line, m);
+    }
+    save = chk_arg;                              // a borrow is a value only directly
+    chk_arg = 1;                                 // in a call's argument list
+    check_stmts(nd->a);
+    chk_arg = save;
+    i = 0;                                       // the contracts, with kinds known
+    arg = nd->a;
+    while (arg) {
+      c = builtin_contract(nd->s, i);
+      // the S position READS bytes: the accepted pair is the literal/Buf-name
+      // lend family - a literal gives its .Ldata bytes, a name its block word at
+      // call time ([hdr, #8]), the same shape an exec table slot bakes. A Buf
+      // name's bytes are read by the kernel as a C string: the BYTES carry the
+      // terminator - arg stops before it, the caller pushes 0. A sigil form
+      // gives nothing here: S wants the name, and it only READS.
+      if (c == 'S' && arg->a && arg->a->kind == NVar && arg->a->tk == KBuf)
+        arg->val = 1;                    // the mark emit_args materialises: the
+                                         // block pointer, not the header
+      if (c == 'S' && arg->a && arg->a->kind != NStr &&
+          !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
+        arg_word(w1, arg->a);
+        sprintf(m, "argument %d of '%s': S contract wants a string or a Buf, "
+                   "this is %s", i + 1, nd->s, w1);
+        kerr(nd->line, m);
+      }
+      if (c == 'B' && arg->a && arg->a->kind == NVar && arg->a->tk == KBuf)
+        arg->val = 1;                    // a live Buf name at a B position lends
+                                         // its bytes and live len (the prelude's
+                                         // print passes its own & parameter; the
+                                         // mutation of read's M keeps its sigil)
+      if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
+          arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
+        sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);
+        kerr(nd->line, m);
+      }
+      if (c == 'M' && arg->a && m_is_copy_target(arg->a, nd->s))
+        arg->val = 1;                // a live Buf name at a pseudo-builtin's M position
+                                     // is the copy target: the mark is check's answer
+                                     // and emit's cue (the 4a mark shape for B)
+      if (c == 'M' && arg->a) {
+        if (builtin_num(nd->s) >= 200) {
+          if (!arg->val) {           // for a pseudo-builtin the marked name above is
+            sprintf(m, "argument %d of '%s': the M contract wants a live Buf name"
+                       " (the copy goes into its block)", i + 1, nd->s);
+            kerr(nd->line, m);       // the only acceptance: a literal, a string, an
+          }                          // array or a &mut borrow all answer here too
+        } else if (arg->a->tk != KRefMut) {
+          sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
+          kerr(nd->line, m);
+        }
+      }
+      if (c == 'M' && builtin_num(nd->s) < 200
+          && arg->a && arg->a->kind == NBorrow && arg->a->sym) {
+        bs = arg->a->sym;
+        if (bs->kind == KBuf || bs->kind == KBufOwn) {
+          sprintf(m, "argument %d of '%s': a Buf is not a read target: the M contract wants"
+                     " a &mut array (a Buf keeps its own length)", i + 1, nd->s);
+          kerr(nd->line, m);      // read cannot grow or re-length a Buf: the bytes it
+        }                         // took would stay unreachable behind len == 0
+      }
+      if (c == 'M' && builtin_num(nd->s) < 200 && !arg->b
+          && arg->a && m_is_arr_borrow(arg->a)) {
+        // the M position is the last argument: no count rides the stack, so the
+        // syscall's write is fixed - stat is the only such builtin today and the
+        // kernel writes its stat_t, 3 ints (sys.h). an array that lends fewer bytes
+        // fails here, at compile time, where read's counted fit trap cannot reach.
+        bs = arg->a->sym;
+        lim = bs->size;
+        if (bs->kind == KArrInt) lim = lim * 4;      // the same lend as emit's check
+        if (lim < 12) {
+          sprintf(m, "argument %d of '%s': %d bytes does not fit the 12 byte target",
+                  i + 1, nd->s, lim);
+          kerr(nd->line, m);
+        }
+      }
+      if (c != 'S' && c != 'B' && c != 'M' && is_compound_value(arg->a)
+          && !is_arr_name(arg->a)) {     // the i contract reads the word: a
+        sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
+        kerr(nd->line, m);                  // compound name is a value, not a
+      }                                     // scalar (an array named itself at
+                                            // the NVar arm, and the fn's own
+                                            // scalar parameters judge theirs too)
+      i = i + 1;
+      arg = arg->b;
+    }
+    return 0;
+  }
+  f = fn_find(nd->s);
+  if (!f) {
+    sprintf(m, "no such function %s", nd->s);
+    return kerr(nd->line, m);
+  }
+  want = sym_count(f->params);
+  if (have != want) {
+    sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
+    return kerr(nd->line, m);
+  }
+  save = chk_arg;                                // the arguments first: their kinds are
+  chk_arg = 1;                                   // what the parameters judge
+  check_stmts(nd->a);
+  chk_arg = save;
+  arg = nd->a;
+  p = f->params;
+  i = 0;
+  while (arg) {
+    a2 = arg->a;
+    if (is_ref_param(p)) {                        // the parameter borrows: a Buf or a
+      if (!a2 || a2->kind != NBorrow) {           // struct (Task 1's KStructB)
+        if (a2 && a2->kind == NStr) {             // a bare literal lends its bytes and
+          if (p->ismut) {                         // length at a plain &: it has no
+            kerr(nd->line, "cannot mutably borrow a string literal");   // owner to grant
+          } else if (p->kind == KStructB) {       // writes, and no name to mv_use
+            sym_word(w2, p);                      // (a literal lives at depth 0: no
+            arg_word(w1, a2);                     // region_open to consult either). A
+            sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);   // struct
+            kerr(nd->line, m);                    // borrow reads no header: wants
+          } else {                                // family, like every mismatch
+            arg->val = 1;                         // emit: lend a header over the
+          }                                       // literal's bytes (litarg)
+        } else if (!is_compound_name(a2)) {       // a bare name reads (and never
+          sprintf(m, "argument %d of '%s': this parameter borrows, pass & or &mut",
+                  i + 1, nd->s);                  // moves) the caller's name, but
+          kerr(nd->line, m);                      // mutation asks for the sigil
+        } else if (p->ismut) {                    // too: a bare name must not
+          sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
+                  i + 1, nd->s);                  // mint &mut access it never
+          kerr(nd->line, m);                      // took
+        } else if (a2->sym) {                     // a bare name reads, and it
+          if (!mv_use(nd, a2->sym)) {             // must be of the borrowed
+            ok = 1;                               // kind: a struct base is no
+            if (p->kind == KBuf                   // header, and an array's
+                && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) ok = 0;   // length cannot
+            if (p->kind == KStructB               // travel: reading one as
+                && !(a2->sym->sdef == p->sdef     // the other silently
+                     && (a2->sym->kind == KStruct // aliases
+                         || a2->sym->kind == KStructB))) ok = 0;
+            if (!ok) {
+              sym_word(w1, a2->sym);
+              sym_word(w2, p);
+              sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+              kerr(nd->line, m);
+            }
+          }
+        }
+      } else if (p->ismut && a2->tk != KRefMut) {  // &mut only (the M contract's rule)
+        sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
+                i + 1, nd->s);
+        kerr(nd->line, m);
+      } else if (p->kind == KStructB) {           // a struct borrow: the target is
+        bs = a2->sym;                             // that struct, owned or re-borrowed
+        if (bs) {                                 // (its base rides, no header at all)
+          ok = (bs->kind == KStruct || bs->kind == KStructB) && bs->sdef == p->sdef;
+          if (!ok) {
+            sym_word(w1, bs);
+            sym_word(w2, p);
+            sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+            kerr(nd->line, m);
+          }
+        }
+      } else if (a2->sym && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) {
+        sprintf(m, "argument %d of '%s': a borrowing parameter borrows a Buf (an array's"
+                   " length cannot travel yet)", i + 1, nd->s);   // Buf: its header
+        kerr(nd->line, m);                                        // carries the length
+      } else {
+        a2->off = 1;                              // lend the header, not the bytes
+      }
+    } else if (p && (p->kind == KStruct || p->kind == KBufOwn)) {
+      ok = 0;                                     // an owned parameter takes a
+      if (a2 && a2->kind == NBorrow) {            // value: the matching anonymous
+        sprintf(m, "argument %d of '%s': this parameter is a value, a borrow does not fit",
+                i + 1, nd->s);                    // literal, or a name this call
+        kerr(nd->line, m);                        // moves in
+      } else if (a2 && a2->kind == NStructNew && p->kind == KStruct
+                 && def_find(a2->s) == p->sdef) {
+        ok = 1;
+      } else if (a2 && a2->kind == NVar && a2->sym && !is_arr_name(a2)) {
+        bs = a2->sym;                             // a bare name at an owned param
+        if (bs->isstatic) {                       // is its last use: a move, and
+          sprintf(m, "cannot move '%s': static values do not move", a2->s);
+          kerr(nd->line, m);                      // only the caller's own value
+        } else if (is_ref_param(bs)) {            // can travel (a moved source
+          sprintf(m, "cannot move '%s': a borrow does not move", a2->s);  // was
+          kerr(nd->line, m);                      // named by the argument walk,
+        } else if (p->kind == KBufOwn             // and an array by its own)
+                   && bs->kind != KBuf && bs->kind != KBufOwn) {
+          sym_word(w2, p);
+          sym_word(w1, bs);
+          sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+          kerr(nd->line, m);
+        } else if (p->kind == KStruct
+                   && !(bs->kind == KStruct && bs->sdef == p->sdef)) {
+          sym_word(w2, p);
+          sym_word(w1, bs);
+          sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+          kerr(nd->line, m);
+        } else if (!mv_use(nd, bs)) {             // the parameter loop judges the
+          ok = 1;                                 // direct argument's name (the
+          mv_move(bs, nd->line);                  // NVar arm stays quiet there),
+        }                                         // and a live one now moves
+      } else if (a2 && a2->kind == NClone) {      // a clone at an owned parameter:
+        bs = 0;                                   // the fresh copy moves in,
+        if (a2->a && a2->a->kind == NVar) bs = a2->a->sym;   // the source stays live
+        if (p->kind == KBufOwn                    // (the argument walk already
+            && bs && (bs->kind == KBuf || bs->kind == KBufOwn)) ok = 1;   // judged the
+        else if (p->kind == KStruct && bs         // operand: live, owned, and
+                 && bs->kind == KStruct && bs->sdef == p->sdef) ok = 1;   // in this region
+      }
+      if (!ok && a2 && a2->kind != NBorrow && !is_compound_name(a2)) {
+        sym_word(w2, p);
+        arg_word(w1, a2);
+        sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
+        kerr(nd->line, m);
+      }
+    } else if (a2 && a2->kind == NBorrow) {       // a plain parameter takes a value
+      sprintf(m, "argument %d of '%s': this parameter is a value, a borrow does not fit",
+              i + 1, nd->s);
+      kerr(nd->line, m);
+    } else if (a2 && a2->tk != KScalar) {
+      if (a2->tk == KStr) {                       // a literal at a scalar parameter:
+        sym_word(w2, p);                          // the wants family names both sides
+        arg_word(w1, a2);                         // (a compound's word is its own
+        sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);   // message
+        kerr(nd->line, m);                        // with a name on one side: here
+      } else {                                    // there is none but the literal's
+        sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
+        kerr(nd->line, m);
+      }
+    }
+    p = p->next;
+    i = i + 1;
+    arg = arg->b;
+  }
+  return 0;
+}
+
+// what an expression is (a K* kind) and how deep it lives (0: the program region).
+// These are the answers the safety rules read; check_expr computes them once per node
+// into nd->tk/nd->td, and emit and later rules read the fields rather than recompute.
+int expr_kind(struct Node *nd) {
+  if (!nd) return KScalar;
+  if (nd->kind == NStr) return KStr;
+  if (nd->kind == NBorrow) return nd->val ? KRefMut : KRef;
+  if (nd->kind == NArrNew) return nd->val == 1 ? KArrByte : KArrInt;
+  if (nd->kind == NStructNew) return KStruct;
+  if (nd->kind == NClone && nd->a && nd->a->kind == NVar && nd->a->sym)
+    return nd->a->sym->kind;                    // a clone is its source's kind
+  if (nd->kind == NVar && nd->sym) return nd->sym->kind;
+  return KScalar;
+}
+
+int expr_depth(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NVar && nd->sym) return nd->sym->depth;   // a static lives at 0
+  if (nd->kind == NBorrow && nd->sym) return nd->sym->depth;
+  if (nd->kind == NArrNew && nd->sym) return nd->sym->depth;  // its region's mark cell
+  if (nd->kind == NStructNew && nd->sym) return nd->sym->depth;
+  return 0;
+}
+
+// what a bare compound name is: with moves live it names a value on the move,
+// not a refusal - the let, the compound assignment and the owned parameter
+// decide what happens to it. An array name is the exception: it never moves,
+// and the NVar arm says so once; the parents stay quiet about that child, so
+// one mistake is one message (that is what is_arr_name is for).
+int is_compound_name(struct Node *nd) {
+  struct Sym *s;
+  if (!nd || nd->kind != NVar) return 0;
+  s = nd->sym;
+  if (!s) return 0;
+  return s->kind == KBuf || s->kind == KBufOwn || s->kind == KStruct
+      || s->kind == KArrByte || s->kind == KArrInt;
+}
+
+// any compound VALUE: a name, an anonymous struct literal or a clone. The
+// scalar positions (a builtin's i contract) read this: a literal or a clone
+// pushed as an int argument is the same mistake as a bare name, and only
+// the owned-parameter paths are the compound positions a value can fit.
+int is_compound_value(struct Node *nd) {
+  if (!nd) return 0;
+  return is_compound_name(nd) || nd->kind == NStructNew || nd->kind == NClone;
+}
+
+// a bare array name: the one compound name the NVar arm still refuses (the
+// permanent message), so every parent suppresses its own complaint about it
+int is_arr_name(struct Node *nd) {
+  struct Sym *s;
+  if (!nd || nd->kind != NVar) return 0;
+  s = nd->sym;
+  if (!s) return 0;
+  return s->kind == KArrByte || s->kind == KArrInt;
+}
+
+// a parameter that borrows (kind KBuf or KStructB, set by the parser for & and &mut)
+int is_ref_param(struct Sym *s) {
+  return s && s->isparam && (s->kind == KBuf || s->kind == KStructB);
+}
+
+// a compound name lives in a region: it is usable only while that region is open.
+// Past the closing brace its arena is released, so reading or lending it there is
+// use-after-free - the depth rule that makes "escape is nesting depth" true.
+int region_open(struct Node *nd, struct Sym *s) {
+  if (!s || s->isparam || s->isstatic) return 0;
+  if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt && s->kind != KStruct)
+    return 0;
+  if (s->depth <= regchkn) return 0;
+  return kerr(nd->line, "this name's region is closed: move the use inside it");
+}
+
+// the field's position in its struct: the layout is four bytes per field in
+// declaration order, so the index is the offset's other name. -1: not a field.
+int field_index(struct SDef *d, char *nm) {
+  struct Sym *s; int i;
+  i = 0;
+  s = d->fields;
+  while (s) { if (!strcmp(s->name, nm)) return i; s = s->next; i = i + 1; }
+  return -1;
+}
+
+// a struct literal against its declaration: the def, the field count, and every
+// field expression a scalar (or a name the move rule already spoke about). The
+// def comes back for the let's symbol; 0 when there is nothing to bind. The
+// expression arm and the NLet region block share this.
+struct SDef *check_struct_lit(struct Node *nd) {
+  char m[NAMEMAX + 128]; struct SDef *d; struct Node *c; int n;
+  d = def_find(nd->s);
+  if (!d) { sprintf(m, "no such struct %s", nd->s); kerr(nd->line, m); return 0; }
+  n = arg_count(nd->a);
+  if (n != d->nfields) {
+    sprintf(m, "struct '%s' takes %d field(s), this literal gives %d", nd->s, d->nfields, n);
+    kerr(nd->line, m);
+  }
+  chk_arg = 0;
+  c = nd->a;
+  while (c) {
+    check_expr(c->a);
+    if (c->a && c->a->tk != KScalar && !is_arr_name(c->a))
+      kerr(nd->line, "struct field wants an int");   // a bare buf or struct name
+    c = c->b;                                        // is a value, not an int
+  }
+  return d;
+}
+
+// the 'in' region rule shared by every position that builds a fresh compound:
+// the name must be the innermost open one, and the region's mark cell rides the
+// literal (the bump and the escape rules read it there). The NLet arm and a
+// struct rebind (an assignment's fresh-literal RHS) call it; the deeper rebind
+// rule below judges where the rebind itself may sit (a let's fresh name is
+// born at the current depth, so only the rebind caller has something to check).
+int lit_in_region(struct Node *nd, struct Node *lit) {
+  char m[NAMEMAX + 128]; char *rn; struct Sym *s; int i;
+  rn = (lit->kind == NStructNew || lit->kind == NStr) ? lit->s2 : lit->s;
+  if (!rn) {
+    if (lit->kind == NStructNew) return kerr(nd->line, "a struct wants 'in' with a region");
+    return kerr(nd->line, "an array wants 'in' with a region");
+  }
+  i = -1;                                    // the name must be the innermost open one
+  if (regchkn) {
+    s = regchk[regchkn - 1];
+    if (!strcmp(s->name, rn)) i = regchkn - 1;
+  }
+  if (i < 0) { sprintf(m, "'%s' is not the innermost region here", rn);
+               return kerr(nd->line, m); }
+  lit->sym = regchk[i];
+  return 0;
+}
+
+// The rebind region rule: a compound assignment (a fresh literal or a bare
+// name) lands its block in the target's slot, and that block must outlive the
+// name. Both the target and a bare-name source must therefore have been bound
+// in the region the statement is written in: a deeper binding's block dies at
+// that region's pop while the name lives on dangling, and a shallower source
+// would carry its block inward against the region rule's grain. A param
+// (binding depth 0) rebinds at the function body's top level, its region.
+// The two sides answer apart: a target bound elsewhere says the name outlives
+// the block it would take; a SOURCE bound elsewhere says what is actually
+// misplaced - the statement, not the name. A name the table does not hold
+// has no dep to judge (mv_bind refuses the overflow, so it only stands
+// where a binding already failed to be tracked).
+int rebind_region(struct Node *nd, struct Sym *s, struct Sym *src) {
+  char m[3 * NAMEMAX + 128];
+  int i;
+  i = mv_find(s->name);
+  if (i < 0) return 0;
+  if (mvdep[i] != regchkn) {
+    sprintf(m, "'%s' does not live long enough: rebind it in its own region", s->name);
+    return kerr(nd->line, m);
+  }
+  if (src) {
+    i = mv_find(src->name);
+    if (i >= 0 && mvdep[i] != regchkn) {
+      sprintf(m, "'%s' cannot be assigned here: rebind '%s' in the region where '%s' lives",
+              src->name, s->name, src->name);
+      return kerr(nd->line, m);
+    }
+  }
+  return 0;
+}
+
+// Does this arm's statement list provably not reach the join: its LAST top-
+// level statement exits, or ends in an if whose every arm exits - both arms
+// when there is an else, and never without one: that if's skip path reaches
+// the join. A return mid-arm followed by more statements still contributes
+// its end state: walking every path through the arm is the explosion this
+// rule exists to avoid, and the extra poisoning only ever costs a
+// legal-looking program its compile.
+int arm_exits(struct Node *l) {
+  struct Node *last;
+  last = 0;
+  while (l) { last = l->a; l = l->b; }
+  if (!last) return 0;
+  if (last->kind == NRet || last->kind == NBreak || last->kind == NCont) return 1;
+  if (last->kind == NIf)
+    return last->c && arm_exits(last->b) && arm_exits(last->c);
+  return 0;
+}
+
+// The branch: each arm is checked against its own copy of the entry table
+// (the condition was checked against the entry state before the snapshot).
+// At the join an entry is moved iff moved on ANY arm that reaches the join -
+// an all-paths join would accept exactly the double use this checker exists
+// to reject: the arm that moved would read the moved name below the if. An
+// arm that provably exits reaches no join and contributes nothing; without
+// an else the skip path contributes the entry state, which the restored
+// table already holds. A joined entry cites the first arm that moved it.
+int chk_if(struct Node *nd) {
+  int te; int ee; int cp; int i; int moved; int ln; int sv; int si;
+  if (!mv_push(nd->line)) return 0;    // past the rows the error names itself
+  te = arm_exits(nd->b);
+  ee = 0;
+  if (nd->c) ee = arm_exits(nd->c);
+  sv = chk_top;
+  si = chk_ifn;
+  chk_top = 0;                         // an arm's re-own does not revive the
+  chk_ifn = chk_ifn + 1;               // name on every path: no loop clears
+  check_stmts(nd->b);
+  mv_stash();
+  mv_pop();
+  check_stmts(nd->c);                  // no else: rests at the entry state
+  chk_top = sv;
+  chk_ifn = si;
+  i = 0;
+  while (i < mvn) {
+    moved = 0;
+    ln = 0;
+    if (!te && mvsave[i]) { moved = 1; ln = mvlsave[i]; }
+    cp = 1;
+    if (nd->c && ee) cp = 0;           // the else arm's end state contributes
+    if (cp && mvstate[i]) {            // unless it exits; with no else this
+      moved = 1;                       // is the skip path: the entry state
+      if (!ln || mvline[i] < ln) ln = mvline[i];
+    }
+    if (moved) {
+      mvstate[i] = MOVED;
+      mvline[i] = ln;                  // the first mover cites itself: the
+    } else {                           // smaller of the two arms' lines
+      mvstate[i] = LIVE;
+      mvline[i] = 0;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// the safety walk: names, arity and contracts (check_call), the borrow position rule
+// (a borrow is a value only directly in a call's argument list), what may be stored
+// and returned (scalars: an array or a borrow has no move in v1), and the in-region
+// of an array. Every path that is not an argument list clears chk_arg first, so a
+// borrow can only reach a check_expr that was entered as one.
+int check_expr1(struct Node *nd) {
+  char m[2 * NAMEMAX + 128];      // the move message names the same name twice
+  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];   // the mismatch's two words
+  struct Sym *s;
+  struct Sym *src;
+  struct Node *s2;
+  struct SDef *d;
+  char *rn;
+  int i;
+  int ok;
+  int sv;
+  int sl;
+  int sp;
+  int eb;
+  int re;
+  int nb;                         // error count at this loop body's first
+                                  // walk: a body that reported skips the
+                                  // re-entry walk (per-body, per frame:
+                                  // recursion keeps the enclosing loop's)
+  if (!nd) return 0;
+  // a bare compound name is a use: moved is the error, and an array name never
+  // moves. A direct call argument (chk_arg) is the parameter loop's to judge
+  // instead, so a name moved twice by one call is still one message per use.
+  if (nd->kind == NVar) {
+    if (!nd->sym) {                             // a const defined on a later line read
+      s = stat_find(nd->s);                     // as no name when parse got here: only
+      if (s && s->kind == KConst) nd->sym = s;  // consts get this second look, a late
+    }                                           // static stays the error it always was
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind == KConst) {              // the fold: the use becomes the const's
+      if (nd->sym->line > nd->line) {           // literal, so no name reaches the moves
+        sprintf(m, "'%s' is not defined before this const", nd->s);   // or emit below
+        return kerr(nd->line, m);
+      }
+      nd->kind = NInt;                          // in place: nd->line is already the
+      nd->val = nd->sym->val;                   // use's line, and the int keeps no name
+      return 0;
+    }
+    if (region_open(nd, nd->sym)) return 1;
+    if (!chk_arg && mv_use(nd, nd->sym)) return 1;
+    if (nd->sym->kind == KArrByte || nd->sym->kind == KArrInt) {   // arrays never
+      sprintf(m, "arrays cannot be moved or assigned: use clone '%s' in r; to copy,"  // travel:
+              " or &%s to borrow", nd->s, nd->s);     // the wording is permanent
+      return kerr(nd->line, m);
+    }
+    return 0;      // a live owned name passes: it is on the move, and the let,
+  }                // the compound assignment or the owned parameter applies it
+  if (nd->kind == NBorrow) {
+    if (!chk_arg) return kerr(nd->line, "borrow wants a call argument");
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (region_open(nd, nd->sym)) return 1;
+    if (mv_use(nd, nd->sym)) return 1;      // a borrow reads the name too (it
+    if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt && nd->sym->kind != KBuf
+        && nd->sym->kind != KBufOwn && nd->sym->kind != KStruct
+        && nd->sym->kind != KStructB)
+      return kerr(nd->line, "borrow wants an array or a struct");
+    if (nd->val == 1 && is_ref_param(nd->sym) && !nd->sym->ismut)
+      // &mut stays with the owner: only a read-only BORROW parameter may not
+      // mint it (an owned parameter owns its bytes outright)
+      return kerr(nd->line, "cannot mint &mut from a &: this name is borrowed read-only");
+    return 0;
+  }
+  if (nd->kind == NStructNew) { check_struct_lit(nd); return 0; }
+  if (nd->kind == NClone) {                   // clone x in r: the only copy. The
+    if (!nd->a || nd->a->kind != NVar)        // operand is a USE, never a move:
+      return kerr(nd->line, "clone wants a buf, struct or array");   // the source
+    s = nd->a->sym;                           // keeps its bytes and stays live
+    if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
+    if (region_open(nd, s)) return 1;
+    if (s->kind != KBuf && s->kind != KBufOwn && s->kind != KStruct
+        && s->kind != KStructB && s->kind != KArrByte && s->kind != KArrInt)
+      return kerr(nd->line, "clone wants a buf, struct or array");
+    if (is_ref_param(s) || s->isstatic)       // a borrow lends the owner's view,
+      return kerr(nd->line, "clone wants an owned value");   // a static never
+    i = mv_find(s->name);                     // travels: neither is a source
+    if (i >= 0 && mvstate[i] != LIVE) {       // clone's own moved wording
+      sprintf(m, "clone wants a live value: '%s' was moved (line %d)", s->name, mvline[i]);
+      return kerr(nd->line, m);
+    }
+    return lit_in_region(nd, nd);             // the NArrNew region rule
+  }
+  if (nd->kind == NDot) {                 // p.x: a field of a struct name (the NIndex
+    if (!nd->a || nd->a->kind != NVar)    // arm's rule: no check_expr tripwire, a
+      return kerr(nd->line, "cannot take a field of this");   // compound reads through
+    s = nd->a->sym;                       // its fields only
+    if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
+    if (region_open(nd, s)) return 1;
+    if (mv_use(nd, s)) return 1;
+    if (s->kind != KStruct && s->kind != KStructB)
+      return kerr(nd->line, "cannot take a field of this");
+    d = s->sdef;
+    i = field_index(d, nd->s);
+    if (i < 0) { sprintf(m, "no field '%s' in '%s'", nd->s, d->name); return kerr(nd->line, m); }
+    nd->val = i;                          // the field's slot: emit's offset
+    return 0;
+  }
+  if (nd->kind == NArrNew || nd->kind == NBufNew)
+    return kerr(nd->line, "an array wants a let with 'in'");
+  if (nd->kind == NPush) {
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
+      return kerr(nd->line, "push wants a buf");
+    if (region_open(nd, nd->sym)) return 1;
+    if (mv_use(nd, nd->sym)) return 1;
+    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)
+      return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
+    // an OWNED buf parameter (KBufOwn) is not a read-only borrow: it pushes
+    chk_arg = 0;
+    check_expr(nd->b);
+    if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "push wants a scalar byte");
+    return 0;
+  }
+  if (nd->kind == NClear) {
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
+      return kerr(nd->line, "clear wants a buf");
+    if (region_open(nd, nd->sym)) return 1;
+    if (mv_use(nd, nd->sym)) return 1;
+    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)
+      return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
+    return 0;
+  }
+  if (nd->kind == NAssign) {
+    if (nd->b) {                              // a store through a target node: the
+      s2 = nd->b->a;                          // index store a[i] = v or the field
+      if (!s2 || s2->kind != NVar || !s2->sym)// store p.x = v (the board cc reads a
+        return kerr(nd->line, "no such name");// triple -> as prose: the base lives here)
+      s = s2->sym;
+      if (nd->b->kind == NDot) {              // a field store mirrors the index
+        if (s->kind != KStruct && s->kind != KStructB)   // store below: the region,
+          return kerr(nd->line, "cannot take a field of this");    // the mut rule, a
+        if (region_open(nd, s)) return 1;                      // scalar value. An
+        if (mv_use(nd, s)) return 1;                           // owned parameter mutates
+        if (s->kind == KStructB && s->isparam && !s->ismut)    // or re-owns its own name
+          return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
+        d = s->sdef;
+        i = field_index(d, nd->b->s);
+        if (i < 0) { sprintf(m, "no field '%s' in '%s'", nd->b->s, d->name);
+                     return kerr(nd->line, m); }
+        nd->b->val = i;                       // emit's offset rides the NDot node
+        chk_arg = 0;
+        check_expr(nd->a);
+        if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a struct field wants a scalar");
+        return 0;
+      }
+      if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf
+          && s->kind != KBufOwn)                 // an owned param indexes too
+        return kerr(nd->line, "cannot index this");
+      if (region_open(nd, s)) return 1;
+      if (mv_use(nd, s)) return 1;
+      if (s->kind == KBuf && s->isparam && !s->ismut)  // a & parameter is read-only
+        return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
+      chk_arg = 0;
+      check_expr(nd->b->b);
+      if (nd->b->b && nd->b->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
+      check_expr(nd->a);
+      if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "an array element wants a scalar");
+      return 0;
+    }
+    if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    s = nd->sym;
+    if (s->kind == KConst) {                    // refuse the name while it is still a
+      sprintf(m, "'%s' is a const: it cannot be assigned to", nd->s);   // name: read on
+      return kerr(nd->line, m);                 // as a use it would fold to a literal
+    }
+    if (is_ref_param(s)) {                  // a borrowed name cannot re-lend the
+      sprintf(m, "borrow '%s' cannot be assigned to", nd->s);   // slot it borrows
+      return kerr(nd->line, m);
+    }
+    if (s->kind == KBuf || s->kind == KBufOwn || s->kind == KStruct
+        || s->kind == KArrByte || s->kind == KArrInt) {   // a whole-name store
+      if (s->isstatic)                      // a static keeps the one block main
+        return kerr(nd->line, "an array is assigned element by element");
+      if (s->kind == KArrByte || s->kind == KArrInt) {   // arrays never travel in
+        sprintf(m, "arrays cannot be moved or assigned: use clone '%s' in r; to copy,"
+                   " or &%s to borrow", nd->s, nd->s);    // one word
+        return kerr(nd->line, m);
+      }
+      if (region_open(nd, s)) return 1;
+      chk_arg = 0;
+      if (nd->a && nd->a->kind == NStructNew) {   // rebind to a fresh literal:
+        if (s->kind != KStruct || def_find(nd->a->s) != s->sdef) {  // the let's
+          sym_word(w1, s);                        // region rule and the field
+          arg_word(w2, nd->a);                    // checks are the let's, shared
+          sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
+          return kerr(nd->line, m);
+        }
+        if (rebind_region(nd, s, 0)) return 1;   // the statement must sit in
+        if (lit_in_region(nd, nd->a)) return 1;  // the target's own region
+        check_struct_lit(nd->a);
+        mv_bind(s->name, regchkn, nd->line);          // re-owning revives the name (the old
+        return 0;                           // block is abandoned: the leak model)
+      }
+      if (nd->a && nd->a->kind == NClone) { // rebind to a fresh copy: the clone's
+        check_expr(nd->a);                  // arms spoke for the operand, and
+        if (nd->a->a && nd->a->a->kind == NVar && nd->a->a->sym) {
+          src = nd->a->a->sym;              // the copy lands in the target's
+          ok = 0;                           // slot: the target's own region
+          if ((s->kind == KBuf || s->kind == KBufOwn)
+              && (src->kind == KBuf || src->kind == KBufOwn)) ok = 1;
+          if (s->kind == KStruct
+              && src->kind == KStruct && src->sdef == s->sdef) ok = 1;
+          if (!ok) {
+            sym_word(w1, s);
+            arg_word(w2, nd->a);
+            sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
+            return kerr(nd->line, m);
+          }
+          if (rebind_region(nd, s, 0)) return 1;
+          mv_bind(s->name, regchkn, nd->line);        // the source stays live: only the
+          return 0;                         // target re-owns
+        }
+        return 0;
+      }
+      check_expr(nd->a);                    // the RHS walk speaks first: a moved
+      if (nd->a && nd->a->kind == NBorrow)  // source is named there, and a
+        return 1;                           // borrow by its own position rule
+      if (is_compound_name(nd->a)) {        // a bare name: it moves into the
+        src = nd->a->sym;                   // target's slot
+        if (src == s) {
+          i = mv_find(nd->s);                // a moved self-move: the RHS walk
+          if (!(i >= 0 && mvstate[i] == MOVED)) {  // just said use-after-move;
+            sprintf(m, "cannot move '%s' into itself", nd->s);  // a live one
+            return kerr(nd->line, m);                          // hears it here
+          }
+          return 1;
+        }
+        if (src->isstatic) {
+          sprintf(m, "cannot move '%s': static values do not move", nd->a->s);
+          return kerr(nd->line, m);
+        }
+        if (is_ref_param(src)) {
+          sprintf(m, "cannot move '%s': a borrow does not move", nd->a->s);
+          return kerr(nd->line, m);
+        }
+        if ((s->kind == KBuf || s->kind == KBufOwn)
+            && src->kind != KBuf && src->kind != KBufOwn) {
+          sym_word(w1, s);
+          arg_word(w2, nd->a);
+          sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
+          return kerr(nd->line, m);
+        }
+        if (s->kind == KStruct
+            && !(src->kind == KStruct && src->sdef == s->sdef)) {
+          sym_word(w1, s);
+          arg_word(w2, nd->a);
+          sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
+          return kerr(nd->line, m);
+        }
+        if (rebind_region(nd, s, src)) return 1;  // target and source must sit
+        mv_move(src, nd->line);                   // in the region the target
+        mv_bind(s->name, regchkn, nd->line);                // was bound in
+        return 0;
+      }
+      if (is_arr_name(nd->a)) return 0;     // an array source: the NVar arm spoke
+      if (s->kind == KStruct)               // anything else is not a whole value:
+        return kerr(nd->line, "a struct is assigned field by field");
+      return kerr(nd->line, "an array is assigned element by element");
+    }
+    chk_arg = 0;
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a)
+        && nd->a->kind != NBorrow)          // a move or a misplaced borrow: the child
+      return kerr(nd->line, "only scalars can be stored");   // named the reason
+    return 0;
+  }
+  if (nd->kind == NCall) return check_call(nd);
+  if (nd->kind == NBin) {                   // every operator (comparisons included)
+    chk_arg = 0;                            // reads scalars; a compound operand is
+    check_expr(nd->a);                      // a type error here, an array excepted:
+    check_expr(nd->b);                      // its own arm already named it
+    if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
+      return kerr(nd->line, "arithmetic wants scalars");
+    if (nd->b && nd->b->tk != KScalar && !is_arr_name(nd->b))
+      return kerr(nd->line, "arithmetic wants scalars");
+    return 0;
+  }
+  if (nd->kind == NIndex) {
+    if (nd->a && nd->a->kind == NStr) {          // a literal's byte (phase 1)
+      chk_arg = 0;
+      check_expr(nd->b);
+      if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
+      return 0;
+    }
+    if (!nd->a || nd->a->kind != NVar)
+      return kerr(nd->line, "indexing wants an array");
+    s = nd->a->sym;
+    if (!s) return kerr(nd->line, "indexing wants an array");
+    if (s->kind != KArrByte && s->kind != KArrInt && s->kind != KBuf
+        && s->kind != KBufOwn)
+      return kerr(nd->line, "cannot index this");
+    if (region_open(nd, s)) return 1;
+    if (mv_use(nd, s)) return 1;
+    chk_arg = 0;
+    check_expr(nd->b);
+    if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
+    return 0;
+  }
+  if (nd->kind == NUn) {
+    chk_arg = 0;
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
+      return kerr(nd->line, "arithmetic wants scalars");
+    return 0;
+  }
+  if (nd->kind == NLet) {
+    chk_arg = 0;
+    if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
+                  || nd->a->kind == NStructNew
+                  || (nd->a->kind == NStr && nd->a->s2))) {   // the region
+      if (lit_in_region(nd, nd->a)) return 1;
+      if (nd->a->kind == NStr) {                  // a literal bound to a name: the
+        if (nd->a->val > 256) {                   // name owns a fresh standard Buf
+          sprintf(m, "a string of %d bytes does not fit a Buf", nd->a->val);   // (emit
+          return kerr(nd->line, m);               // copies: cap 256 stays, so the
+        }                                         // name pushes from byte one, and
+        nd->sym->kind = KBuf;                     // the literal's .Ldata bytes are
+        mv_bind(nd->sym->name, regchkn, nd->line);   // never written through it)
+        return 0;                                 // (an owner like any fresh Buf)
+      }
+      if (nd->a->kind == NStructNew) {           // the let's name owns the struct:
+        d = check_struct_lit(nd->a);             // its slot holds the block's base,
+        if (d) {                                 // and sdef says which struct the
+          nd->sym->kind = KStruct;               // fields resolve against
+          nd->sym->size = 4 * d->nfields;
+          nd->sym->sdef = d;
+        }
+        mv_bind(nd->sym->name, regchkn, nd->line);         // a fresh owned value: the table
+        return 0;                                // holds it live from here
+      }
+      if (nd->a->kind == NBufNew) mv_bind(nd->sym->name, regchkn, nd->line);   // (arrays stay
+      if (nd->a->kind == NArrNew &&                                //  out: they
+          (nd->a->off < 0 || nd->a->off > POOL / nd->a->val)) {    //  never move)
+        sprintf(m, "an array of %d elements does not fit the pool", nd->a->off);
+        return kerr(nd->line, m);        // a wrapping or pool-sized count would defeat
+      }                                  // both the arena bound and the bounds check
+      return 0;
+    }
+    check_expr(nd->a);
+    if (nd->a && nd->a->kind == NClone) {     // let with a clone: the fresh name
+      if (nd->a->a && nd->a->a->kind == NVar  // owns the copy: its kind is the
+          && nd->a->a->sym) {                 // source's kind and layout (the
+        s = nd->a->a->sym;                    // NClone arm judged operand and
+        nd->sym->kind = s->kind;              // in-region above). A local owns
+        if (nd->sym->kind == KBufOwn)         // a buf as a plain KBuf name:
+          nd->sym->kind = KBuf;               // isparam says which one borrows
+        nd->sym->size = s->size;
+        nd->sym->sdef = s->sdef;
+        if (s->kind == KArrByte || s->kind == KArrInt) {   // an array clone
+          i = 1;                                          // binds a new array
+          if (s->kind == KArrInt) i = 4;                  // of the same count
+          if (s->size < 0 || s->size > POOL / i) {        // (the NArrNew fit
+            sprintf(m, "an array of %d elements does not fit the pool", s->size);
+            return kerr(nd->line, m);                     // check, on 4 or 1)
+          }
+        }
+        if (nd->sym->kind == KBuf || nd->sym->kind == KStruct)
+          mv_bind(nd->sym->name, regchkn, nd->line);    // a fresh owner, live from here
+      }                                       // (arrays stay out: they never
+      return 0;                               // move)
+    }
+    if (nd->a && is_compound_name(nd->a)) {   // let q = p: the name moves. A
+      s = nd->a->sym;                         // moved source and an array were
+      if (!is_arr_name(nd->a)) {              // named by the NVar arm above
+        if (!strcmp(nd->a->s, nd->sym->name)) {
+          sprintf(m, "cannot move '%s' into itself", nd->a->s);
+          return kerr(nd->line, m);
+        }
+        if (s->isstatic) {
+          sprintf(m, "cannot move '%s': static values do not move", nd->a->s);
+          return kerr(nd->line, m);
+        }
+        if (is_ref_param(s)) {
+          sprintf(m, "cannot move '%s': a borrow does not move", nd->a->s);
+          return kerr(nd->line, m);
+        }
+        mv_move(s, nd->a->line);           // the let node's line lands late (the
+        mv_bind(nd->sym->name, regchkn, nd->line);   // ';' is read before it is built): the
+        nd->sym->kind = s->kind;           // source name cites its own line. The
+        nd->sym->size = s->size;           // new name owns: its slot gets the
+        nd->sym->sdef = s->sdef;           // same block, so it answers with the
+      }                                    // source's kind (and struct) for use
+      return 0;                            // and for re-owning from here on
+    }
+    if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a)
+        && nd->a->kind != NBorrow)          // a misplaced borrow: the child named
+      return kerr(nd->line, "a let binds a scalar or an array");   // the reason
+    return 0;
+  }
+  if (nd->kind == NLen) {
+    chk_arg = 0;
+    if (nd->a && nd->a->kind == NVar) {       // a compound base reads through len
+      s = nd->a->sym;                          // only: no check_expr tripwire
+      if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
+      if (region_open(nd, s)) return 1;
+      if (mv_use(nd, s)) return 1;
+      if (s->kind == KBuf || s->kind == KBufOwn || s->kind == KArrByte
+          || s->kind == KArrInt) return 0;
+      return kerr(nd->line, "len wants a string, a buf or an array");
+    }
+    check_expr(nd->a);
+    if (nd->a && nd->a->kind == NStr) return 0;                 // folded at parse
+    return kerr(nd->line, "len wants a string, a buf or an array");
+  }
+  if (nd->kind == NIf) {
+    chk_arg = 0;
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
+      return kerr(nd->line, "arithmetic wants scalars");   // the test reads a word
+    chk_if(nd);                       // the arms, against snapshots, joined
+    return 0;
+  }
+  if (nd->kind == NWhile) {
+    chk_arg = 0;
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
+      return kerr(nd->line, "arithmetic wants scalars");   // as in the if's test
+    // The loop rule: condition and body are checked once against the entry
+    // state. A name the body moved is moved at the loop exit (a second pass
+    // would double-move it) unless a re-own at the body's top statement level
+    // revives it on every pass. A use positioned BEFORE the body's own move
+    // (take(p) as the body's statement, a condition read) is validated live
+    // at entry yet runs again with the name moved on pass 2 - the exit-state
+    // poison alone cannot see that, so when the exit state holds any MOVED
+    // entry the body is re-walked ONCE against it (controller ruling: one
+    // bounded re-entry walk, not fixpoint iteration - mv_secondwalk keeps
+    // nested loops from re-entering it, and the walk runs on a shadow copy
+    // of the state, restored after, see below). Nested loops share one flag epoch: only the
+    // outermost loop zeroes it, so an inner move poisons at the inner exit
+    // too - sound, and the inner body is no top level, so its re-owns cannot
+    // clear (the conservatism is deliberate: chk_top is 1 only for the
+    // outermost loop, outside any if arm). A break or a continue is the one
+    // pair of paths no flag may miss: each leaves the pass in a way that can
+    // skip a later re-own (a break straight out of the loop, a continue
+    // around the body to the next pass), so a name moved where one sits
+    // joins the loop exit through mvesc - sticky, because the re-own they
+    // skip is exactly the one that clears mvbody (controller ruling: the
+    // false positive is one restructurable pattern, the false negative is
+    // the double pass this checker exists to reject). The scope belongs to
+    // this loop alone: a nested loop's escapes land where that loop lands
+    // (a nested break into the OUTER body, where a later top-level re-own
+    // does cover them; a continue never leaves its own loop), so this loop's
+    // scope is consumed at its exit (into mvstate) and the saved one is
+    // restored from the per-loop stack - a slot would serve one loop, but
+    // three nested the third entry clobbers the first loop's marks. A full
+    // stack shares the enclosing scope instead: over-poisons, never misses.
+    if (mv_secondwalk) {                // a nested loop inside a re-entry
+      chk_depth = chk_depth + 1;        // walk: check the body read-only
+      check_stmts(nd->b);               // against the shared state, no
+      chk_depth = chk_depth - 1;        // bookkeeping and no walk of its own
+      return 0;
+    }
+    if (!chk_loop) {
+      i = 0;
+      while (i < 64) { mvbody[i] = 0; mvesc[i] = 0; i = i + 1; }
+    }
+    sv = chk_top;
+    sl = chk_loop;
+    chk_top = 0;
+    if (!chk_loop && !chk_ifn) chk_top = 1;
+    chk_loop = 1;
+    sp = 0;
+    if (mvessp < 16) {
+      eb = mvessp * 64;
+      i = 0;
+      while (i < 64) { mvesave[eb + i] = mvesc[i]; mvesc[i] = 0; i = i + 1; }
+      mvessp = mvessp + 1;
+      sp = 1;
+    }
+    nb = nerr;                        // this body's own error baseline
+    chk_depth = chk_depth + 1;
+    check_stmts(nd->b);
+    chk_depth = chk_depth - 1;
+    i = 0;
+    while (i < mvn) {                     // the exit rule, this loop's mvesc
+      if (mvbody[i] || mvesc[i]) {        // still in place
+        mvstate[i] = MOVED;
+        if (mvline[i] == 0) mvline[i] = nd->line;  // moved, then re-owned
+      }                                           // inside an arm: cite the
+      i = i + 1;                                  // loop as the move
+    }
+    if (sp) {
+      mvessp = mvessp - 1;                // then the saved outer scope
+      eb = mvessp * 64;
+      i = 0;
+      while (i < 64) { mvesc[i] = mvesave[eb + i]; i = i + 1; }
+    }
+    chk_loop = sl;
+    chk_top = sv;
+    // The bounded re-entry walk (the ruling above): once, against the exit
+    // state on a SHADOW copy of it - the walk models a genuine second pass,
+    // so a body-top re-own revives during it, and the state the loop leaves
+    // is restored byte-for-byte (one region is enough: the trigger is guarded
+    // by mv_secondwalk, so a walk can never nest another). Skipped when the
+    // body's first walk already reported: that message would only repeat.
+    re = 0;
+    if (!mv_secondwalk) {
+      i = 0;                            // the poison loop just merged
+      while (i < mvn) {                 // mvbody and mvesc into mvstate
+        if (mvstate[i] == MOVED) re = 1;
+        i = i + 1;
+      }
+    }
+    if (re && nerr == nb) {
+      i = 0;
+      while (i < 64) {                  // the shadow save: five arrays, flat
+        mvssav[i] = mvstate[i];
+        mvssav[64 + i] = mvline[i];
+        mvssav[128 + i] = mvesc[i];
+        mvssav[192 + i] = mvdep[i];
+        mvssav[256 + i] = mvbody[i];
+        i = i + 1;
+      }
+      mvsnav = mvn;
+      mv_secondwalk = 1;
+      chk_depth = chk_depth + 1;
+      check_stmts(nd->b);               // moves, re-owns and joins run for
+      chk_depth = chk_depth - 1;        // real: on the shadow only
+      mv_secondwalk = 0;
+      i = 0;
+      while (i < 64) {                  // restore: what the first walk left
+        mvstate[i] = mvssav[i];         // stands below the loop; entries the
+        mvline[i] = mvssav[64 + i];     // walk appended are dropped with mvn
+        mvesc[i] = mvssav[128 + i];
+        mvdep[i] = mvssav[192 + i];     // (they would be duplicates anyway)
+        mvbody[i] = mvssav[256 + i];
+        i = i + 1;
+      }
+      mvn = mvsnav;
+    }
+    return 0;
+  }
+  if (nd->kind == NBreak || nd->kind == NCont) {
+    if (!chk_depth) {
+      if (nd->kind == NBreak) return kerr(nd->line, "break outside loop");
+      return kerr(nd->line, "continue outside loop");
+    }
+    if (chk_loop) {                     // the sticky mark of the loop rule
+      i = 0;                            // above: this break/continue leaves
+      while (i < mvn) {                 // the pass with what it moved here,
+        if (mvstate[i] == MOVED) mvesc[i] = 1;
+        i = i + 1;
+      }
+    }
+    return 0;
+  }
+  if (nd->kind == NRet) {
+    chk_arg = 0;
+    if (is_compound_name(nd->a))            // named here: the move rule would
+      return kerr(nd->line, "cannot return a Buf, struct or array: return a scalar or a"
+                            " borrow");      // speak of a move about a type error
+    check_expr(nd->a);
+    if (nd->a && nd->a->tk != KScalar && nd->a->kind != NBorrow)
+      return kerr(nd->line, "cannot return a Buf, struct or array");
+    return 0;
+  }
+  return 0;
+}
+
+// one walk, then the stash: every caller (and the contracts) may read the kinds the
+// moment this returns, so the fields are set on every path, errors included.
+// The position flag belongs to the caller's walk: an arm that clears it for
+// its own children must not speak for the next sibling (f(x + 1, &b): the
+// arithmetic is not what puts &b out of position), so check_expr restores it.
+int check_expr(struct Node *nd) {
+  int r;
+  int sv;
+  if (!nd) return 0;
+  sv = chk_arg;
+  r = check_expr1(nd);
+  chk_arg = sv;
+  nd->tk = expr_kind(nd);
+  nd->td = expr_depth(nd);
+  return r;
+}
+
+int check_stmt(struct Node *st) {
+  if (!st) return 0;
+  if (st->kind == NBlock) return check_stmts(st);        // a spliced nested block
+  if (st->kind == NRegion) {                      // the region stack: in-regions and
+    if (regchkn >= 64)                            // the escape rules read it
+      return kerr(st->line, "more than 64 nested regions");
+    regchk[regchkn] = st->sym;
+    regchkn = regchkn + 1;
+    check_stmts(st->a);
+    regchkn = regchkn - 1;
+    return 0;
+  }
+  return check_expr(st);
+}
+
+// a chain of list cells: statements, or a call's arguments
+int check_stmts(struct Node *l) { while (l) { check_stmt(l->a); l = l->b; } return 0; }
+
+// every call in this source. It does not clear nerr: an error parse already reported
+// stands, so a program does not get reported twice.
+int check_program(void) {
+  struct Fn *f;
+  struct Sym *p;
+  struct Sym *k;
+  struct Node *u;
+  char m[NAMEMAX + 64];
+  k = statlist;                             // a const whose fold stopped on a name
+  while (k) {                               // reads the table complete now: a forward
+    if (k->kind == KConst && k->pend) {     // use gets its own message at the use's
+      u = k->pend;                          // line, and any other stopped name is
+      p = stat_find(u->s);                  // still the plain no-such-name it was
+      if (p && p->kind == KConst && p->line > u->line) {
+        sprintf(m, "'%s' is not defined before this const", u->s);
+        kerr(u->line, m);
+      }
+      else { sprintf(m, "no such name '%s'", u->s); kerr(u->line, m); }
+    }
+    k = k->next;
+  }
+  f = fnlist;
+  while (f) {
+    if (!strcmp(f->name, "main")) mainseen = 1;
+    mvn = 0;                                // move state never crosses a function
+    chk_ifn = 0;
+    chk_top = 0;
+    chk_loop = 0;
+    mvsp = 0;
+    mvessp = 0;                         // per-function resets (belt and braces)
+    mv_secondwalk = 0;
+    p = f->params;                          // boundary: an owned parameter joins
+    while (p) {                             // the callee's table live, at depth 0
+      if (p->kind == KBufOwn || p->kind == KStruct) mv_bind(p->name, 0, 1);
+      p = p->next;
+    }
+    check_stmts(f->body);                   // a loop's re-entry skip is per-body (nb)
+    f = f->next;
+  }
+  return nerr;
+}
+
+// ld's entry is the symbol main, so the program needs one: the driver calls this after
+// every source, because only the program as a whole has to have it.
+int check_main(void) {
+  if (!mainseen) kerr(1, "no main function in this program");
+  return nerr;
+}

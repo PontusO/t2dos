@@ -1,0 +1,6 @@
+## error: is a const
+const UP = 1000;
+fn main() -> int {
+  UP = 2;
+  exit(0);
+}

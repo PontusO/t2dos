@@ -1,0 +1,12 @@
+## exit: 1
+## expect: kiln: 9 bytes does not fit the 3 byte target\n
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    push b, 66;
+    push b, 67;
+    write(1, &b, 9);
+  }
+  exit(0);
+}

@@ -1,0 +1,9 @@
+## error: closed
+fn main() -> int {
+  region r {
+    let a = [byte; 8] in r;
+    a[0] = 65;
+  }
+  putchar(a[0]);
+  exit(0);
+}

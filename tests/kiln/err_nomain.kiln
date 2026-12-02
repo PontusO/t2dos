@@ -1,0 +1,4 @@
+## error: no main
+fn helper() -> int {
+  exit(0);
+}

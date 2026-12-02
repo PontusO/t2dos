@@ -1,0 +1,17 @@
+## args: x
+## expect: one two\nx\n\n0\n
+# The child programs of Kiln get a baked argv table: the arguments after the
+# path become a per-call-site table of string pointers that the call refills
+# (both drivers' run_bin reads argv through argc and nothing scans for a
+# NULL), so the child's own stdout bytes below PROVE the table arrived intact.
+# argv[0] is caller-supplied, like every C caller passes it (edit.c does
+# {"basic", fname}).
+buf fb;
+fn main() -> int {
+  exec("/bin/echo.bin", "echo", "one", "two");   # echo prints argv[1..]: one two
+  arg(1, fb);                                    # the runner's arg x into the Buf
+  exec("/bin/echo.bin", "echo", fb);             # a Buf name: the block bytes
+  put_int(exec("/bin/echo.bin", "echo"));        # count 1: a bare newline, and
+  putchar(10);                                   # the value is the child's code
+  exit(0);
+}

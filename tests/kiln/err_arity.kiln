@@ -1,0 +1,5 @@
+## error: takes 1 argument
+fn main() -> int {
+  putchar();
+  exit(0);
+}

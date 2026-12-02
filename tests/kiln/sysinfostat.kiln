@@ -1,0 +1,29 @@
+## args: sysinfostat.data
+## mkdir: d
+## expect: 80 24 0 7 0 0 1 -1\n
+# The console size and the file probe: sysinfo(INFO_CONSOLE) answers
+# width | height << 16 (80x24 under the harness and the kernel without
+# telnetd), and stat fills a borrow of an [int; 3] region array with
+# { size, isdir, mtime }, answering -1 when the path does not exist.
+fn main() -> int {
+  put_int(sysinfo(5) % 65536);        # width: the low half
+  putchar(32);
+  put_int(sysinfo(5) / 65536);        # height: the high half
+  region r {
+    let st = [int; 3] in r;
+    putchar(32);
+    put_int(stat("/tmp/kilntest/sysinfostat.data", &mut st));
+    putchar(32);
+    put_int(st[0]);                   # the sibling .data: exactly 7 bytes
+    putchar(32);
+    put_int(st[1]);                   # a file is not a directory
+    putchar(32);
+    put_int(stat("/tmp/kilntest/d", &mut st));
+    putchar(32);
+    put_int(st[1]);                   # the runner's fresh subdir is one
+    putchar(32);
+    put_int(stat("/tmp/kilntest/nope", &mut st));   # missing: -1, nothing filled
+  }
+  putchar(10);
+  exit(0);
+}

@@ -1,0 +1,9 @@
+## error: redefinition of const
+# A const owns its name for the whole file (design 5.1): a let that spells
+# it again is a redefinition, not a silent shadow.
+const WIDTH = 4;
+
+fn main() -> int {
+  let WIDTH = 1;
+  exit(WIDTH);
+}

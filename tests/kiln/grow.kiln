@@ -1,0 +1,14 @@
+## expect: AA
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    let i = 0;
+    while (i < 1000) { push b, 65; i = i + 1; }
+    let junk = [byte; 40000] in r;      # the region takes fresh arena behind it
+    let k = 0;
+    while (k < 40000) { junk[k] = 90; k = k + 1; }
+    putchar(b[0]);
+    putchar(b[999]);
+  }
+  exit(0);
+}

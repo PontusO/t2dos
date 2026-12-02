@@ -1,0 +1,33 @@
+# prelude.kiln - the compiler's implicit first source. tools/genprelude.py
+# turns it into src/kiln/prelude_img.c, which kiln checks before the user
+# file and emits only as far as the program reaches. Batch 1: print,
+# append_int and put_int - and the same reachability drops even pnum, the
+# scratch below, from the data image when no reached function names it.
+fn print(&s) -> int { return write(1, s, len s); }
+
+buf pnum;                               # put_int's scratch: declared where
+                                        # its user sits, paid for only by
+                                        # programs that reach put_int
+
+fn append_int(&mut b, int n) -> int {   # appends n's decimal digits through
+  let start = len b;                    # the borrow and returns how many
+  let m = n;                            # bytes it appended (len can only
+  if (m < 0) { push b, 45; m = 0 - m; } # grow, never place: the digits go
+  if (m == 0) { push b, 48; }           # out most-significant first
+  else {                                # the sign is normalised here, once,
+    let p = 1;                          # so the loops below only ever see a
+    while (m / p >= 10) { p = p * 10; } # non-negative m
+    while (p > 0) {                     # INT_MIN: 0 - m wraps back to m, so
+      push b, 48 + m / p;               # the first loop leaves p at 1 (that
+      m = m % p;                        # quotient never reaches 10) and the
+      p = p / 10;                       # second ends after one byte: it is
+    }                                   # 48 + INT_MIN truncated, a '0'
+  }                                     # (0 - INT_MIN prints as "-0")
+  return len b - start;
+}
+
+fn put_int(int n) -> int {              # renders n through the scratch and
+  clear pnum;                           # writes it: the byte count is the
+  append_int(&mut pnum, n);             # write's, so put_int counts like
+  return write(1, pnum, len pnum);      # print does
+}

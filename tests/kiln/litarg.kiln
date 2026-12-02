@@ -1,0 +1,18 @@
+## expect: A 3\nk\n
+fn first(&s) -> int { return s[0]; }   # a bare literal lends at a plain &
+fn sz(&s) -> int { return len s; }     # parameter: bytes and length travel
+
+fn main() -> int {
+  putchar(first("A"));
+  putchar(32);
+  putchar(48 + sz("abc"));
+  putchar(10);
+  let i = 0;
+  while (i < 4000) {                   # lending in a loop: the static per-site
+    if (sz("abc") + first("A") != 68) { exit(1); }   # header costs no pool
+    i = i + 1;                         # bytes, so this pass is free
+  }
+  putchar(107);                        # 'k': stable after 8000 lends
+  putchar(10);
+  exit(0);
+}

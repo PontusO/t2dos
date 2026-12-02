@@ -1,0 +1,15 @@
+## error: live long enough
+# the rebind region rule: p was bound in outer, so the rebind must be written
+# there too - the inner block dies when inner pops while the name lives on.
+struct Point { int x; int y; }
+
+fn main() -> int {
+  region outer {
+    let p = Point { 1, 1 } in outer;
+    region inner {
+      p = Point { 1, 2 } in inner;
+    }
+    putchar(48 + p.x);
+  }
+  exit(0);
+}

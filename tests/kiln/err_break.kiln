@@ -1,0 +1,5 @@
+## error: break outside loop
+fn main() -> int {
+  break;
+  exit(0);
+}

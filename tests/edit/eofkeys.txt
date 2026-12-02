@@ -1,0 +1,9 @@
+# EOF-semantics parity (harness quirk 2), the ruled hang: open a data file, type
+# a few bytes and then NOTHING - no ^X. stdin hits EOF with the pipe closed, the
+# kbhit poll never sees it readable, and BOTH editors hang in getkey forever: the
+# harness kills the run and the rc golden is TIMEOUT. The streams are byte-equal
+# up to the kill because both editors finish their redraws milliseconds in and
+# emit nothing after them - so the kill point carries no race. The post golden is
+# the untouched file: a killed editor never saved.
+## keys: \x00ab
+## timeout: 4

@@ -1,0 +1,9 @@
+## expect: 0-9\n
+# put_int renders through the prelude's static scratch and writes it: 0
+# pushes its one digit, the negative its sign before the digit loop.
+fn main() -> int {
+  put_int(0);
+  put_int(0 - 9);
+  putchar(10);
+  exit(0);
+}

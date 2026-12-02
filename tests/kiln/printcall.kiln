@@ -1,0 +1,7 @@
+## expect: ok\n
+# The prelude's print, reached through the Task-3 lend: the golden shows print
+# emitted exactly once (from the embedded prelude) and main unchanged in shape.
+fn main() -> int {
+  print("ok\n");
+  exit(0);
+}

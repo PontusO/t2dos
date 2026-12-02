@@ -1,0 +1,5 @@
+## expect: hello kiln\n
+fn main() -> int {
+  write(1, "hello kiln\n", len "hello kiln\n");
+  exit(0);
+}

@@ -4,7 +4,7 @@ PROGS = $(patsubst src/userland/%.c,root/bin/%.bin,$(wildcard src/userland/*.c))
 BINUTILS = nm ar objdump
 BIN_BINS = $(patsubst %,root/bin/%.bin,$(BINUTILS))
 HOST_BINS = $(patsubst %,build/host/%,$(BINUTILS))
-all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
+all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
 # Board binaries: src/compiler/cc compiles to assembly and runs build/host/as and build/host/ld
 # itself (temporary files in /tmp). TOOLS is what every such build needs.
 TOOLS = $(CC_HOST) build/host/as build/host/ld sys.h
@@ -55,6 +55,27 @@ build/host/ld: src/linker/ld.c src/lib/t2obj.h src/lib/t2obj.c
 	gcc -O2 -w -I src/lib -I . -o $@ src/linker/ld.c
 root/bin/ld.bin: src/linker/ld.c $(TOOLS) src/lib/t2obj.h src/lib/t2obj.c
 	$(call CCBIN,src/linker/ld.c,-I src/lib)
+# the kiln compiler: a host build for the PC (tools/check_kiln.py drives it) and a board
+# build with src/compiler/cc, which is what proves src/kiln stays in the subset cc
+# compiles. Adding a file to src/kiln lands here free.
+KILN_SRC = $(sort $(wildcard src/kiln/*.c))
+# the prelude: prelude.kiln is the source, prelude_img.c the committed generated
+# image (the board build has no python, so the generated file is what compiles
+# there). make regenerates it when the source moves; make check diffs a fresh
+# run against the committed file.
+src/kiln/prelude_img.c: src/kiln/prelude.kiln tools/genprelude.py
+	python3 tools/genprelude.py $< $@
+build/host/kiln: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c
+	@mkdir -p build/host
+	gcc -O2 -w -I . -I src/kiln -o $@ $(KILN_SRC)
+root/bin/kiln.bin: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c $(TOOLS)
+	$(call CCBIN,$(KILN_SRC),-I src/kiln)
+# the editor port (phase 4b1): built by the HOST kiln - PC parity only, the board
+# build (and the --selfhost entry) is 4b2's. check_edit's port leg auto-grows as
+# this joins the tree, which is why it rides in all.
+root/bin/editk.bin: src/kiln/apps/edit.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/edit.kiln
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
 root/lib/t2obj.c: src/lib/t2obj.c
@@ -114,6 +135,14 @@ check: build/host/nm build/host/ar build/host/objdump build/host/as build/host/l
 	python3 tools/check_toolchain.py --pc
 	@# the tz DST engine: native unit tests of src/kernel/tz.c
 	gcc -Wall -o build/host/tz_test tests/tz/test_tz.c && build/host/tz_test
+	@# the prelude image: a fresh generation must be byte-identical to the
+	@# committed one (a stale image, or a generator that is not deterministic)
+	python3 tools/genprelude.py src/kiln/prelude.kiln build/prelude_img.check.c
+	@diff build/prelude_img.check.c src/kiln/prelude_img.c || { echo "FAIL prelude_img.c is stale: regenerate with python3 tools/genprelude.py src/kiln/prelude.kiln src/kiln/prelude_img.c"; exit 1; }
+	@rm -f build/prelude_img.check.c
+	@# editor parity: the C edit.bin must reproduce the blessed keystroke goldens
+	@# (and root/bin/editk.bin from Task 5 on, once it exists)
+	python3 tools/check_edit.py --pc
 .PHONY: ref check
 clean:
 	rm -rf $(CC_HOST) host_linux root/bin/*.bin build/s

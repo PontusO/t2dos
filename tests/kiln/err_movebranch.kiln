@@ -1,0 +1,16 @@
+## error: moved
+# a conditional move poisons the name at the join: the arm that moved would
+# otherwise reach the use below with a moved name (the union join rule).
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let c = 1;
+    let p = Point { 1, 2 } in r;
+    if (c) { take(p); }
+    putchar(48 + p.x);
+  }
+  exit(0);
+}

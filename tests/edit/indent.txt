@@ -1,0 +1,8 @@
+# Enter auto-indent, and the EOF hang the timeout sentinel exists for. Enter copies
+# the current line's indentation only while no keys are pending (newline() checks
+# kbhit), so the indented Enter must be the script's LAST byte - which leaves the
+# editor polling a closed pipe (quirk 2): the run is killed and its rc golden is
+# TIMEOUT. The stdout golden still ends with the redraw showing the copied indent,
+# and the post golden is the untouched file (a killed editor never saved).
+## keys: \x00\x1b[F\r
+## timeout: 4

@@ -1,0 +1,16 @@
+## exit: 7
+int counter;
+fn bump() -> int {
+  counter = counter + 1;
+  return 0;
+}
+fn main() -> int {
+  bump();
+  bump();
+  bump();
+  bump();
+  bump();
+  bump();
+  bump();
+  exit(counter);
+}

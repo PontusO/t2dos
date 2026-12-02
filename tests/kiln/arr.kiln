@@ -1,0 +1,21 @@
+## exit: 1
+## expect: keln A7kiln: index out of bounds: 8 (length 8)\n
+fn main() -> int {
+  region r {
+    let a = [byte; 8] in r;
+    a[0] = 107;
+    a[1] = 101;
+    a[2] = 108;
+    a[3] = 110;
+    write(1, &a, 4);
+    write(1, " ", 1);
+    a[7] = 65;
+    putchar(a[7]);
+    let s = [byte; 5] in r;
+    let ns = [int; 4] in r;
+    ns[1] = 7;
+    putchar(48 + ns[1]);
+    putchar(a[8]);
+  }
+  exit(0);
+}

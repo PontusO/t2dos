@@ -1,0 +1,21 @@
+## expect: 3\n
+# the loop rule: a body move poisons the name at the loop exit, but a re-own
+# at the body's top statement level revives it on every pass.
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 0, 0 } in r;
+    let c = 1;
+    while (c > 0) {
+      take(p);
+      p = Point { 3, 1 } in r;    # top-level re-own: live after the loop
+      c = c - 1;
+    }
+    putchar(48 + p.x);
+    putchar(10);
+  }
+  exit(0);
+}

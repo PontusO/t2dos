@@ -1,0 +1,30 @@
+## expect: 7 3 7 4 5\n
+# structs end to end: the declaration, a region literal, field reads and stores,
+# and the three parameter shapes: borrowed (&), borrowed writable (&mut) and owned.
+# An owned name also rebinds to a fresh literal: the slot keeps its name's block.
+struct Point { int x; int y; }
+
+fn peak(&Point p) -> int { return p.x; }
+
+fn bumpit(&mut Point p) -> int { p.x = p.x + 4; return 0; }
+
+fn first(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 3, 4 } in r;
+    putchar(48 + p.x + p.y);
+    putchar(32);
+    putchar(48 + peak(&p));
+    putchar(32);
+    bumpit(&mut p);
+    putchar(48 + p.x);
+    putchar(32);
+    putchar(48 + first(Point { 4, 0 }));
+    putchar(32);
+    p = Point { 5, 2 } in r;   # rebind: the name keeps its slot, the block
+    putchar(48 + p.x);         # is a fresh one
+    putchar(10);
+  }
+  exit(0);
+}

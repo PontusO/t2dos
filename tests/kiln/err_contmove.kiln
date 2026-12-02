@@ -1,0 +1,23 @@
+## error: moved
+# continue-stickiness plus re-entry: the take(p) in the if-arm sits before
+# the top-level re-own and a continue skips it on that pass, so the name is
+# moved at the loop exit (the sticky mark) and again on every re-entered
+# pass. The re-entry walk cites the take(p) itself; the exit poison cites
+# the use below the loop.
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+    let c = 1;
+    while (c > 0) {
+      if (c > 1) { take(p); continue; }
+      p = Point { 2, 1 } in r;
+      c = c - 1;
+    }
+    putchar(48 + p.x);
+  }
+  exit(0);
+}

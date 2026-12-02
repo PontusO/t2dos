@@ -1,0 +1,8 @@
+## expect: AB
+fn main() -> int {
+  let a = (2 + 3) * 4 % 7;
+  putchar(59 + a);
+  let b = 9 / 2 - 9 % 2;
+  putchar(63 + b);
+  exit(0);
+}

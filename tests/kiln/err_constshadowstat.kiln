@@ -1,0 +1,10 @@
+## error: redefinition of const
+# And at a static: the definition reads the static table, so a static may
+# not re-take a const's name either.
+const WIDTH = 4;
+
+int WIDTH;
+
+fn main() -> int {
+  exit(0);
+}

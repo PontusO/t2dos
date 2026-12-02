@@ -1,0 +1,8 @@
+## error: Buf
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    read(0, &mut b, 4);
+  }
+  exit(0);
+}

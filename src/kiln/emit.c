@@ -1,0 +1,1505 @@
+// emit.c - the assembly, in the dialect src/assembler/as.c reads and with the shapes
+// src/compiler/cc emits (docs/architecture.md "Calling convention"): r7 is the frame
+// pointer, r8 the kernel's sys() entry, r9 the data base, every argument goes on the
+// stack left to right (the first deepest), the caller pops them and the result comes
+// back in r0. Each sequence below is what `src/compiler/cc -S` puts out for the C that
+// does the same thing; nothing here is invented.
+//
+// Emission is in source order with one kL label counter, so the output is
+// deterministic (the golden .s files and the double-build check lean on that).
+
+#include "kiln.h"
+
+#define OBUFSZ 4096
+
+char *obuf; int opos; int ofd;    // the buffered writer
+int labn;                         // the next kL label number
+int fnlab;                        // the current function's epilogue label
+struct Fn *ecurf;                 // the function being emitted (its parameter count)
+
+// ------------------------------------------------------------------ the output
+int oflush(void) {
+  if (opos > 0) {
+    if (write(ofd, obuf, opos) != opos) { kwrite2("kiln: cannot write the assembly\n"); exit(1); }
+    opos = 0;
+  }
+  return 0;
+}
+
+int oput(char *s) {
+  int n;
+  n = strlen(s);
+  if (n >= OBUFSZ) { oflush(); if (write(ofd, s, n) != n) { kwrite2("kiln: cannot write the assembly\n"); exit(1); } return 0; }
+  if (opos + n > OBUFSZ) oflush();
+  memcpy(obuf + opos, s, n);
+  opos = opos + n;
+  return 0;
+}
+
+// the line builders: sprintf into a line buffer (the subset the compiler is written in
+// has no user variadic functions, so the shapes are spelled out one by one)
+int ol1(char *f, int a) { char b[192]; sprintf(b, f, a); return oput(b); }
+int ol2(char *f, int a, int b) { char t[224]; sprintf(t, f, a, b); return oput(t); }
+int ols(char *f, char *a) { char b[NAMEMAX + 128]; sprintf(b, f, a); return oput(b); }
+
+// ------------------------------------------------------------------ the shapes cc emits
+// movw, plus movt when the upper half is not 0 (cc's imm)
+int imm(int rd, int v) {
+  ol2("\tmovw\tr%d, #%d\n", rd, v & 65535);
+  if ((v >> 16) & 65535) ol2("\tmovt\tr%d, #%d\n", rd, (v >> 16) & 65535);
+  return 0;
+}
+
+// both halves, always: the frame size starts out 0 in cc's buffer and is patched, so
+// the pair is what lands in the file (cc's imm2)
+int imm2(int rd, int v) {
+  ol2("\tmovw\tr%d, #%d\n", rd, v & 65535);
+  ol2("\tmovt\tr%d, #%d\n", rd, (v >> 16) & 65535);
+  return 0;
+}
+
+// r9 + off in rd: addw reaches 12 bits, so a .Ldata offset past 4095 - a program
+// with more than 4 KB of statics - rides the same far shape as the literal slots
+// (str_addr, emit_lit_hdr): the immediate in rd, then r9 folded in. Past 4 KB the
+// only budget is the image itself.
+int r9_addr(int rd, int off) {
+  if (off < 4096) return ol2("\taddw\tr%d, r9, #%d\n", rd, off);
+  imm(rd, off);
+  return ol2("\tadds\tr%d, r9, r%d\n", rd, rd);
+}
+
+// the kernel call, sp 8-aligned for it, the arguments already pushed above r2
+int sys_call(int num, int n) {
+  oput("\tmov\tr2, sp\n");
+  oput("\tpush\t{r4}\n");
+  oput("\tmov\tr4, sp\n");
+  oput("\tmov\tr3, sp\n");
+  oput("\tbic.w\tr3, r3, #7\n");      // 8-byte aligned sp for the kernel
+  oput("\tmov\tsp, r3\n");
+  ol1("\tmovs\tr1, #%d\n", n);        // the argument count
+  ol1("\tmovs\tr0, #%d\n", num);      // the syscall number
+  oput("\tblx\tr8\n");
+  oput("\tmov\tsp, r4\n");
+  oput("\tpop\t{r4}\n");
+  if (n) ol1("\tadd\tsp, #%d\n", 4 * n);   // the caller pops the arguments
+  return 0;
+}
+
+// ------------------------------------------------------------------ what this phase cannot emit
+char *node_name(int kind) {
+  return "this";                                      // (every node kind has a
+}                                                     // generator or a parser error)
+
+// a node with no code generator yet is an error, never wrong code
+int notyet(struct Node *nd) {
+  char m[192];
+  sprintf(m, "cannot compile %s yet", node_name(nd->kind));
+  return kerr(nd->line, m);
+}
+
+// ------------------------------------------------------------------ expressions
+// (the prototypes are in kiln.h: these functions call each other in a ring)
+
+// the address of a name in rd (cc's shapes: a local below r7, a parameter above it.
+// The caller pushed the arguments left to right, so the last parameter is the
+// shallowest: 8 + 4*(nparams-1-off), counting r7's own saved r7 and lr)
+int var_addr(int rd, struct Sym *s) {
+  if (s->isstatic) return r9_addr(rd, s->off);                       // .Ldata slot
+  if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + 4 * (sym_count(ecurf->params) - 1 - s->off));
+  return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
+}
+
+// the base address of a compound name (the one path every array access takes): a
+// local's frame slot holds the address the region gave it; a static's .Ldata slot
+// will hold the one main gave it (Task 3's static bufs).
+int var_base(int rd, struct Sym *s) {
+  if (s->isstatic) return r9_addr(rd, s->off);
+  var_addr(rd, s);
+  return ol2("\tldr\tr%d, [r%d]\n", rd, rd);
+}
+
+// sym = the value, and the value stays in r0 (cc's store shape: the address goes
+// under the value, which is evaluated after it)
+// the region bump: take sz bytes off the cursor (8-aligned, so ints stay aligned),
+// fatal OOM past the end, zero the new block, and leave the base in r0.
+int emit_bump(int sz) {
+  int lok;
+  sz = (sz + 7) & ~7;
+  lok = labn;
+  labn = labn + 1;
+  ol1("\taddw\tr0, r9, #%d\n", DCUR);
+  oput("\tldr\tr0, [r0]\n");                    // addr = cursor
+  imm2(1, sz);
+  oput("\tadds\tr2, r0, r1\n");                 // new cursor
+  ol1("\taddw\tr3, r9, #%d\n", DGROW);
+  oput("\tldr\tr3, [r3]\n");
+  oput("\tcmp\tr2, r3\n");
+  ol1("\tbls.w\tkL%d\n", lok);                  // new cursor <= grow cursor still fits
+  ol1("\tb.w\tkL%d\n", get_oom());
+  ol1("kL%d:\n", lok);
+  ol1("\taddw\tr3, r9, #%d\n", DCUR);
+  oput("\tstr\tr2, [r3]\n");                    // cursor = new cursor
+  oput("\tmov\tr1, r0\n");                      // zero-fill [addr, new): a region can
+  imm(3, 0);                                     // be re-entered after an unwind
+  lok = labn;                                    // rewound the cursor over these
+  labn = labn + 2;                               // bytes, so fresh ones are filled
+  ol1("kL%d:\n", lok);
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbhs.w\tkL%d\n", lok + 1);
+  oput("\tstr\tr3, [r1]\n");
+  oput("\tadd\tr1, #4\n");
+  ol1("\tb.w\tkL%d\n", lok);
+  ol1("kL%d:\n", lok + 1);
+  return 0;
+}
+
+// the struct literal's fields, left to right into the fresh block: the base rides
+// on the stack under each evaluation (a field expression may call), the value in
+// r0, the store at the field's offset. The base comes back in r0.
+int emit_fields(struct Node *lit) {
+  struct Node *c; int off;
+  off = 0;
+  oput("\tpush\t{r0}\n");
+  c = lit->a;
+  while (c) {
+    emit_expr(c->a);
+    oput("\tldr\tr1, [sp]\n");
+    ol1("\tstr\tr0, [r1, #%d]\n", off);
+    off = off + 4;
+    c = c->b;
+  }
+  oput("\tpop\t{r0}\n");
+  return 0;
+}
+
+// the bump plus the kind's own story: a Buf writes its header, a struct its fields,
+// and the let's frame slot records the base: that slot is where the name's
+// addresses come from.
+int emit_alloc(struct Node *nd) {
+  int sz; struct SDef *d; int n; int lok;
+  if (nd->a->kind == NBufNew) sz = 12 + 256;      // the header and its first block
+  else if (nd->a->kind == NStr) sz = 12 + 256;    // a bound string: the same standard
+  else if (nd->a->kind == NStructNew) {           // Buf block a buf let bumps
+    d = def_find(nd->a->s);                       // 4 bytes per field, no header
+    sz = 4 * d->nfields;
+  }
+  else sz = nd->a->off * nd->a->val;
+  emit_bump(sz);
+  if (nd->a->kind == NBufNew) {                   // the header: {0, cap 256, block}
+    imm(1, 256);
+    oput("\tstr\tr1, [r0, #4]\n");
+    oput("\tadd\tr1, r0, #12\n");
+    oput("\tstr\tr1, [r0, #8]\n");
+  }
+  if (nd->a->kind == NStr) {                      // the header: {len, cap 256, block}
+    n = nd->a->val;                               // (check proved n <= 256). The
+    imm(1, 256);                                  // copy is real: pushing through
+    oput("\tstr\tr1, [r0, #4]\n");                // the bound name must never write
+    oput("\tadd\tr1, r0, #12\n");                 // into .Ldata, where the literal
+    oput("\tstr\tr1, [r0, #8]\n");                // itself stays read-only
+    imm(1, n);
+    oput("\tstr\tr1, [r0]\n");                    // len = the byte count
+    oput("\tpush\t{r0}\n");
+    str_addr(nd->a->off);                         // the literal's bytes: the
+    oput("\tmov\tr1, r0\n");                      // pre-walk put them here
+    imm(2, n);
+    oput("\tadds\tr2, r1, r2\n");                 // the source's end
+    oput("\tldr\tr0, [sp]\n");                    // the destination: the fresh
+    oput("\tadd\tr0, #12\n");                     // block, under the loop
+    lok = labn;
+    labn = labn + 2;                              // loop top and done: both
+    ol1("kL%d:\n", lok);                          // belong to this loop
+    oput("\tcmp\tr1, r2\n");
+    ol1("\tbhs.w\tkL%d\n", lok + 1);
+    oput("\tldrb\tr3, [r1]\n");                   // byte by byte: .Ldata literals
+    oput("\tstrb\tr3, [r0]\n");                   // are not word-aligned
+    oput("\tadd\tr1, #1\n");
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lok);
+    ol1("kL%d:\n", lok + 1);
+    oput("\tpop\t{r0}\n");                        // the header is the let's value
+  }
+  if (nd->a->kind == NStructNew) emit_fields(nd->a);
+  var_addr(1, nd->sym);
+  oput("\tstr\tr0, [r1]\n");
+  return 0;
+}
+
+// p.x = v: the value first, then the base through var_base (the one path every
+// field access takes), stored at the field's offset: the mirror of emit_expr's
+// NDot read.
+int emit_fstore(struct Node *nd) {
+  struct Sym *s;
+  s = nd->b->a->sym;                    // (the check pass proved this chain)
+  emit_expr(nd->a);
+  var_base(1, s);
+  return ol1("\tstr\tr0, [r1, #%d]\n", 4 * nd->b->val);
+}
+
+// a[i] = v: index first (its trap wants r0), the value after, the store last
+int emit_ixstore(struct Node *nd) {
+  struct Sym *s;
+  struct Node *bx;
+  int lok;
+  bx = nd->b;                                 // (the check pass proved this chain)
+  s = bx->a->sym;
+  if (s->kind == KBuf || s->kind == KBufOwn) {  // runtime bounds against len, then
+    emit_expr(nd->b->b);                      // the byte lands at data[len..]
+    var_base(1, s);
+    oput("\tldr\tr2, [r1]\n");
+    oput("\tcmp\tr0, r2\n");
+    lok = labn;
+    labn = labn + 1;
+    ol1("\tblo.w\tkL%d\n", lok);
+    ol1("\tb.w\tkL%d\n", get_dyntrap());
+    ol1("kL%d:\n", lok);
+    oput("\tpush\t{r0}\n");
+    emit_expr(nd->a);
+    oput("\tpop\t{r1}\n");
+    var_base(2, s);
+    oput("\tldr\tr3, [r2, #8]\n");
+    oput("\tadds\tr3, r3, r1\n");
+    oput("\tstrb\tr0, [r3]\n");
+    return 0;
+  }
+  emit_expr(nd->b->b);
+  emit_bounds(nd->line, s->size);
+  oput("\tpush\t{r0}\n");
+  emit_expr(nd->a);
+  oput("\tpop\t{r1}\n");
+  var_base(2, s);
+  if (s->kind == KArrInt) oput("\tlsl\tr1, r1, #2\n");
+  oput("\tadds\tr2, r2, r1\n");
+  if (s->kind == KArrByte) oput("\tstrb\tr0, [r2]\n");
+  else oput("\tstr\tr0, [r2]\n");
+  return 0;
+}
+
+// push b, v: grow-by-copy when full (one bump of cap*2, byte loop, header update),
+// then store the byte and bump len. Only r0..r3 are used: the syscall-free stretch
+// keeps everything else on the stack.
+int emit_push(struct Node *nd) {
+  int lb;
+  lb = labn;
+  labn = labn + 4;                        // lb: copy loop, +1 copy done, +2 fits, +3 fits
+  var_base(1, nd->sym);                   // (a region that out-of-memory exits from
+  oput("\tldr\tr2, [r1]\n");              //  here never returns, so no unwind needed)
+  oput("\tldr\tr3, [r1, #4]\n");
+  oput("\tcmp\tr2, r3\n");
+  ol1("\tblo.w\tkL%d\n", lb + 2);
+  oput("\tpush\t{r1, r2, r3}\n");         // grow: hdr, len, cap on the stack
+  oput("\tlsl\tr0, r3, #1\n");            // cap2
+  ol1("\taddw\tr1, r9, #%d\n", DGROW);
+  oput("\tldr\tr2, [r1]\n");              // the block hangs below the grow cursor
+  oput("\tsubs\tr2, r2, r0\n");
+  ol1("\taddw\tr1, r9, #%d\n", DCUR);
+  oput("\tldr\tr1, [r1]\n");
+  oput("\tcmp\tr2, r1\n");
+  ol1("\tbhs.w\tkL%d\n", lb + 3);         // the cursors meet only when the pool is full
+  ol1("\tb.w\tkL%d\n", get_oom());
+  ol1("kL%d:\n", lb + 3);
+  ol1("\taddw\tr1, r9, #%d\n", DGROW);
+  oput("\tstr\tr2, [r1]\n");              // commit the grow cursor: no region rewinds it
+  oput("\tmov\tr0, r2\n");                 // the new block = the committed cursor
+  oput("\tpop\t{r2}\n");                    // pops return the pushed words lowest
+  oput("\tpop\t{r1}\n");                    // first: hdr, len, cap. r0 is the new
+  oput("\tpop\t{r3}\n");                    // block, r1 the copy's byte count
+  oput("\tpush\t{r0, r2}\n");              // keep the new block and the header
+  oput("\tldr\tr3, [r2, #8]\n");           // old block
+  ol1("kL%d:\n", lb);
+  oput("\tcmp\tr1, #0\n");
+  ol1("\tbeq.w\tkL%d\n", lb + 1);
+  oput("\tldrb\tr2, [r3]\n");              // old (r3) into new (r0), byte by byte
+  oput("\tstrb\tr2, [r0]\n");
+  oput("\tadd\tr3, #1\n");
+  oput("\tadd\tr0, #1\n");
+  oput("\tsub\tr1, #1\n");
+  ol1("\tb.w\tkL%d\n", lb);
+  ol1("kL%d:\n", lb + 1);
+  oput("\tpop\t{r0, r2}\n");               // the same list: the same registers back
+  oput("\tstr\tr0, [r2, #8]\n");           // data = new
+  oput("\tldr\tr3, [r2, #4]\n");
+  oput("\tlsl\tr3, r3, #1\n");
+  oput("\tstr\tr3, [r2, #4]\n");           // cap follows the block: push tests against it
+  ol1("kL%d:\n", lb + 2);
+  emit_expr(nd->b);                       // the value, then the store and len += 1
+  var_base(1, nd->sym);
+  oput("\tldr\tr2, [r1]\n");
+  oput("\tldr\tr3, [r1, #8]\n");
+  oput("\tadds\tr3, r3, r2\n");
+  oput("\tstrb\tr0, [r3]\n");
+  oput("\tadd\tr2, #1\n");
+  oput("\tstr\tr2, [r1]\n");
+  return 0;
+}
+
+int emit_clear(struct Node *nd) {
+  var_base(0, nd->sym);
+  imm(1, 0);
+  oput("\tstr\tr1, [r0]\n");              // len = 0: the bytes stay, unreachable
+  return 0;
+}
+
+// clone: the only copy. The fresh value bumps like any new one; a Buf's
+// header comes from the region's DCUR and its BLOCK from DGROW, exactly like
+// a push growth (checked against DCUR the other way, committed so no region
+// rewind can reach it): the clone's bytes outlive the regions its name does
+// - one more entry in the documented leak model, so the clone can grow past
+// the source's view and never touches it. The new base/header ends in r0, so
+// the let, the argument and the rebind positions all ride the existing store.
+int emit_clone(struct Node *nd) {
+  struct Sym *s;
+  int sz; int lok;
+  s = nd->a->sym;                         // (the check pass proved the operand)
+  if (s->kind == KBuf || s->kind == KBufOwn) {
+    var_base(1, s);                       // r1 = the source header
+    oput("\tldr\tr0, [r1, #4]\n");        // cap: the clone copies the capacity,
+    oput("\tldr\tr3, [r1, #8]\n");        // so it can grow on its own
+    ol1("\taddw\tr1, r9, #%d\n", DGROW);  // r3 (the source block) rides the
+    oput("\tldr\tr1, [r1]\n");            // alloc untouched below
+    oput("\tsubs\tr1, r1, r0\n");         // the new block hangs below DGROW
+    ol1("\taddw\tr0, r9, #%d\n", DCUR);
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tcmp\tr1, r0\n");              // the cursors meet only when full
+    lok = labn;
+    labn = labn + 4;                      // fit, loop top, loop done: three,
+    ol1("\tbhs.w\tkL%d\n", lok);          // reserved before the bump so its
+    ol1("\tb.w\tkL%d\n", get_oom());      // own labels cannot land on them
+    ol1("kL%d:\n", lok);
+    ol1("\taddw\tr0, r9, #%d\n", DGROW);
+    oput("\tstr\tr1, [r0]\n");            // commit the grow cursor
+    oput("\tpush\t{r1, r3}\n");           // the new block, the source block
+    emit_bump(12);                        // the fresh header: the let's slot
+    var_base(1, s);                       // and the borrow read it through
+    oput("\tldr\tr2, [r1]\n");            // the header {len, cap, block}
+    oput("\tstr\tr2, [r0]\n");
+    oput("\tldr\tr2, [r1, #4]\n");
+    oput("\tstr\tr2, [r0, #4]\n");
+    oput("\tldr\tr2, [sp]\n");
+    oput("\tstr\tr2, [r0, #8]\n");
+    oput("\tldr\tr2, [r0]\n");            // copy ceil(len) bytes by words:
+    oput("\tadd\tr2, #3\n");              // the round-up stays inside the
+    oput("\tbic.w\tr2, r2, #3\n");        // cap (a multiple of 4 >= len), so
+    oput("\tldr\tr1, [sp]\n");            // neither side reads or writes a
+    oput("\tadds\tr2, r1, r2\n");         // byte it does not own
+    oput("\tpush\t{r2}\n");
+    oput("\tldr\tr3, [sp, #8]\n");        // the source block: the bump filled
+    ol1("kL%d:\n", lok + 1);              // its block with r3 - read it back
+    oput("\tldr\tr2, [sp]\n");
+    oput("\tcmp\tr1, r2\n");
+    ol1("\tbhs.w\tkL%d\n", lok + 2);
+    oput("\tldr\tr2, [r3]\n");
+    oput("\tstr\tr2, [r1]\n");
+    oput("\tadd\tr3, #4\n");
+    oput("\tadd\tr1, #4\n");
+    ol1("\tb.w\tkL%d\n", lok + 1);
+    ol1("kL%d:\n", lok + 2);
+    oput("\tadd\tsp, #12\n");             // the limit, the block, the source:
+    return 0;                             // r0 (the header) is the value
+  }
+  sz = s->size;                           // a struct: 4 bytes a field; an int
+  if (s->kind == KArrInt) sz = 4 * s->size;   // array: 4 bytes an element
+  emit_bump(sz);                          // (a byte array copies byte by byte)
+  oput("\tpush\t{r0}\n");                 // the new base, under the loop
+  var_base(1, s);
+  imm2(2, sz);
+  oput("\tadds\tr2, r1, r2\n");           // the source's end
+  lok = labn;
+  labn = labn + 2;
+  ol1("kL%d:\n", lok);
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbhs.w\tkL%d\n", lok + 1);
+  if (s->kind == KArrByte) {
+    oput("\tldrb\tr3, [r1]\n");
+    oput("\tstrb\tr3, [r0]\n");
+    oput("\tadd\tr1, #1\n");
+    oput("\tadd\tr0, #1\n");
+  } else {
+    oput("\tldr\tr3, [r1]\n");
+    oput("\tstr\tr3, [r0]\n");
+    oput("\tadd\tr1, #4\n");
+    oput("\tadd\tr0, #4\n");
+  }
+  ol1("\tb.w\tkL%d\n", lok);
+  ol1("kL%d:\n", lok + 1);
+  oput("\tpop\t{r0}\n");                  // the new base is the value
+  return 0;
+}
+
+int emit_assign(struct Node *nd) {
+  if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
+                || nd->a->kind == NStructNew
+                || (nd->a->kind == NStr && nd->a->s2))) return emit_alloc(nd);
+  if (nd->b && nd->b->kind == NDot) return emit_fstore(nd);
+  if (nd->b) return emit_ixstore(nd);
+  if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate;
+  var_addr(0, nd->sym);                                   // this is the belt
+  oput("\tpush\t{r0}\n");
+  emit_expr(nd->a);
+  oput("\tpop\t{r1}\n");
+  oput("\tstr\tr0, [r1]\n");
+  return 0;
+}
+
+char *neg_cc(char *cnd);
+
+// r0 = 1 or 0 by the test of r0 against 0 (cc's shape for !x and for the
+// normalisation after an && / || right side)
+int emit_norm01(char *cnd) {
+  char b[64];
+  oput("\tcmp\tr0, #0\n");
+  sprintf(b, "\tite\t%s\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #1\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #0\n", neg_cc(cnd)); oput(b);
+  return 0;
+}
+
+// the two-arm move cc emits around a comparison: set the flags against r1 op r0,
+// then r0 = 1 or 0 by the condition
+int emit_cc(char *cnd) {
+  char b[64];
+  oput("\tcmp\tr1, r0\n");
+  sprintf(b, "\tite\t%s\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #1\n", cnd); oput(b);
+  sprintf(b, "\tmov%s\tr0, #0\n", neg_cc(cnd)); oput(b);
+  return 0;
+}
+
+char *neg_cc(char *cnd) {
+  if (!strcmp(cnd, "eq")) return "ne";
+  if (!strcmp(cnd, "ne")) return "eq";
+  if (!strcmp(cnd, "lt")) return "ge";
+  if (!strcmp(cnd, "ge")) return "lt";
+  if (!strcmp(cnd, "gt")) return "le";
+  return "gt";                                    // le
+}
+
+// && and || with the right side skipped when the answer is already known, the
+// result normalised to 1/0 on both paths (each operand may set the flags itself,
+// so the taken branch decides, never fallthrough flags)
+int emit_logic(struct Node *e, int isor) {
+  char b[64];
+  int l1, l2;
+  l1 = labn;
+  l2 = labn + 1;
+  labn = labn + 2;
+  emit_expr(e->a);
+  oput("\tcmp\tr0, #0\n");
+  sprintf(b, isor ? "\tbeq.w\tkL%d\n" : "\tbne.w\tkL%d\n", l1);
+  oput(b);
+  sprintf(b, isor ? "\tmovs\tr0, #1\n" : "\tmovs\tr0, #0\n");
+  oput(b);
+  ol1("\tb.w\tkL%d\n", l2);
+  ol1("kL%d:\n", l1);
+  emit_expr(e->b);
+  emit_norm01("ne");
+  ol1("kL%d:\n", l2);                           // the short-circuit lands here too
+  return 0;
+}
+
+// the value of e in r0
+int emit_expr(struct Node *e) {
+  char m[300];
+  struct Sym *ebs;
+  struct SDef *d;
+  int lok;
+  if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
+  if (e->kind == NInt) return imm(0, e->val);
+  if (e->kind == NPush) return emit_push(e);
+  if (e->kind == NClear) return emit_clear(e);
+  if (e->kind == NLen && e->a && e->a->kind == NVar) {   // len of a name: a buf's
+    ebs = e->a->sym;                                      // header word, an array's
+    if (ebs->kind == KBuf || ebs->kind == KBufOwn) {     // compile-time count
+      var_base(0, ebs);
+      oput("\tldr\tr0, [r0]\n");
+      return 0;
+    }
+    return imm(0, ebs->size);
+  }
+  if (e->kind == NStr) return str_addr(e->off);           // registered by the pre-walk
+  if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
+  if (e->kind == NBorrow) {                   // a borrow is its array's base; a Buf's
+    var_base(0, e->sym);                      // syscall argument is its bytes, while a
+    if (e->sym && (e->sym->kind == KBuf || e->sym->kind == KBufOwn) && !e->off)
+      oput("\tldr\tr0, [r0, #8]\n");          // an owned param lends the same bytes
+    return 0;                                 // fn argument is its header (Task 4)
+  }
+  if (e->kind == NStructNew) {                // a struct literal is its block's base,
+    d = def_find(e->s);                       // wherever it is read: the let path
+    emit_bump(4 * d->nfields);                // above routes through emit_alloc, and
+    return emit_fields(e);                    // a call argument rides this one
+  }
+  if (e->kind == NClone) return emit_clone(e);   // the copy: a fresh header/base
+                                                 // in r0, like any fresh value
+  if (e->kind == NDot) {                      // p.x: the base's slot through var_base,
+    ebs = e->a->sym;                          // the field four bytes per index in
+    var_base(0, ebs);                         // (the check pass kept the base a name)
+    return ol1("\tldr\tr0, [r0, #%d]\n", 4 * e->val);
+  }
+  if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
+    ebs = e->a->sym;                                  // borrow off a call argument
+    if (ebs && (ebs->kind == KBuf || ebs->kind == KBufOwn)) {   // a buf index: bounds against
+      emit_expr(e->b);                                // the header's len, runtime
+      var_base(1, ebs);
+      oput("\tldr\tr2, [r1]\n");
+      oput("\tcmp\tr0, r2\n");
+      lok = labn;
+      labn = labn + 1;
+      ol1("\tblo.w\tkL%d\n", lok);
+      ol1("\tb.w\tkL%d\n", get_dyntrap());
+      ol1("kL%d:\n", lok);
+      oput("\tldr\tr3, [r1, #8]\n");
+      oput("\tadds\tr0, r0, r3\n");
+      oput("\tldrb\tr0, [r0]\n");
+      return 0;
+    }
+    if (ebs && (ebs->kind == KArrByte || ebs->kind == KArrInt)) {
+      emit_expr(e->b);
+      emit_bounds(e->line, ebs->size);
+      var_base(1, ebs);
+      if (ebs->kind == KArrInt) oput("\tlsl\tr0, r0, #2\n");
+      oput("\tadds\tr0, r0, r1\n");
+      if (ebs->kind == KArrByte) oput("\tldrb\tr0, [r0]\n");
+      else oput("\tldr\tr0, [r0]\n");
+      return 0;
+    }
+  }
+  if (e->kind == NIndex) {
+    str_addr(e->a->off);
+    oput("\tpush\t{r0}\n");
+    emit_expr(e->b);
+    oput("\tpop\t{r1}\n");
+    oput("\tadds\tr0, r1, r0\n");
+    oput("\tldrb\tr0, [r0]\n");                        // the byte, zero extended
+    return 0;
+  }
+  if (e->kind == NCall) return emit_call(e);
+  if (e->kind == NVar) {
+    if (!e->sym) { sprintf(m, "no such name '%s'", e->s); return kerr(e->line, m); }
+    var_addr(0, e->sym);
+    oput("\tldr\tr0, [r0]\n");
+    return 0;
+  }
+  if (e->kind == NLet || e->kind == NAssign) return emit_assign(e);
+  if (e->kind == NUn) {
+    emit_expr(e->a);
+    if (e->val == TMinus) { oput("\tnegs\tr0, r0\n"); return 0; }
+    return emit_norm01("eq");                  // !x: 1 exactly when x is zero
+  }
+  if (e->kind == NBin) {
+    if (e->val == TAnd) return emit_logic(e, 0);
+    if (e->val == TOr) return emit_logic(e, 1);
+    emit_expr(e->a);
+    oput("\tpush\t{r0}\n");
+    emit_expr(e->b);
+    oput("\tpop\t{r1}\n");                     // left in r1, right in r0 (cc's order)
+    if (e->val == TPlus) oput("\tadds\tr0, r1, r0\n");
+    else if (e->val == TMinus) oput("\tsubs\tr0, r1, r0\n");
+    else if (e->val == TMul) oput("\tmuls\tr0, r1\n");
+    else if (e->val == TDiv) oput("\tsdiv\tr0, r1, r0\n");
+    else if (e->val == TPercent) { oput("\tsdiv\tr2, r1, r0\n"); oput("\tmls\tr0, r2, r0, r1\n"); }
+    else if (e->val == TEq) return emit_cc("eq");
+    else if (e->val == TNe) return emit_cc("ne");
+    else if (e->val == TLt) return emit_cc("lt");
+    else if (e->val == TGt) return emit_cc("gt");
+    else if (e->val == TLe) return emit_cc("le");
+    else return emit_cc("ge");                 // TGe
+    return 0;
+  }
+  return notyet(e);
+}
+
+// the call-site half of the static lend header (see hdr_reg): point r1 at the
+// site's slot, point r0 at the literal's bytes, store the one word the image
+// cannot bake - and hand the slot to the callee. No pool arithmetic: this is
+// the whole cost of a lend, and a loop passing it a thousand times leaves the
+// pool exactly as it found it. The slot's len and cap are already in .Ldata.
+int emit_lit_hdr(struct Node *c) {
+  if (c->off < 4096) ol1("\taddw\tr1, r9, #%d\n", c->off);
+  else { imm(1, c->off); oput("\tadds\tr1, r9, r1\n"); }   // str_addr's far shape
+  oput("\tpush\t{r1}\n");                        // rides through that far shape,
+  str_addr(c->a->off);                           // and through str_addr itself
+  oput("\tpop\t{r1}\n");
+  oput("\tstr\tr0, [r1, #8]\n");                 // block = the .Ldata bytes
+  oput("\tmov\tr0, r1\n");                       // the header is the argument
+  return 0;
+}
+
+// the arguments, first pushed deepest, each evaluated into r0 (cc's shape for a call)
+int emit_args(struct Node *a) {
+  while (a) {
+    if (a->val && a->a && a->a->kind == NStr) emit_lit_hdr(a);   // the marked cell:
+                                                                 // its slot + the
+                                                                 // literal in it
+    else if (a->val && a->a && a->a->kind == NVar) {   // check's B- or S-name mark:
+      var_base(0, a->a->sym);                          // a live Buf name lends its
+      oput("\tldr\tr0, [r0, #8]\n");                   // block bytes, like &b at B
+    }                                                  // and the path word at S
+    else emit_expr(a->a);                               // without a mark: the value
+    oput("\tpush\t{r0}\n");
+    a = a->b;
+  }
+  return 0;
+}
+
+// a call: a builtin goes through the kernel entry, a fn of this file is called by name.
+// Either way the result is in r0 and the arguments are popped here, by the caller.
+// A borrow at a B/M syscall position gets its explicit count bounded first: the
+// memory-safety promise does not stop at the syscall door (the check pass proved
+// the shapes; the limits themselves are read from the argument nodes here).
+int emit_len_check(struct Node *c, int nargs);
+int emit_argc(void);                 // the pseudo-builtins (main.c's numbers 200/201:
+int emit_arg(struct Node *c);        // kiln answers them, no syscall is behind them)
+int emit_exec(struct Node *c);       // the variadic builtin: a baked argv table
+
+int emit_call(struct Node *c) {
+  int n;
+  if (builtin_num(c->s) == 200) return emit_argc();   // no arguments reach the stack
+  if (builtin_num(c->s) == 201) return emit_arg(c);   // and r8 stays untouched
+  if (builtin_num(c->s) == 1) return emit_exec(c);    // exec fills its own words
+  n = arg_count(c->a);
+  emit_args(c->a);
+  if (builtin_num(c->s) >= 0) {
+    emit_len_check(c, n);
+    return sys_call(builtin_num(c->s), n);
+  }
+  ols("\tbl\t%s\n", c->s);
+  if (n) ol1("\tadd\tsp, #%d\n", 4 * n);
+  return 0;
+}
+
+// exec: the kernel wants a pointer array - both drivers' SYS_exec is exactly
+// run_bin(path, count, table). The DECISIVE reader is the kernel's argv COPY
+// loop in k_spawn (kernel.ino:1239-1246): it copies a string for every strict
+// k < argc (a NULL slot is guarded to "" only inside that range) and stops at
+// argc - nothing scans the table for a NULL terminator, so the table is the
+// words, no sentinel; the child bootstrap pushes (argc, argv) and every reader
+// below it likewise walks argv through argc (probed: kernel.ino's and
+// host_linux.c's run and echo.c's main). Kiln cannot build an array, so the
+// table is the site's area in .Ldata (xtbl_reg) and the call refills every word
+// exactly the way emit_lit_hdr refills a lend header's block word: a literal
+// is r9 + its offset (str_addr's far shape), a Buf name lends its block word
+// [hdr, #8] - the bytes, never the header. A Buf-name slot's bytes end at the
+// NUL the copy's strlen sees: the caller pushes it, exactly the S position's
+// duty (check.c carries the wording). The refill is idempotent (the same shape
+// the hdr slots established): loops and recursion just rewrite bytes that never
+// change, and nothing is live across it but the stack. The syscall then carries
+// three words whatever the source arity: (path, count, table), and the child's
+// exit code is the result (both drivers run the child synchronously and return
+// its code).
+int emit_exec(struct Node *c) {
+  struct Node *arg; int i; int n;
+  n = arg_count(c->a) - 1;                        // table words: the args, not the path
+  i = 0;
+  arg = c->a->b;                                  // past the path cell: the argv slots
+  while (arg) {
+    if (arg->a->kind == NStr) str_addr(arg->a->off);   // r0 = the literal's bytes
+    else { var_base(0, arg->a->sym);              // r0 = a live Buf's block pointer:
+           oput("\tldr\tr0, [r0, #8]\n"); }       // emit_args' B-name shape for it
+    r9_addr(1, c->off + 4 * i);                   // the slot, addressed after str_addr
+    oput("\tstr\tr0, [r1]\n");                    // (its far shape rides r1)
+    i = i + 1;
+    arg = arg->b;
+  }
+  if (c->a->a->kind == NStr) str_addr(c->a->a->off);   // the syscall's words, deepest
+  else { var_base(0, c->a->a->sym);                    // first: the path bytes - an S
+         oput("\tldr\tr0, [r0, #8]\n"); }            // literal's .Ldata address (the
+  oput("\tpush\t{r0}\n");                           // shape emit_expr gave it) or a
+  ol1("\tmovs\tr0, #%d\n", n);                      // Buf name's block word, then the
+  oput("\tpush\t{r0}\n");                           // count, and the table's address
+  r9_addr(0, c->off);
+  oput("\tpush\t{r0}\n");
+  return sys_call(1, 3);
+}
+
+// ------------------------------------------------------------------ string literals
+// A literal becomes data: bytes and a NUL, at an r9 offset. The pre-walk registers
+// every literal in source order (the registration order is the data layout, so the
+// golden files stay stable), and emission only reads the offsets it assigned.
+struct Node *lithead;       // the literal chain, threaded through NStr->b (unused there)
+struct Node *littail;
+int dataoff;
+int hdrbase;       // where the lend-site slot area begins in .Ldata
+int hdrpad;        // pad before it: the slot area starts 8-aligned, so the header
+                   // words are aligned in every image (the repo's invariant)
+int xtblbase;      // where the exec-table area begins in .Ldata
+int xtblpad;       // pad before it: the tables hold words, so it starts 4-aligned
+int oomoff;                                   // the pool's message, in .Ldata (emit.c)
+char *oommsg = "kiln: out of memory\n";
+int argcoff; int argvoff; int argpad;         // the argc/argv save words, appended
+                                              // to the image when needsargs (emit.c
+                                              // sets them in emit_program's pre-walk)
+int trapoff;                                  // the bounds trap's message, likewise
+char *trapfmt = "kiln: index out of bounds: %d (length %d)\n";
+int fitoff;                                   // and the syscall fit trap's
+char *fitfmt = "kiln: %d bytes does not fit the %d byte target\n";
+
+int get_dyfit(void);        // the runtime fit tail (with the traps below)
+
+// argc(): the saved count - the ldr the entry save was paid for.
+int emit_argc(void) {
+  r9_addr(0, argcoff);
+  oput("\tldr\tr0, [r0]\n");
+  return 0;
+}
+
+// arg(i, b): copy argument i's bytes into b's block and return the count; -1 when i
+// is not 0..argc-1 (unsigned compare: a negative i reads huge and gets the same -1
+// as one past the end - no trap, the caller reads argc() itself). The scan bounds
+// by b's live CAP word - exactly cap bytes still fits, because it is the NUL that
+// ends the copy, and one byte more takes the existing M-family fit trap (the count
+// wanted and the cap in its two registers). The count also lands in the header's
+// len word: indexing and print read that word - bytes no operation could name are
+// why the read path keeps refusing a Buf - and the copied argument comes back out
+// of print, without the NUL, at exactly the count the call returned.
+int emit_arg(struct Node *c) {
+  int lneg; int lscan; int latcap; int lcopy; int lmove; int lset; int ldone;
+  struct Node *b;
+  b = c->a->b->a;                        // check's mark: a live Buf name lives here
+  lneg = labn; lscan = labn + 1; latcap = labn + 2;
+  lcopy = labn + 3; lmove = labn + 4; lset = labn + 5; ldone = labn + 6;
+  labn = labn + 7;
+  emit_expr(c->a->a);                    // r0 = i
+  r9_addr(1, argcoff);
+  oput("\tldr\tr1, [r1]\n");             // the saved argc
+  oput("\tcmp\tr0, r1\n");
+  ol1("\tbhs.w\tkL%d\n", lneg);          // unsigned: out of range takes -1
+  r9_addr(1, argvoff);
+  oput("\tldr\tr1, [r1]\n");             // the saved argv base
+  oput("\tlsl\tr0, r0, #2\n");
+  oput("\tadds\tr0, r0, r1\n");
+  oput("\tldr\tr2, [r0]\n");             // r2 = argv[i], the source
+  var_base(0, b->sym);                   // the header: its cap bounds, its block
+  oput("\tldr\tr5, [r0, #4]\n");         // r5 = the live cap (a static's is fixed,
+  oput("\tldr\tr3, [r0, #8]\n");         // r3 = the block   a grown one has moved)
+  imm(0, 0);                             // r0 = n, the byte count
+  ol1("kL%d:\n", lscan);                 // the scan: to the NUL, but never past
+  oput("\tcmp\tr0, r5\n");               // the cap - at the cap only the NUL can
+  ol1("\tblo.w\tkL%d\n", latcap);        // still end the copy
+  oput("\tmov\tr6, r2\n");
+  oput("\tadds\tr6, r0\n");
+  oput("\tldrb\tr6, [r6]\n");
+  oput("\tcmp\tr6, #0\n");
+  ol1("\tbeq.w\tkL%d\n", lcopy);         // exactly cap bytes: it fits
+  oput("\tadd\tr0, #1\n");               // one byte wanted past the cap: the fit
+  oput("\tmov\tr2, r5\n");               // trap's dynamic tail reads the wanted
+  ol1("\tb.w\tkL%d\n", get_dyfit());     // count in r0 and the limit in r2
+  ol1("kL%d:\n", latcap);
+  oput("\tmov\tr6, r2\n");
+  oput("\tadds\tr6, r0\n");
+  oput("\tldrb\tr6, [r6]\n");
+  oput("\tcmp\tr6, #0\n");
+  ol1("\tbeq.w\tkL%d\n", lcopy);
+  oput("\tadd\tr0, #1\n");
+  ol1("\tb.w\tkL%d\n", lscan);
+  ol1("kL%d:\n", lcopy);                 // the copy: n bytes, r2's NUL not among
+  oput("\tmov\tr1, r0\n");               // them; r1 holds the count to the end
+  imm(0, 0);
+  ol1("kL%d:\n", lmove);
+  oput("\tcmp\tr0, r1\n");
+  ol1("\tbhs.w\tkL%d\n", lset);
+  oput("\tmov\tr6, r2\n");
+  oput("\tadds\tr6, r0\n");
+  oput("\tldrb\tr6, [r6]\n");
+  oput("\tmov\tr5, r3\n");
+  oput("\tadds\tr5, r0\n");
+  oput("\tstrb\tr6, [r5]\n");
+  oput("\tadd\tr0, #1\n");
+  ol1("\tb.w\tkL%d\n", lmove);
+  ol1("kL%d:\n", lset);                   // the count lands as the live len: this is
+  var_base(2, b->sym);                    // what makes the bytes readable (r2's src
+  oput("\tstr\tr0, [r2]\n");              // pointer is dead, the header is not)
+  ol1("\tb.w\tkL%d\n", ldone);
+  ol1("kL%d:\n", lneg);
+  imm(0, -1);                             // out of range: the answer, nothing written
+  ol1("kL%d:\n", ldone);
+  return 0;                               // r0 carries the count or the -1 out
+}
+
+int lit_reg(struct Node *nd) {
+  nd->off = dataoff;
+  dataoff = dataoff + nd->val + 1;                    // the bytes and the NUL
+  if (!lithead) lithead = nd; else littail->b = nd;
+  littail = nd;
+  return 0;
+}
+
+// the lend-site headers: a literal at a fn's own & parameter lends a header
+// {len, cap, block}, and the site gets a 12-byte slot of its own at the
+// image's end, never the pool: a per-execution bump cost 16 bytes (rounded)
+// per pass, which no region rewinds until the region closes - a status line
+// lending inside a loop would eat the whole heap in minutes of use. The
+// slot is idempotent: len and cap are baked constants of the site, the one
+// word the image cannot hold (a pointer, while r9 is a runtime fact) is
+// refilled at the call, and check's rules keep the borrow inside the call -
+// so recursion and loops just rewrite bytes that never change. The argument's
+// list cell is the site: registration order is the layout, its c chains the
+// next site (cells use a and b, never c).
+struct Node *hdrhead;
+struct Node *hdrtail;
+int hdrarea;
+
+int hdr_reg(struct Node *cell) {
+  cell->off = hdrarea;                        // relative for now: the walk's
+  hdrarea = hdrarea + 12;                     // end turns it into the r9 slot
+  if (!hdrhead) hdrhead = cell; else hdrtail->c = cell;
+  hdrtail = cell;
+  return 0;
+}
+
+// The exec tables: one area per call site, one word per argument after the
+// path (the path is not in the table - it travels as the syscall's own first
+// word). The site is check's marked NCall: its off is the area's offset, its c
+// chains the next site, and the same reachability walk that drops an unreached
+// fn drops its tables with it (lit_walk_stmts runs only on marked bodies).
+struct Node *xtblhead;
+struct Node *xtbltail;
+int xtblarea;
+
+int xtbl_reg(struct Node *c) {
+  c->off = xtblarea;                          // relative for now: the walk's
+  xtblarea = xtblarea + 4 * (arg_count(c->a) - 1);   // end turns it into the r9 area
+  if (!xtblhead) xtblhead = c; else xtbltail->c = c;
+  xtbltail = c;
+  return 0;
+}
+
+int lit_walk(struct Node *nd);
+int lit_walk_stmts(struct Node *l) {
+  while (l) {
+    if (l->val && l->a && l->a->kind == NStr) hdr_reg(l);   // check's borrow-
+    lit_walk(l->a);                                           // param mark: this
+    l = l->b;                                                 // site lends a slot
+  }
+  return 0;
+}
+
+int lit_walk(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NStr) return lit_reg(nd);
+  if (nd->kind == NCall) {
+    if (nd->val) xtbl_reg(nd);       // an exec site (check's mark): its table
+    lit_walk_stmts(nd->a);           // registers here, and an unreached fn
+    return 0;                        // drops it along with itself
+  }
+  if (nd->kind == NStructNew) { lit_walk_stmts(nd->a); return 0; }   // field values
+  if (nd->kind == NBin || nd->kind == NIndex) { lit_walk(nd->a); lit_walk(nd->b); return 0; }
+  if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) {
+    lit_walk(nd->a);                           // an index store's target can hold
+    if (nd->kind == NAssign && nd->b) lit_walk(nd->b);   // literals in its index too
+    return 0;
+  }
+  if (nd->kind == NPush) { lit_walk(nd->b); return 0; }
+  if (nd->kind == NIf) { lit_walk(nd->a); lit_walk_stmts(nd->b); lit_walk_stmts(nd->c); return 0; }
+  if (nd->kind == NWhile) { lit_walk(nd->a); lit_walk_stmts(nd->b); return 0; }
+  if (nd->kind == NRet) { lit_walk(nd->a); return 0; }
+  if (nd->kind == NRegion) { lit_walk_stmts(nd->a); return 0; }
+  if (nd->kind == NBlock) { lit_walk_stmts(nd); return 0; }   // a spliced block: its
+  return 0;                                                   // cells chain in b
+}
+
+// r9 + off in r0 (the offsets reach past addw's immediate only in programs with
+// more than 4 KB of literals, which this phase has none of, but the shape holds)
+int str_addr(int off) {
+  if (off < 4096) return ol1("\taddw\tr0, r9, #%d\n", off);
+  imm(1, off);
+  return oput("\tadds\tr0, r9, r1\n");
+}
+
+// the data image: cc's .byte lines, 16 to a line, every literal after .Ldata
+int emit_bytes(char *s, int count) {
+  int i; int j; char ln[128]; char *q;
+  i = 0;
+  while (i < count) {
+    q = ln;
+    sprintf(q, "\t.byte\t");
+    while (*q) q = q + 1;
+    for (j = 0; j < 16 && i < count; j = j + 1, i = i + 1) {
+      sprintf(q, j == 0 ? "%d" : ", %d", s[i] & 255);
+      while (*q) q = q + 1;
+    }
+    *q = '\n';
+    *(q + 1) = 0;
+    oput(ln);
+  }
+  return 0;
+}
+
+int emit_data(void) {
+  struct Node *n; char *z; char *zeros; int zn; char w[12]; int v;
+  zn = statoff;                             // the runtime words and the statics (a
+  z = amalloc(zn);                          // buf's block rides along, all zero)
+  zeros = amalloc(8);                       // (amalloc zeroes: the slot-area pad too)
+  emit_bytes(z, zn);
+  emit_bytes(oommsg, strlen(oommsg));
+  emit_bytes(trapfmt, strlen(trapfmt) + 1);                 // NUL included: printf's
+  emit_bytes(fitfmt, strlen(fitfmt) + 1);                   // both formats read as C strs
+  n = lithead;
+  while (n) {
+    emit_bytes(n->s, n->val + 1);                   // the NUL at s[val] counts too
+    n = n->b;
+  }
+  n = hdrhead;                              // the lend-site headers follow the
+  if (hdrpad) emit_bytes(zeros, hdrpad);    // literals (past the pad that keeps
+  while (n) {                               // them 8-aligned), in registration
+    v = n->a->val;                          // order: len and cap are the site's
+    w[0] = v & 255; w[1] = (v / 256) & 255; // constants, baked little-endian
+    w[2] = (v / 65536) & 255; w[3] = v / 16777216;          // (no shifts: subset),
+    w[4] = w[0]; w[5] = w[1]; w[6] = w[2]; w[7] = w[3];     // cap = len: nothing
+    w[8] = 0; w[9] = 0; w[10] = 0; w[11] = 0;               // grows through a &
+    emit_bytes(w, 12);                      // block: the call fills the zero
+    n = n->c;
+  }
+  if (xtblpad) emit_bytes(zeros, xtblpad);  // the exec tables follow the slots:
+  n = xtblhead;                             // zero is their face before the
+  while (n) {                               // first exec refills a site's words
+    emit_bytes(zeros, 4 * (arg_count(n->a) - 1));
+    n = n->c;
+  }
+  if (needsargs) {                          // the argc/argv save words close the
+    if (argpad) emit_bytes(zeros, argpad);  // image: emit_arg_save overwrites them
+    emit_bytes(zeros, 8);                   // at entry, zero is their pre-run face
+  }
+  return 0;
+}
+
+// ------------------------------------------------------------------ regions and the pool
+// The bump allocator runs from two cursors (kiln.h): DCUR at .Ldata+0, which regions
+// climb and rewind (their KMark frame slot records it on entry), and DGROW at .Ldata+4,
+// which only push-growth takes, falling from the pool's top and never rewound. Jumps
+// that leave regions open (break, continue, return) unwind to the loop's or the
+// function's floor: one restore, to the mark of the outermost region they close.
+// regst is the emit-time stack; loopregn remembers regn when each loop was entered,
+// the floor its jumps unwind to.
+int regst[64]; int regn;
+int loopregn[32]; int looprn;
+
+// a table the compiler runs out of is a compile error, not memory corruption: the
+// named message goes out and the compiler exits nonzero without writing more
+int edie(char *msg) {
+  kwrite2(msg);
+  exit(1);
+  return 1;
+}
+
+// the fit traps: a borrow lent to a syscall with an explicit count, one tail per
+// compile-time limit plus one for a Buf's runtime length (r2 carries it, dynlab's
+// shape). r0 carries the offending count in.
+int fitn[32]; int fitlab[32]; int fitcnt;
+int dyfitlab;
+
+int get_fit(int n) {
+  int i;
+  i = 0;
+  while (i < fitcnt) { if (fitn[i] == n) return fitlab[i]; i = i + 1; }
+  if (fitcnt >= 32) return edie("kiln: too many distinct borrow targets in one function\n");
+  fitn[fitcnt] = n;
+  fitlab[fitcnt] = labn;
+  labn = labn + 1;
+  fitcnt = fitcnt + 1;
+  return fitlab[fitcnt - 1];
+}
+
+int get_dyfit(void) {
+  if (dyfitlab < 0) { dyfitlab = labn; labn = labn + 1; }
+  return dyfitlab;
+}
+
+// every argument slot: its contract; at a B or M position, the argument after the
+// borrow is the count and its stack slot gets tested against what the borrow lends
+// (a literal's bytes, an array's count: compile-time; a Buf's live len: runtime).
+// Unsigned, so a negative count reads as huge and traps too.
+int emit_len_check(struct Node *c, int nargs) {
+  int i; int ch; int lok; int lim; int dyn;
+  struct Node *arg; struct Node *b; struct Sym *s;
+  i = 0;
+  arg = c->a;
+  while (arg) {
+    ch = builtin_contract(c->s, i);
+    if ((ch == 'B' || ch == 'M') && builtin_num(c->s) < 200 && arg->b) {
+      // (the pseudo-builtins answer their own M position inside emit_arg: no count
+      // argument rides the stack beside their borrow, so no tail belongs here)
+      // (an M that is the last argument is stat: no count follows it either - its
+      // fit is the compile-time rule in check.c, and there is no slot to test)
+      b = arg->a;
+      lim = -1;
+      dyn = 0;
+      s = 0;
+      if (b && b->kind == NStr) lim = b->val;
+      if (b && b->kind == NBorrow && b->sym) {
+        s = b->sym;
+        if (s->kind == KBuf || s->kind == KBufOwn) dyn = 1;
+        else {
+          lim = s->size;                     // the target is bytes: an int array
+          if (s->kind == KArrInt) lim = lim * 4;   // lends 4*N of them
+        }
+      }
+      if (b && b->kind == NVar && b->sym && b->sym->kind == KBuf) {
+        s = b->sym;                          // a live Buf name at a B position
+        dyn = 1;                             // (check's mark): its live len bounds
+      }                                      // the count, exactly like &b's header
+      if (lim >= 0 || dyn) {
+        ol1("\tldr\tr0, [sp, #%d]\n", 4 * (nargs - 2 - i));
+        lok = labn;
+        labn = labn + 1;
+        if (dyn) {
+          var_base(1, s);
+          oput("\tldr\tr2, [r1]\n");           // the live len is what the syscall may touch
+          oput("\tcmp\tr0, r2\n");
+          ol1("\tbls.w\tkL%d\n", lok);
+          ol1("\tb.w\tkL%d\n", get_dyfit());
+        } else {
+          imm2(1, lim);
+          oput("\tcmp\tr0, r1\n");
+          ol1("\tbls.w\tkL%d\n", lok);
+          ol1("\tb.w\tkL%d\n", get_fit(lim));
+        }
+        ol1("kL%d:\n", lok);
+      }
+    }
+    i = i + 1;
+    arg = arg->b;
+  }
+  return 0;
+}
+
+// per-function trap tails: one bounds block per (length, function) pair and one OOM
+// block, both emitted after the epilogue where no fallthrough can reach them. An
+// index test jumps here with the offending index in r0.
+int trapn[32]; int traplab[32]; int trapcnt;
+int oomlab;
+int dynlab;                                   // the runtime-length bounds trap, once
+
+int get_dyntrap(void) {
+  if (dynlab < 0) { dynlab = labn; labn = labn + 1; }
+  return dynlab;
+}
+
+int get_trap(int n) {
+  int i;
+  i = 0;
+  while (i < trapcnt) { if (trapn[i] == n) return traplab[i]; i = i + 1; }
+  if (trapcnt >= 32) return edie("kiln: too many distinct array lengths in one function\n");
+  trapn[trapcnt] = n;
+  traplab[trapcnt] = labn;
+  labn = labn + 1;
+  trapcnt = trapcnt + 1;
+  return traplab[trapcnt - 1];
+}
+
+int get_oom(void) {
+  if (oomlab < 0) { oomlab = labn; labn = labn + 1; }
+  return oomlab;
+}
+
+// the bounds test in front of every array access: unsigned, so a negative index
+// reads as huge and traps too. r0 carries the index in and the checked value out.
+int emit_bounds(int ln, int n) {
+  int lok;
+  lok = labn;
+  labn = labn + 1;
+  imm2(1, n);
+  oput("\tcmp\tr0, r1\n");
+  ol1("\tblo.w\tkL%d\n", lok);
+  ol1("\tb.w\tkL%d\n", get_trap(n));
+  ol1("kL%d:\n", lok);
+  return 0;
+}
+
+int emit_unwind(int to) {
+  if (to >= regn) return 0;                  // r1/r2 only: a return's value lives in r0
+  ol1("\tsubw\tr1, r7, #%d\n", 4 * (regst[to] + 1));
+  oput("\tldr\tr1, [r1]\n");                 // the outermost closed region's mark:
+  ol1("\taddw\tr2, r9, #%d\n", DCUR);        // restoring it releases every region
+  oput("\tstr\tr1, [r2]\n");                 // this jump leaves, innermost included
+  return 0;
+}
+
+int emit_region(struct Node *nd) {
+  if (regn >= 64) return edie("kiln: too many nested regions\n");
+  regst[regn] = nd->sym->off;
+  regn = regn + 1;
+  ol1("\taddw\tr0, r9, #%d\n", DCUR);
+  oput("\tldr\tr0, [r0]\n");
+  ol1("\tsubw\tr1, r7, #%d\n", 4 * (nd->sym->off + 1));
+  oput("\tstr\tr0, [r1]\n");
+  emit_stmts(nd->a);
+  emit_unwind(regn - 1);                      // the fallthrough exit closes it
+  regn = regn - 1;
+  return 0;
+}
+
+// main's prologue after the frame: one malloc for the whole pool, its OOM branch,
+// then the two runtime words. malloc is a raw syscall number: no builtin name, so
+// no Kiln program can reach it (regions own all allocation).
+int emit_glue(void) {
+  int lok;
+  struct Sym *s;
+  lok = labn;
+  labn = labn + 1;
+  imm2(0, POOL);
+  oput("\tpush\t{r0}\n");
+  sys_call(64, 1);                            // malloc(POOL)
+  oput("\tadds\tr0, r0, #7\n");
+  oput("\tbic.w\tr0, r0, #7\n");              // 8-aligned for the bump
+  oput("\tcmp\tr0, #0\n");
+  ol1("\tbne.w\tkL%d\n", lok);
+  imm(0, 2);
+  oput("\tpush\t{r0}\n");                     // write(2, msg, len)
+  str_addr(oomoff);
+  oput("\tpush\t{r0}\n");
+  imm(0, strlen(oommsg));
+  oput("\tpush\t{r0}\n");
+  sys_call(35, 3);
+  imm(0, 1);
+  oput("\tpush\t{r0}\n");
+  sys_call(0, 1);                             // exit(1)
+  ol1("kL%d:\n", lok);
+  oput("\taddw\tr1, r9, #0\n");
+  oput("\tstr\tr0, [r1]\n");                  // cursor = pool
+  imm2(1, POOL);
+  oput("\tadds\tr1, r0, r1\n");
+  ol1("\taddw\tr2, r9, #%d\n", DGROW);
+  oput("\tstr\tr1, [r2]\n");                  // grow cursor = pool + POOL, falling down
+  s = statlist;                               // static bufs: their cap and data are
+  while (s) {                                 // fixed in .Ldata, so the header can
+    if (s->used && s->kind == KBuf) {         // be filled in right here - and only
+                                              // for a buf a marked body named: the
+                                              // dropped ones get neither slot nor init
+      r9_addr(1, s->off);
+      imm(0, s->size);
+      oput("\tstr\tr0, [r1, #4]\n");
+      r9_addr(0, s->off + 12);
+      oput("\tstr\tr0, [r1, #8]\n");
+    }
+    s = s->next;
+  }
+  return 0;
+}
+
+// the entry save argc and arg pay for (check's needsargs): both runners set r9 to
+// the data base and then push argc first and argv second before calling the entry
+// - kernel.ino run(): "push {r5}" (argc), "push {r6}" (argv), whose comment names
+// argc "arg 0 deepest", and host_linux.c run() is that asm word for word - so at
+// entry [sp] is the argv base and [sp+4] is argc. This is the program's first
+// instruction, before the frame, before the pool and before the DCUR init it
+// feeds: the only moment [sp] still holds what the runner left there.
+int emit_arg_save(void) {
+  oput("\tldr\tr1, [sp, #4]\n");              // argc
+  oput("\tldr\tr2, [sp]\n");                  // argv
+  r9_addr(3, argcoff);
+  oput("\tstr\tr1, [r3]\n");
+  r9_addr(3, argvoff);
+  oput("\tstr\tr2, [r3]\n");
+  return 0;
+}
+
+// ------------------------------------------------------------------ statements
+int emit_stmts(struct Node *l);
+int loop_brk;                 // the innermost loop's targets (-1: no loop, set per
+int loop_cont;                // function in emit_fn: the subset has no initializers)
+
+// if: cc's cmp/beq shape; while: the condition first, tested every pass, so
+// continue (to the top) and break (past the end) are plain branches
+int emit_if(struct Node *nd) {
+  int lelse; int lend;
+  emit_expr(nd->a);
+  oput("\tcmp\tr0, #0\n");
+  lelse = labn;
+  labn = labn + 1;
+  ol1("\tbeq.w\tkL%d\n", lelse);
+  emit_stmts(nd->b);
+  if (!nd->c) { ol1("kL%d:\n", lelse); return 0; }
+  lend = labn;
+  labn = labn + 1;
+  ol1("\tb.w\tkL%d\n", lend);
+  ol1("kL%d:\n", lelse);
+  emit_stmts(nd->c);
+  ol1("kL%d:\n", lend);
+  return 0;
+}
+
+int emit_loop(struct Node *nd) {
+  int top; int end; int ob; int oc;
+  top = labn;
+  end = labn + 1;
+  labn = labn + 2;
+  ol1("kL%d:\n", top);
+  emit_expr(nd->a);
+  oput("\tcmp\tr0, #0\n");
+  ol1("\tbeq.w\tkL%d\n", end);
+  ob = loop_brk;
+  oc = loop_cont;
+  loop_brk = end;
+  loop_cont = top;
+  if (looprn >= 32) return edie("kiln: too many nested loops\n");
+  loopregn[looprn] = regn;                    // a jump out unwinds regions to here
+  looprn = looprn + 1;
+  emit_stmts(nd->b);
+  looprn = looprn - 1;
+  loop_brk = ob;
+  loop_cont = oc;
+  ol1("\tb.w\tkL%d\n", top);
+  ol1("kL%d:\n", end);
+  return 0;
+}
+
+int emit_stmt(struct Node *st) {
+  if (!st) return 0;
+  if (st->kind == NBlock) return emit_stmts(st);       // a spliced nested block
+  if (st->kind == NRet) {
+    if (st->a) emit_expr(st->a); else imm(0, 0);       // the result r0 carries out
+    emit_unwind(0);                                    // a return leaves every region
+    ol1("\tb.w\tkL%d\n", fnlab);                       // the epilogue of this function
+    return 0;
+  }
+  if (st->kind == NRegion) return emit_region(st);
+  if (st->kind == NIf) return emit_if(st);
+  if (st->kind == NWhile) return emit_loop(st);
+  if (st->kind == NBreak) {
+    if (loop_brk < 0) return kerr(st->line, "break outside loop");
+    emit_unwind(loopregn[looprn - 1]);                 // the loop's regions close too
+    ol1("\tb.w\tkL%d\n", loop_brk);
+    return 0;
+  }
+  if (st->kind == NCont) {
+    if (loop_cont < 0) return kerr(st->line, "continue outside loop");
+    emit_unwind(loopregn[looprn - 1]);
+    ol1("\tb.w\tkL%d\n", loop_cont);
+    return 0;
+  }
+  if (st->kind == NCall) return emit_call(st);         // its result, if any, is dropped
+  if (st->kind == NLet || st->kind == NAssign) return emit_assign(st);
+  return emit_expr(st);       // an expression statement: the value is dropped (every
+}                             // other kind has a generator above, and the check pass
+                              // has already said what it says about the node itself)
+
+// a chain of list cells, in order
+int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return 0; }
+
+// ------------------------------------------------------------------ a function
+int emit_fn(struct Fn *f) {
+  int i;
+  ecurf = f;
+  loop_brk = -1;
+  loop_cont = -1;
+  regn = 0;
+  looprn = 0;
+  trapcnt = 0;
+  oomlab = -1;
+  dynlab = -1;
+  fitcnt = 0;
+  dyfitlab = -1;
+  ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
+  ols("%s:\n", f->name);
+  if (!strcmp(f->name, "main") && needsargs) emit_arg_save();
+  oput("\tpush\t{r7, lr}\n");
+  oput("\tmov\tr7, sp\n");
+  imm2(1, f->frame);                                   // the locals, 8-aligned
+  oput("\tsub.w\tsp, sp, r1\n");
+  if (!strcmp(f->name, "main")) emit_glue();           // the pool, once per program
+  fnlab = labn;
+  labn = labn + 1;
+  emit_stmts(f->body);
+  ol1("kL%d:\n", fnlab);                               // fall through, or b.w here
+  oput("\tmov\tsp, r7\n");
+  oput("\tpop\t{r7, pc}\n");
+  i = 0;                                       // the trap tails: bounds first, the
+  while (i < trapcnt) {                         // index rides under the printf args
+    ol1("kL%d:\n", traplab[i]);                 // (A(0) is the first word pushed)
+    oput("\tpush\t{r0}\n");
+    str_addr(trapoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    imm2(0, trapn[i]);
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);                           // printf(fmt, idx, len): pops its own
+    oput("\tpop\t{r0}\n");                     // three; the temp is what is left
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);                            // exit(1)
+    i = i + 1;
+  }
+  if (dynlab >= 0) {                           // runtime-length trap: r2 carries the
+    ol1("kL%d:\n", dynlab);                    // live len into the message
+    oput("\tpush\t{r0}\n");
+    str_addr(trapoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    oput("\tmov\tr0, r2\n");
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);
+    oput("\tpop\t{r0}\n");
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+  }
+  i = 0;                                       // the fit tails: same printf shape,
+  while (i < fitcnt) {                         // the count rides under them too
+    ol1("kL%d:\n", fitlab[i]);
+    oput("\tpush\t{r0}\n");
+    str_addr(fitoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    imm2(0, fitn[i]);
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);
+    oput("\tpop\t{r0}\n");
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+    i = i + 1;
+  }
+  if (dyfitlab >= 0) {                         // runtime-length fit trap: r2 carries
+    ol1("kL%d:\n", dyfitlab);                  // the Buf's live len
+    oput("\tpush\t{r0}\n");
+    str_addr(fitoff);
+    oput("\tpush\t{r0}\n");
+    oput("\tadd\tr0, sp, #4\n");
+    oput("\tldr\tr0, [r0]\n");
+    oput("\tpush\t{r0}\n");
+    oput("\tmov\tr0, r2\n");
+    oput("\tpush\t{r0}\n");
+    sys_call(72, 3);
+    oput("\tpop\t{r0}\n");
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+  }
+  if (oomlab >= 0) {                           // write(2, oommsg, len); exit(1)
+    ol1("kL%d:\n", oomlab);
+    imm(0, 2);
+    oput("\tpush\t{r0}\n");
+    str_addr(oomoff);
+    oput("\tpush\t{r0}\n");
+    imm(0, strlen(oommsg));
+    oput("\tpush\t{r0}\n");
+    sys_call(35, 3);
+    imm(0, 1);
+    oput("\tpush\t{r0}\n");
+    sys_call(0, 1);
+  }
+  return 0;
+}
+
+// ------------------------------------------------------------------ reachability
+// the prelude rides along with every source, so only what the program reaches
+// is code: mark from main through direct calls by name (a builtin resolves to
+// no fn and ends that edge), and emit only the marked functions. A program
+// that never calls the prelude gets the byte-identical image it got before
+// the prelude existed - the goldens' discipline for the invisible prelude.
+int mark_fn(struct Fn *f);
+int mark_body(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NCall) mark_fn(fn_find(nd->s));
+  if (nd->sym && nd->sym->isstatic) nd->sym->used = 1;   // a body that names a
+  mark_body(nd->a);                                      // static keeps its bytes
+  mark_body(nd->b);
+  mark_body(nd->c);
+  return 0;
+}
+
+int mark_fn(struct Fn *f) {
+  if (!f || f->marked) return 0;            // the mark is also the visited set
+  f->marked = 1;                            // for the call graph's cycles
+  return mark_body(f->body);
+}
+
+// the same discipline pays for data: a static no marked body names (the prelude's
+// pnum scratch in a program that never calls put_int) is dropped whole, and the
+// used ones pack down from 8 - the runtime words stay at .Ldata+0..+7. Parse
+// laid the statics out by source order with no view of the call graph, so this
+// is where the image learns its true statics area: every off read after here
+// (var_base's addw immediates, the header init, the zero span, dataoff) follows
+// the packed values, and a program that names no prelude static keeps the
+// exact bytes it had before the prelude owned one.
+int stat_compact(void) {
+  struct Sym *s; int cur;
+  cur = 8;
+  s = statlist;
+  while (s) {
+    if (s->used) { s->off = cur; cur = cur + s->span; }
+    s = s->next;
+  }
+  statoff = cur;
+  return 0;
+}
+
+// the whole program to the file path: the header, the functions in source order, and
+// the data image (cc's write_data shape; the string literals join it in Task 5)
+int emit_program(char *path) {
+  struct Fn *f; struct Node *h;
+  obuf = malloc(OBUFSZ);
+  if (!obuf) { kwrite2("kiln: out of memory\n"); return 1; }
+  opos = 0;
+  labn = 0;
+  ofd = open(path, 577, 420);                          // O_WRONLY|O_CREAT|O_TRUNC 0644
+  if (ofd < 0) { kwrite2("kiln: cannot write "); kwrite2(path); kwrite2("\n"); return 1; }
+  oput("\t.syntax unified\n\t.thumb\n\t.text\n");
+  lithead = 0;
+  littail = 0;
+  hdrhead = 0;
+  hdrtail = 0;
+  hdrarea = 0;
+  xtblhead = 0;
+  xtbltail = 0;
+  xtblarea = 0;
+  mark_fn(fn_find("main"));                 // the program is what its main reaches,
+  stat_compact();                           // and its data only what that walk names
+  dataoff = statoff;                        // past DCUR/DGROW and the static slots
+  oomoff = dataoff;
+  dataoff = dataoff + strlen(oommsg);         // the pool's message joins the image
+  trapoff = dataoff;                          // and the bounds trap's, NUL-terminated
+  dataoff = dataoff + strlen(trapfmt) + 1;    // (printf reads it as a C string)
+  fitoff = dataoff;                           // and the syscall fit trap's
+  dataoff = dataoff + strlen(fitfmt) + 1;
+  f = prevfns;                            // assign literal offsets first, and
+  while (f) { if (f->marked) lit_walk_stmts(f->body); f = f->next; }   // only the
+  f = fnlist;                             // reachable fns (the prelude reads
+  while (f) { if (f->marked) lit_walk_stmts(f->body); f = f->next; }   // as the
+                                          // source before the user's)
+  hdrbase = dataoff;
+  if (hdrhead) {                          // the slots hold header words: start
+    hdrpad = (8 - (hdrbase & 7)) & 7;     // the area 8-aligned and let emit_data
+    hdrbase = hdrbase + hdrpad;           // pad the image to match
+  }
+  else hdrpad = 0;
+  h = hdrhead;                              // the lend-site slots join the end
+  while (h) { h->off = h->off + hdrbase; h = h->c; }   // of the finished image
+  xtblbase = hdrbase + hdrarea;             // the exec tables follow the slots:
+  if (xtblhead) {                           // words only, so the area starts
+    xtblpad = (4 - (xtblbase & 3)) & 3;     // 4-aligned and emit_data pads to
+    xtblbase = xtblbase + xtblpad;          // match (R1: no exec, no area)
+  }
+  else xtblpad = 0;
+  h = xtblhead;                             // every exec site's table is baked
+  while (h) { h->off = h->off + xtblbase; h = h->c; }   // per call site
+  argcoff = 0; argvoff = 0; argpad = 0;
+  if (needsargs) {                          // argc/argv used: the two save words
+    argpad = (4 - ((xtblbase + xtblarea) & 3)) & 3;    // close the image, 4-aligned
+    argcoff = xtblbase + xtblarea + argpad;   // for the ldr pair (R1: a program
+    argvoff = argcoff + 4;                  // that names neither keeps its bytes)
+  }
+  f = prevfns;
+  while (f) {
+    if (f->marked) { emit_fn(f); if (nerr) break; }
+    f = f->next;
+  }
+  f = fnlist;
+  while (f) {
+    if (f->marked) { emit_fn(f); if (nerr) break; }
+    f = f->next;
+  }
+  oput("\t.data\n.Ldata:\n");
+  emit_data();
+  oflush();
+  if (close(ofd) < 0) { kwrite2("kiln: cannot write "); kwrite2(path); kwrite2("\n"); unlink(path); return 1; }
+  ofd = -1;
+  return nerr;
+}

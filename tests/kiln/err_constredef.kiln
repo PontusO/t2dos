@@ -1,0 +1,6 @@
+## error: redefinition
+const X = 1;
+const X = 2;
+fn main() -> int {
+  exit(0);
+}

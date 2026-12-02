@@ -1,0 +1,20 @@
+## expect: row 42 2\nrow 42-7 2\n
+# append_int appends the decimal digits through the &mut borrow and reports
+# how many bytes it appended: the same b accumulates, so the second call
+# sees the first one's bytes (2 for 42, then 2 for 0 - 7: sign and digit).
+fn main() -> int {
+  region r {
+    let b = "row " in r;
+    let n = append_int(&mut b, 42);
+    write(1, &b, len b);
+    putchar(32);
+    putchar(48 + n);
+    putchar(10);
+    n = append_int(&mut b, 0 - 7);
+    write(1, &b, len b);
+    putchar(32);
+    putchar(48 + n);
+    putchar(10);
+  }
+  exit(0);
+}

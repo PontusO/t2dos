@@ -1,0 +1,9 @@
+## exit: 123
+fn add3(int a, int b, int c) -> int {
+  let t = a * 100;
+  t = t + b * 10;
+  return t + c;
+}
+fn main() -> int {
+  exit(add3(1, 2, 3));
+}

@@ -1,0 +1,11 @@
+## error: static values do not move
+# a static is never moved: it must keep the one block main gave it, so a bare
+# static name at an owned parameter (which would be a second owner) is refused.
+buf log;
+
+fn grow(b buf) -> int { return 0; }
+
+fn main() -> int {
+  grow(log);
+  exit(0);
+}

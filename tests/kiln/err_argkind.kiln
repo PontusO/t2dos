@@ -1,0 +1,8 @@
+## error: wants
+# an int at arg's copy-target position: the M-target family is live Buf names
+# only (static, let-bound, borrow param), and a bare number is none of those.
+buf fb;
+fn main() -> int {
+  arg(1, 5);
+  exit(0);
+}

@@ -1,0 +1,16 @@
+## error: cannot return
+fn f() -> int {
+  region r {
+    let b = buf in r;
+    return b;
+  }
+  return 0;
+}
+
+fn g(&b) -> int {
+  return b;
+}
+
+fn main() -> int {
+  exit(0);
+}

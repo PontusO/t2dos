@@ -1,0 +1,17 @@
+## expect: 720
+fn fact(int n) -> int {
+  if (n < 2) { return 1; }
+  return n * fact(n - 1);
+}
+fn main() -> int {
+  let v = fact(6);
+  let shown = 0;
+  let d = 100;
+  while (d >= 1) {
+    let digit = v / d;
+    if (digit > 0) { shown = 1; }
+    if (shown == 1 || d == 1) { putchar(48 + digit % 10); }
+    d = d / 10;
+  }
+  exit(0);
+}

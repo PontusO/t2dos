@@ -1,0 +1,331 @@
+# Kiln notes
+
+Goal: a second language for T2DOS, machine-close and memory-safe (regions,
+move semantics), self-hosting like `cc`. Spec:
+`docs/superpowers/specs/2026-11-30-kiln-language-design.md`. Phase 1 plan:
+`docs/superpowers/plans/2026-11-30-kiln-skeleton.md`.
+
+## Phase map (spec section 8)
+
+1. Skeleton (done, reviewed): scalar Kiln to `.bin` through `as`/`ld`.
+2. Memory (done, reviewed, fix wave applied, plan `2026-11-30-kiln-memory.md`):
+   `Buf`, arrays, borrows, `region`, escape check, borrow parameters and
+   the error catalogue. The phase map's remaining work (moves, structs,
+   the prelude) is phases 3-4.
+3. Structs, move semantics, use-after-move errors (done, all task reviews
+   clean, plan `2026-12-01-kiln-moves.md`, ledger
+   `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`): structs
+   end-to-end, move table with branch/loop joins,
+   `clone`, the shapes milestone. Gates green at the phase head and the
+   board fixed point re-tied: `kiln2.bin` from the board's own cc is
+   byte-identical to `root/bin/kiln.bin` (sha256 5b90fc50..., re-verified
+   at the shadow-fix head 3d3d50c) and the
+   board-built kiln runs `shapes.kiln` on hardware (`5 6 9`, 2026-12-01).
+4. Prelude in Kiln (4a DONE: const, struct statics, literal bind/lend, the
+   embedded prelude and batch 1, plan `2026-12-02-kiln-phase4a-prelude.md`,
+   ledger `.superpowers/sdd/2026-12-02-kiln-phase4a-prelude/progress.md`);
+   4b: the editor port, `argc`/`arg` and `spawn` contracts (4b1 DONE: the
+   surface builtins `argc`/`arg`/`sysinfo`/`stat`/`exec`, `S` widened to live
+   Buf names and the `E` character deleted, the editor port
+   `src/kiln/apps/edit.kiln` and the keystroke parity harness
+   `check_edit.py`, plan `2026-12-02-kiln-phase4b1-editor-surface.md`, ledger
+   `.superpowers/sdd/2026-12-02-kiln-phase4b1-editor-surface/progress.md`;
+   board parity, the telnet session and the `--selfhost` kiln rebuild are
+   4b2).
+   Do not forget `Makefile.board` when the board builds kiln: the
+   `check_make` plan-board fixture and its tool list must gain kiln
+   (pattern: the cc split commit, Makefile comment).
+
+## Current state (Phase 4b1 complete)
+
+- Memory is in: `region name { }` blocks (cursor marks in frame slots;
+  leaving a region - fallthrough or `break`/`continue`/`return` - restores
+  the cursor to the mark of the outermost region it closes), file-scope
+  statics (`int`, `byte`, `buf`) living in `.Ldata` past the two runtime
+  words, fixed arrays `let a = [byte; n] in r;` / `[int; n] in r` allocated
+  8-aligned from the region, runtime bounds traps (`kiln: index out of
+  bounds: %d (length %d)`), `Buf` (`let b = buf in r;`, cap 256 growing by
+  copy, `push b, v;`, `clear b;`, `len b`, `b[i]` bounded by `len`), static
+  bufs (1024-byte blocks, one buffer shared by name across functions) and
+  borrows (`&x` / `&mut x`: a call argument, never a value; contracts
+  `i`/`S`/`B`/`M` on `write open close read seek`).
+- The 1 MiB pool is `malloc`'d once in `main`'s emitted prologue and runs
+  from two cursors (kiln.h): `DCUR` climbs from the bottom
+  for region allocations and rewinds when a region closes; `DGROW` falls
+  from the top and only `Buf` growth takes from it, never rewound - the
+  bytes a buffer grew into outlive every region (until program end in v1),
+  which is what makes pushing through a `&mut` borrow across a region
+  boundary sound. Exhaustion is the two cursors meeting: `kiln: out of
+  memory`, exit 1.
+- The escape rules are nesting depth, and they are enforced: a compound
+  value cannot be stored, returned, or passed by value; a compound name is
+  usable only while its region is open ("this name's region is closed");
+  `&mut` cannot be minted from a read-only `&`; a `&` parameter rejects
+  stores, `push` and `clear`; a borrow parameter takes only a `Buf` and
+  only a matching-mutability borrow.
+- Syscall lengths are bounded too: at a `B`/`M` position the explicit
+  count argument is checked at runtime against what the borrow lends -
+  a literal's or the array's compile-time size, a `Buf`'s live `len` -
+  and a violation traps with `kiln: %d bytes does not fit the %d byte
+  target` (exit 1). `read` rejects a `Buf` target at compile time: a
+  buffer keeps its own length, bytes `read` cannot report would sit
+  unreachable behind `len == 0`.
+- Array counts are checked against the pool at compile time (`does not
+  fit the pool`), and the lexer saturates literals past int's range
+  instead of wrapping - a wrapped count would have disabled its own
+  bounds check.
+- Borrow parameters: `fn count(&b)` and `fn shout(&mut b, int c)`. A
+  borrowing parameter borrows a **Buf** (v1): the caller pushes the header,
+  so `len b`, `b[i]` (bounded by the live length), `push b, v` and a
+  re-borrow all work in the callee. An array borrow stays at the syscall
+  boundary, where the length is an explicit argument: an array's length
+  cannot travel yet. `&` is read-only inside the callee (store, `push` and
+  `clear` say so); a `&mut` parameter wants a `&mut` argument and a `&`
+  parameter takes either, the same pair of rules as the `B`/`M` contracts.
+- The phase 2 error catalogue, one message per rule: moves refused with the
+  phase 3 promise, borrow outside an argument list, borrow of a non-compound,
+  borrow parameter misuse (value given, `&` where `&mut` is wanted, an array
+  offered), `cannot return`, in-region naming a region that is not the
+  innermost one, use of a name whose region has closed, `&mut` minted from
+  a `&`, a `Buf` at a `read` target, an array that does not fit the pool,
+  and the runtime traps (bounds with index and length, syscall length vs
+  target, pool exhaustion). Compiler-side tables (region, loop, trap
+  stacks) name an error instead of overflowing.
+- New builtins: `open:32:Si close:33:i read:34:iMi seek:36:iii`; `write`
+  is `iBi` (its second argument takes a literal, an array or a buf).
+- `tests/kiln/file.kiln` is the phase milestone: create, fill, read back,
+  uppercase, write back, re-read into a `Buf` byte by byte, echo.
+
+- `src/kiln/`: kiln.h + state/lex/parse/check/emit/main, written in the
+  committed-cc subset; `make` builds `build/host/kiln` (gcc) and
+  `root/bin/kiln.bin` (committed cc, the bootstrap proof).
+- Language today (phase 1 plus the above): `fn` with `int` params, `let`,
+  assignment as an expression, the operator ladder with C precedence
+  (left-assoc verified), `if`/`else`, `while`, `break`, `continue`, string
+  literals with `\n \t \r \0 \\ \" \xNN` escapes carried as raw bytes into
+  `.Ldata`, `len` folded at parse, `lit[i]`, builtins `write exit putchar
+  getchar kbhit conctl millis sleep` with per-argument contracts.
+- Language today (plus phase 3): `struct` definitions with typed fields and
+  `p.x` access (also through `&`/`&mut` borrows, which lend the struct's raw
+  bytes), owned compound parameters ("Point p" / "p Point" / "out buf"),
+  name-to-name and argument moves that transfer the base and poison the
+  source (use-after-move cites the move's line), `clone` as the only copy
+  (a use, never a move), and the branch/loop move-join rules; the phase 3
+  milestone is `tests/kiln/shapes.kiln` (prints `5 6 9`). Deliberately not
+  yet (later phases): moves through returns, arrays of structs, nested
+  structs (struct statics came in phase 4a).
+- Language today (plus phase 4a): `const` definitions folded before the
+  checker; file-scope struct statics (zero-filled, field-writable,
+  borrowable); string literals that bind (`let b = "" in r;` is a fresh
+  region Buf) and lend at `&` params through per-lend-site static 12-byte
+  header slots (refilled r9-relative at the call, values compile-constant);
+  and the embedded prelude - `src/kiln/prelude.kiln` compiled into the
+  generated `src/kiln/prelude_img.c` image, first pass with `prelude:`-
+  prefixed errors, reachable-only emission marked from `main` for fns AND
+  statics with static offsets compacted, so unused prelude statics cost
+  zero image bytes. Batch 1 surface frozen for 4b: `print`/`append_int`/
+  `put_int`; the prelude's `pnum` static is reserved surface (4b docs must
+  say so). Prelude trap: editing `prelude.kiln` without `make` leaves the
+  committed image stale - `make check` regenerates and diffs, so a stale
+  image fails the gate. The milestone `tests/kiln/termprog.kiln` runs the
+  editor's primitives in one program.
+- Language today (plus phase 4b1): the editor syscall surface - `argc()`
+  counts what the runner pushed (argv[0], the program name, counts), `arg(i, b)`
+  copies `argv[i]`'s bytes into a live Buf (cap-bound, stops BEFORE the NUL and
+  SETS the Buf's len word, so the caller pushes the 0 when a kernel string read
+  follows; returns the count, -1 out of range without a trap), `sysinfo(5)`
+  answers `width | height << 16`, `stat(path, &mut t)` wants an `&mut` borrow
+  like every M and accepts any target of 12+ bytes (N * elsize >= 12, so a
+  `[byte; 12]` fits too), and `exec(path, a0..)` bakes a per-call-site argv
+  table in `.Ldata` with NO NULL sentinel (the kernel's `k_spawn` copy loop
+  reads strict `k < argc`, kernel.ino:1239-1246) and returns the child's exit
+  code. `S` contract positions take string literals AND live Buf names (the
+  call materializes the block word `[hdr, #8]`); the separate `E` character was
+  deleted, it was a synonym once `S` widened (the spec's "one new E character"
+  is superseded). `argc`/`arg` are pseudo-builtins (kiln-internal numbers
+  200/201, no syscall): main's preamble saves the two runner words into appended
+  `.Ldata` words, needs-gated on NAMING (an unreached caller still pays, R1:
+  non-using programs keep their bytes). Suite: 111 cases; the new pins are
+  `argcarg` `err_argkind` `sysinfostat` `err_statsmall` `execargs`
+  `err_execscalar` `bufpath` `err_sscalar` `execbufpath`.
+- Gates: `python3 tools/check_kiln.py --pc` (111 cases: programs run under
+  `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
+  golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
+  byte-identical `root/bin/kiln.bin` rebuild; all green at the 4b1 sweep head
+  `7fff541`, 2026-12-02 - `--bless` adds nothing for either checker, forced
+  double build sha256 `100a7ac0` (kiln.bin, 143559 B) and `8d9ff4f6`
+  (editk.bin, 37258 B), `make check` rc 0 incl. the prelude stale-image leg
+  and the `check_edit` parity legs, `check_ref` different: 0, ASAN/UBSAN 0
+  hits over 222 case runs on both driver paths plus a 3000-case soup, seed
+  20261204, all with leaks off - kiln deliberately never frees its exit-time
+  arena, so LeakSanitizer must stay disabled or every run floods false hits -
+  see the phase ledger
+  `.superpowers/sdd/2026-12-02-kiln-phase4b1-editor-surface/progress.md` and
+  HANDOVER 0m). A .Ldata statics area past `addw`'s 12-bit reach addresses
+  through the same `movw`/`movt` + `adds r9` far shape as the literal slots
+  (`r9_addr`, pinned by `farstat.kiln`), so the statics budget is the image
+  size, not 4096.
+- Editor parity gate (4b1): `python3 tools/check_edit.py --pc` replays the
+  keystroke scripts in `tests/edit/` against the C `edit.bin` and byte-compares
+  stdout/exit/post-run data files against the blessed goldens (`--bless` from
+  C only; `--kiln` judges the port when `root/bin/editk.bin` exists; both
+  stdin quirks replicated: every `## keys:` starts with a sacrificial byte -
+  the ESC[6n probe eats it - and a script ending without ^X hangs, which the
+  timeout sentinel pins as the EOF semantics). Goldens move only with C.
+  The scripts are 13 cases and ride in `make check`; at the 4b1 head the port
+  reproduces all 13 byte for byte and the `## kiln-pending:` dial is at zero
+  (the dial skipped port legs while the port landed in stages, T5-T7).
+- Board rebuild (the self-hosting fixed point): push `src/kiln/*.c` +
+  `kiln.h` and rebuild with the board cc in SORTED source order
+  `check.c emit.c lex.c main.c parse.c prelude_img.c state.c` - the sorted
+  trap: `prelude_img.c` sorts BEFORE `state.c`, and a wrong order still
+  links but does NOT byte-match. Re-tied at the fix wave: `/src/kiln2.bin`
+  byte-identical (ba6da2d3), and the board-built kiln runs `shapes.kiln`
+  (`5 6 9`), `farstat.kiln` (`65 66 67 68 69`, `7`) and `termprog.kiln` on
+  hardware. (The board still carries the 4a source set: kiln.bin has grown
+  since, and the fixed point re-ties at 4b2 over the 4b1 head.)
+- Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
+  slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
+  nothing was invented, `cc -S` was the oracle.
+
+## Ruled (do not re-litigate)
+
+- No `static` anywhere in src/kiln (bootstrap); the arena is one
+  `malloc(1<<20)` in `amalloc_init` (a static array would ride in every
+  kiln.bin data image).
+- The committed cc gives a type only to the first name of a comma-chained
+  pointer declaration (`struct Node *a, *b;` leaves `b` an int): kiln.h
+  structs and the kiln sources declare one pointer per line, and no triple
+  `->` chains. `push` and `clear` join `len` as prelude words no program may
+  use as a name.
+- `## expect:` case headers double as kiln comments because `#` starts a
+  comment.
+- `len` lexes as an identifier and is read as a prefix in `parse_primary`;
+  `len` is therefore not a usable program name until the prelude phase.
+- The whole-phase review (fix wave, see the phase ledger) pinned these:
+  growth is taken from the pool's top via `DGROW` and never rewound (the
+  alternatives - per-region owner cursors, raising ancestor marks - break
+  across frames through borrows); region fallthrough, `break`/`continue`
+  and `return` all restore one mark, that of the outermost region closed;
+  `&mut` is refused wherever the name is a read-only `&` (re-borrow
+  escalation was a soundness hole); syscall counts are runtime-checked
+  against the borrowed target; a `byte` **static** is an int-sized slot
+  (only `[byte; n]` elements are real bytes) - a phase 3 polish item,
+  documented here so nobody "fixes" it silently.
+- Phase 3 Task 1 rulings: owned compound parameters may name the type second
+  ("p Point", "out buf" read as "Point p", "buf p" - the spec's examples use
+  both orders, so the parser swaps when the second word is a declared struct
+  or `buf`); a `&`-form parameter stays strictly type first ("&Point p").
+  A struct borrows lend their BYTES (base, no header): the borrow-parameter
+  header rule (`off = 1`) stays KBuf-only, and the fit bound at a builtin
+  B/M position is the compile-time `4*nfields`. `clone` and `struct` join
+  `len push clear` as prelude words no name may use.
+- Phase 3 Task 2 rulings: a direct call argument (chk_arg) is the parameter
+  loop's to judge for use-after-move, not the NVar arm's - a name moved twice
+  by one call is one message per use; the scalar holes that opened where
+  phase 2 relied on the NVar refusal are closed at the builtin `i` contract
+  and at the `if`/`while` test ("arithmetic wants scalars", "this parameter
+  wants a scalar"). A name-to-name move emits exactly one word through the
+  existing let/assign store (`var_addr` + `ldr` is the base), so emit.c is
+  unchanged. The NLet node's line lands late (the `;` is read before it is
+  built): a let-move cites the source name's node line so "moved at line N"
+  names the line the move is written on. An owned Buf parameter is live in
+  the callee's table, but the phase-2 use gates (push/clear/index/len/borrow
+  read `kind == KBuf`) still refuse `KBufOwn`: making owned buf parameters
+  useful is Task 4's (the shapes printer). The compound-literal rebind now
+  checks struct identity: `p = Wing { ... }` on a Point is refused.
+- Phase 3 Task 3 rulings: the branch join is a UNION - a name moved on any
+  arm that reaches the join is moved there (an all-paths join would accept
+  the exact double use the checker exists to reject). An arm contributes
+  only when it provably reaches the join: it counts as exiting when its top
+  -level list ENDS in `return`/`break`/`continue` or in an `if`/`if`-`else`
+  whose arms all recursively exit; anything else - a mid-arm `return` with
+  statements after it included - conservatively contributes its end state.
+  A joined entry cites the first arm's move line, and the snapshot carries
+  the move lines with the states: an entry MOVED before the if keeps citing
+  that move even when an arm re-owns it (never "line 0"). Loops check body and
+  condition against the entry state, and when the exit state holds any moved
+  name the body is re-walked ONCE more against that exit state on a shadow
+  copy (bookkeeping runs for real on the shadow, restored after; nested
+  loops do not re-enter it), the bounded second pass for a use positioned
+  before the body's own move, which runs again moved on pass 2 (review-wave
+  ruling:
+  one extra walk, not fixpoint iteration; shadowing per the RESOLVED note
+  below). A body move poisons at the exit
+  unless a re-own at the body's top statement level revives the name on
+  every pass (chk_top: outermost loop only, never inside an arm - nested
+  loops and arms stay conservative). A break is the exception the flag may
+  not miss: it exits while skipping the later top-level re-own, so names
+  moved at a break or a continue join the exit through a sticky per-loop set
+  (mvesc, stacked per loop level - a single save slot loses the outer marks
+  under a third nested loop): both leave the pass in a way that can skip a
+  later re-own, and the controller ruling is that the false positive (a loop
+  whose every exit path re-owns after `take(p); continue;`) is one
+  restructurable pattern while the false negative is the second pass on a
+  moved name, the exact double use this checker exists to reject. The rebind
+  region rule: a compound assignment is legal only in the region its target
+  was bound in, and a bare-name source must share it: `does not live long
+  enough: rebind it in its own region` (params, dep 0, rebind at the body's
+  top level).
+
+- Phase 3 Task 4 rulings: `clone` is a USE, never a move - the operand passes
+  `mv_use` and stays live, and a moved source answers with clone's own wording
+  (`clone wants a live value: '%s' was moved (line %d)`, never the NVar one);
+  the operand must be a name the caller owns (`clone wants an owned value`
+  refuses borrows and statics), compound (`clone wants a buf, struct or
+  array`) and in the innermost region (the `lit_in_region` rule). A Buf clone
+  copies the CAPACITY: the header bumps at DCUR and the block comes from
+  DGROW and is never rewound - the clone's bytes outlive every region its
+  name is in, one more entry in the documented leak model, and the word copy
+  rounds up to a power-of-2 cap that is always >= len so it stays in block.
+  Structs and int arrays copy by word, byte arrays by byte; arrays carry the
+  length and re-check pool fit. The owned Buf parameter gets its capability
+  here: `clone` is how a `KBufOwn` becomes a local `KBuf` (`let` and rebinds
+  of clones bind the receiving region), and a clone at an owned parameter is
+  the fresh value that moves in while the source stays live; the KBufOwn
+  widenings keep the `&mut` rule: an owned name may mint it, a read-only `&`
+  parameter may not (`is_ref_param`). A bare name at a borrow parameter must
+  now kind-match (`wants %s, this is %s`): a struct base is no header and an
+  array's length cannot travel - refusing beats silently aliasing. Two
+  pre-existing holes closed on the way: an anonymous compound value
+  (`NStructNew` since Task 2, `NClone` now) slipped the builtins' `i` scalar
+  contract (`is_compound_value`), and an argument's arm that cleared `chk_arg`
+  disabled the borrow-argument rules for its later siblings (`check_expr`
+  saves and restores it).
+- Phase 3 review wave rulings: the snapshot rows (16) and the 64-entry move
+  table are now tracked-or-error - past either the compile gets a named
+  error (never a silent linear walk or an untracked name, both of which
+  under-reported); the loop's bounded second walk is ruled above (and is
+  shadowed, see the RESOLVED note); source-side
+  rebind wording names the misplaced statement, not the source name
+  (`'q' cannot be assigned here: rebind 'p' in the region where 'q' lives`);
+  struct names take no type word (`int`/`byte`/`in`) and `&buf` answers with
+  the `&name` spelling. Documented quirk, no code: a compound assignment used
+  as a VALUE answers with the block's base word - confined (no borrow/B-M
+  position is possible through it), left as is.
+- RESOLVED (owner ruling, supersedes the phase-4 booking): the second walk
+  SHADOWS instead of freezing. It ran against the loop's exit state with
+  state frozen, so `while c { p = Point { .. } in r; take(p); }` - re-own
+  BEFORE the move, a shape the loop rule positively guarantees - was
+  rejected (the mirror order passed only because its exit state is LIVE:
+  order-arbitrary). Now the walk runs on a discarded shadow copy (five
+  arrays + mvn saved flat, restored byte-for-byte after; entries the walk
+  appended are dropped with mvn), so a re-own at the body's top revives
+  the name DURING it, and bind/move/sticky/join bookkeeping runs for real
+  on the shadow - nothing below the loop ever sees it. The walk models the
+  real union join: an `if` in the body unions its arms for real on the
+  shadow, so pass 2 judges moves by the same rule as pass 1. Still one bounded
+  pass (the nested-loop and trigger `mv_secondwalk` guards stay), and a
+  body whose first walk already grew `nerr` skips the re-walk, so a
+  message never repeats. Pinned by loopreownearly; err_loopreentry still
+  rejects.
+
+## Settled / next step
+
+- The final branch review's minors ride into phase 2 (full list in the branch
+  ledger): silent `STRMAX`/`NAMEMAX` truncation, `\x` with fewer than two
+  digits, `var_addr`'s imm12 past ~1024 slots, `main` arity/`->` type
+  unchecked, div-by-zero unpinned, no `lit[i]` bounds check, duplicate
+  literals not deduped.
+- Phase 2 starts from the spec's syscall-boundary section (borrow vs the S
+  contract, `Buf`, `region`, escape rule); its own plan, as agreed.

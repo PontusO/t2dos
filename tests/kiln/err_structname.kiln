@@ -1,0 +1,8 @@
+## error: type word as a struct name
+# int/byte/in are the type words the field parser reads - a struct may not
+# take one as its name.
+struct int { int x; }
+
+fn main() -> int {
+  exit(0);
+}

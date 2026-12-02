@@ -1,0 +1,51 @@
+## expect: 5 6 9\n
+# the phase 3 milestone: structs, moves, clones, borrows, owned parameters
+# and two-deep regions in one program. Its labels go to stderr (fd 2) so
+# stdout stays exactly the three deterministic sums.
+struct Point { int x; int y; }
+struct Size { int w; int h; }
+struct Tag { int w; int h; int k; }
+
+fn area(s Size, &Point origin) -> int {   # an owned struct + a borrow
+  return (s.w - origin.x) * (s.h - origin.y);
+}
+
+fn emit(t Tag, out buf) -> int {          # a Tag and a Buf move in
+  push out, 84;                           # the owned Buf param pushes,
+  push out, 32 + t.w;                     # indexes and lends its bytes
+  push out, 32 + t.h;
+  push out, 32 + t.k;
+  write(2, &out, len out);
+  return out[0];
+}
+
+fn main() -> int {
+  region r {
+    let o = Point { 0, 2 } in r;
+    let s = Size { 4, 7 } in r;
+    let a1 = area(s, &o);                 # 28: s reads on, borrowed
+    region q {                            # regions nested two deep
+      let out = buf in q;
+      push out, 65;
+      let keep = clone out in q;          # the inner region's bytes kept
+      push out, 66;                       # past the clone's one push
+      push keep, 66;                      # the clone grows on its own
+      if (keep[1] != 66) { putchar(88); }
+      if (len out != 2) { putchar(88); }
+      let t = Tag { 3, 4, 2 } in q;
+      let t2 = clone t in q;              # the copy outlives the move below
+      let o2 = clone o in q;              # a struct clone feeds the borrow
+      let a2 = area(Size { 6, 12 }, &o2); # 60: param, across a region line
+      let n = emit(t, out);               # both names move here
+      if (n != 65) { putchar(88); }       # out[0]: the byte pushed before all
+      if (a2 != 60) { putchar(88); }
+      putchar(48 + a1 / 4);               # 5
+      putchar(32);
+      putchar(48 + a2 / 10);              # 6
+      putchar(32);
+      putchar(48 + t2.w + t2.h + t2.k);   # 9
+      putchar(10);
+    }
+    exit(0);
+  }
+}

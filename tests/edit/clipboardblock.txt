@@ -1,0 +1,4 @@
+# block-mode clipboard: ^B sets the mark, two rights, ^C copies the marked block
+# (not the line); ^B ^B then sets and clears the mark (both messages on the status
+# line); End, ^U pastes the block, ^O saves, ^X.
+## keys: \x00\x02\x1b[C\x1b[C\x03\x02\x02\x1b[F\x15\x0f\x18

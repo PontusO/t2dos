@@ -1,0 +1,10 @@
+## error: into itself
+# a self-move would leave the name owning its own block twice over: refused
+# before the copy, straight-line (the same rule reads the let's own name).
+fn main() -> int {
+  region r {
+    let p = buf in r;
+    p = p;
+  }
+  exit(0);
+}

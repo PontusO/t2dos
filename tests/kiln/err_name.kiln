@@ -1,0 +1,5 @@
+## error: no such name
+fn main() -> int {
+  let x = y;
+  exit(0);
+}

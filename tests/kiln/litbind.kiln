@@ -1,0 +1,16 @@
+## expect: h 2 ! 3\n
+fn main() -> int {
+  region r {
+    let b = "hi" in r;            # a literal bound to a name: a fresh Buf copy
+    putchar(b[0]);                # (the push below proves it is a copy, not an
+    putchar(32);                  # alias: writing through b must never touch
+    putchar(48 + len b);          # the literal's bytes in .Ldata)
+    putchar(32);
+    push b, 33;
+    putchar(b[2]);
+    putchar(32);
+    putchar(48 + len b);
+    putchar(10);
+  }
+  exit(0);
+}

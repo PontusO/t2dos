@@ -1,0 +1,242 @@
+// kiln.h - the Kiln compiler: what the compiler's own files share.
+//
+// Files: state.c (globals, the arena, reading a source file), lex.c (the lexer),
+// parse.c (the whole file to an AST), check.c (names, arity, the kerr error line),
+// emit.c (the .s in the dialect src/assembler/as.c reads), main.c (the driver:
+// arguments, the builtin table, running as and ld).
+//
+// Written in the subset the committed cc compiles, so the toolchain still builds
+// itself (docs/architecture.md "Bootstrap rule"): plain globals only (no static, so
+// names are globally unique), every function returns int, no const, unsigned, float,
+// do-while, goto, sizeof of an expression, struct assignment or function pointers.
+// Each file includes this header exactly once (cc has no include guards); a global is
+// defined in the file that owns it and extern here, and every function has its
+// prototype here. The gcc build reads the same declarations through the includes
+// below; cc ignores those lines and maps the library calls onto its syscall builtins.
+//
+// The AST, shared with the later phase-1 tasks: add kinds and fields, never rename
+// these. A statement list and a call's argument list are both chains of NBlock list
+// cells (the element in a, the next cell in b), so a list cell never doubles as an
+// operand node. A block statement splices its cells into the list that holds it: a
+// block is a list, its only runtime effect is the order of its statements, and a
+// nested block's names are already resolved by the parser that read it.
+//
+//   NInt    val = the number
+//   NStr    s = the bytes (NUL terminated), val = their length; the emit pre-walk
+//           assigns off = their r9 offset in .Ldata, where they stay read-only. As a
+//           let's initialiser an 'in' region name rides s2 (the bytes hold s): the
+//           name binds a fresh standard Buf that emit copies the literal into.
+//   NVar    s = the name, sym = its Sym once resolved (0: still unresolved)
+//   NAssign sym = the target, a = the value                                   (Task 2)
+//   NCall   s = the callee name, a = its argument list (NBlock cells, 0: no argument)
+//   NBin    a, b = the operands, val = the operator token                     (Task 2)
+//   NUn     a = the operand, val = the operator token                         (Task 2)
+//   NLet    sym = the new local, a = its initializer                          (Task 2)
+//   NIf     a = the condition, b = the then list, c = the else list (0: none) (Task 3)
+//   NWhile  a = the condition, b = the body list                              (Task 3)
+//   NBreak  NCont  loop targets: emit fills in what to branch to              (Task 3)
+//   NRet    a = the value, 0: return with no value
+//   NBlock  a list cell: a = its element, b = the next cell (0: the end). The empty
+//           list, and so an empty block, is the null pointer. A bare literal marked
+//           by check.c's borrow-parameter rule (cell val = 1) lends a header over
+//           its bytes at a fn's own & parameter: the emit pre-walk assigns the site
+//           a static 12-byte slot of .Ldata in the cell's off (its c chains the
+//           sites), and emit_args reads the mark.
+//   NLen    a = the string                                                    (Task 5)
+//   NIndex  a = the string, b = the index                                     (Task 5)
+//   NRegion s = the region name, a = the body list; the frame's mark slot is the
+//           KMark cell linked in the function's locals (phase 2 Task 1)
+//   NArrNew val = the element size (1: byte, 4: int), off = the count,
+//           s = the 'in' region name, sym = its KMark cell (check resolves both)
+//   NStructNew s = the struct name, s2 = the 'in' region name, a = the field
+//           expressions (list cells, positional: check matches them to the def).
+//           A literal is a value: let, argument and rebind positions all build it
+//           through the one emit_expr path
+//   NDot    a = the base (a struct name), s = the field name, val = the field's
+//           index in its struct once check has resolved it
+//   NClone  a = the operand (an owned NVar), s = the region name (Task 4)
+//   NBorrow s = the name, val = 0 for & and 1 for &mut, sym = what it borrows
+//           (a borrow is only legal as a call argument: check.c's position rule),
+//           off = 1 when a builtin's B/M position set it: the borrow then lends its
+//           target's BYTES; a borrow argument to a fn's own borrow parameter lends
+//           the OBJECT (a buf's header, where its length lives)
+//   NAssign with no sym: b = the NIndex or NDot target, a = the value (an array
+//           or field store)
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>       // the gcc build: mkdir for the temporary files
+
+// ------------------------------------------------------------------ tokens (lex.c)
+// '#' starts a comment to the end of line, which is how a case file's "## expect:"
+// header reads as a comment. There is no arrow or type token: "fn main() -> int"
+// lexes as TFn TId ( ) TMinus TGt TId and parse skips the return type (a later phase
+// can add TArrow and the type keywords; nothing here has to be renamed for that).
+enum { TEOF = 0, TInt, TStr, TId,
+  TLBrace, TRBrace, TLParen, TRParen, TLBrack, TRBrack, TComma, TSemi, TDot,
+  TAssign, TEq, TNe, TLt, TGt, TLe, TGe, TNot, TAnd, TOr,
+  TPlus, TMinus, TMul, TDiv, TPercent,
+  TLet, TIf, TElse, TWhile, TBreak, TContinue, TReturn, TFn,
+  TByte, TRegion, TIn, TRef, TBad };
+
+#define NAMEMAX 256         // an identifier (longer ones are cut)
+#define STRMAX 4096         // one string literal's bytes
+
+// ------------------------------------------------------------------ the AST
+enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
+  NBreak, NCont, NRet, NBlock, NLen, NIndex, NRegion, NBufNew, NArrNew,
+  NBorrow, NPush, NClear, NStructNew, NDot, NClone };
+
+// the region kinds (Sym.kind): a name is a scalar, a Buf, an array of one of the
+// scalar types, a struct (Sym.sdef says which), a borrowing parameter (read-only /
+// writable), or an owned compound parameter. Depths: 0 is the file (program) region,
+// 1 the first region block inside a function, and so on.
+#define KScalar 0
+#define KBuf 1            // a buf: and a parameter of this kind is a borrow parameter
+                          // (& or &mut, Sym.ismut tells which: phase 2 Task 4)
+#define KArrByte 2
+#define KArrInt 3
+#define KRef 4
+#define KRefMut 5
+#define KMark 6           // a region's frame slot (its bump mark): never a value
+#define KStr 7            // a string literal: S/B contract positions accept it
+#define KBufOwn 8         // an owned Buf parameter: the caller moves one in (Task 2)
+#define KStruct 9         // a struct value, owned name or parameter: Sym.sdef says which
+#define KStructB 10       // a borrowed struct parameter (kind + ismut rule like KBuf's)
+#define KConst 11         // a file-scope const: the name is folded to its literal by
+                          // check.c's NVar arm, so this kind lives only in the static
+                          // table - never in an expression, and never in emit.c
+
+// the runtime words every emitted program starts reserving in .Ldata, and the size
+// of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1).
+// The pool runs from two cursors: DCUR is the region bump, climbing from the bottom
+// and rewound when a region closes; DGROW is the grow cursor, falling from the top
+// and never rewound: a growth block a Buf took over lives until the program ends,
+// so it outlives every region, and the cursors meeting is exhaustion.
+#define DCUR 0
+#define DGROW 4
+#define POOL (1 << 20)
+
+struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
+             int size;                  // an array's element count (bounds checks)
+             int span;                  // a static: the bytes its .Ldata area takes
+             int used;                  // a static: a marked body named it (emit.c's
+                                        // mark walk sets it, stat_compact packs on it)
+             int ismut;                 // a &mut parameter: 1 (a & parameter: 0)
+             int val;                   // a KConst: the value its fold computed
+             int line;                  // a KConst: the line of its definition
+             struct SDef *sdef;         // a struct-typed name: which struct (parse resolves)
+             struct Node *pend;         // a KConst whose fold stopped on a name that was
+                                        // no const yet: that NVar, the use's line and all
+                                        // (check.c judges it once the file is complete)
+             struct Sym *next; };
+// a declared struct (parse.c keeps them all in deflist, source order): the fields
+// ride a plain Sym list (their names are scoped to the struct), and the layout is
+// four bytes per field in declaration order.
+struct SDef { char *name; struct Sym *fields; int nfields; struct SDef *next; };
+// off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
+// own field, so no int ever travels through a struct Node *). a, b, c: the children
+// by kind (see the AST note). tk/td: the check pass's kind/depth answers for an
+// expression (expr_kind/expr_depth compute them once, emit and later rules read).
+struct Node { int kind; int line; int val; int off; int tk; int td;
+              char *s; char *s2; struct Node *a; struct Node *b; struct Node *c;
+              struct Sym *sym; };   // one member per declaration on purpose: the
+                                    // bootstrapped cc types only the first name of
+                                    // a comma-chained pointer declaration
+struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
+            int nlocals; int frame; int marked; struct Fn *next; };
+
+// ------------------------------------------------------------------ globals
+// state.c: the arena the AST lives in (a malloc'd block: a static array of that size
+// would inflate every .bin's data image), the source cursor and the token it reads.
+extern char *arena;
+extern int apos;
+extern int asize;
+extern char *srcname;                 // the source being compiled, in the error line
+extern int line;                      // its line counter, kept by lex
+extern char *srcp;                    // the cursor into the source
+extern int tok;                       // the token lex read
+extern int tkline;                    // the line tok started on
+extern int num;                       // TInt: its value
+extern char name[NAMEMAX];            // TId: its text
+extern char str[STRMAX];              // TStr: its bytes (NUL terminated after slen)
+extern int slen;                      // TStr: their length
+extern struct Fn *fnlist;             // parse.c: this source's functions, source order
+extern struct Fn *prevfns;            // the functions of the sources before it
+extern struct Sym *statlist;          // parse.c: file-scope names (statics), in order
+extern int statoff;                   // parse.c: bytes of .Ldata the statics use
+extern int curdepth;                  // parse.c: the region depth being read (0 = file)
+extern struct SDef *deflist;          // parse.c: the declared structs, source order
+extern char prelude_img[];            // prelude_img.c: src/kiln/prelude.kiln as
+                                      // bytes (tools/genprelude.py generates it,
+                                      // and the driver lexes it as the first source)
+
+// check.c: the error count (kerr prints and counts it)
+extern int nerr;
+extern int mainseen;
+extern int needsargs;               // a call named argc or arg: a NAMING gate, not
+                                    // the mark walk's reachability - a defined-but-
+                                    // unreached caller still pays the two words
+                                    // (appending, so R1-safe): emit saves
+                                    // argc/argv into two appended .Ldata words only
+                                    // when a program names them (R1: the programs
+                                    // that do not keep today's image byte for byte)
+
+// ------------------------------------------------------------------ prototypes
+// state.c
+int amalloc_init(void);
+char *amalloc(int n);
+char *readfile(char *path);
+int kwrite2(char *s);
+// lex.c
+int lex(void);
+int kw_tok(char *w);
+int id_start(int c);
+int id_char(int c);
+char *tok_name(int t);
+// parse.c (its name table and list cells are shared: check and emit read what it built)
+int parse_program(void);
+char *nsave(char *s);
+char *ssave(char *s, int n);
+struct Node *nnew(int kind);
+struct Sym *sym_link(struct Sym *head, char *nm, int off, int isparam);
+struct Sym *sym_find(struct Fn *f, char *nm);
+struct Sym *stat_find(char *nm);      // a file-scope name, or 0
+struct SDef *def_find(char *nm);      // a declared struct, or 0 (declare-before-use)
+struct Sym *field_find(struct SDef *d, char *nm);   // a field name, or 0
+int sym_count(struct Sym *s);
+struct Node *list_tail(struct Node *l);
+// check.c
+int kerr(int ln, char *msg);
+int expr_kind(struct Node *nd);         // check.c: the K* of an expression (its nd->tk)
+int expr_depth(struct Node *nd);        // and the region depth it lives at (nd->td)
+int check_program(void);
+int check_main(void);
+struct Fn *fn_find(char *nm);
+int arg_count(struct Node *a);
+// emit.c: the .s goes to the file path, which emit opens, writes and closes itself (a
+// FILE has no type in the subset the compiler is written in, so it takes a name)
+int emit_program(char *path);
+int emit_expr(struct Node *e);
+int emit_stmt(struct Node *st);
+int emit_stmts(struct Node *l);
+int emit_assign(struct Node *nd);
+int emit_call(struct Node *c);
+int emit_args(struct Node *a);
+int emit_region(struct Node *nd);
+int var_base(int rd, struct Sym *s);
+int emit_bounds(int ln, int n);       // trap when r0 (an index) is not below n
+int str_addr(int off);
+// main.c: builtins is "name:number:contracts" entries in one string, one contract
+// character per argument: 'i' an int, 'S' a string literal or a live Buf name
+// (the bytes a syscall or an exec table slot reads), 'B' a string, borrow or
+// Buf name, 'M' a &mut borrow, a trailing '*' a variadic repeat
+// (the fixed part counts to the minimum, builtin_vmax counts past the stars).
+int builtin_num(char *nm);
+int builtin_nargs(char *nm);
+int builtin_contract(char *nm, int i);
+int builtin_var(char *nm);
+int builtin_vmax(char *nm);

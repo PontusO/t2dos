@@ -1,0 +1,4 @@
+# find: type the term, Enter; ^F again with bare Enter takes the next match (wraps,
+# the old term stays in the prompt buffer); typing at the ^F prompt APPENDS to that
+# old term, so this third search looks for "foozzz" - not found, message in status.
+## keys: \x00\x06foo\r\x06\r\x06zzz\r\x18

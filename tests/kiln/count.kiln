@@ -1,0 +1,10 @@
+## expect: 9876543210
+fn main() -> int {
+  let i = 9;
+  while (1) {
+    putchar(48 + i);
+    i = i - 1;
+    if (i < 0) { break; }
+  }
+  exit(0);
+}

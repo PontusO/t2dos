@@ -1,0 +1,19 @@
+## expect: hi\n0\n
+# The exec path a program computed: the PATH slot takes a Buf NAME (5a's slot
+# dispatch: a literal stays str_addr, a name lends its block's bytes - the
+# kernel copies each slot as a C string, so the caller pushes the 0). The
+# child's own stdout bytes below pin that the syscall's path word carried the
+# block pointer, not the header; the return pins the child's exit code.
+buf pb;
+fn main() -> int {
+  region r {
+    let name = "/bin/echo.bin" in r;      # the path's bytes, freshly copied
+    let i = 0;
+    while (i < len name) { push pb, name[i]; i = i + 1; }
+    push pb, 0;                           # the slot reads bytes as a C string:
+                                          # the terminator is the caller's duty
+    put_int(exec(pb, "echo", "hi"));      # a Buf name at the path position
+    putchar(10);
+  }
+  exit(0);
+}

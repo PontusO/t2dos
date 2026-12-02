@@ -1,0 +1,9 @@
+## error: wants
+# a scalar at an E position: each table word is a pointer the child reads its
+# argv through, and a bare number names no bytes to point at. (the pin is the
+# wants family: the case's own name carries exec and scalar, so neither word
+# could be pinned without colliding with the filename in the error line)
+fn main() -> int {
+  exec("/bin/echo.bin", 5);
+  exit(0);
+}

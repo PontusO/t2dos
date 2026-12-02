@@ -1,0 +1,7 @@
+## error: redefinition of const
+# A prelude fn owns its name whole-file: the split resolution (calls hit the fn,
+# a bare name would fold to the const) is what the name guard refuses up front.
+const print = 5;
+fn main() -> int {
+  exit(0);
+}

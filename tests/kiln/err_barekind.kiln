@@ -1,0 +1,19 @@
+## error: wants a Buf
+# a bare name at a borrow parameter must kind-match: a borrowing parameter
+# borrows a Buf, a &Point borrows that struct - reading a struct base as a
+# header (or the other way) is a type error, not a silent alias.
+struct Point { int x; int y; }
+
+fn count(&b) -> int { return len b; }
+
+fn peak(&Point p) -> int { return p.x; }
+
+fn main() -> int {
+  region r {
+    let s = Point { 1, 2 } in r;
+    let b = buf in r;
+    count(s);                     # a Point at a &buf parameter
+    peak(b);                      # a Buf at a &Point parameter
+    exit(0);
+  }
+}
