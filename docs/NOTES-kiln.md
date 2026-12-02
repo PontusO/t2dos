@@ -476,3 +476,57 @@ the gap that runs out first" is contradicted - the load itself traps.
 Gap exhaustion (size <= 262144 but size+edits > 262144) is a second, later
 divergence the corpus has also never exercised. PC/qemu never diverged on
 this: every golden is a small file; this is board-only behavior at scale.
+
+## Current state (Phase 4b2 complete)
+
+The board owns the truth now: the editor port runs on hardware, the self-host
+includes kiln, and every hardware leg the phase promised is a runner command.
+
+- What landed (branch `kiln-4b2`, spec `2026-12-02-kiln-phase4b2-board-design.md`,
+  plan `2026-12-02-kiln-phase4b2-board.md`, ledger `.superpowers/sdd/2026-12-02-kiln-phase4b2-board/progress.md`,
+  commits `f686668`..`9e734d7`, all tasks review clean):
+  `board.py run --raw` (raw capture: echo, prompt and exit line stripped,
+  nothing else filtered; cooked CRLF or fold); `tools/tdsession.py`
+  (telnet Client/Reader + `send_naws`, folded stream comparison);
+  `check_edit.py --board` (parity over telnet, both binaries per case, plus
+  `## board-only:`, `## naws:` and `## keys-delay:` headers - PC legs ignore
+  the timing header, board-only legs gate on C-vs-Kiln equality, no blessed
+  goldens); the three board-only legs really exercised (nawsresize repaints
+  at 100x30, rmbasexit carries basic's `(exit 1` with the cooked `\r`, idle
+  idles ~2 s through the poll loop); the bigfile divergence record (above);
+  kiln joined `check_toolchain.py --selfhost` - SEVEN tools byte-identical
+  on the board (sorted source order, the `prelude_img` before `state` trap),
+  kiln itself 15.2 s, sha `100a7ac0`; and the sanitizer + soup rigs promoted
+  from /tmp to `tools/san_kiln.sh` and `tools/soup_kiln.py`.
+- Gates at head `9e734d7` (2026-12-02, all green): `check_edit.py --board`
+  15/15 twice (stability), zero C-vs-Kiln divergences; `check_edit.py --pc`
+  13 + 2 SKIP (board-only); `check_kiln.py --pc` 111; `check_make.py --pc`
+  57; `check_make.py --board` green once incl. the FIRST hardware run of its
+  kiln leg (`board-kiln`: byte-identical to root/bin, 143559 bytes, 20 s);
+  `make check` rc 0; `check_ref.py` different: 0; goldens untouched since
+  phase start (`git diff f686668..HEAD -- tests/edit/golden tests/kiln/golden`
+  empty). `--selfhost` NOT re-run at this head per controller ruling:
+  `git diff a19c57e..HEAD -- src/ Makefile Makefile.board` is empty, so the
+  seven-tool byte-match measured at `a19c57e` stands.
+- Bench state left behind: kernel = HEAD bin 289404 B; telnetd 2323/sesame
+  running; `/tmp/tp.bin` and `/tmp/kilntest/` from the spike; board ip
+  192.168.1.150.
+- Deliberately 4c (documented, NOT fixed here): the bare string literal at a
+  builtin-`i` position still silently accepted (`putchar("x")`); the four
+  4a-ledger carry nits from the 4b1 phase review (dead NAssign routing,
+  fit-message pin timing, append_int-at-milestone, static-after-fn clash);
+  the kiln bigfile load-trap past 262144 (the CAPC mechanism pinned in
+  `## 4b2 bigfile`) together with making edit.kiln's CAPC comment tell the
+  truth ("still loads" is contradicted by the board).
+- Parked minors (ledger, for final-review triage): Task 2 - `run --raw` with
+  no CMD executes literal `--raw`; prompt-identical glued tail inherently
+  ambiguous, comment-worthy; pwd-scan space paths. Task 5 - case text
+  containing `/x> ` must be grepped vs MARKER (code comment carries it);
+  board-only vacuous pass if both kiln-pending AND board-only (dead today);
+  naws header parse raw ValueError; reclaim-failure abort message could say
+  console-wedged; put not retried; eat_eol CR/LF-first-byte assumption.
+  Task 6 - keys-delay ValueError on garbage (matches timeout pattern);
+  keys-delay: 0 = unsplit (defensible); ~90-vs-~100 tick comment drift.
+  Task 7 - report-side 904 KB arithmetic only. Task 8 - comment quotes the
+  20.5 s probe not the 15.2 s official (conservative, fine). Task 9 -
+  `mkdir -p build/` missing on fresh checkouts (fails loudly).
