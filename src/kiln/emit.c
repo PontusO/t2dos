@@ -631,10 +631,10 @@ int emit_args(struct Node *a) {
     if (a->val && a->a && a->a->kind == NStr) emit_lit_hdr(a);   // the marked cell:
                                                                  // its slot + the
                                                                  // literal in it
-    else if (a->val && a->a && a->a->kind == NVar) {   // check's B-name mark: a
-      var_base(0, a->a->sym);                          // live Buf name at a builtin
-      oput("\tldr\tr0, [r0, #8]\n");                   // lends its bytes, like &b
-    }
+    else if (a->val && a->a && a->a->kind == NVar) {   // check's B- or S-name mark:
+      var_base(0, a->a->sym);                          // a live Buf name lends its
+      oput("\tldr\tr0, [r0, #8]\n");                   // block bytes, like &b at B
+    }                                                  // and the path word at S
     else emit_expr(a->a);                               // without a mark: the value
     oput("\tpush\t{r0}\n");
     a = a->b;
@@ -685,7 +685,7 @@ int emit_exec(struct Node *c) {
   struct Node *arg; int i; int n;
   n = arg_count(c->a) - 1;                        // table words: the args, not the path
   i = 0;
-  arg = c->a->b;                                  // past the path cell: the E arguments
+  arg = c->a->b;                                  // past the path cell: the argv slots
   while (arg) {
     if (arg->a->kind == NStr) str_addr(arg->a->off);   // r0 = the literal's bytes
     else { var_base(0, arg->a->sym);              // r0 = a live Buf's block pointer:
@@ -695,10 +695,12 @@ int emit_exec(struct Node *c) {
     i = i + 1;
     arg = arg->b;
   }
-  emit_expr(c->a->a);                             // the syscall's words, deepest first:
-  oput("\tpush\t{r0}\n");                         // the path bytes (an S literal: its
-  ol1("\tmovs\tr0, #%d\n", n);                    // .Ldata address), the argument
-  oput("\tpush\t{r0}\n");                         // count, and the table's address
+  if (c->a->a->kind == NStr) str_addr(c->a->a->off);   // the syscall's words, deepest
+  else { var_base(0, c->a->a->sym);                    // first: the path bytes - an S
+         oput("\tldr\tr0, [r0, #8]\n"); }            // literal's .Ldata address (the
+  oput("\tpush\t{r0}\n");                           // shape emit_expr gave it) or a
+  ol1("\tmovs\tr0, #%d\n", n);                      // Buf name's block word, then the
+  oput("\tpush\t{r0}\n");                           // count, and the table's address
   r9_addr(0, c->off);
   oput("\tpush\t{r0}\n");
   return sys_call(1, 3);

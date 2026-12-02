@@ -1,0 +1,9 @@
+## error: S contract wants a string or a Buf
+# A bare number at a syscall's S position names no bytes to read: the unified
+# family (literal or live Buf name) refuses it at the first failing line, the
+# same words an exec table slot answers. (the pin is the family's own phrase:
+# it shares no letters with the case's file name shown in the error line)
+fn main() -> int {
+  open(5, 0);
+  exit(0);
+}

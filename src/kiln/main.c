@@ -24,11 +24,12 @@
 // (a borrow of an [int; 3] filled with { size, isdir, mtime }, -1 when the path is
 // missing) carry sys.h's own numbers 4 and 37: plain syscalls for the editor port.
 // exec is variadic: the contract ends in '*'s, one per optional slot - the path
-// ('S') plus 1..4 argv words ('E'). builtin_nargs stops at the first '*' (the
-// minimum), builtin_vmax counts past them (the maximum), builtin_contract lets a
-// '*' repeat the last real character. No other contract carries a '*', so the
-// fixed builtins read every helper exactly as before.
-char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM sysinfo:4:i stat:37:SM exec:1:SE***";
+// and the 1..4 argv words, all 'S': a table word is exactly a syscall path arg's
+// read of bytes, so one family checks and emits both. builtin_nargs stops at the
+// first '*' (the minimum), builtin_vmax counts past them (the maximum),
+// builtin_contract lets a '*' repeat the last real character. No other contract
+// carries a '*', so the fixed builtins read every helper exactly as before.
+char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM sysinfo:4:i stat:37:SM exec:1:SS***";
 
 // the entry whose name is nm, or 0. An entry runs from its name to the next space.
 char *bi_entry(char *nm) {

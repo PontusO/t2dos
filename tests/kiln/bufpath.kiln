@@ -1,0 +1,33 @@
+## args: /tmp/kilntest/bufpath.data
+## expect: 9 0\nkiln\n
+# The path a program computed: the runner's filename arrives via arg into a
+# Buf, and the Buf's NAME compiles at a syscall's S position (stat, open)
+# exactly as it does at an exec slot: the call materializes the block pointer
+# and the kernel reads the bytes as a C string, so the caller pushes the 0
+# that arg stops before. (the argument is the full path because the harness
+# cwd is /: a bare name would resolve to /bufpath.data, not the run dir)
+buf fb;
+fn main() -> int {
+  arg(1, fb);                    # the path's bytes, no terminator yet
+  push fb, 0;                    # the kernel stops reading at this 0
+  region r {
+    let st = [int; 3] in r;
+    let ab = [byte; 16] in r;
+    stat(fb, &mut st);           # a Buf name at S: the block's bytes
+    put_int(st[0]);              # the .data's size: 9 bytes
+    putchar(32);
+    put_int(st[1]);              # a file is not a directory
+    putchar(10);
+    let fd = open(fb, 0);        # the same name again: an openable handle
+    if (fd >= 0) {
+      read(fd, &mut ab, 4);      # the file's first four bytes
+      putchar(ab[0]);
+      putchar(ab[1]);
+      putchar(ab[2]);
+      putchar(ab[3]);
+      putchar(10);
+      close(fd);
+    }
+  }
+  exit(0);
+}
