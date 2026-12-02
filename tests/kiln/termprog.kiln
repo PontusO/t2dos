@@ -40,7 +40,8 @@ fn main() -> int {
       write(1, &a, n);          # and echoed to stdout
     }
     cur.r = 2;
-    put_int(keyname(DOWN) + cur.r);   # 2 + 2: the fold, then the static
+    put_int(keyname(DOWN) + cur.r);   # 2 + 2: the fold, then the static;
+                                      # prints '4' with NO trailing newline
   }
   exit(0);
 }

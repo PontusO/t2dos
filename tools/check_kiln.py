@@ -120,7 +120,7 @@ def run_case(case):
     data = os.path.join(CASES, case.name + '.data')
     if os.path.exists(data):      # a sibling .data rides into the run dir,
         shutil.copyfile(data, os.path.join(WORK, case.name + '.data'))
-        # which the root mapping shows the program as /tmp/kilntest/
+        # which the root mapping shows the program as /tmp/kilntest/NAME.data
     r = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
                         RUNTMP + '/' + case.name + '.bin'],
                        capture_output=True, cwd=ROOT, timeout=30)

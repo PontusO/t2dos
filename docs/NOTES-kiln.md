@@ -21,12 +21,15 @@ move semantics), self-hosting like `cc`. Spec:
    byte-identical to `root/bin/kiln.bin` (sha256 5b90fc50..., re-verified
    at the shadow-fix head 3d3d50c) and the
    board-built kiln runs `shapes.kiln` on hardware (`5 6 9`, 2026-12-01).
-4. Prelude in Kiln, `argc`/`arg` and `spawn` contracts, the editor port.
+4. Prelude in Kiln (4a DONE: const, struct statics, literal bind/lend, the
+   embedded prelude and batch 1, plan `2026-12-02-kiln-phase4a-prelude.md`,
+   ledger `.superpowers/sdd/2026-12-02-kiln-phase4a-prelude/progress.md`);
+   4b: the editor port, `argc`/`arg` and `spawn` contracts.
    Do not forget `Makefile.board` when the board builds kiln: the
    `check_make` plan-board fixture and its tool list must gain kiln
    (pattern: the cc split commit, Makefile comment).
 
-## Current state (Phase 3 complete)
+## Current state (Phase 4a complete)
 
 - Memory is in: `region name { }` blocks (cursor marks in frame slots;
   leaving a region - fallthrough or `break`/`continue`/`return` - restores
@@ -102,14 +105,40 @@ move semantics), self-hosting like `cc`. Spec:
   source (use-after-move cites the move's line), `clone` as the only copy
   (a use, never a move), and the branch/loop move-join rules; the phase 3
   milestone is `tests/kiln/shapes.kiln` (prints `5 6 9`). Deliberately not
-  yet (later phases): moves through returns, struct statics, arrays of
-  structs, nested structs.
-- Gates: `python3 tools/check_kiln.py --pc` (77 cases: programs run under
+  yet (later phases): moves through returns, arrays of structs, nested
+  structs (struct statics came in phase 4a).
+- Language today (plus phase 4a): `const` definitions folded before the
+  checker; file-scope struct statics (zero-filled, field-writable,
+  borrowable); string literals that bind (`let b = "" in r;` is a fresh
+  region Buf) and lend at `&` params through per-lend-site static 12-byte
+  header slots (refilled r9-relative at the call, values compile-constant);
+  and the embedded prelude - `src/kiln/prelude.kiln` compiled into the
+  generated `src/kiln/prelude_img.c` image, first pass with `prelude:`-
+  prefixed errors, reachable-only emission marked from `main` for fns AND
+  statics with static offsets compacted, so unused prelude statics cost
+  zero image bytes. Batch 1 surface frozen for 4b: `print`/`append_int`/
+  `put_int`; the prelude's `pnum` static is reserved surface (4b docs must
+  say so). Prelude trap: editing `prelude.kiln` without `make` leaves the
+  committed image stale - `make check` regenerates and diffs, so a stale
+  image fails the gate. The milestone `tests/kiln/termprog.kiln` runs the
+  editor's primitives in one program (99/99).
+- Gates: `python3 tools/check_kiln.py --pc` (99 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
-  byte-identical `root/bin/kiln.bin` rebuild; all green at the shadow-fix
-  head 3d3d50c, 2026-12-01, see the phase ledger
-  `.superpowers/sdd/2026-12-01-kiln-moves/progress.md`).
+  byte-identical `root/bin/kiln.bin` rebuild; all green at the phase 4a head
+  5f153ca, 2026-12-02 - forced double build sha256 63dcbae2..., `make check`
+  incl. the prelude stale-image leg, `check_ref` different: 0, ASAN/UBSAN 0
+  hits over 198 case runs on both driver paths plus a 3000-case soup, seed
+  20261202 - see the phase ledger
+  `.superpowers/sdd/2026-12-02-kiln-phase4a-prelude/progress.md` and
+  HANDOVER 0l).
+- Board rebuild (the self-hosting fixed point): push `src/kiln/*.c` +
+  `kiln.h` and rebuild with the board cc in SORTED source order
+  `check.c emit.c lex.c main.c parse.c prelude_img.c state.c` - the sorted
+  trap: `prelude_img.c` sorts BEFORE `state.c`, and a wrong order still
+  links but does NOT byte-match. Re-tied at the 4a head: `/src/kiln2.bin`
+  byte-identical (63dcbae2), and the board-built kiln runs `shapes.kiln`
+  (`5 6 9`) and `termprog.kiln` on hardware.
 - Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
   slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
   nothing was invented, `cc -S` was the oracle.
