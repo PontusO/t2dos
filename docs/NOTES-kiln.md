@@ -435,3 +435,44 @@ timeline script). Why each leg proves what it promises:
   silence is its contract (eofkeys' 4 s silent golden spin corroborates).
   PC legs ignore the header - `--pc` after the change: 13 green, idle
   unchanged.
+
+## 4b2 bigfile
+
+Task 7, measured 2026-12-02 on the bench board (192.168.1.150:2323, fresh
+edit/editk staged): what the two editors do PAST the 262144 grow ceiling.
+Divergence evidence for the owner - both sources stay frozen, no fix here.
+
+Input: big.txt, 300030 B, 4110 numbered lines (each <=72 cols), ends with a
+newline; served by `fileserver.py :7777`, board pulled it with
+`get 192.168.1.189:7777 big.txt /tmp/big.txt` -> `300030 bytes in 858 ms`.
+/tmp (PSRAM ramfs, TMP_MARGIN 1 MiB) held three 300 KB copies with room to
+spare - no flash-fs fallback was needed. Script per side, one packet after
+the command line: sacrificial \x00, ESC [ H, one char ('C' / 'K'), ^O (the
+save key edit.c advertises, ^S alias), ^X quit.
+
+- C (edit.bin /tmp/c.txt): FULL round trip, rc 0, prompt back within the
+  script wait, stream 8021 B. The 562 KB `malloc(size + 262144)` succeeds
+  from the pool, the bar shows `line 1 col 2` after the insert and
+  `saved 300031 bytes`; quit tail `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h`.
+  Fetched 300031 B, byte-identical to b'C' + big.txt.
+- Kiln (editk.bin /tmp/k.txt): dies at LOAD, before its first draw. Whole
+  stream, 89 B: `kiln: index out of bounds: 262144 (length 262144)\r\n
+  [exit 1, 473 ms]\r\n/tmp/edittest/idle> ` - no `?1049h`, no bar, no save
+  msg. The loader indexes `b[gs]` up to gs=size but `b` was grown to
+  CAPC=262144 once, so the kiln runtime's bounds check traps at
+  b[262144] and exits 1. Nothing touched on disk: fetched k.txt is
+  byte-identical to the original.
+- Side note (why the stream is so small): the editor died before reading a
+  key, so the script leaked to the shell - \x00 eaten by telnetd's filter,
+  \x0f/\x18 inert at a prompt, and the stray 'K' prefixed the NEXT typed
+  command (`Kls: not found`). Console stayed free; no reclaim was needed
+  (both legs returned the prompt on their own), post-run serial probe ok.
+
+The divergence, plainly: C's buffer scales WITH the file (size+262144), so
+300 KB opens, edits and saves. The port's one-time grow to CAPC=262144 is
+an ABSOLUTE ceiling - past 262144 bytes of CONTENT it fails at open, not
+at gap exhaustion: the CAPC comment's "a file that big still loads, it is
+the gap that runs out first" is contradicted - the load itself traps.
+Gap exhaustion (size <= 262144 but size+edits > 262144) is a second, later
+divergence the corpus has also never exercised. PC/qemu never diverged on
+this: every golden is a small file; this is board-only behavior at scale.
