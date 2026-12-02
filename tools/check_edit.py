@@ -24,6 +24,17 @@ data files (any extension, none of them .txt) are the files the editor opens:
                     dir-error case), visible as RUN/NAME. Repeatable.
   ## skip-4b2: WHY skipped in every mode, with a printed note (a case whose C bytes
                     are not reproducible belongs here, not in a flaky golden).
+  ## kiln-pending: skip the PORT leg only - the C leg still verifies in --pc, the
+                    port leg prints PENDING instead, --kiln skips the case. A
+                    TEMPORARY dial while the port lands in stages (core T5,
+                    find/clipboard/indent T6, ^R/EOF T7): the corpus must be at
+                    ZERO pending marks by the end of phase 4b1.
+
+Prose comments use a single '#': any line starting '## ' that is not one of the
+headers above is a broken header (a typo'd ## tymout: or a misplaced colon) and is
+rejected loudly - silently reading it as a comment would surface later as a
+confusing run with the wrong keys or a TIMEOUT rc. Header values are right-stripped,
+so a stray trailing space or CRLF can never append real key bytes.
 
 The two stdin quirks of edit under qemu/host_linux, REPLICATED not worked around:
   1. term_size() asks the terminal for a cursor-position report (ESC[6n) and takes
@@ -42,6 +53,10 @@ Goldens under tests/edit/golden/, written by --bless from the C editor only:
                   per sibling, only while the file exists. A port that prints an
                   identical stream but saves a different file is exactly the parity
                   bug this harness exists to catch, and the data is free after a run.
+
+stderr is captured (shown by -v) but deliberately NOT blessed or compared: the spec
+pins the stdout streams, so a port emitting extra stderr noise would pass - on
+purpose.
 
   check_edit.py --bless [case ...]     re-run the C editor and rewrite its goldens
   check_edit.py --pc    [case ...]     the C editor must reproduce every golden; if
@@ -71,7 +86,7 @@ CASES = os.path.join(ROOT, 'tests', 'edit')
 GOLDEN = os.path.join(CASES, 'golden')
 WORK = os.path.join(ROOT, 'root', 'tmp', 'edittest')   # run dirs; the programs' /tmp
 RUNTMP = '/tmp/edittest'
-HDR = re.compile(r'^##\s*(args|keys|timeout|mkdir|skip-4b2)\s*:\s*(.*)$')
+HDR = re.compile(r'^##\s*(args|keys|timeout|mkdir|skip-4b2|kiln-pending)\s*:\s*(.*)$')
 verbose = False
 
 
@@ -89,15 +104,24 @@ class Case:
         self.timeout = 10.0
         self.mkdirs = []
         self.skip = None
+        self.pending = False
         # data siblings: every sibling file, the .txt case itself excluded
         self.sibs = sorted(os.path.basename(p)[len(self.name) + 1:]
                            for p in glob.glob(os.path.join(CASES, self.name + '.*'))
                            if not p.endswith('.txt'))
-        for line in open(path, 'r', encoding='utf-8').read().split('\n'):
+        for lineno, line in enumerate(open(path, 'r', encoding='utf-8').read().split('\n'), 1):
             m = HDR.match(line)
             if not m:
+                # prose comments use a single '#': a '## ' line that is not a known
+                # header is a broken one (typo, misplaced colon) - fail loudly, a
+                # silently-dropped ## keys: would surface as a confusing TIMEOUT rc
+                if line.startswith('##'):
+                    raise SystemExit('%s line %d: broken header (not one of args, keys, '
+                                     'timeout, mkdir, skip-4b2, kiln-pending): %r'
+                                     % (os.path.relpath(path, ROOT), lineno, line))
                 continue
-            key, val = m.group(1), m.group(2)
+            key, val = m.group(1), m.group(2).rstrip()   # a stray space or CRLF must
+                                                         # never append real key bytes
             if key == 'args':
                 self.args = val.split()
             elif key == 'keys':
@@ -105,9 +129,11 @@ class Case:
             elif key == 'timeout':
                 self.timeout = float(val)
             elif key == 'mkdir':
-                self.mkdirs.append(val.strip())
+                self.mkdirs.append(val)
+            elif key == 'kiln-pending':
+                self.pending = True
             else:
-                self.skip = val.strip() or 'skip-4b2'
+                self.skip = val or 'skip-4b2'
         if self.args is None:
             self.args = ['FILE'] if self.sibs else []
 
@@ -284,6 +310,9 @@ def main():
         if case.skip:
             print('SKIP %s (skip-4b2: %s)' % (case.name, case.skip))
             continue
+        if mode == '--kiln' and case.pending:
+            print('SKIP %s (kiln-pending: no port leg for this case yet)' % case.name)
+            continue
         ran += 1
         ok = True
         if mode != '--bless' and missing_goldens(case):
@@ -297,7 +326,10 @@ def main():
             else:
                 ok = check_run('c', case, out, rc, posts)
         if mode in ('--pc', '--kiln') and os.path.exists(KBIN):
-            ok = check_run('kiln', case, *run_case('/bin/editk.bin', case)) and ok
+            if case.pending:        # the staged-port dial: the C leg passed above,
+                print('PENDING %s (kiln-pending: port leg skipped)' % case.name)
+            else:                   # the corpus must be at zero pending marks by
+                ok = check_run('kiln', case, *run_case('/bin/editk.bin', case)) and ok
         print('%s %s' % ('PASS' if ok else 'FAIL', case.name))
         bad_n = bad_n + (0 if ok else 1)
     if mode == '--bless':
