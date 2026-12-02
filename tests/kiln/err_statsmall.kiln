@@ -2,7 +2,7 @@
 fn main() -> int {
   region r {
     let a = [int; 2] in r;            # 8 bytes: stat writes 12
-    stat("/tmp/kilntest/err_statsmall.bin", &a);
+    stat("/tmp/kilntest/err_statsmall.bin", &mut a);
   }
   exit(0);
 }

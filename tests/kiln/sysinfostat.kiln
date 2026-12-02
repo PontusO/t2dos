@@ -12,17 +12,17 @@ fn main() -> int {
   region r {
     let st = [int; 3] in r;
     putchar(32);
-    put_int(stat("/tmp/kilntest/sysinfostat.data", &st));
+    put_int(stat("/tmp/kilntest/sysinfostat.data", &mut st));
     putchar(32);
     put_int(st[0]);                   # the sibling .data: exactly 7 bytes
     putchar(32);
     put_int(st[1]);                   # a file is not a directory
     putchar(32);
-    put_int(stat("/tmp/kilntest/d", &st));
+    put_int(stat("/tmp/kilntest/d", &mut st));
     putchar(32);
     put_int(st[1]);                   # the runner's fresh subdir is one
     putchar(32);
-    put_int(stat("/tmp/kilntest/nope", &st));   # missing: -1, nothing filled
+    put_int(stat("/tmp/kilntest/nope", &mut st));   # missing: -1, nothing filled
   }
   putchar(10);
   exit(0);

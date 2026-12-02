@@ -241,10 +241,10 @@ int m_is_copy_target(struct Node *a, char *nm) {
   return a && a->kind == NVar && a->tk == KBuf;
 }
 
-// an array borrow at a real syscall's M position: the borrow lends the array base
-// and its size is compile-time, so the mutability sigil a fn parameter demands buys
-// nothing here - the syscall writes into the owner's own region bytes either way.
-// check's fit rule (below) keeps the write inside the array.
+// an array at a real syscall's M position: the fit rule (below) judges what it
+// lends. stat is element-agnostic - its stat_t lands in an [int; N] just like a
+// byte array - but the write still wants the &mut sigil, the uniform M discipline
+// phases 2-4a set: & is read-only, a syscall that writes takes &mut.
 int m_is_arr_borrow(struct Node *a) {
   if (!a || a->kind != NBorrow || !a->sym) return 0;
   return a->sym->kind == KArrByte || a->sym->kind == KArrInt;
@@ -253,8 +253,7 @@ int m_is_arr_borrow(struct Node *a) {
 // one call: a builtin's argument count comes from the table, a fn of this file's from
 // its parameter list. A builtin's contract characters then judge each argument:
 // S a string literal, B a string literal, a borrow or a live Buf name, M a &mut
-// borrow or an array borrow (the syscall writes into the array: see m_is_arr_borrow),
-// i (or none) any scalar. The arguments are checked first: their kinds are
+// borrow, i (or none) any scalar. The arguments are checked first: their kinds are
 // what the contracts read.
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
@@ -302,7 +301,7 @@ int check_call(struct Node *nd) {
                        " (the copy goes into its block)", i + 1, nd->s);
             kerr(nd->line, m);       // the only acceptance: a literal, a string, an
           }                          // array or a &mut borrow all answer here too
-        } else if (arg->a->tk != KRefMut && !m_is_arr_borrow(arg->a)) {
+        } else if (arg->a->tk != KRefMut) {
           sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
           kerr(nd->line, m);
         }
