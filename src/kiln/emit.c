@@ -669,18 +669,24 @@ int emit_call(struct Node *c) {
 }
 
 // exec: the kernel wants a pointer array - both drivers' SYS_exec is exactly
-// run_bin(path, count, table), the child bootstrap pushes (argc, argv) and every
-// reader below it walks argv through argc and never scans for a NULL (probed:
-// kernel.ino's and host_linux.c's run and echo.c's main) - so the table is the
-// words, no sentinel. Kiln cannot build an array, so the table is the site's
-// area in .Ldata (xtbl_reg) and the call refills every word exactly the way
-// emit_lit_hdr refills a lend header's block word: a literal is r9 + its offset
-// (str_addr's far shape), a Buf name lends its block word [hdr, #8] - the bytes,
-// never the header. The refill is idempotent (the same shape the hdr slots
-// established): loops and recursion just rewrite bytes that never change, and
-// nothing is live across it but the stack. The syscall then carries three words
-// whatever the source arity: (path, count, table), and the child's exit code is
-// the result (both drivers run the child synchronously and return its code).
+// run_bin(path, count, table). The DECISIVE reader is the kernel's argv COPY
+// loop in k_spawn (kernel.ino:1239-1246): it copies a string for every strict
+// k < argc (a NULL slot is guarded to "" only inside that range) and stops at
+// argc - nothing scans the table for a NULL terminator, so the table is the
+// words, no sentinel; the child bootstrap pushes (argc, argv) and every reader
+// below it likewise walks argv through argc (probed: kernel.ino's and
+// host_linux.c's run and echo.c's main). Kiln cannot build an array, so the
+// table is the site's area in .Ldata (xtbl_reg) and the call refills every word
+// exactly the way emit_lit_hdr refills a lend header's block word: a literal
+// is r9 + its offset (str_addr's far shape), a Buf name lends its block word
+// [hdr, #8] - the bytes, never the header. A Buf-name slot's bytes end at the
+// NUL the copy's strlen sees: the caller pushes it, exactly the S position's
+// duty (check.c carries the wording). The refill is idempotent (the same shape
+// the hdr slots established): loops and recursion just rewrite bytes that never
+// change, and nothing is live across it but the stack. The syscall then carries
+// three words whatever the source arity: (path, count, table), and the child's
+// exit code is the result (both drivers run the child synchronously and return
+// its code).
 int emit_exec(struct Node *c) {
   struct Node *arg; int i; int n;
   n = arg_count(c->a) - 1;                        // table words: the args, not the path

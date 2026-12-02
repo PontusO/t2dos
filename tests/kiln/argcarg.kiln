@@ -1,5 +1,5 @@
 ## args: hello -x
-## expect: 3hello-1\n
+## expect: 3hello-1\n25/tmp/kilntest/argcarg.bin-1\n
 # The program's arguments reach Kiln: argc() is the count the runner pushed
 # (arg 0 is the program name), arg(i, b) copies argv[i]'s bytes into a live
 # Buf and returns the byte count; -1 out of range, no trap.
@@ -9,6 +9,10 @@ fn main() -> int {
   arg(1, fb);               # "hello" into the static Buf
   print(&fb);               # its live bytes (the & lends the header)
   put_int(arg(9, fb));      # past the end: -1, fb untouched
+  putchar(10);
+  put_int(arg(0, fb));      # arg 0 is pinned: the runner's argv[0], the program
+  print(&fb);               # name itself (the count, then the name's bytes)
+  put_int(arg(-1, fb));     # below the start: -1 too, the same band as past the end
   putchar(10);
   exit(0);
 }

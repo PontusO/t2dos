@@ -21,8 +21,11 @@
 // argc and arg are pseudo-builtins, kiln-internal answers with no syscall behind
 // them - emit.c reads the names and never lets these numbers near blx r8.
 // sysinfo (the console size: INFO_CONSOLE answers width | height << 16) and stat
-// (a borrow of an [int; 3] filled with { size, isdir, mtime }, -1 when the path is
-// missing) carry sys.h's own numbers 4 and 37: plain syscalls for the editor port.
+// carry sys.h's own numbers 4 and 37: plain syscalls for the editor port. stat's
+// target is the uniform M discipline - an &mut borrow the driver fills with
+// { size, isdir, mtime }, -1 when the path is missing. Its fit check is BYTE-
+// based, the 12 bytes the syscall writes (N * elsize >= 12): an [int; 3] passes
+// and so does a [byte; 12]; no driver reads the element type, only the bytes.
 // exec is variadic: the contract ends in '*'s, one per optional slot - the path
 // and the 1..4 argv words, all 'S': a table word is exactly a syscall path arg's
 // read of bytes, so one family checks and emits both. builtin_nargs stops at the
