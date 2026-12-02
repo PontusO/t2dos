@@ -302,7 +302,7 @@ def main():
         print('no %s, run `make`' % os.path.relpath(CBIN, ROOT))
         return 1
     if mode == '--kiln' and not os.path.exists(KBIN):
-        print('no %s yet (the port is Tasks 5-7)' % os.path.relpath(KBIN, ROOT))
+        print('no %s yet (make builds it from src/kiln/apps/edit.kiln)' % os.path.relpath(KBIN, ROOT))
         return 1
     bad_n = 0
     ran = 0

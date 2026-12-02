@@ -157,7 +157,9 @@ move semantics), self-hosting like `cc`. Spec:
   (editk.bin, 37258 B), `make check` rc 0 incl. the prelude stale-image leg
   and the `check_edit` parity legs, `check_ref` different: 0, ASAN/UBSAN 0
   hits over 222 case runs on both driver paths plus a 3000-case soup, seed
-  20261204 - see the phase ledger
+  20261204, all with leaks off - kiln deliberately never frees its exit-time
+  arena, so LeakSanitizer must stay disabled or every run floods false hits -
+  see the phase ledger
   `.superpowers/sdd/2026-12-02-kiln-phase4b1-editor-surface/progress.md` and
   HANDOVER 0m). A .Ldata statics area past `addw`'s 12-bit reach addresses
   through the same `movw`/`movt` + `adds r9` far shape as the literal slots
