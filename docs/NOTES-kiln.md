@@ -329,3 +329,19 @@ move semantics), self-hosting like `cc`. Spec:
   literals not deduped.
 - Phase 2 starts from the spec's syscall-boundary section (borrow vs the S
   contract, `Buf`, `region`, escape rule); its own plan, as agreed.
+
+## 4b2 bench
+
+- 2026-12-02 preflight (task 1): flashed the HEAD kernel to the bench Challenger
+  2350 WiFi (challenger_2350_wifi6_ble5, esp_hosted, third_party/ESPHost);
+  build/kernel/kernel.ino.bin 289404 bytes (sketch reports 262804 of flash).
+  Flash fs survived: `ls /bin` shows 58 files after the flash.
+- Board ip 192.168.1.150 (`wifi` -> `connected, ip 192.168.1.150`, FarmNet
+  join from /etc/wifi was automatic). telnetd.bin (2710 B) sits in /bin.
+- Staged into /bin from this tree's make, each acked `ok, N bytes` (sha256):
+  - edit.bin  22103 B  614dce96595d5f483f4405727662ea5cbb4d4cc248294826b7fdfb29f4ef7ac3
+  - editk.bin 37258 B  8d9ff4f688c84a45533f4eaf70f79eaac86d5ceb7474639a014aad572ef7385f
+  - basic.bin 181980 B a78dbee4e1f2335eb23ab36587188f65b48a78dd57bed00fedc7ed780860d092
+- Reference (not staged, per brief): this tree's kiln.bin 143559 B
+  100a7ac00b1b376bf4332b98af90a8a2f49eab29ac8e2b59d61a0d780818198b; the board
+  still holds the older 2026-11-30 kiln.bin (74371 B).
