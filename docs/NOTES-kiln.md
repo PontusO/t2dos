@@ -345,3 +345,44 @@ move semantics), self-hosting like `cc`. Spec:
 - Reference (not staged, per brief): this tree's kiln.bin 143559 B
   100a7ac00b1b376bf4332b98af90a8a2f49eab29ac8e2b59d61a0d780818198b; the board
   still holds the older 2026-11-30 kiln.bin (74371 B).
+
+## 4b2 spike
+
+Task 4 answers, captured 2026-12-02 on the bench board (192.168.1.150:2323,
+HEAD kernel, telnetd + fresh edit/editk/basic). The telnet stream is the raw
+console: every 0a cooks to 0d 0a. Throwaway scripts, nothing else committed.
+
+1. Echo: the command line echoes onto the stream (`/> /bin/date.bin\r\n`);
+   inside the editor typed keys are NOT echoed - they show up only as buffer
+   repaints: keys `abc` (sacrificial X eaten) into `hi` -> `\x1b[1;1H\x1b[Kabchi`
+   plus status `line 1 col 4`. Script-vs-typed must be inferred from repaints
+   and the status line, not from echo.
+2. Prompt glue: prompt is cwd+`> `, captured `\r\n/> ` - but it GLUES onto the
+   program's last byte when that is not a newline: editk ^X ends
+   `\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h/> ` (no CRLF before `/> `). `[exit N, T ms]`
+   prints ONLY on nonzero rc: `/bin/cat.bin /nope` ->
+   `cat: /nope: not found\r\n[exit 1, 7 ms]\r\n/> `; rc-0 runs are silent - date
+   (`2026-12-02 19:51:20 +01:00\r\n/> `), a slow wc, and builtins alike.
+   Completion marker must cover both: rb'\r\n\S*> |/> ' (or exact `/> ` at cwd /).
+3. Reclaim: close the socket over a live editk leaves it RUNNING and holding the
+   console. A fresh Client still logs in (0.2 s, telnetd answers before the
+   console) but no prompt comes within 5 s; bytes typed land in the editor
+   (`echo back` -> repaint `\x1b[2;1H\x1b[Kecho back`, line 2). Serial is held
+   too: run_raw('echo serial-probe') -> BoardError, no pwd answer. Reclaim =
+   BLIND \x18 over any telnet session: once when the buffer is clean, TWICE when
+   dirty (^X answers `unsaved changes, press again to quit`). After that the
+   prompt arrives glued (`\x1b[?25h/> `) and `echo back` works. No stuck session
+   found - no kernel blocker.
+4. ^R -> basic: `/bin/editk.bin /tmp/ok.bas\rX\x12` in ONE packet -> runbas saves
+   (`saved 15 bytes`), clears, execs basic:
+   `\x1b[2J\x1b[H\x1b[?25h 42 \r\n\x1b[37;40m\r\r\nPress any key`; any key repaints
+   the editor (`line 1 col 1`) and one ^X (clean after save) quits. Gotcha: the
+   sacrificial byte must arrive inside the ESC[6n probe window (~0.5 s of exec) -
+   sent 1 s late it was NOT eaten, typed `X` over `A`, and basic printed ` 0 `.
+   Send keys in the same packet as the command line, or right after it.
+5. Nonzero exit: on-board controller baseline confirmed - basic FILE mode:
+   `/bin/basic.bin /tmp/bad.bas` -> `/tmp/bad.bas:1: Syntax error\r\n[exit 1, 63 ms]\r\n/> `
+   (rc 1); ok.bas -> ` 42 \r\n/> ` (rc 0 silent; REPL mode stays 0 either way,
+   checked under qemu). Through the editor ^R the note is
+   `\r\r\nPress any key (exit 1)` (the doubled CR: edit's own \r\n, cooked). The
+   editor itself still exits 0, so the shell shows no [exit line after its ^X.
