@@ -185,6 +185,9 @@ def pc_cases():
             '/bin/cc.bin -I /lib -o /src/ld.bin /src/linker/ld.c'] + \
            ['/bin/cc.bin -I /lib -o /src/%s.bin /src/binutils/%s.c' % (n, n)
             for n in ('ar', 'nm', 'objdump')] + \
+           ['/bin/cc.bin -I /lib -o /src/kiln.bin /src/kiln/check.c /src/kiln/emit.c '
+            '/src/kiln/lex.c /src/kiln/main.c /src/kiln/parse.c /src/kiln/prelude_img.c '
+            '/src/kiln/state.c'] + \
            ['/bin/cc.bin -I /lib -o /src/basic.bin /src/basic/comp.c /src/basic/fmt.c '
             '/src/basic/funcs.c /src/basic/io.c /src/basic/lex.c /src/basic/main.c '
             '/src/basic/vm.c',
@@ -420,6 +423,7 @@ def cleanup():
 
 
 REPO_OF = {'/lib/sys.h': 'sys.h', '/lib/basic.h': 'src/basic/basic.h', '/lib/cc.h': 'src/compiler/cc.h',
+           '/lib/kiln.h': 'src/kiln/kiln.h',
            '/lib/t2obj.c': 'src/lib/t2obj.c', '/lib/t2obj.h': 'src/lib/t2obj.h',
            '/lib/net.c': 'src/lib/net.c', '/lib/mtab.c': 'src/lib/mtab.c',
            '/lib': 'src/lib'}   # -I /lib directory token: maps to the (existing) repo dir
@@ -465,7 +469,7 @@ def board_main(tool_names=None):
             fail('board-stage', 'no repo file for board path %s' % t)
         r.put(src, t)
     r.put(os.path.join(ROOT, 'Makefile.board'), '/src/Makefile.board')
-    names = tool_names or ['cc', 'as', 'ld', 'ar', 'nm', 'objdump', 'basic', 'sh']
+    names = tool_names or ['cc', 'as', 'ld', 'ar', 'nm', 'objdump', 'kiln', 'basic', 'sh']
     for n in names:
         t0 = time.time()
         out, code = r.run('/bin/make.bin -f /src/Makefile.board /src/%s.bin' % n, 1200.0)

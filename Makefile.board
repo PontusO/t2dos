@@ -26,6 +26,9 @@ AR_SRC := /src/binutils/ar.c /lib/sys.h /lib/t2obj.h
 NM_SRC := /src/binutils/nm.c /lib/sys.h /lib/t2obj.h
 OD_SRC := /src/binutils/objdump.c /lib/sys.h /lib/t2obj.h
 BASIC_SRC := /src/basic/comp.c /src/basic/fmt.c /src/basic/funcs.c /src/basic/io.c /src/basic/lex.c /src/basic/main.c /src/basic/vm.c /lib/basic.h
+# The kiln order below is the sorted() link order and is load-bearing (prelude_img.c
+# before state.c), like SELFHOST in tools/check_toolchain.py: do not re-order.
+KILN_SRC := /src/kiln/check.c /src/kiln/emit.c /src/kiln/lex.c /src/kiln/main.c /src/kiln/parse.c /src/kiln/prelude_img.c /src/kiln/state.c /lib/kiln.h
 SH_SRC := /src/userland/sh.c /lib/sys.h
 /src/cc.bin: $(CCFLAGS) $(CC_SRC)
 /src/as.bin: $(CCFLAGS) $(AS_SRC)
@@ -33,7 +36,8 @@ SH_SRC := /src/userland/sh.c /lib/sys.h
 /src/ar.bin: $(CCFLAGS) $(AR_SRC)
 /src/nm.bin: $(CCFLAGS) $(NM_SRC)
 /src/objdump.bin: $(CCFLAGS) $(OD_SRC)
+/src/kiln.bin: $(CCFLAGS) $(KILN_SRC)
 /src/basic.bin: $(CCFLAGS) $(BASIC_SRC)
 /src/sh.bin: $(CCFLAGS) $(SH_SRC)
-tools: /src/cc.bin /src/as.bin /src/ld.bin /src/ar.bin /src/nm.bin /src/objdump.bin
+tools: /src/cc.bin /src/as.bin /src/ld.bin /src/ar.bin /src/nm.bin /src/objdump.bin /src/kiln.bin
 all: tools /src/basic.bin /src/sh.bin
