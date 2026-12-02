@@ -23,7 +23,12 @@
 // sysinfo (the console size: INFO_CONSOLE answers width | height << 16) and stat
 // (a borrow of an [int; 3] filled with { size, isdir, mtime }, -1 when the path is
 // missing) carry sys.h's own numbers 4 and 37: plain syscalls for the editor port.
-char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM sysinfo:4:i stat:37:SM";
+// exec is variadic: the contract ends in '*'s, one per optional slot - the path
+// ('S') plus 1..4 argv words ('E'). builtin_nargs stops at the first '*' (the
+// minimum), builtin_vmax counts past them (the maximum), builtin_contract lets a
+// '*' repeat the last real character. No other contract carries a '*', so the
+// fixed builtins read every helper exactly as before.
+char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM sysinfo:4:i stat:37:SM exec:1:SE***";
 
 // the entry whose name is nm, or 0. An entry runs from its name to the next space.
 char *bi_entry(char *nm) {
@@ -75,16 +80,38 @@ int builtin_nargs(char *nm) {
   e = bi_contracts(nm);
   if (!e) return -1;
   n = 0;
+  while (*e != 0 && *e != ' ' && *e != '*') { n = n + 1; e = e + 1; }   // a '*'
+  return n;                          // ends the fixed part: it is the minimum
+}
+
+int builtin_var(char *nm) {          // 1 when the contract carries the '*':
+  char *e;                           // the builtin is variadic
+  e = bi_contracts(nm);
+  if (!e) return 0;
+  while (*e != 0 && *e != ' ') { if (*e == '*') return 1; e = e + 1; }
+  return 0;
+}
+
+int builtin_vmax(char *nm) {         // the most arguments a variadic builtin
+  char *e; int n;                    // takes: every star is one optional slot
+  e = bi_contracts(nm);
+  if (!e) return -1;
+  n = 0;
   while (*e != 0 && *e != ' ') { n = n + 1; e = e + 1; }
   return n;
 }
 
 int builtin_contract(char *nm, int i) {
-  char *e; int k;
+  char *e; char last; int k;
   e = bi_contracts(nm);
   if (!e) return 0;
+  last = 0;
   k = 0;
-  while (*e != 0 && *e != ' ' && k < i) { k = k + 1; e = e + 1; }
+  while (*e != 0 && *e != ' ' && k < i) {
+    if (*e != '*') last = *e;
+    k = k + 1; e = e + 1;
+  }
+  if (*e == '*') return last & 255;  // a '*' repeats the last real character
   if (*e == 0 || *e == ' ') return 0;
   return *e & 255;
 }

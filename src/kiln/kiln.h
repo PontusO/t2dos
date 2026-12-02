@@ -229,7 +229,11 @@ int var_base(int rd, struct Sym *s);
 int emit_bounds(int ln, int n);       // trap when r0 (an index) is not below n
 int str_addr(int off);
 // main.c: builtins is "name:number:contracts" entries in one string, one contract
-// character per argument: 'i' an int, 'S' a NUL-string borrow (Task 5 checks those).
+// character per argument: 'i' an int, 'S' a NUL-string borrow (Task 5 checks those),
+// 'E' a string name for an exec table slot, a trailing '*' a variadic repeat
+// (the fixed part counts to the minimum, builtin_vmax counts past the stars).
 int builtin_num(char *nm);
 int builtin_nargs(char *nm);
 int builtin_contract(char *nm, int i);
+int builtin_var(char *nm);
+int builtin_vmax(char *nm);

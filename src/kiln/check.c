@@ -264,7 +264,17 @@ int check_call(struct Node *nd) {
   if (want >= 0) {
     if (builtin_num(nd->s) >= 200)
       needsargs = 1;          // argc/arg named: main's preamble saves the two words
-    if (have != want) {
+    if (builtin_var(nd->s))
+      nd->val = 1;            // an exec site: check's mark, lit_walk's cue - the
+                              // call gets its own table area in .Ldata (emit.c)
+    if (have != want && !(builtin_var(nd->s) && have > want && have <= builtin_vmax(nd->s))) {
+      // a variadic builtin takes its fixed minimum up to its maximum: only
+      // outside that band is the count itself the error, and the message says so
+      if (builtin_var(nd->s)) {
+        sprintf(m, "'%s' takes %d to %d arguments, this call gives %d",
+                nd->s, want, builtin_vmax(nd->s), have);
+        return kerr(nd->line, m);
+      }
       sprintf(m, "'%s' takes %d argument(s), this call gives %d", nd->s, want, have);
       return kerr(nd->line, m);
     }
@@ -288,6 +298,17 @@ int check_call(struct Node *nd) {
       if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
           arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
         sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);
+        kerr(nd->line, m);
+      }
+      // the E position (an exec table word) is read through the child's argv: the
+      // accepted pair is the literal/Buf-name lend family - a literal gives its
+      // .Ldata bytes, a name its block word at call time ([hdr, #8]). A sigil
+      // form gives nothing here: E wants the name, and it only READS.
+      if (c == 'E' && arg->a && arg->a->kind != NStr &&
+          !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
+        arg_word(w1, arg->a);
+        sprintf(m, "argument %d of '%s': E contract wants a string or a Buf, "
+                   "this is %s", i + 1, nd->s, w1);
         kerr(nd->line, m);
       }
       if (c == 'M' && arg->a && m_is_copy_target(arg->a, nd->s))
@@ -330,7 +351,7 @@ int check_call(struct Node *nd) {
           kerr(nd->line, m);
         }
       }
-      if (c != 'S' && c != 'B' && c != 'M' && is_compound_value(arg->a)
+      if (c != 'S' && c != 'B' && c != 'M' && c != 'E' && is_compound_value(arg->a)
           && !is_arr_name(arg->a)) {     // the i contract reads the word: a
         sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);
         kerr(nd->line, m);                  // compound name is a value, not a

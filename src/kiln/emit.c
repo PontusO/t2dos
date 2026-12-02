@@ -650,11 +650,13 @@ int emit_args(struct Node *a) {
 int emit_len_check(struct Node *c, int nargs);
 int emit_argc(void);                 // the pseudo-builtins (main.c's numbers 200/201:
 int emit_arg(struct Node *c);        // kiln answers them, no syscall is behind them)
+int emit_exec(struct Node *c);       // the variadic builtin: a baked argv table
 
 int emit_call(struct Node *c) {
   int n;
   if (builtin_num(c->s) == 200) return emit_argc();   // no arguments reach the stack
   if (builtin_num(c->s) == 201) return emit_arg(c);   // and r8 stays untouched
+  if (builtin_num(c->s) == 1) return emit_exec(c);    // exec fills its own words
   n = arg_count(c->a);
   emit_args(c->a);
   if (builtin_num(c->s) >= 0) {
@@ -664,6 +666,42 @@ int emit_call(struct Node *c) {
   ols("\tbl\t%s\n", c->s);
   if (n) ol1("\tadd\tsp, #%d\n", 4 * n);
   return 0;
+}
+
+// exec: the kernel wants a pointer array - both drivers' SYS_exec is exactly
+// run_bin(path, count, table), the child bootstrap pushes (argc, argv) and every
+// reader below it walks argv through argc and never scans for a NULL (probed:
+// kernel.ino's and host_linux.c's run and echo.c's main) - so the table is the
+// words, no sentinel. Kiln cannot build an array, so the table is the site's
+// area in .Ldata (xtbl_reg) and the call refills every word exactly the way
+// emit_lit_hdr refills a lend header's block word: a literal is r9 + its offset
+// (str_addr's far shape), a Buf name lends its block word [hdr, #8] - the bytes,
+// never the header. The refill is idempotent (the same shape the hdr slots
+// established): loops and recursion just rewrite bytes that never change, and
+// nothing is live across it but the stack. The syscall then carries three words
+// whatever the source arity: (path, count, table), and the child's exit code is
+// the result (both drivers run the child synchronously and return its code).
+int emit_exec(struct Node *c) {
+  struct Node *arg; int i; int n;
+  n = arg_count(c->a) - 1;                        // table words: the args, not the path
+  i = 0;
+  arg = c->a->b;                                  // past the path cell: the E arguments
+  while (arg) {
+    if (arg->a->kind == NStr) str_addr(arg->a->off);   // r0 = the literal's bytes
+    else { var_base(0, arg->a->sym);              // r0 = a live Buf's block pointer:
+           oput("\tldr\tr0, [r0, #8]\n"); }       // emit_args' B-name shape for it
+    r9_addr(1, c->off + 4 * i);                   // the slot, addressed after str_addr
+    oput("\tstr\tr0, [r1]\n");                    // (its far shape rides r1)
+    i = i + 1;
+    arg = arg->b;
+  }
+  emit_expr(c->a->a);                             // the syscall's words, deepest first:
+  oput("\tpush\t{r0}\n");                         // the path bytes (an S literal: its
+  ol1("\tmovs\tr0, #%d\n", n);                    // .Ldata address), the argument
+  oput("\tpush\t{r0}\n");                         // count, and the table's address
+  r9_addr(0, c->off);
+  oput("\tpush\t{r0}\n");
+  return sys_call(1, 3);
 }
 
 // ------------------------------------------------------------------ string literals
@@ -676,6 +714,8 @@ int dataoff;
 int hdrbase;       // where the lend-site slot area begins in .Ldata
 int hdrpad;        // pad before it: the slot area starts 8-aligned, so the header
                    // words are aligned in every image (the repo's invariant)
+int xtblbase;      // where the exec-table area begins in .Ldata
+int xtblpad;       // pad before it: the tables hold words, so it starts 4-aligned
 int oomoff;                                   // the pool's message, in .Ldata (emit.c)
 char *oommsg = "kiln: out of memory\n";
 int argcoff; int argvoff; int argpad;         // the argc/argv save words, appended
@@ -799,6 +839,23 @@ int hdr_reg(struct Node *cell) {
   return 0;
 }
 
+// The exec tables: one area per call site, one word per argument after the
+// path (the path is not in the table - it travels as the syscall's own first
+// word). The site is check's marked NCall: its off is the area's offset, its c
+// chains the next site, and the same reachability walk that drops an unreached
+// fn drops its tables with it (lit_walk_stmts runs only on marked bodies).
+struct Node *xtblhead;
+struct Node *xtbltail;
+int xtblarea;
+
+int xtbl_reg(struct Node *c) {
+  c->off = xtblarea;                          // relative for now: the walk's
+  xtblarea = xtblarea + 4 * (arg_count(c->a) - 1);   // end turns it into the r9 area
+  if (!xtblhead) xtblhead = c; else xtbltail->c = c;
+  xtbltail = c;
+  return 0;
+}
+
 int lit_walk(struct Node *nd);
 int lit_walk_stmts(struct Node *l) {
   while (l) {
@@ -812,7 +869,11 @@ int lit_walk_stmts(struct Node *l) {
 int lit_walk(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NStr) return lit_reg(nd);
-  if (nd->kind == NCall) { lit_walk_stmts(nd->a); return 0; }
+  if (nd->kind == NCall) {
+    if (nd->val) xtbl_reg(nd);       // an exec site (check's mark): its table
+    lit_walk_stmts(nd->a);           // registers here, and an unreached fn
+    return 0;                        // drops it along with itself
+  }
   if (nd->kind == NStructNew) { lit_walk_stmts(nd->a); return 0; }   // field values
   if (nd->kind == NBin || nd->kind == NIndex) { lit_walk(nd->a); lit_walk(nd->b); return 0; }
   if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) {
@@ -879,6 +940,12 @@ int emit_data(void) {
     w[4] = w[0]; w[5] = w[1]; w[6] = w[2]; w[7] = w[3];     // cap = len: nothing
     w[8] = 0; w[9] = 0; w[10] = 0; w[11] = 0;               // grows through a &
     emit_bytes(w, 12);                      // block: the call fills the zero
+    n = n->c;
+  }
+  if (xtblpad) emit_bytes(zeros, xtblpad);  // the exec tables follow the slots:
+  n = xtblhead;                             // zero is their face before the
+  while (n) {                               // first exec refills a site's words
+    emit_bytes(zeros, 4 * (arg_count(n->a) - 1));
     n = n->c;
   }
   if (needsargs) {                          // the argc/argv save words close the
@@ -1372,6 +1439,9 @@ int emit_program(char *path) {
   hdrhead = 0;
   hdrtail = 0;
   hdrarea = 0;
+  xtblhead = 0;
+  xtbltail = 0;
+  xtblarea = 0;
   mark_fn(fn_find("main"));                 // the program is what its main reaches,
   stat_compact();                           // and its data only what that walk names
   dataoff = statoff;                        // past DCUR/DGROW and the static slots
@@ -1394,10 +1464,18 @@ int emit_program(char *path) {
   else hdrpad = 0;
   h = hdrhead;                              // the lend-site slots join the end
   while (h) { h->off = h->off + hdrbase; h = h->c; }   // of the finished image
+  xtblbase = hdrbase + hdrarea;             // the exec tables follow the slots:
+  if (xtblhead) {                           // words only, so the area starts
+    xtblpad = (4 - (xtblbase & 3)) & 3;     // 4-aligned and emit_data pads to
+    xtblbase = xtblbase + xtblpad;          // match (R1: no exec, no area)
+  }
+  else xtblpad = 0;
+  h = xtblhead;                             // every exec site's table is baked
+  while (h) { h->off = h->off + xtblbase; h = h->c; }   // per call site
   argcoff = 0; argvoff = 0; argpad = 0;
   if (needsargs) {                          // argc/argv used: the two save words
-    argpad = (4 - ((hdrbase + hdrarea) & 3)) & 3;    // close the image, 4-aligned
-    argcoff = hdrbase + hdrarea + argpad;   // for the ldr pair (R1: a program
+    argpad = (4 - ((xtblbase + xtblarea) & 3)) & 3;    // close the image, 4-aligned
+    argcoff = xtblbase + xtblarea + argpad;   // for the ldr pair (R1: a program
     argvoff = argcoff + 4;                  // that names neither keeps its bytes)
   }
   f = prevfns;
