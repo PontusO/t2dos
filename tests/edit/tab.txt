@@ -1,0 +1,3 @@
+# Tab inserts a real tab character; the screen draws it 8-wide. ^O pins it in the
+# post golden, ^X quits.
+## keys: \x00\t\x0f\x18

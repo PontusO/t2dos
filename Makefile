@@ -134,6 +134,9 @@ check: build/host/nm build/host/ar build/host/objdump build/host/as build/host/l
 	python3 tools/genprelude.py src/kiln/prelude.kiln build/prelude_img.check.c
 	@diff build/prelude_img.check.c src/kiln/prelude_img.c || { echo "FAIL prelude_img.c is stale: regenerate with python3 tools/genprelude.py src/kiln/prelude.kiln src/kiln/prelude_img.c"; exit 1; }
 	@rm -f build/prelude_img.check.c
+	@# editor parity: the C edit.bin must reproduce the blessed keystroke goldens
+	@# (and root/bin/editk.bin from Task 5 on, once it exists)
+	python3 tools/check_edit.py --pc
 .PHONY: ref check
 clean:
 	rm -rf $(CC_HOST) host_linux root/bin/*.bin build/s

@@ -1,0 +1,4 @@
+# the dirty quit arm: typing makes it dirty, the first ^X arms with the "unsaved
+# changes" message, the second quits - and nothing is saved (the post golden is the
+# untouched file).
+## keys: \x00z\x18\x18

@@ -135,6 +135,13 @@ move semantics), self-hosting like `cc`. Spec:
   through the same `movw`/`movt` + `adds r9` far shape as the literal slots
   (`r9_addr`, pinned by `farstat.kiln`), so the statics budget is the image
   size, not 4096.
+- Editor parity gate (4b1): `python3 tools/check_edit.py --pc` replays the
+  keystroke scripts in `tests/edit/` against the C `edit.bin` and byte-compares
+  stdout/exit/post-run data files against the blessed goldens (`--bless` from
+  C only; `--kiln` judges the port when `root/bin/editk.bin` exists; both
+  stdin quirks replicated: every `## keys:` starts with a sacrificial byte -
+  the ESC[6n probe eats it - and a script ending without ^X hangs, which the
+  timeout sentinel pins as the EOF semantics). Goldens move only with C.
 - Board rebuild (the self-hosting fixed point): push `src/kiln/*.c` +
   `kiln.h` and rebuild with the board cc in SORTED source order
   `check.c emit.c lex.c main.c parse.c prelude_img.c state.c` - the sorted

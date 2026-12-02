@@ -1,0 +1,3 @@
+# cursors and paging over a 40-line file: arrows, Home, End, PgDn, PgUp - every key
+# redraws the full 24x80 screen, so this pins many redraws and their flush boundary.
+## keys: \x00\x1b[B\x1b[B\x1b[C\x1b[D\x1b[H\x1b[F\x1b[6~\x1b[5~\x18

@@ -1,0 +1,4 @@
+# usage: no file argument at all. edit prints usage and exits 1 before the ESC[6n
+# probe, so the sacrificial byte is never read - it is there per the convention.
+## args:
+## keys: \x00

@@ -1,0 +1,4 @@
+# the dir error: opening a directory prints "edit: X is a directory" and exits 1.
+## args: RUN/dir
+## mkdir: dir
+## keys: \x00
