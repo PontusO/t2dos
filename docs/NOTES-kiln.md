@@ -24,12 +24,19 @@ move semantics), self-hosting like `cc`. Spec:
 4. Prelude in Kiln (4a DONE: const, struct statics, literal bind/lend, the
    embedded prelude and batch 1, plan `2026-12-02-kiln-phase4a-prelude.md`,
    ledger `.superpowers/sdd/2026-12-02-kiln-phase4a-prelude/progress.md`);
-   4b: the editor port, `argc`/`arg` and `spawn` contracts.
+   4b: the editor port, `argc`/`arg` and `spawn` contracts (4b1 DONE: the
+   surface builtins `argc`/`arg`/`sysinfo`/`stat`/`exec`, `S` widened to live
+   Buf names and the `E` character deleted, the editor port
+   `src/kiln/apps/edit.kiln` and the keystroke parity harness
+   `check_edit.py`, plan `2026-12-02-kiln-phase4b1-editor-surface.md`, ledger
+   `.superpowers/sdd/2026-12-02-kiln-phase4b1-editor-surface/progress.md`;
+   board parity, the telnet session and the `--selfhost` kiln rebuild are
+   4b2).
    Do not forget `Makefile.board` when the board builds kiln: the
    `check_make` plan-board fixture and its tool list must gain kiln
    (pattern: the cc split commit, Makefile comment).
 
-## Current state (Phase 4a complete)
+## Current state (Phase 4b1 complete)
 
 - Memory is in: `region name { }` blocks (cursor marks in frame slots;
   leaving a region - fallthrough or `break`/`continue`/`return` - restores
@@ -122,16 +129,37 @@ move semantics), self-hosting like `cc`. Spec:
   committed image stale - `make check` regenerates and diffs, so a stale
   image fails the gate. The milestone `tests/kiln/termprog.kiln` runs the
   editor's primitives in one program.
-- Gates: `python3 tools/check_kiln.py --pc` (102 cases: programs run under
+- Language today (plus phase 4b1): the editor syscall surface - `argc()`
+  counts what the runner pushed (argv[0], the program name, counts), `arg(i, b)`
+  copies `argv[i]`'s bytes into a live Buf (cap-bound, stops BEFORE the NUL and
+  SETS the Buf's len word, so the caller pushes the 0 when a kernel string read
+  follows; returns the count, -1 out of range without a trap), `sysinfo(5)`
+  answers `width | height << 16`, `stat(path, &mut t)` wants an `&mut` borrow
+  like every M and accepts any target of 12+ bytes (N * elsize >= 12, so a
+  `[byte; 12]` fits too), and `exec(path, a0..)` bakes a per-call-site argv
+  table in `.Ldata` with NO NULL sentinel (the kernel's `k_spawn` copy loop
+  reads strict `k < argc`, kernel.ino:1239-1246) and returns the child's exit
+  code. `S` contract positions take string literals AND live Buf names (the
+  call materializes the block word `[hdr, #8]`); the separate `E` character was
+  deleted, it was a synonym once `S` widened (the spec's "one new E character"
+  is superseded). `argc`/`arg` are pseudo-builtins (kiln-internal numbers
+  200/201, no syscall): main's preamble saves the two runner words into appended
+  `.Ldata` words, needs-gated on NAMING (an unreached caller still pays, R1:
+  non-using programs keep their bytes). Suite: 111 cases; the new pins are
+  `argcarg` `err_argkind` `sysinfostat` `err_statsmall` `execargs`
+  `err_execscalar` `bufpath` `err_sscalar` `execbufpath`.
+- Gates: `python3 tools/check_kiln.py --pc` (111 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
-  byte-identical `root/bin/kiln.bin` rebuild; all green at the fix wave over
-  the 4a head, 2026-12-02 - forced double build sha256 ba6da2d3..., `make check`
-  incl. the prelude stale-image leg, `check_ref` different: 0, ASAN/UBSAN 0
-  hits over 204 case runs on both driver paths plus a 3000-case soup, seed
-  20261203 - see the phase ledger
-  `.superpowers/sdd/2026-12-02-kiln-phase4a-prelude/progress.md` and
-  HANDOVER 0l). A .Ldata statics area past `addw`'s 12-bit reach addresses
+  byte-identical `root/bin/kiln.bin` rebuild; all green at the 4b1 sweep head
+  `7fff541`, 2026-12-02 - `--bless` adds nothing for either checker, forced
+  double build sha256 `100a7ac0` (kiln.bin, 143559 B) and `8d9ff4f6`
+  (editk.bin, 37258 B), `make check` rc 0 incl. the prelude stale-image leg
+  and the `check_edit` parity legs, `check_ref` different: 0, ASAN/UBSAN 0
+  hits over 222 case runs on both driver paths plus a 3000-case soup, seed
+  20261204 - see the phase ledger
+  `.superpowers/sdd/2026-12-02-kiln-phase4b1-editor-surface/progress.md` and
+  HANDOVER 0m). A .Ldata statics area past `addw`'s 12-bit reach addresses
   through the same `movw`/`movt` + `adds r9` far shape as the literal slots
   (`r9_addr`, pinned by `farstat.kiln`), so the statics budget is the image
   size, not 4096.
@@ -142,6 +170,9 @@ move semantics), self-hosting like `cc`. Spec:
   stdin quirks replicated: every `## keys:` starts with a sacrificial byte -
   the ESC[6n probe eats it - and a script ending without ^X hangs, which the
   timeout sentinel pins as the EOF semantics). Goldens move only with C.
+  The scripts are 13 cases and ride in `make check`; at the 4b1 head the port
+  reproduces all 13 byte for byte and the `## kiln-pending:` dial is at zero
+  (the dial skipped port legs while the port landed in stages, T5-T7).
 - Board rebuild (the self-hosting fixed point): push `src/kiln/*.c` +
   `kiln.h` and rebuild with the board cc in SORTED source order
   `check.c emit.c lex.c main.c parse.c prelude_img.c state.c` - the sorted
@@ -149,7 +180,8 @@ move semantics), self-hosting like `cc`. Spec:
   links but does NOT byte-match. Re-tied at the fix wave: `/src/kiln2.bin`
   byte-identical (ba6da2d3), and the board-built kiln runs `shapes.kiln`
   (`5 6 9`), `farstat.kiln` (`65 66 67 68 69`, `7`) and `termprog.kiln` on
-  hardware.
+  hardware. (The board still carries the 4a source set: kiln.bin has grown
+  since, and the fixed point re-ties at 4b2 over the 4b1 head.)
 - Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
   slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
   nothing was invented, `cc -S` was the oracle.

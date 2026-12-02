@@ -67,6 +67,7 @@ Triage - what you changed, what to run:
 | kernel / `host_linux.c` | `check_sh.py --pc`, `check_net.py --pc` | their `--board` variants (ask first) |
 | jobs / pipes / spawn | (host_linux returns SPAWN_UNSUPPORTED) | `check_jobs.py --build|--board` |
 | BASIC | `check_basic.py --pc` (also runs ASan leak checks) | `check_basic.py --board` |
+| kiln compiler (`src/kiln`) / kiln apps (`src/kiln/apps/edit.kiln`) | `check_kiln.py --pc` (cases + golden `.s`, `--bless` to move them), `check_edit.py --pc` (keystroke parity: C `edit.bin` and the port `editk.bin` vs the C goldens; `--kiln` runs the port alone) | 4b2 owns the board: parity session, `--selfhost` rebuild (sorted source order) |
 | `-O` pass | plain and `-O` builds must agree behaviorally: compiler tests, BASIC cases under qemu, `bench.py --pc`; `make OPT=-O` toolchain must rebuild itself identically | `--selfhost` |
 
 `bench.py --pc|--board` builds every `tests/bench/*.c` plain and with `-O`, checks
