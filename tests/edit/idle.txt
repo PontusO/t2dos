@@ -1,0 +1,12 @@
+# The idle path emits nothing: open a file, take no action, quit clean with ^X.
+# Between the draw and the key, getkey spins C's sysinfo(5) poll; under this
+# harness the console size never changes, so the poll's only effect is invisible
+# sysinfo calls. (check_edit writes every key byte in one communicate() and then
+# closes stdin, so a scripted multi-second idle is not expressible without a new
+# header, and any EOF tail makes the ^X impossible - a real idle spin and a
+# resize that fires the KRESIZE arm are 4b2 board/telnet cases. This pins the
+# harness-visible shape.) The stream is draw + quit bytes exactly: no poll noise,
+# no saved leg (the buffer is clean), rc 0 - and the case COMPLETES, it pays no
+# fixed timeout tax.
+## keys: \x00\x18
+## timeout: 4

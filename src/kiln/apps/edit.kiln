@@ -6,8 +6,8 @@
 #
 # Structure: C's globals are file-scope statics; the gap buffer b and the output
 # buffer ob are region bufs grown once at startup (C's malloc'd arrays - see the CAP
-# note at grow_to) and threaded through the functions as borrows. Task 7 fills the
-# arms marked "# T7"; the dispatch keeps every key's honest home meanwhile.
+# note at grow_to) and threaded through the functions as borrows. The port is
+# complete: the dispatch keeps every key's honest home, all of edit.c's legs land.
 
 const KUP = 1000;                 # edit.c's enum, same numbers
 const KDOWN = 1001;
@@ -49,7 +49,8 @@ buf line;                         # the status line's build area
 buf num;                          # outn's scratch (edit.c's num[16])
 buf sc;                           # save's chunk: write has no offset arg (see put_chunk)
 buf clip;                         # the cut/copy buffer (clen is its visible length)
-buf findbuf;                      # the find term (fnn is its visible length)
+buf findbuf;                      # the find term (fnn is its visible length; len
+                                  # findbuf is the high-water mark, never read as a length)
 buf indent;                       # newline()'s copied indentation
 
 # ------------------------------------------------------------------ output (edit.c's ob)
@@ -331,9 +332,9 @@ fn letterkey(int c) -> int {
 fn getkey() -> int {              # ESC [ x, ESC O x, ESC [ n ~, ESC [ n ; m x
   let c = 0;
   let n = 0;
-  while (!kbhit()) {              # a telnet client resized (the K_RESIZE poll is
-    if (sysinfo(5) != csz) { return KRESIZE; }   # T7's; the branch is its honest home)
-    sleep(20);
+  while (!kbhit()) {              # a telnet client resized: C's sysinfo(5) idle poll,
+    if (sysinfo(5) != csz) { return KRESIZE; }   # its compare in getkey's honest home
+    sleep(20);                    # (waitkey keeps C's plain no-sysinfo spin)
   }
   c = getchar();
   if (c != 27) { return c; }
@@ -381,7 +382,8 @@ fn term_size(&mut ob) -> int {    # move far down-right, ask where the cursor en
   return 0;
 }
 
-fn resized() -> int {             # getkey said K_RESIZE (the loop below, T7's loop too)
+fn resized() -> int {             # getkey said K_RESIZE (the main loop's dispatch arm
+                                  # and runbas's any-key wait both feed it, like C)
   csz = sysinfo(5);
   cols = csz % 65536;
   hgt = csz / 65536;
@@ -432,8 +434,42 @@ fn save(&mut b) -> int {
   return 1;
 }
 
-fn runbas() -> int {              # T7: ^R save-and-run .bas (edit.c's run_bas)
-  return 0;
+fn isbas() -> int {               # C's is_bas: does fname end in ".bas", case-insensitive.
+  if (fnlen < 4) { return 0; }    # C lowercases with |32: its accept set per letter is
+  let i = fnlen - 4;              # exactly {lower, upper} - the pairs below ARE those
+  if (fname[i] != 46) { return 0; }    # semantics (the language has no bitwise or)
+  let c = fname[i + 1];
+  if (c != 98 && c != 66) { return 0; }
+  c = fname[i + 2];
+  if (c != 97 && c != 65) { return 0; }
+  c = fname[i + 3];
+  if (c != 115 && c != 83) { return 0; }
+  return 1;
+}
+
+fn runbas(&mut b, &mut ob) -> int {   # ^R (C's run_bas): SAVE FIRST - the dirty clear
+  if (save(&mut b) == 0) { return 0; }    # and the "saved N bytes" msg survive into
+  if (isbas() == 0) {                     # the post-run redraw (the golden's status
+    msgstr("^R runs .bas files");         # line shows exactly that)
+    return 0;
+  }
+  csi(&mut ob, "2J"); csi(&mut ob, "H"); csi(&mut ob, "?25h");
+  flush(&mut ob);               # flush BEFORE exec: the child writes fd 1 directly,
+                                # its bytes must not trail a buffered repaint
+  let code = exec("/bin/basic.bin", "basic", fname);   # C's rargv table exactly: the
+                                # caller's argv[0] "basic", fname second; the Buf's
+                                # pushed NUL (startup) makes the child's %s stop right
+  conctl(2, 7, 0);              # CON_COLOR 7 0: the driver emits ESC[37;40m on fd 1
+                                # NOW - before the ob flush below (the golden's order)
+  out(&mut ob, "\r\nPress any key");
+  if (code != 0) {              # the exit code shows ONLY on failure - and the
+    out(&mut ob, " (exit ");    # corpus is quiet on a nonzero child: traced equal
+    outn(&mut ob, code);        # (same out/outn/flush order as C), no script covers it
+    out(&mut ob, ")");
+  }
+  flush(&mut ob);
+  while (getkey() == KRESIZE) { resized(); }   # a resize is not the key asked for
+  return 1;
 }
 
 # ------------------------------------------------------------------ clipboard
@@ -449,11 +485,11 @@ fn clipput(&mut b, int s, int e, int append) -> int {  # C's clip_put. C's reall
   if (n > len clip) { grow_to(&mut clip, n); }   # edge, invisible in the byte stream).
   while (s < e) {                 # A stale tail past clen stays in the Buf but is
     if (clen == len clip) { push clip, at(&mut b, s); }   # never read, like C's bytes
-    else { clip[clen] = at(&mut b, s); }                  # past ccap. C's "out of
-    clen = clen + 1; s = s + 1;   # memory" msg on a failed malloc is the pool's OOM
-  }                               # trap here (see grow_to).
-  return 1;
-}
+    else { clip[clen] = at(&mut b, s); }                  # past ccap. The push frontier
+    clen = clen + 1; s = s + 1;   # is DEFENSIVE: grow_to above pads len to exactly
+  }                               # n >= clen + e - s, so the indexed write always
+  return 1;                       # has room and the branch is practically dead. C's
+}                                 # "out of memory" msg is the pool's OOM trap here.
 
 fn cutk(&mut b, int append) -> int {  # ^K (C's cut): the marked block if set, else
   let s = 0;                      # the current line; C's block-mode append = 0
@@ -593,7 +629,7 @@ fn dispatch(&mut b, &mut ob, int k) -> int {   # edit.c's main-loop chain; 1 = q
     else { return 1; }
   }
   if (k == 15 || k == 19) { save(&mut b); }     # ^O ^S
-  if (k == 18) { runbas(); }                  # ^R (T7)
+  if (k == 18) { runbas(&mut b, &mut ob); }   # ^R: C ignores run_bas's return here
   if (k == 6) { findk(&mut b, &mut ob); }     # ^F: want follows inside findk (C)
   if (k == 2) {                               # ^B mark toggle (C's main-loop arm)
     if (mark >= 0) { mark = -1; msgstr("mark cleared"); }
