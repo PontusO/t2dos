@@ -1,4 +1,3 @@
 # line-mode clipboard: ^K cuts the current line, ^U pastes it back, two ^C collect
 # the following lines into one block (append), ^U pastes the block, ^O saves, ^X.
 ## keys: \x00\x0b\x15\x03\x03\x15\x0f\x18
-## kiln-pending: T6 - line cut/copy/paste

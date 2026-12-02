@@ -6,8 +6,8 @@
 #
 # Structure: C's globals are file-scope statics; the gap buffer b and the output
 # buffer ob are region bufs grown once at startup (C's malloc'd arrays - see the CAP
-# note at grow_to) and threaded through the functions as borrows. Tasks 6/7 fill the
-# arms marked "# T6" / "# T7"; the dispatch keeps every key's honest home meanwhile.
+# note at grow_to) and threaded through the functions as borrows. Task 7 fills the
+# arms marked "# T7"; the dispatch keeps every key's honest home meanwhile.
 
 const KUP = 1000;                 # edit.c's enum, same numbers
 const KDOWN = 1001;
@@ -23,9 +23,10 @@ const KRESIZE = 1010;
 
 # b's capacity. edit.c's policy is size + 262144 malloc'd; Kiln grows by DOUBLING and
 # every old block stays (the pool's grow cursor never rewinds), so capacity C costs
-# ~2C of the 1 MiB pool: 262144 (C's slack constant) is the ceiling, and files that
-# big diverge at the edge (the C side mallocs on) - spec §9's documented case, no
-# oversized-file script exists in the corpus.
+# ~2C of the 1 MiB pool: 262144 (C's slack constant) is the ceiling, and divergence
+# arrives once file size + edits exceed 262144 - a file that big still loads, it is
+# the gap that runs out first (the C side mallocs size + slack and keeps going) -
+# spec §9's documented case, no oversized-file script exists in the corpus.
 const CAPC = 262144;
 
 int gs; int ge; int cap;          # gap buffer bounds (mirrors edit.c's globals)
@@ -34,17 +35,22 @@ int top; int left;
 int hgt; int rows; int cols;
 int dirty; int quitarm;
 int csz;
-int mark;                         # T6 uses it; the core keeps it at -1
+int mark;                         # the mark's text offset, -1 when there is none
+int cliplines;                    # 1 when the last ^K/^C took a whole line (not a block)
 int size; int fnlen;              # stat's size, arg(1)'s byte count
-int lastcr; int lastk;            # the dispatch's repeat bookkeeping
+int lastcr; int lastk;            # the dispatch's repeat bookkeeping (^K/^C append rule)
 int on;                           # ob's fill count
-int clen;                         # T6's clipboard length; the core only reads 0
+int clen;                         # the clipboard's length (clip may hold a stale tail)
+int fnn;                          # findbuf's visible length: the term survives ^F runs
 
 buf fname;                        # the path: arg's bytes + the pushed NUL (below)
 buf msg;                          # C's char[128]: len msg is its strlen
 buf line;                         # the status line's build area
 buf num;                          # outn's scratch (edit.c's num[16])
 buf sc;                           # save's chunk: write has no offset arg (see put_chunk)
+buf clip;                         # the cut/copy buffer (clen is its visible length)
+buf findbuf;                      # the find term (fnn is its visible length)
+buf indent;                       # newline()'s copied indentation
 
 # ------------------------------------------------------------------ output (edit.c's ob)
 fn flush(&mut ob) -> int {        # ONE write per screen update: the timeout-killed
@@ -96,9 +102,9 @@ fn fnamestr() -> int {            # sprintf(msg, "... %s", fname) tails: C's %s 
 
 # ------------------------------------------------------------------ text (the gap buffer)
 fn grow_to(&mut t, int n) -> int {  # C's malloc: fill once, then index it as a flat
-  while (len t < n) { push t, 0; }  # array; len doubles as the bound (see CAPC)
-  return len t;
-}
+  while (len t < n) { push t, 0; }  # array; len doubles as the bound (see CAPC). C's
+  return len t;                     # "edit: out of memory" printf on the failed malloc
+}                                   # is replaced by the pool's OOM runtime trap
 
 fn tlen() -> int { return gs + cap - ge; }
 
@@ -184,7 +190,7 @@ fn more_below(&mut b) -> int {    # is there text below the last screen row?
   return 1;
 }
 
-fn sels() -> int { if (mark < cur) { return mark; } return cur; }   # T6's block ends
+fn sels() -> int { if (mark < cur) { return mark; } return cur; }   # marked-block ends
 
 fn sele() -> int {
   let e = mark;
@@ -222,9 +228,9 @@ fn status(&mut b, &mut ob) -> int {
   csi(&mut ob, "7m");
   clear line;
   push line, 32;                  # sprintf(" %s%s  line %d col %d   ", ...) - the
-  let i = 0;                      # same bytes, assembled
-  while (i < fnlen) { push line, fname[i]; i = i + 1; }
-  if (dirty != 0) { pushstr(&mut line, " [modified]"); }
+  let i = 0;                      # same bytes, assembled. C sprintfs them into
+  while (i < fnlen) { push line, fname[i]; i = i + 1; }   # line[256] (UB past ~230-byte
+  if (dirty != 0) { pushstr(&mut line, " [modified]"); }  # paths) while the Buf grows
   pushstr(&mut line, "  line ");
   append_int(&mut line, tlineno(&mut b));
   pushstr(&mut line, " col ");
@@ -430,18 +436,146 @@ fn runbas() -> int {              # T7: ^R save-and-run .bas (edit.c's run_bas)
   return 0;
 }
 
-fn findk() -> int {               # T6: ^F find + prompt (edit.c's find/prompt)
-  return 0;
+# ------------------------------------------------------------------ clipboard
+fn lineend(&mut b) -> int {       # the current line with its newline (C's line_end)
+  let e = lend(&mut b, cur);
+  if (e < tlen()) { e = e + 1; }
+  return e;
 }
 
-fn pastek() -> int {              # T6 owns the clipboard; the core keeps C's answer
-  if (clen == 0) { msgstr("nothing to paste"); return 0; }   # the empty-buffer line
-  return 0;                       # T6: the paste body (edit.c loops ins over clip)
+fn clipput(&mut b, int s, int e, int append) -> int {  # C's clip_put. C's realloc +
+  if (append == 0) { clen = 0; }  # memcpy keeps the first clen bytes; len clip plays
+  let n = clen + e - s;           # C's ccap (C's +1024 slack only shifts the pool's
+  if (n > len clip) { grow_to(&mut clip, n); }   # edge, invisible in the byte stream).
+  while (s < e) {                 # A stale tail past clen stays in the Buf but is
+    if (clen == len clip) { push clip, at(&mut b, s); }   # never read, like C's bytes
+    else { clip[clen] = at(&mut b, s); }                  # past ccap. C's "out of
+    clen = clen + 1; s = s + 1;   # memory" msg on a failed malloc is the pool's OOM
+  }                               # trap here (see grow_to).
+  return 1;
 }
 
-fn newline(&mut b) -> int {       # Enter: break the line. edit.c also copies the
-  return ins(&mut b, 10);         # line's indentation when kbhit() is clear - T6
-}                                 # lands the copy here (the indent golden pins it)
+fn cutk(&mut b, int append) -> int {  # ^K (C's cut): the marked block if set, else
+  let s = 0;                      # the current line; C's block-mode append = 0
+  let e = 0;                      # override is replicated with a local
+  let app = append;
+  if (mark < 0) { cliplines = 1; } else { cliplines = 0; }
+  if (mark >= 0) { s = sels(); e = sele(); app = 0; }
+  else { s = lstart(&mut b, cur); e = lineend(&mut b); }
+  if (s == e) { msgstr("nothing to cut"); return 0; }
+  if (clipput(&mut b, s, e, app) == 0) { return 0; }
+  gap_to(&mut b, s); ge = ge + (e - s); cur = s; dirty = 1; mark = -1;
+  clear msg; pushstr(&mut msg, "cut ");
+  append_int(&mut msg, clen); pushstr(&mut msg, " bytes");
+  return 1;
+}
+
+fn copyk(&mut b, int append) -> int {   # ^C (C's copy): same ranges as cutk; a block
+  let s = 0;                      # clears the mark, a line advances cur so ^C
+  let e = 0;                      # again takes the next one too (cliplines appends)
+  let app = append;
+  if (mark < 0) { cliplines = 1; } else { cliplines = 0; }
+  if (mark >= 0) { s = sels(); e = sele(); app = 0; }
+  else { s = lstart(&mut b, cur); e = lineend(&mut b); }
+  if (s == e) { msgstr("nothing to copy"); return 0; }
+  if (clipput(&mut b, s, e, app) == 0) { return 0; }
+  if (mark >= 0) { mark = -1; }
+  else { cur = e; }
+  clear msg; pushstr(&mut msg, "copied ");
+  append_int(&mut msg, clen); pushstr(&mut msg, " bytes");
+  return 1;
+}
+
+fn pastek(&mut b) -> int {        # ^U (C's paste): ins() shifts the gap per byte, so
+  if (clen == 0) { msgstr("nothing to paste"); return 0; }   # C's ge - gs check has to
+  if (clen > ge - gs) { msgstr("buffer full"); return 0; }   # run before the loop
+  let i = 0;
+  while (i < clen) { ins(&mut b, clip[i]); i = i + 1; }
+  return 1;
+}
+
+# ------------------------------------------------------------------ find
+fn promptk(&mut b, &mut ob, &label) -> int {  # C's prompt: edit findbuf on the status
+  let c = 0;                      # line, 1 = Enter 0 = cancel. One flush per key:
+  let i = 0;                      # the golden shows gotoxy+0m+K+label+term per typed
+  while (1 > 0) {                 # byte - plain (csi "0m", not the status's "7m")
+    gotoxy(&mut ob, rows, 0);
+    csi(&mut ob, "0m");
+    csi(&mut ob, "K");
+    out(&mut ob, &label);
+    i = 0;
+    while (i < fnn) { outc(&mut ob, findbuf[i]); i = i + 1; }
+    flush(&mut ob);
+    c = getkey();
+    if (c == KRESIZE) {           # C repaints and keeps prompting: draw's flush and
+      resized();                  # the prompt's own flush are two writes
+      csi(&mut ob, "2J");
+      draw(&mut b, &mut ob);
+      continue;
+    }
+    if (c == 13 || c == 10) { return 1; }
+    if (c == 27 || c == 3 || c == 24 || c == 7) { return 0; }   # ESC ^C ^X ^G cancel
+    if (c == 127 || c == 8) {     # THE APPEND QUIRK, replicated: findbuf is static,
+      if (fnn > 0) { fnn = fnn - 1; }   # so typing at a later ^F extends the OLD term
+    }                             # (find.txt searches for "foozzz"). Backspace moves
+    else {                        # fnn back; C's findbuf[n] = 0 truncation is the
+      if (c >= 32 && c < 127 && fnn < 62) {   # stale-tail invisibility fnn already gives
+        if (fnn == len findbuf) { push findbuf, c; }
+        else { findbuf[fnn] = c; }
+        fnn = fnn + 1;
+      }
+    }
+  }
+  return 0;                       # unreachable: the loop only leaves through returns
+}
+
+fn findfrom(&mut b, int start) -> int {   # C's find_from: a plain forward scan, no
+  let n = tlen();                 # wrapping - find() calls it twice for that
+  if (fnn == 0) { return -1; }
+  let i = start;
+  while (i + fnn <= n) {
+    let j = 0;
+    while (j < fnn) {
+      if (at(&mut b, i + j) != findbuf[j]) { break; }
+      j = j + 1;
+    }
+    if (j == fnn) { return i; }
+    i = i + 1;
+  }
+  return -1;
+}
+
+fn findk(&mut b, &mut ob) -> int {        # ^F (C's find): prompt, then next match
+  if (promptk(&mut b, &mut ob, "find: ") == 0) { msgstr("cancelled"); return 0; }
+  let p = findfrom(&mut b, cur + 1);
+  if (p < 0) { p = findfrom(&mut b, 0); }
+  if (p < 0) {                    # sprintf("not found: %s", findbuf) - fnn bytes
+    clear msg; pushstr(&mut msg, "not found: ");
+    let i = 0;
+    while (i < fnn) { push msg, findbuf[i]; i = i + 1; }
+    return 0;
+  }
+  cur = p; want = col_of(&mut b, cur);    # C: want follows here, not in the dispatch
+  return 1;
+}
+
+fn newline(&mut b) -> int {       # Enter (C's newline): break the line and copy its
+  let ls = lstart(&mut b, cur);   # indentation ONLY while no keys are pending - the
+  let n = 0;                      # kbhit guard is why the indent script must end at
+  clear indent;                   # the Enter (a paste mid-script suppresses the copy)
+  if (!kbhit()) {
+    while (ls + n < cur) {        # C's three-way loop condition, same order
+      if (n >= 63) { break; }     # (indent[64]'s margin)
+      let c = at(&mut b, ls + n);
+      if (c == 32 || c == 9) { push indent, c; n = n + 1; }
+      else { break; }
+    }
+  }
+  if (ins(&mut b, 10) == 0) { return 0; }
+  let i = 0;
+  while (i < n) { ins(&mut b, indent[i]); i = i + 1; }
+  return 1;
+}
 
 fn dispatch(&mut b, &mut ob, int k) -> int {   # edit.c's main-loop chain; 1 = quit
   if (k == KRESIZE) {             # not a key: repaint everything at the new size
@@ -459,12 +593,25 @@ fn dispatch(&mut b, &mut ob, int k) -> int {   # edit.c's main-loop chain; 1 = q
     else { return 1; }
   }
   if (k == 15 || k == 19) { save(&mut b); }     # ^O ^S
-  if (k == 18) { runbas(); }                    # ^R (T7)
-  if (k == 6) { findk(); }                      # ^F (T6)
-  if (k == 2) { }                               # ^B mark (T6: edit.c toggles mark)
-  if (k == 11) { }                              # ^K cut (T6)
-  if (k == 3) { }                               # ^C copy (T6)
-  if (k == 21) { pastek(); want = col_of(&mut b, cur); }             # ^U
+  if (k == 18) { runbas(); }                  # ^R (T7)
+  if (k == 6) { findk(&mut b, &mut ob); }     # ^F: want follows inside findk (C)
+  if (k == 2) {                               # ^B mark toggle (C's main-loop arm)
+    if (mark >= 0) { mark = -1; msgstr("mark cleared"); }
+    else { mark = cur; msgstr("mark set"); }
+  }
+  if (k == 11) {                              # ^K: C passes lastk == 11 && cliplines
+    let ka = 0;
+    if (lastk == 11) { if (cliplines != 0) { ka = 1; } }
+    cutk(&mut b, ka);
+    want = col_of(&mut b, cur);
+  }
+  if (k == 3) {                               # ^C: the same append rule off lastk
+    let kc = 0;
+    if (lastk == 3) { if (cliplines != 0) { kc = 1; } }
+    copyk(&mut b, kc);
+    want = col_of(&mut b, cur);
+  }
+  if (k == 21) { pastek(&mut b); want = col_of(&mut b, cur); }             # ^U
   if (k == 13) { newline(&mut b); want = col_of(&mut b, cur); }
   if (k == 10) { if (lastcr == 0) { newline(&mut b); } want = col_of(&mut b, cur); }
   if (k == 127 || k == 8) { if (cur > 0) { del(&mut b, cur - 1); } want = col_of(&mut b, cur); }
@@ -497,7 +644,7 @@ fn dispatch(&mut b, &mut ob, int k) -> int {   # edit.c's main-loop chain; 1 = q
   }
   if (k == 13) { lastcr = 1; }
   else { lastcr = 0; }
-  if (k != KNONE) { lastk = k; }  # (T6's ^K/^C append rule reads lastk)
+  if (k != KNONE) { lastk = k; }  # the ^K/^C append rule reads this
   return 0;
 }
 
@@ -554,7 +701,8 @@ fn main() -> int {
       close(fd);
     }
     ge = cap; cur = 0; want = 0; top = 0; left = 0; dirty = 0; quitarm = 0;
-    lastcr = 0; lastk = 0; mark = -1; clen = 0;   # T6's clipboard statics join here
+    lastcr = 0; lastk = 0; mark = -1; clen = 0;   # C's statics init: clip/findbuf are
+    cliplines = 0; fnn = 0;               # empty Bufs from the start, fnn with them
     csi(&mut ob, "?1049h");       # alternate screen: the shell's screen comes back
     term_size(&mut ob);           # (its probe eats the script's sacrificial byte)
     rows = hgt - 1;
