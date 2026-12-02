@@ -3,7 +3,7 @@
 # exactly, no poll noise, no saved leg (the buffer is clean), rc 0, and the
 # case COMPLETES (it pays the keys-delay tax, never the timeout). Board legs
 # idle for real: ## keys-delay keeps keys[1:] off the socket for 2 s, so
-# getkey's 20 ms INFO_CONSOLE poll body spins ~100 times over silence - a
+# getkey's 20 ms INFO_CONSOLE poll body spins ~90 times (measured) over silence - a
 # poll that drew anything would show up as a stream diff against the golden
 # and between the two legs (eofkeys' 4 s silent golden spin corroborates).
 # The PC leg IGNORES the header: check_edit writes every key byte in one
