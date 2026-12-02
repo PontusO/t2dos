@@ -1,0 +1,9 @@
+## error: wants a scalar
+# Spec 7's scalar-parameter arm, pinned: a bare string literal at an int
+# parameter names both sides (the wants family reads the literal's own word).
+fn one(x) -> int { return x; }
+
+fn main() -> int {
+  one("s");
+  exit(0);
+}

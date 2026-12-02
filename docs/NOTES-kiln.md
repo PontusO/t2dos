@@ -121,24 +121,28 @@ move semantics), self-hosting like `cc`. Spec:
   say so). Prelude trap: editing `prelude.kiln` without `make` leaves the
   committed image stale - `make check` regenerates and diffs, so a stale
   image fails the gate. The milestone `tests/kiln/termprog.kiln` runs the
-  editor's primitives in one program (99/99).
-- Gates: `python3 tools/check_kiln.py --pc` (99 cases: programs run under
+  editor's primitives in one program.
+- Gates: `python3 tools/check_kiln.py --pc` (102 cases: programs run under
   `host_linux`/qemu, `## error:` cases assert stderr and that `-S` fails too,
   golden `.s` files in `tests/kiln/golden/` (`--bless` to move them),
-  byte-identical `root/bin/kiln.bin` rebuild; all green at the phase 4a head
-  5f153ca, 2026-12-02 - forced double build sha256 63dcbae2..., `make check`
+  byte-identical `root/bin/kiln.bin` rebuild; all green at the fix wave over
+  the 4a head, 2026-12-02 - forced double build sha256 ba6da2d3..., `make check`
   incl. the prelude stale-image leg, `check_ref` different: 0, ASAN/UBSAN 0
-  hits over 198 case runs on both driver paths plus a 3000-case soup, seed
-  20261202 - see the phase ledger
+  hits over 204 case runs on both driver paths plus a 3000-case soup, seed
+  20261203 - see the phase ledger
   `.superpowers/sdd/2026-12-02-kiln-phase4a-prelude/progress.md` and
-  HANDOVER 0l).
+  HANDOVER 0l). A .Ldata statics area past `addw`'s 12-bit reach addresses
+  through the same `movw`/`movt` + `adds r9` far shape as the literal slots
+  (`r9_addr`, pinned by `farstat.kiln`), so the statics budget is the image
+  size, not 4096.
 - Board rebuild (the self-hosting fixed point): push `src/kiln/*.c` +
   `kiln.h` and rebuild with the board cc in SORTED source order
   `check.c emit.c lex.c main.c parse.c prelude_img.c state.c` - the sorted
   trap: `prelude_img.c` sorts BEFORE `state.c`, and a wrong order still
-  links but does NOT byte-match. Re-tied at the 4a head: `/src/kiln2.bin`
-  byte-identical (63dcbae2), and the board-built kiln runs `shapes.kiln`
-  (`5 6 9`) and `termprog.kiln` on hardware.
+  links but does NOT byte-match. Re-tied at the fix wave: `/src/kiln2.bin`
+  byte-identical (ba6da2d3), and the board-built kiln runs `shapes.kiln`
+  (`5 6 9`), `farstat.kiln` (`65 66 67 68 69`, `7`) and `termprog.kiln` on
+  hardware.
 - Emission copies `cc`'s shapes exactly (syscall `blx r8` block, frame
   slots `r7-4*(i+1)`, params `r7+8+4*(n-1-i)`, `sdiv`/`mls`, `cmp/ite`);
   nothing was invented, `cc -S` was the oracle.

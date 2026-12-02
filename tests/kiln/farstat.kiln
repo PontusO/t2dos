@@ -1,0 +1,33 @@
+## expect: 65 66 67 68 69\n7\n
+# Past addw's 12-bit reach: pnum (put_int's scratch, 1036) plus five 1036-byte
+# static bufs pack b4 at 4152 and b5 at 5188, and the static int n past that -
+# every one of them addresses .Ldata through the far shape (movw/movt + adds r9),
+# while b1..b3 stay near. Each buf holds a distinct byte; all read back.
+buf b1;
+buf b2;
+buf b3;
+buf b4;
+buf b5;
+int n;
+
+fn main() -> int {
+  push b1, 65;
+  push b2, 66;
+  push b3, 67;
+  push b4, 68;
+  push b5, 69;
+  put_int(b1[0]);
+  putchar(32);
+  put_int(b2[0]);
+  putchar(32);
+  put_int(b3[0]);
+  putchar(32);
+  put_int(b4[0]);
+  putchar(32);
+  put_int(b5[0]);
+  putchar(10);
+  n = 7;
+  put_int(n);
+  putchar(10);
+  exit(0);
+}

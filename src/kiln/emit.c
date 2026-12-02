@@ -58,6 +58,16 @@ int imm2(int rd, int v) {
   return 0;
 }
 
+// r9 + off in rd: addw reaches 12 bits, so a .Ldata offset past 4095 - a program
+// with more than 4 KB of statics - rides the same far shape as the literal slots
+// (str_addr, emit_lit_hdr): the immediate in rd, then r9 folded in. Past 4 KB the
+// only budget is the image itself.
+int r9_addr(int rd, int off) {
+  if (off < 4096) return ol2("\taddw\tr%d, r9, #%d\n", rd, off);
+  imm(rd, off);
+  return ol2("\tadds\tr%d, r9, r%d\n", rd, rd);
+}
+
 // the kernel call, sp 8-aligned for it, the arguments already pushed above r2
 int sys_call(int num, int n) {
   oput("\tmov\tr2, sp\n");
@@ -94,7 +104,7 @@ int notyet(struct Node *nd) {
 // The caller pushed the arguments left to right, so the last parameter is the
 // shallowest: 8 + 4*(nparams-1-off), counting r7's own saved r7 and lr)
 int var_addr(int rd, struct Sym *s) {
-  if (s->isstatic) return ol2("\taddw\tr%d, r9, #%d\n", rd, s->off);   // .Ldata slot
+  if (s->isstatic) return r9_addr(rd, s->off);                       // .Ldata slot
   if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + 4 * (sym_count(ecurf->params) - 1 - s->off));
   return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
 }
@@ -103,7 +113,7 @@ int var_addr(int rd, struct Sym *s) {
 // local's frame slot holds the address the region gave it; a static's .Ldata slot
 // will hold the one main gave it (Task 3's static bufs).
 int var_base(int rd, struct Sym *s) {
-  if (s->isstatic) return ol2("\taddw\tr%d, r9, #%d\n", rd, s->off);
+  if (s->isstatic) return r9_addr(rd, s->off);
   var_addr(rd, s);
   return ol2("\tldr\tr%d, [r%d]\n", rd, rd);
 }
@@ -984,10 +994,10 @@ int emit_glue(void) {
     if (s->used && s->kind == KBuf) {         // be filled in right here - and only
                                               // for a buf a marked body named: the
                                               // dropped ones get neither slot nor init
-      ol1("\taddw\tr1, r9, #%d\n", s->off);
+      r9_addr(1, s->off);
       imm(0, s->size);
       oput("\tstr\tr0, [r1, #4]\n");
-      ol1("\taddw\tr0, r9, #%d\n", s->off + 12);
+      r9_addr(0, s->off + 12);
       oput("\tstr\tr0, [r1, #8]\n");
     }
     s = s->next;

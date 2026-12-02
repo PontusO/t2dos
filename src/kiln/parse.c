@@ -288,6 +288,10 @@ int parse_const(void) {
   if (tok != TId) { perr_at(TId); return 1; }
   nm = nsave(name);
   if (stat_find(nm)) { sprintf(m, "redefinition of const '%s'", nm); return perr(m); }
+  if (fn_find(nm)) {                       // a fn owns its name whole-file too (the
+    sprintf(m, "redefinition of const '%s'", nm);   // fn side answers the mirror with
+    return perr(m);                                   // "redefinition of a function",
+  }                                                   // and prevfns carries the prelude's
   if (reserved(nm)) { perr("cannot use a builtin or prelude word as a name"); return 1; }
   lex();
   if (expect(TAssign)) return 1;
