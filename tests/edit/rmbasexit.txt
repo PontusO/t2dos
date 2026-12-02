@@ -1,0 +1,9 @@
+# ^R on a .bas the board's basic REJECTS: runbas saves (clean), clears, execs
+# /bin/basic.bin, which prints "FILE:1: Syntax error" and exits 1 - the editor's
+# tail then reads "\r\nPress any key (exit 1)" (the doubled CR of the cooked
+# console, folded), any key repaints the editor, and one ^X quits clean: the
+# editor still exits 0, so sh prints no [exit line and rc is '0' on both legs.
+# rmbasexit is the sibling of runbasic with the nonzero child: board-only, the
+# board basic's FILE-mode exit semantics are the subject and there is no golden.
+## board-only: board basic
+## keys: \x00\x12q\x18

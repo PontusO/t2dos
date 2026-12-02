@@ -1,0 +1,11 @@
+# the resize arm idle.txt defers to the board: open a file at the default 80x24,
+# let the startup draws go quiet, then announce a 100x30 window (IAC SB NAWS) -
+# getkey's INFO_CONSOLE poll notices the new size within its 20 ms tick, K_RESIZE
+# makes edit csi(2J) and repaints everything at 100x30, and only THEN the rest of
+# the script lands: type two bytes, ^O save, clean ^X. The NAWS arrives while the
+# buffer is clean so the resize repaint is byte-stable before any keystroke.
+# board-only: qemu's console has no telnet client to resize it; the gate is
+# C-vs-Kiln equality of the two folded captures.
+## board-only: resize needs telnet
+## naws: 100 30
+## keys: \x00ab\x0f\x18
