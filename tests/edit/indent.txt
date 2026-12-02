@@ -5,4 +5,5 @@
 # TIMEOUT. The stdout golden still ends with the redraw showing the copied indent,
 # and the post golden is the untouched file (a killed editor never saved).
 ## keys: \x00\x1b[F\r
+## kiln-pending: T6 - Enter auto-indent (T7 paces the EOF timeout leg)
 ## timeout: 4

@@ -1,3 +1,4 @@
 # type into a small file, ^U on an empty clipboard, Enter mid-script (pending keys
 # mean paste mode: no auto-indent), ^O save, clean ^X quit.
 ## keys: \x00bX\x15\r\x0f\x18
+## kiln-pending: T6 - the \x15 byte is the paste arm (clipboard)

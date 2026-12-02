@@ -4,7 +4,7 @@ PROGS = $(patsubst src/userland/%.c,root/bin/%.bin,$(wildcard src/userland/*.c))
 BINUTILS = nm ar objdump
 BIN_BINS = $(patsubst %,root/bin/%.bin,$(BINUTILS))
 HOST_BINS = $(patsubst %,build/host/%,$(BINUTILS))
-all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
+all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
 # Board binaries: src/compiler/cc compiles to assembly and runs build/host/as and build/host/ld
 # itself (temporary files in /tmp). TOOLS is what every such build needs.
 TOOLS = $(CC_HOST) build/host/as build/host/ld sys.h
@@ -70,6 +70,12 @@ build/host/kiln: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c
 	gcc -O2 -w -I . -I src/kiln -o $@ $(KILN_SRC)
 root/bin/kiln.bin: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c $(TOOLS)
 	$(call CCBIN,$(KILN_SRC),-I src/kiln)
+# the editor port (phase 4b1): built by the HOST kiln - PC parity only, the board
+# build (and the --selfhost entry) is 4b2's. check_edit's port leg auto-grows as
+# this joins the tree, which is why it rides in all.
+root/bin/editk.bin: src/kiln/apps/edit.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/edit.kiln
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
 root/lib/t2obj.c: src/lib/t2obj.c

@@ -3,3 +3,4 @@
 # key", and any key returns to the editor; then ^X. The child basic takes no
 # input, so the trailing keys stay in the pipe for the editor.
 ## keys: \x00\x12q\x18
+## kiln-pending: T7 - the ^R save-and-run leg

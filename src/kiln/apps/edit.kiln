@@ -1,0 +1,571 @@
+# edit.kiln - the Kiln port of src/userland/edit.c (phase 4b1). The byte stream
+# against tests/edit/'s goldens is the contract: every escape, status byte and flush
+# point mirrors the C editor, QUIRKS INCLUDED (the ESC[6n probe eats its answer byte,
+# stdin EOF hangs forever, error paths exit with C's codes). Do not "fix" those here -
+# a repaired behavior FAILS the parity harness by design.
+#
+# Structure: C's globals are file-scope statics; the gap buffer b and the output
+# buffer ob are region bufs grown once at startup (C's malloc'd arrays - see the CAP
+# note at grow_to) and threaded through the functions as borrows. Tasks 6/7 fill the
+# arms marked "# T6" / "# T7"; the dispatch keeps every key's honest home meanwhile.
+
+const KUP = 1000;                 # edit.c's enum, same numbers
+const KDOWN = 1001;
+const KRIGHT = 1002;
+const KLEFT = 1003;
+const KHOME = 1004;
+const KEND = 1005;
+const KPGUP = 1006;
+const KPGDN = 1007;
+const KDEL = 1008;
+const KNONE = 1009;
+const KRESIZE = 1010;
+
+# b's capacity. edit.c's policy is size + 262144 malloc'd; Kiln grows by DOUBLING and
+# every old block stays (the pool's grow cursor never rewinds), so capacity C costs
+# ~2C of the 1 MiB pool: 262144 (C's slack constant) is the ceiling, and files that
+# big diverge at the edge (the C side mallocs on) - spec §9's documented case, no
+# oversized-file script exists in the corpus.
+const CAPC = 262144;
+
+int gs; int ge; int cap;          # gap buffer bounds (mirrors edit.c's globals)
+int cur; int want;
+int top; int left;
+int hgt; int rows; int cols;
+int dirty; int quitarm;
+int csz;
+int mark;                         # T6 uses it; the core keeps it at -1
+int size; int fnlen;              # stat's size, arg(1)'s byte count
+int lastcr; int lastk;            # the dispatch's repeat bookkeeping
+int on;                           # ob's fill count
+int clen;                         # T6's clipboard length; the core only reads 0
+
+buf fname;                        # the path: arg's bytes + the pushed NUL (below)
+buf msg;                          # C's char[128]: len msg is its strlen
+buf line;                         # the status line's build area
+buf num;                          # outn's scratch (edit.c's num[16])
+buf sc;                           # save's chunk: write has no offset arg (see put_chunk)
+
+# ------------------------------------------------------------------ output (edit.c's ob)
+fn flush(&mut ob) -> int {        # ONE write per screen update: the timeout-killed
+  if (on != 0) { write(1, &ob, on); }   # indent golden compares PARTIAL streams, so
+  on = 0;                        # flush POINTS are part of the contract, not just
+  return 0;                      # the bytes
+}
+
+fn outc(&mut ob, int c) -> int {
+  if (on >= 4000) { flush(&mut ob); }   # edit.c's 4000 margin on ob[4096], byte-exact
+  ob[on] = c;
+  on = on + 1;
+  return 0;
+}
+
+fn out(&mut ob, &s) -> int {      # s is a literal OR a &buf: same walk (edit.c's out)
+  let i = 0;
+  while (i < len s) { outc(&mut ob, s[i]); i = i + 1; }
+  return 0;
+}
+
+fn outn(&mut ob, int v) -> int {  # sprintf(num, "%d") + out(num)
+  clear num;
+  append_int(&mut num, v);
+  return out(&mut ob, &num);
+}
+
+fn csi(&mut ob, &s) -> int { outc(&mut ob, 27); outc(&mut ob, 91); return out(&mut ob, &s); }
+
+fn gotoxy(&mut ob, int r, int c) -> int {
+  outc(&mut ob, 27); outc(&mut ob, 91);
+  outn(&mut ob, r + 1); outc(&mut ob, 59); outn(&mut ob, c + 1); outc(&mut ob, 72);
+  return 0;
+}
+
+fn pushstr(&mut t, &s) -> int {   # strcpy's target-side half
+  let i = 0;
+  while (i < len s) { push t, s[i]; i = i + 1; }
+  return 0;
+}
+
+fn msgstr(&s) -> int { clear msg; return pushstr(&mut msg, &s); }   # strcpy(msg, s)
+
+fn fnamestr() -> int {            # sprintf(msg, "... %s", fname) tails: C's %s stops
+  let i = 0;                      # at the NUL, which sits past fnlen - so the loop
+  while (i < fnlen) { push msg, fname[i]; i = i + 1; }   # walks exactly fnlen bytes
+  return 0;
+}
+
+# ------------------------------------------------------------------ text (the gap buffer)
+fn grow_to(&mut t, int n) -> int {  # C's malloc: fill once, then index it as a flat
+  while (len t < n) { push t, 0; }  # array; len doubles as the bound (see CAPC)
+  return len t;
+}
+
+fn tlen() -> int { return gs + cap - ge; }
+
+fn at(&mut b, int i) -> int {
+  if (i < gs) { return b[i]; }
+  return b[i + ge - gs];
+}
+
+fn gap_to(&mut b, int pos) -> int {
+  while (gs > pos) { ge = ge - 1; gs = gs - 1; b[ge] = b[gs]; }
+  while (gs < pos) { b[gs] = b[ge]; gs = gs + 1; ge = ge + 1; }
+  return 0;
+}
+
+fn ins(&mut b, int c) -> int {    # every edit clears the mark (edit.c's comment)
+  if (gs == ge) { msgstr("buffer full"); return 0; }
+  gap_to(&mut b, cur); b[gs] = c; gs = gs + 1; cur = cur + 1; dirty = 1; mark = -1;
+  return 1;
+}
+
+fn del(&mut b, int pos) -> int {
+  if (pos < 0) { return 0; }
+  if (pos >= tlen()) { return 0; }
+  gap_to(&mut b, pos); ge = ge + 1; cur = pos; dirty = 1; mark = -1;
+  return 1;
+}
+
+fn lstart(&mut b, int p) -> int {
+  while (p > 0) { if (at(&mut b, p - 1) == 10) { break; } p = p - 1; }
+  return p;
+}
+
+fn lend(&mut b, int p) -> int {
+  let n = tlen();
+  while (p < n) { if (at(&mut b, p) == 10) { break; } p = p + 1; }
+  return p;
+}
+
+fn cwidth(int c, int col) -> int { if (c == 9) { return 8 - col % 8; } return 1; }
+
+fn col_of(&mut b, int p) -> int {
+  let i = lstart(&mut b, p);
+  let col = 0;
+  while (i < p) { col = col + cwidth(at(&mut b, i), col); i = i + 1; }
+  return col;
+}
+
+fn pos_at_col(&mut b, int p, int col) -> int {   # p is a line start
+  let n = tlen();
+  let x = 0;
+  while (p < n) {
+    let c = at(&mut b, p);
+    if (c == 10) { break; }
+    if (x + cwidth(c, x) > col) { break; }
+    x = x + cwidth(c, x); p = p + 1;
+  }
+  return p;
+}
+
+fn up(&mut b) -> int {
+  let ls = lstart(&mut b, cur);
+  if (ls == 0) { return 0; }
+  cur = pos_at_col(&mut b, lstart(&mut b, ls - 1), want);
+  return 1;
+}
+
+fn down(&mut b) -> int {
+  let le = lend(&mut b, cur);
+  if (le >= tlen()) { return 0; }
+  cur = pos_at_col(&mut b, le + 1, want);
+  return 1;
+}
+
+fn more_below(&mut b) -> int {    # is there text below the last screen row?
+  let n = tlen();
+  let p = top;
+  let r = 0;
+  while (r < rows) {
+    p = lend(&mut b, p);
+    if (p >= n) { return 0; }
+    p = p + 1; r = r + 1;
+  }
+  return 1;
+}
+
+fn sels() -> int { if (mark < cur) { return mark; } return cur; }   # T6's block ends
+
+fn sele() -> int {
+  let e = mark;
+  if (mark < cur) { e = cur; }
+  if (e < tlen()) { e = e + 1; }
+  return e;
+}
+
+fn tlineno(&mut b) -> int {
+  let n = 1;
+  let i = 0;
+  while (i < cur) { if (at(&mut b, i) == 10) { n = n + 1; } i = i + 1; }
+  return n;
+}
+
+# ------------------------------------------------------------------ screen
+fn scroll(&mut b) -> int {        # bring the cursor into view, return its screen row
+  if (cur < top) { top = lstart(&mut b, cur); }
+  let n = 0;
+  let p = top;
+  while (1 > 0) {
+    p = lend(&mut b, p);
+    if (p >= cur) { break; }
+    p = p + 1; n = n + 1;
+  }
+  while (n >= rows) { top = lend(&mut b, top) + 1; n = n - 1; }
+  let c = col_of(&mut b, cur);
+  if (c < left) { left = c; }
+  if (c >= left + cols) { left = c - cols + 1; }
+  return n;
+}
+
+fn status(&mut b, &mut ob) -> int {
+  gotoxy(&mut ob, rows, 0);
+  csi(&mut ob, "7m");
+  clear line;
+  push line, 32;                  # sprintf(" %s%s  line %d col %d   ", ...) - the
+  let i = 0;                      # same bytes, assembled
+  while (i < fnlen) { push line, fname[i]; i = i + 1; }
+  if (dirty != 0) { pushstr(&mut line, " [modified]"); }
+  pushstr(&mut line, "  line ");
+  append_int(&mut line, tlineno(&mut b));
+  pushstr(&mut line, " col ");
+  append_int(&mut line, col_of(&mut b, cur) + 1);
+  pushstr(&mut line, "   ");
+  let n = len line;
+  if (len msg > 0) {
+    i = 0;
+    while (i < len msg && n < 250) { push line, msg[i]; n = n + 1; i = i + 1; }
+  }
+  else {
+    if (mark >= 0) { pushstr(&mut line, "^K cut  ^C copy  ^B clear mark"); }
+    else { pushstr(&mut line, "^O save ^X quit ^R run ^F find ^B mark ^K cut ^C copy ^U paste"); }
+    n = len line;
+  }
+  i = 0;
+  while (i < cols - 1) {          # padded/truncated to exactly cols-1 = 79
+    if (i < n) { outc(&mut ob, line[i]); }
+    else { outc(&mut ob, 32); }
+    i = i + 1;
+  }
+  csi(&mut ob, "0m");
+  return 0;
+}
+
+fn draw(&mut b, &mut ob) -> int {
+  let cy = scroll(&mut b);
+  let s0 = -1;
+  let s1 = -1;
+  if (mark >= 0) { s0 = sels(); s1 = sele(); }
+  csi(&mut ob, "?25l");
+  let n = tlen();
+  let p = top;
+  let more = 1;
+  let r = 0;
+  while (r < rows) {
+    gotoxy(&mut ob, r, 0);
+    csi(&mut ob, "K");
+    if (more != 0) {
+      let x = 0;
+      let hl = 0;
+      let c = 0;
+      while (p < n) {
+        c = at(&mut b, p);
+        if (c == 10) { break; }
+        let w = cwidth(c, x);
+        let k = x;
+        let on2 = 0;
+        if (p >= s0 && p < s1) { on2 = 1; }
+        if (on2 != hl) {
+          if (on2 != 0) { csi(&mut ob, "7m"); }
+          else { csi(&mut ob, "0m"); }
+          hl = on2;
+        }
+        while (k < x + w) {
+          if (k >= left && k < left + cols) {
+            if (c == 9) { outc(&mut ob, 32); }
+            else {
+              if (c < 32 || c == 127) { outc(&mut ob, 63); }
+              else { outc(&mut ob, c); }
+            }
+          }
+          k = k + 1;
+        }
+        x = x + w; p = p + 1;
+      }
+      if (hl != 0) { csi(&mut ob, "0m"); }
+      if (p >= n) { more = 0; }
+      else { p = p + 1; }
+    }
+    else { csi(&mut ob, "2m"); outc(&mut ob, 126); csi(&mut ob, "0m"); }
+    r = r + 1;
+  }
+  status(&mut b, &mut ob);
+  gotoxy(&mut ob, cy, col_of(&mut b, cur) - left);
+  csi(&mut ob, "?25h");
+  flush(&mut ob);                 # the one write per redraw
+  return 0;
+}
+
+# ------------------------------------------------------------------ keyboard
+fn waitkey(int ms) -> int {       # edit.c's kbhit+millis poll, same -1 timeout
+  let t = millis();
+  while (!kbhit()) { if (millis() - t > ms) { return -1; } }
+  return getchar();
+}
+
+fn letterkey(int c) -> int {
+  if (c == 65) { return KUP; }        # A B C D H F over [ / O
+  if (c == 66) { return KDOWN; }
+  if (c == 67) { return KRIGHT; }
+  if (c == 68) { return KLEFT; }
+  if (c == 72) { return KHOME; }
+  if (c == 70) { return KEND; }
+  return KNONE;
+}
+
+fn getkey() -> int {              # ESC [ x, ESC O x, ESC [ n ~, ESC [ n ; m x
+  let c = 0;
+  let n = 0;
+  while (!kbhit()) {              # a telnet client resized (the K_RESIZE poll is
+    if (sysinfo(5) != csz) { return KRESIZE; }   # T7's; the branch is its honest home)
+    sleep(20);
+  }
+  c = getchar();
+  if (c != 27) { return c; }
+  c = waitkey(50);
+  if (c < 0) { return 27; }
+  if (c != 91 && c != 79) { return KNONE; }
+  c = waitkey(50);
+  if (c < 48 || c > 57) { return letterkey(c); }
+  n = 0;
+  while (c >= 48 && c <= 57) { n = n * 10 + c - 48; c = waitkey(50); }
+  while (c == 59 || (c >= 48 && c <= 57)) { c = waitkey(50); }   # modifiers
+  if (c != 126) { return letterkey(c); }
+  if (n == 1 || n == 7) { return KHOME; }
+  if (n == 4 || n == 8) { return KEND; }
+  if (n == 3) { return KDEL; }
+  if (n == 5) { return KPGUP; }
+  if (n == 6) { return KPGDN; }
+  return KNONE;
+}
+
+fn term_size(&mut ob) -> int {    # move far down-right, ask where the cursor ended up
+  let c = 0;
+  let r = 0;
+  let k = sysinfo(5);             # the port rides sysinfo like C rides INFO_CONSOLE
+  csz = k;
+  cols = k % 65536;               # (no bitwise ops: / and % split the halves)
+  hgt = k / 65536;
+  if (cols < 20) { cols = 80; }
+  if (hgt < 4) { hgt = 24; }
+  csi(&mut ob, "999;999H");
+  csi(&mut ob, "6n");
+  flush(&mut ob);
+  if (waitkey(500) != 27) { return 0; }   # THE QUIRK, replicated: the report's first
+                                          # byte is eaten - every script starts with a
+                                          # sacrificial byte (check_edit.py's docstring)
+  if (waitkey(100) != 91) { return 0; }
+  r = 0;
+  c = waitkey(100);
+  while (c >= 48 && c <= 57) { r = r * 10 + c - 48; c = waitkey(100); }
+  if (c != 59) { return 0; }
+  k = 0;
+  c = waitkey(100);
+  while (c >= 48 && c <= 57) { k = k * 10 + c - 48; c = waitkey(100); }
+  if (c == 82 && r >= 4 && k >= 20) { hgt = r; cols = k; }
+  return 0;
+}
+
+fn resized() -> int {             # getkey said K_RESIZE (the loop below, T7's loop too)
+  csz = sysinfo(5);
+  cols = csz % 65536;
+  hgt = csz / 65536;
+  if (cols < 20) { cols = 80; }
+  if (hgt < 4) { hgt = 24; }
+  rows = hgt - 1;
+  left = 0;
+  return 0;
+}
+
+# ------------------------------------------------------------------ commands
+fn put_chunk(&mut b, int fd, int from, int n) -> int {  # write has no offset argument,
+  let written = 0;                # so C's write(fd, b + off, n) goes through sc: same
+  let off = 0;                    # bytes on disk, in 512-byte steps
+  while (off < n) {
+    let k = n - off;
+    if (k > 512) { k = 512; }
+    let i = 0;
+    while (i < k) { sc[i] = b[from + off + i]; i = i + 1; }
+    written = written + write(fd, &sc, k);
+    off = off + k;
+  }
+  return written;
+}
+
+fn save(&mut b) -> int {
+  let fd = open(fname, 1);        # OPEN_WRITE
+  if (fd < 0) {
+    clear msg; pushstr(&mut msg, "cannot write "); fnamestr();
+    return 0;
+  }
+  let w = 0;
+  let n = tlen();
+  if (gs > 0) { w = w + put_chunk(&mut b, fd, 0, gs); }
+  if (cap > ge) { w = w + put_chunk(&mut b, fd, ge, cap - ge); }
+  if (close(fd) < 0) {
+    clear msg; pushstr(&mut msg, "cannot save "); fnamestr();
+    return 0;
+  }
+  if (w != n) {
+    clear msg; pushstr(&mut msg, "write error: ");
+    append_int(&mut msg, w); pushstr(&mut msg, " of ");
+    append_int(&mut msg, n); pushstr(&mut msg, " bytes");
+    return 0;
+  }
+  dirty = 0;
+  clear msg; pushstr(&mut msg, "saved "); append_int(&mut msg, n); pushstr(&mut msg, " bytes");
+  return 1;
+}
+
+fn runbas() -> int {              # T7: ^R save-and-run .bas (edit.c's run_bas)
+  return 0;
+}
+
+fn findk() -> int {               # T6: ^F find + prompt (edit.c's find/prompt)
+  return 0;
+}
+
+fn pastek() -> int {              # T6 owns the clipboard; the core keeps C's answer
+  if (clen == 0) { msgstr("nothing to paste"); return 0; }   # the empty-buffer line
+  return 0;                       # T6: the paste body (edit.c loops ins over clip)
+}
+
+fn newline(&mut b) -> int {       # Enter: break the line. edit.c also copies the
+  return ins(&mut b, 10);         # line's indentation when kbhit() is clear - T6
+}                                 # lands the copy here (the indent golden pins it)
+
+fn dispatch(&mut b, &mut ob, int k) -> int {   # edit.c's main-loop chain; 1 = quit
+  if (k == KRESIZE) {             # not a key: repaint everything at the new size
+    resized();
+    csi(&mut ob, "2J");           # (no flush here on purpose - draw's flush ships
+    return 0;                     #  these bytes, and msg/lastcr/lastk stay untouched)
+  }
+  if (k != 24 && k != 17) { quitarm = 0; }
+  if (k != KNONE) { clear msg; }
+  if (k == 24 || k == 17) {       # ^X ^Q
+    if (dirty != 0 && quitarm == 0) {
+      msgstr("unsaved changes, press again to quit");
+      quitarm = 1;
+    }
+    else { return 1; }
+  }
+  if (k == 15 || k == 19) { save(&mut b); }     # ^O ^S
+  if (k == 18) { runbas(); }                    # ^R (T7)
+  if (k == 6) { findk(); }                      # ^F (T6)
+  if (k == 2) { }                               # ^B mark (T6: edit.c toggles mark)
+  if (k == 11) { }                              # ^K cut (T6)
+  if (k == 3) { }                               # ^C copy (T6)
+  if (k == 21) { pastek(); want = col_of(&mut b, cur); }             # ^U
+  if (k == 13) { newline(&mut b); want = col_of(&mut b, cur); }
+  if (k == 10) { if (lastcr == 0) { newline(&mut b); } want = col_of(&mut b, cur); }
+  if (k == 127 || k == 8) { if (cur > 0) { del(&mut b, cur - 1); } want = col_of(&mut b, cur); }
+  if (k == KDEL) { del(&mut b, cur); want = col_of(&mut b, cur); }
+  if (k == 9 || (k >= 32 && k < 127) || (k >= 128 && k < 256)) {
+    ins(&mut b, k);
+    want = col_of(&mut b, cur);
+  }
+  if (k == KLEFT) { if (cur > 0) { cur = cur - 1; } want = col_of(&mut b, cur); }
+  if (k == KRIGHT) { if (cur < tlen()) { cur = cur + 1; } want = col_of(&mut b, cur); }
+  if (k == KUP) { up(&mut b); }
+  if (k == KDOWN) { down(&mut b); }
+  if (k == KHOME) { cur = lstart(&mut b, cur); want = 0; }
+  if (k == KEND) { cur = lend(&mut b, cur); want = col_of(&mut b, cur); }
+  if (k == KPGUP) {
+    let i = 1;
+    while (i < rows) {
+      if (up(&mut b) == 0) { break; }
+      if (top > 0) { top = lstart(&mut b, top - 1); }
+      i = i + 1;
+    }
+  }
+  if (k == KPGDN) {
+    let j = 1;
+    while (j < rows) {
+      if (down(&mut b) == 0) { break; }
+      if (more_below(&mut b) != 0) { top = lend(&mut b, top) + 1; }
+      j = j + 1;
+    }
+  }
+  if (k == 13) { lastcr = 1; }
+  else { lastcr = 0; }
+  if (k != KNONE) { lastk = k; }  # (T6's ^K/^C append rule reads lastk)
+  return 0;
+}
+
+fn main() -> int {
+  conctl(4, 0, 0);                # CON_BREAK off: Ctrl-C is copy, like edit.c
+  if (argc() < 2) {               # usage BEFORE any escape byte (the usage golden:
+    print("usage: edit file\n");  # the sacrificial byte is never read)
+    exit(1);
+  }
+  fnlen = arg(1, fname);          # the path's bytes, without a terminator...
+  push fname, 0;                  # ...the S contract reads Buf bytes as a C string,
+                                  # so the CALLER pushes the 0 (5a's documented duty)
+  size = 0;
+  clear msg;
+  region st3 {
+    let st = [int; 3] in st3;
+    if (stat(fname, &mut st) == 0) {    # the dir error prints and exits 1 BEFORE the
+      if (st[1] != 0) {                 # alternate-screen escapes - the golden's order
+        print("edit: ");
+        write(1, &fname, fnlen);
+        print(" is a directory\n");
+        exit(1);
+      }
+      size = st[0];
+    }
+    else { msgstr("new file"); }
+  }
+  region ed {
+    let b = buf in ed;            # the gap buffer and the screen buffer: C's malloc'd
+    let ob = buf in ed;           # arrays, grown to capacity once (see CAPC)
+    cap = grow_to(&mut b, CAPC);
+    grow_to(&mut ob, 4096);       # edit.c's ob[4096]
+    grow_to(&mut sc, 512);        # save's chunk (the static buf's 1024 block holds it)
+    gs = 0;
+    if (size > 0) {               # edit.c reads straight into b; read's M contract
+      let fd = open(fname, 0);    # wants an array, so the bytes ride a 512-byte
+      if (fd < 0) {               # chunk in 512-byte steps (same final contents)
+        print("edit: cannot read ");
+        write(1, &fname, fnlen);
+        print("\n");
+        exit(1);
+      }
+      region io {
+        let chunk = [byte; 512] in io;
+        while (gs < size) {
+          let wantr = size - gs;
+          if (wantr > 512) { wantr = 512; }
+          let got = read(fd, &mut chunk, wantr);
+          if (got < 1) { break; }
+          let i = 0;
+          while (i < got) { b[gs] = chunk[i]; gs = gs + 1; i = i + 1; }
+        }
+      }
+      close(fd);
+    }
+    ge = cap; cur = 0; want = 0; top = 0; left = 0; dirty = 0; quitarm = 0;
+    lastcr = 0; lastk = 0; mark = -1; clen = 0;   # T6's clipboard statics join here
+    csi(&mut ob, "?1049h");       # alternate screen: the shell's screen comes back
+    term_size(&mut ob);           # (its probe eats the script's sacrificial byte)
+    rows = hgt - 1;
+    while (1 > 0) {
+      draw(&mut b, &mut ob);
+      let k = getkey();
+      if (dispatch(&mut b, &mut ob, k) != 0) { break; }
+    }
+    csi(&mut ob, "2J"); csi(&mut ob, "H"); csi(&mut ob, "?1049l"); csi(&mut ob, "?25h");
+    flush(&mut ob);
+    exit(0);
+  }
+  return 0;
+}
