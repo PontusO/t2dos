@@ -241,15 +241,25 @@ int m_is_copy_target(struct Node *a, char *nm) {
   return a && a->kind == NVar && a->tk == KBuf;
 }
 
+// an array borrow at a real syscall's M position: the borrow lends the array base
+// and its size is compile-time, so the mutability sigil a fn parameter demands buys
+// nothing here - the syscall writes into the owner's own region bytes either way.
+// check's fit rule (below) keeps the write inside the array.
+int m_is_arr_borrow(struct Node *a) {
+  if (!a || a->kind != NBorrow || !a->sym) return 0;
+  return a->sym->kind == KArrByte || a->sym->kind == KArrInt;
+}
+
 // one call: a builtin's argument count comes from the table, a fn of this file's from
 // its parameter list. A builtin's contract characters then judge each argument:
 // S a string literal, B a string literal, a borrow or a live Buf name, M a &mut
-// borrow, i (or none) any scalar. The arguments are checked first: their kinds are
+// borrow or an array borrow (the syscall writes into the array: see m_is_arr_borrow),
+// i (or none) any scalar. The arguments are checked first: their kinds are
 // what the contracts read.
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
-  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok;
+  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim;
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
@@ -292,7 +302,7 @@ int check_call(struct Node *nd) {
                        " (the copy goes into its block)", i + 1, nd->s);
             kerr(nd->line, m);       // the only acceptance: a literal, a string, an
           }                          // array or a &mut borrow all answer here too
-        } else if (arg->a->tk != KRefMut) {
+        } else if (arg->a->tk != KRefMut && !m_is_arr_borrow(arg->a)) {
           sprintf(m, "argument %d of '%s': M contract wants &mut", i + 1, nd->s);
           kerr(nd->line, m);
         }
@@ -305,6 +315,21 @@ int check_call(struct Node *nd) {
                      " a &mut array (a Buf keeps its own length)", i + 1, nd->s);
           kerr(nd->line, m);      // read cannot grow or re-length a Buf: the bytes it
         }                         // took would stay unreachable behind len == 0
+      }
+      if (c == 'M' && builtin_num(nd->s) < 200 && !arg->b
+          && arg->a && m_is_arr_borrow(arg->a)) {
+        // the M position is the last argument: no count rides the stack, so the
+        // syscall's write is fixed - stat is the only such builtin today and the
+        // kernel writes its stat_t, 3 ints (sys.h). an array that lends fewer bytes
+        // fails here, at compile time, where read's counted fit trap cannot reach.
+        bs = arg->a->sym;
+        lim = bs->size;
+        if (bs->kind == KArrInt) lim = lim * 4;      // the same lend as emit's check
+        if (lim < 12) {
+          sprintf(m, "argument %d of '%s': %d bytes does not fit the 12 byte target",
+                  i + 1, nd->s, lim);
+          kerr(nd->line, m);
+        }
       }
       if (c != 'S' && c != 'B' && c != 'M' && is_compound_value(arg->a)
           && !is_arr_name(arg->a)) {     // the i contract reads the word: a

@@ -12,6 +12,10 @@ must happen; everything after them is the program:
   ## args: A B C     program arguments appended to the qemu-arm command line after
                      the .bin path (the program's argv[0] is that path, argc counts
                      it). Default: no arguments, the command stays as it was.
+  ## mkdir: NAME     a subdirectory created inside the run dir before the run, so
+                     the program finds it at /tmp/kilntest/NAME. The run dir is
+                     recreated per check, so the directory is always fresh.
+                     Default: no directory.
 
   check_kiln.py --pc [case ...]   compile each case (all of them, or only the ones
                        named: bare names or paths) with ./build/host/kiln into
@@ -45,7 +49,7 @@ CASES = os.path.join(ROOT, 'tests', 'kiln')
 GOLDEN = os.path.join(CASES, 'golden')
 WORK = os.path.join(ROOT, 'root', 'tmp', 'kilntest')   # build output; the program's /tmp
 RUNTMP = '/tmp/kilntest'
-HDR = re.compile(r'^##\s*(expect|exit|error|args)\s*:\s*(.*)$')
+HDR = re.compile(r'^##\s*(expect|exit|error|args|mkdir)\s*:\s*(.*)$')
 verbose = False
 bless = False
 
@@ -65,6 +69,8 @@ class Case:
         self.error = None
         self.args = []                      # ## args: split on spaces, appended to
                                             # the run command after the .bin path
+        self.mkdir = None                   # ## mkdir: a subdir to create in the
+                                            # run dir before the run
         self.compiled = False             # --bless only rewrites what compiled
         # the '#' comments at the top are the header; the rest of the file is the
         # program, and it goes to kiln as it stands (kiln reads '#' as a comment)
@@ -79,6 +85,8 @@ class Case:
                 self.exit = int(val.strip(), 0)
             elif key == 'args':
                 self.args = val.split()
+            elif key == 'mkdir':
+                self.mkdir = val.strip()
             else:
                 self.error = val
 
@@ -128,6 +136,9 @@ def run_case(case):
     if os.path.exists(data):      # a sibling .data rides into the run dir,
         shutil.copyfile(data, os.path.join(WORK, case.name + '.data'))
         # which the root mapping shows the program as /tmp/kilntest/NAME.data
+    if case.mkdir:            # ## mkdir: the run dir gets a fresh subdir, visible
+        os.makedirs(os.path.join(WORK, case.mkdir), exist_ok=True)
+        # to the program as /tmp/kilntest/NAME (the run dir is recreated per check)
     r = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
                         RUNTMP + '/' + case.name + '.bin'] + case.args,
                        capture_output=True, cwd=ROOT, timeout=30)

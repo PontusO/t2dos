@@ -1,0 +1,8 @@
+## error: does not fit
+fn main() -> int {
+  region r {
+    let a = [int; 2] in r;            # 8 bytes: stat writes 12
+    stat("/tmp/kilntest/err_statsmall.bin", &a);
+  }
+  exit(0);
+}

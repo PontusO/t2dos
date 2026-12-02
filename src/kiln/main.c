@@ -20,7 +20,10 @@
 // The numbers 200/201 sit outside every number sys.h defines (its highest is 130):
 // argc and arg are pseudo-builtins, kiln-internal answers with no syscall behind
 // them - emit.c reads the names and never lets these numbers near blx r8.
-char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM";
+// sysinfo (the console size: INFO_CONSOLE answers width | height << 16) and stat
+// (a borrow of an [int; 3] filled with { size, isdir, mtime }, -1 when the path is
+// missing) carry sys.h's own numbers 4 and 37: plain syscalls for the editor port.
+char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM sysinfo:4:i stat:37:SM";
 
 // the entry whose name is nm, or 0. An entry runs from its name to the next space.
 char *bi_entry(char *nm) {

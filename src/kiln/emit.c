@@ -941,9 +941,11 @@ int emit_len_check(struct Node *c, int nargs) {
   arg = c->a;
   while (arg) {
     ch = builtin_contract(c->s, i);
-    if ((ch == 'B' || ch == 'M') && builtin_num(c->s) < 200) {
+    if ((ch == 'B' || ch == 'M') && builtin_num(c->s) < 200 && arg->b) {
       // (the pseudo-builtins answer their own M position inside emit_arg: no count
       // argument rides the stack beside their borrow, so no tail belongs here)
+      // (an M that is the last argument is stat: no count follows it either - its
+      // fit is the compile-time rule in check.c, and there is no slot to test)
       b = arg->a;
       lim = -1;
       dyn = 0;
