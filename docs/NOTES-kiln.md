@@ -530,3 +530,30 @@ includes kiln, and every hardware leg the phase promised is a runner command.
   Task 7 - report-side 904 KB arithmetic only. Task 8 - comment quotes the
   20.5 s probe not the 15.2 s official (conservative, fine). Task 9 -
   `mkdir -p build/` missing on fresh checkouts (fails loudly).
+
+## 4c heap
+
+Heap ceiling spike, 2026-12-04, throwaway probe per the 4c plan Task 1 (a
+~20-line C ladder: cumulative 1 MiB `malloc`s, pointer kept, block memset so
+pages are really committed; `ok <n> <bytes>` per success, `fail <n> <bytes>`
+on the first NULL, cap 32 MiB). Nothing but this section is committed.
+
+- Board (Challenger 2350, 4b2-era HEAD kernel, `/tmp/probe.bin` over serial):
+  `free` at the idle prompt reads psram 8,388,608 total, 7,742,844 free. The
+  ladder: `ok 1..6`, last success 6,291,456 (6 MiB), `fail 7 6291456`, clean
+  exit 0, prompt returns, `free` again shows 7,742,844 - the kernel's
+  per-program reclaim gave every byte back, no wedge. Board ceiling:
+  **6 MiB of malloc-able PSRAM per program** in 1 MiB blocks; the ~1.4 MB
+  between that and the idle-free figure is the task's own stack, `Blk`
+  headers and fragmentation - budget it, it is the same for any program.
+- Host (`host_linux.c` `SYS_malloc` is a plain `calloc(1, n)` passthrough, so
+  the host ceiling is the machine's libc, not the OS's; measured natively
+  with gcc, the identical ladder): all 32 steps fine, `cap 33554432`. Host
+  ceiling: **>= 32 MiB, no failure at the cap** - never the binding side.
+- Arithmetic for the bigfile case (300,030-byte file): C's edit holds
+  300030 + 262144 = **562,174**. The port holds the never-freed 1 MiB
+  prologue plus `pool(300030 + 262144 + RUNTIME_ROOM)`; with
+  **RUNTIME_ROOM = 65536** (ob 4096 + sc 512 + clip/findbuf growth, rounded
+  up) the pool is 627,710 and the double holding peaks at **1,676,286**
+  (~1.6 MiB) - inside the 6 MiB board ceiling with 4,615,170 bytes spare,
+  so the room constant stays at 65536 and no ladder finding argues otherwise.
