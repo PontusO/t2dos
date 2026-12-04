@@ -557,3 +557,18 @@ on the first NULL, cap 32 MiB). Nothing but this section is committed.
   up) the pool is 627,710 and the double holding peaks at **1,676,286**
   (~1.6 MiB) - inside the 6 MiB board ceiling with 4,615,170 bytes spare,
   so the room constant stays at 65536 and no ladder finding argues otherwise.
+
+## 4c bigfile
+
+The Task 4 parity case (tests/edit/bigfile.txt, `## gen: lines 4110 73` -
+the runner builds the 300030 B numbered-line file fresh per leg, stages it
+by serial put, keys are sacrificial \x00, Home, `X`, ^O, ^X) passed GREEN on
+the bench board 2026-12-05, both legs, twice: each leg rc 0, folded streams
+8001 B equal to each other, each fetched save 300031 B byte-identical to
+b'X' + generated (computed from the generator, no golden). The Task 3 fix
+meets hardware: the Kiln leg that died at load in `## 4b2 bigfile`
+(`index out of bounds: 262144`) now opens, edits and saves the file. The
+case's keys deliberately contain NO cut/paste: clip accumulation past the
+room constant (RUNTIME_ROOM 65536, `## 4c heap`) remains the port's known
+boundary vs C - C's clip has no such ceiling - and this case must not lean
+on it. Serial staging was ample: whole dual-leg run 1 m 18 s, no flake.

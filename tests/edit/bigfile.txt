@@ -1,0 +1,14 @@
+# The pool/reserve fix meeting hardware (4c goal 1). Before the sizing fix the
+# Kiln leg of THIS shape died at LOAD on the board with `kiln: index out of
+# bounds: 262144` rc 1 while C round-tripped the same 300030-byte file
+# byte-identically (docs/NOTES-kiln.md ## 4b2 bigfile). No golden and none to
+# bless: the gate is dual-leg stream+rc equality AND each fetched save equal
+# to the ## gen: bytes with 'X' inserted at Home, computed from the generator.
+# Keys deliberately contain NO cut/paste (^K etc): clip accumulation past the
+# room constant is the port's remaining boundary vs C (NOTES ## 4c bigfile)
+# and this case must not lean on it. The timeout is the EDITOR SESSION only -
+# the 300 KB serial put and the hexdump fetch run under board.py's own waits.
+## board-only: 300 KB staging and C's 562 KB load allocation are board things
+## gen: lines 4110 73
+## keys: \x00\x1b[HX\x0f\x18
+## timeout: 120
