@@ -317,6 +317,14 @@ int check_call(struct Node *nd) {
         arg->val = 1;                // a live Buf name at a pseudo-builtin's M position
                                      // is the copy target: the mark is check's answer
                                      // and emit's cue (the 4a mark shape for B)
+      if (c == 'M' && builtin_num(nd->s) == 203 && arg->a
+          && arg->a->kind == NBorrow && arg->a->sym
+          && (arg->a->sym->kind == KBuf || arg->a->sym->kind == KBufOwn))
+        arg->val = 1;                // reserve's M position is the MOVABLE Buf, so the
+                                     // &mut sigil is honest: the builtin rewrites the
+                                     // very header the borrow names (len, cap, block).
+                                     // The bare name the family already reads stays
+                                     // accepted (m_is_copy_target above).
       if (c == 'M' && arg->a) {
         if (builtin_num(nd->s) >= 200) {
           if (!arg->val) {           // for a pseudo-builtin the marked name above is

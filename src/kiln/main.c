@@ -17,13 +17,16 @@
 // owns allocation in Kiln, so a raw address has nowhere to live in the type system).
 // Task 1 needs these two: Task 4 adds the rest of the phase-1 set, Task 5 the string
 // contracts. A plain global, because the bootstrap subset has no static.
-// The numbers 200/201/202 sit outside every number sys.h defines (its highest is
-// 130): argc, arg and pool are pseudo-builtins, kiln-internal answers that emit.c
-// writes by hand - the number itself never reaches blx r8. argc/arg need no syscall
-// at all; pool is the table's one deliberate crack in the region-owns-allocation
-// rule: emit_pool pays malloc with the raw SYS 64 the prologue already pays (the
-// number is kiln's own choice, not sys.h's builtin space), guarded by the moved-
-// check so it can only size the pool before anything is allocated.
+// The numbers 200/201/202/203 sit outside every number sys.h defines (its highest
+// is 130): argc, arg, pool and reserve are pseudo-builtins, kiln-internal answers
+// that emit.c writes by hand - the number itself never reaches blx r8. argc/arg
+// need no syscall at all; pool is the table's first deliberate crack in the
+// region-owns-allocation rule: emit_pool pays malloc with the raw SYS 64 the
+// prologue already pays (the number is kiln's own choice, not sys.h's builtin
+// space), guarded by the moved-check so it can only size the pool before anything
+// is allocated. reserve is the second crack and pays nothing: growing a Buf IS
+// the pool's own bump - emit_reserve moves DGROW and copies once, the exact-size
+// sibling of the push ladder (known-target growth costs ~1x + one copy, not ~2x).
 // sysinfo (the console size: INFO_CONSOLE answers width | height << 16) and stat
 // carry sys.h's own numbers 4 and 37: plain syscalls for the editor port. stat's
 // target is the uniform M discipline - an &mut borrow the driver fills with
@@ -36,7 +39,7 @@
 // first '*' (the minimum), builtin_vmax counts past them (the maximum),
 // builtin_contract lets a '*' repeat the last real character. No other contract
 // carries a '*', so the fixed builtins read every helper exactly as before.
-char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM pool:202:i sysinfo:4:i stat:37:SM exec:1:SS***";
+char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM pool:202:i reserve:203:Mi sysinfo:4:i stat:37:SM exec:1:SS***";
 
 // the entry whose name is nm, or 0. An entry runs from its name to the next space.
 char *bi_entry(char *nm) {

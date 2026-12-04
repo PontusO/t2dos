@@ -1,0 +1,15 @@
+## expect: 1000/1000\n
+# reserve(&mut t, n) grows a Buf to EXACTLY n in ONE allocation and returns the
+# new capacity. The exact number is the proof of one-step: the push ladder that
+# grow_to used walks the doubling series and would land on 1024 here, never 1000.
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    let n = reserve(&mut b, 1000);
+    put_int(n);                     # the call's answer: the new capacity
+    print("/");
+    put_int(len b);                 # the header agrees: len grew with cap
+    putchar(10);
+  }
+  exit(0);
+}

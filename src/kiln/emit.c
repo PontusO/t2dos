@@ -648,9 +648,11 @@ int emit_args(struct Node *a) {
 // memory-safety promise does not stop at the syscall door (the check pass proved
 // the shapes; the limits themselves are read from the argument nodes here).
 int emit_len_check(struct Node *c, int nargs);
-int emit_argc(void);                 // the pseudo-builtins (main.c's numbers 200/201/202:
-int emit_arg(struct Node *c);        // kiln answers them; only pool pays a syscall,
-int emit_pool(struct Node *c);       // and it pays a raw one, like the prologue does)
+int emit_argc(void);                 // the pseudo-builtins (main.c's numbers 200/201/202/203:
+int emit_arg(struct Node *c);        // kiln answers them; pool and reserve touch the pool
+int emit_pool(struct Node *c);       // itself - pool pays a raw syscall, reserve just
+int emit_reserve(struct Node *c);    // moves the grow cursor - and both crack the
+                                     // region-owns-allocation rule on purpose
 int emit_exec(struct Node *c);       // the variadic builtin: a baked argv table
 
 int emit_call(struct Node *c) {
@@ -658,6 +660,7 @@ int emit_call(struct Node *c) {
   if (builtin_num(c->s) == 200) return emit_argc();   // no arguments reach the stack
   if (builtin_num(c->s) == 201) return emit_arg(c);   // and r8 stays untouched
   if (builtin_num(c->s) == 202) return emit_pool(c);  // pool re-anchors the pool
+  if (builtin_num(c->s) == 203) return emit_reserve(c); // reserve grows one Buf exactly
   if (builtin_num(c->s) == 1) return emit_exec(c);    // exec fills its own words
   n = arg_count(c->a);
   emit_args(c->a);
@@ -905,6 +908,69 @@ int emit_pool(struct Node *c) {
   oput("\tpush\t{r0}\n");
   sys_call(0, 1);
   ol1("kL%d:\n", ldone);                  // the success path lands here with r0 = n
+  return 0;
+}
+
+// reserve(&mut t, n): grow a Buf to EXACTLY n in ONE bump of the grow cursor -
+// the known-target sibling of the push ladder. It exists because a ladder that
+// doubles from 0 to a target C costs ~2C of the pool and log C copies, while a
+// program that already knows C should pay ~C + one copy (the 4c plan, approach
+// A: the editor sizes its gap buffer from stat, like the C side's malloc). At
+// or below the live len nothing moves: the answer is that len. Above it, the
+// new block hangs below DGROW exactly like a push growth or a clone (checked
+// against DCUR, committed so no region rewind can reach it, cursors meeting on
+// the pool's shared OOM trap), the used bytes copy ONCE, and the header lands
+// on len n / cap n - the filled-Buf invariant grow_to kept (len == cap), so a
+// reserved Buf indexes exactly like a laddered one. The answer is n, the new
+// capacity. r0..r3 only: the cc convention, intermediates ride the stack.
+int emit_reserve(struct Node *c) {
+  struct Node *b;
+  int lb; int lfit; int lkeep; int ldone;
+  b = c->a->a;                            // check's mark: the movable Buf is here
+  lb = labn; lfit = labn + 2;             // lb: byte loop, +1 loop done, +2 cursors
+  lkeep = labn + 3; ldone = labn + 4;     // fit, +3 no-op, +4 done
+  labn = labn + 5;
+  emit_expr(c->a->b->a);                  // r0 = n
+  var_base(1, b->sym);                    // r1 = the header (var_base spares r0)
+  oput("\tldr\tr2, [r1]\n");              // the live len
+  oput("\tcmp\tr0, r2\n");
+  ol1("\tble.w\tkL%d\n", lkeep);          // n <= len: the capacity already holds
+  oput("\tpush\t{r0, r1}\n");             // the size and the header ride the grow
+  oput("\tldr\tr2, [r1]\n");              // the copy's byte count: the same len
+  oput("\tldr\tr3, [r1, #8]\n");          // and the old block (header not yet moved)
+  oput("\tpush\t{r2, r3}\n");
+  r9_addr(1, DGROW);
+  oput("\tldr\tr1, [r1]\n");
+  oput("\tsubs\tr1, r1, r0\n");           // the new block hangs below the cursor
+  r9_addr(3, DCUR);
+  oput("\tldr\tr3, [r3]\n");
+  oput("\tcmp\tr1, r3\n");
+  ol1("\tbhs.w\tkL%d\n", lfit);           // the cursors meet only when the pool is full
+  ol1("\tb.w\tkL%d\n", get_oom());
+  ol1("kL%d:\n", lfit);
+  r9_addr(3, DGROW);
+  oput("\tstr\tr1, [r3]\n");              // commit the grow cursor: no region rewinds it
+  oput("\tpop\t{r2, r3}\n");              // the count and the old block, same list
+  ol1("kL%d:\n", lb);
+  oput("\tcmp\tr2, #0\n");
+  ol1("\tbeq.w\tkL%d\n", lb + 1);
+  oput("\tldrb\tr0, [r3]\n");             // old (r3) into new (r1), byte by byte;
+  oput("\tstrb\tr0, [r1]\n");             //  r0's n is spent - its keeper is on the
+  oput("\tadd\tr3, #1\n");                //  stack, and r0 returns it at the pop
+  oput("\tadd\tr1, #1\n");
+  oput("\tsub\tr2, #1\n");
+  ol1("\tb.w\tkL%d\n", lb);
+  ol1("kL%d:\n", lb + 1);
+  r9_addr(2, DGROW);
+  oput("\tldr\tr2, [r2]\n");              // the new block: the committed cursor holds
+  oput("\tpop\t{r0, r1}\n");              // exactly it; n and the header come back
+  oput("\tstr\tr2, [r1, #8]\n");          // data = the new block
+  oput("\tstr\tr0, [r1]\n");              // len = n
+  oput("\tstr\tr0, [r1, #4]\n");          // cap = n: len == cap, the grow_to invariant
+  ol1("\tb.w\tkL%d\n", ldone);
+  ol1("kL%d:\n", lkeep);                  // no-op: the answer is the untouched len
+  oput("\tmov\tr0, r2\n");
+  ol1("kL%d:\n", ldone);                  // r0 carries n (or the kept len) out
   return 0;
 }
 

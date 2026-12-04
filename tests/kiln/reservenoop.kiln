@@ -1,0 +1,14 @@
+## expect: 100\n100\n
+# reserve at or below the live len is a no-op: nothing is allocated, the header
+# is untouched, and the answer is the current len (the capacity already holds).
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    reserve(&mut b, 100);
+    put_int(reserve(&mut b, 50));   # below len: 100 back, no new block
+    putchar(10);
+    put_int(len b);                 # still 100
+    putchar(10);
+  }
+  exit(0);
+}

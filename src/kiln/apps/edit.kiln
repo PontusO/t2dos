@@ -5,8 +5,8 @@
 # a repaired behavior FAILS the parity harness by design.
 #
 # Structure: C's globals are file-scope statics; the gap buffer b and the output
-# buffer ob are region bufs grown once at startup (C's malloc'd arrays - see the CAP
-# note at grow_to) and threaded through the functions as borrows. The port is
+# buffer ob are region bufs sized once at startup - reserve to C's malloc'd sizes,
+# C parity (see GAP) - and threaded through the functions as borrows. The port is
 # complete: the dispatch keeps every key's honest home, all of edit.c's legs land.
 
 const KUP = 1000;                 # edit.c's enum, same numbers
@@ -21,13 +21,16 @@ const KDEL = 1008;
 const KNONE = 1009;
 const KRESIZE = 1010;
 
-# b's capacity. edit.c's policy is size + 262144 malloc'd; Kiln grows by DOUBLING and
-# every old block stays (the pool's grow cursor never rewinds), so capacity C costs
-# ~2C of the 1 MiB pool: 262144 (C's slack constant) is the ceiling, and divergence
-# arrives once file size + edits exceed 262144 - a file that big still loads, it is
-# the gap that runs out first (the C side mallocs size + slack and keeps going) -
-# spec §9's documented case, no oversized-file script exists in the corpus.
-const CAPC = 262144;
+# The gap C keeps. edit.c's policy is ONE malloc of size + 262144 at startup, and
+# the port now ships exactly that policy: main sizes the pool from stat -
+# pool(size + GAP + room) - and grows the gap buffer to EXACTLY size + GAP with
+# ONE reserve (no doubling ladder: known-target growth costs ~1x + one copy, not
+# ~2x), so the gap is the full 262144 like C's for every file size and the two
+# sides' failure points match within the room constant. A pool() program holds
+# ~POOL + its sized pool until exit: the prologue block is never freed (the no-
+# free ruling), and the 6 MiB heap ceiling of docs/NOTES-kiln.md's spike leaves
+# megabytes of file slack above the ~1.6 MB a 300 KB file peaks at.
+const GAP = 262144;
 
 int gs; int ge; int cap;          # gap buffer bounds (mirrors edit.c's globals)
 int cur; int want;
@@ -102,11 +105,6 @@ fn fnamestr() -> int {            # sprintf(msg, "... %s", fname) tails: C's %s 
 }
 
 # ------------------------------------------------------------------ text (the gap buffer)
-fn grow_to(&mut t, int n) -> int {  # C's malloc: fill once, then index it as a flat
-  while (len t < n) { push t, 0; }  # array; len doubles as the bound (see CAPC). C's
-  return len t;                     # "edit: out of memory" printf on the failed malloc
-}                                   # is replaced by the pool's OOM runtime trap
-
 fn tlen() -> int { return gs + cap - ge; }
 
 fn at(&mut b, int i) -> int {
@@ -482,14 +480,16 @@ fn lineend(&mut b) -> int {       # the current line with its newline (C's line_
 fn clipput(&mut b, int s, int e, int append) -> int {  # C's clip_put. C's realloc +
   if (append == 0) { clen = 0; }  # memcpy keeps the first clen bytes; len clip plays
   let n = clen + e - s;           # C's ccap (C's +1024 slack only shifts the pool's
-  if (n > len clip) { grow_to(&mut clip, n); }   # edge, invisible in the byte stream).
+  if (n > len clip) { reserve(&mut clip, n); }   # edge, invisible in the byte stream).
   while (s < e) {                 # A stale tail past clen stays in the Buf but is
     if (clen == len clip) { push clip, at(&mut b, s); }   # never read, like C's bytes
-    else { clip[clen] = at(&mut b, s); }                  # past ccap. The push frontier
-    clen = clen + 1; s = s + 1;   # is DEFENSIVE: grow_to above pads len to exactly
-  }                               # n >= clen + e - s, so the indexed write always
-  return 1;                       # has room and the branch is practically dead. C's
-}                                 # "out of memory" msg is the pool's OOM trap here.
+    else { clip[clen] = at(&mut b, s); }                  # past ccap. The push
+    clen = clen + 1; s = s + 1;   # frontier is DEFENSIVE: reserve above pads len
+  }                               # to exactly n >= clen + e - s, so the indexed
+  return 1;                       # write always has room and the branch is
+}                                 # practically dead. C's "out of memory" msg is the
+                                  # pool's OOM trap here; reserve's single copy is
+                                  # C's realloc-memcpy (exact-size grow, ~1x).
 
 fn cutk(&mut b, int append) -> int {  # ^K (C's cut): the marked block if set, else
   let s = 0;                      # the current line; C's block-mode append = 0
@@ -708,12 +708,21 @@ fn main() -> int {
     }
     else { msgstr("new file"); }
   }
+  pool(size + GAP + 65536);       # C parity, from stat: the pool holds exactly the
+                                  # gap buffer's size + GAP plus room - 65536 is the
+                                  # RUNTIME_ROOM of the 4c spike (docs/NOTES-kiln.md):
+                                  # ob 4096 + sc 512 + clip/findbuf growth and the
+                                  # regions' bumps, rounded up. Runs before any
+                                  # region allocates: st3's bump already rewound.
   region ed {
     let b = buf in ed;            # the gap buffer and the screen buffer: C's malloc'd
-    let ob = buf in ed;           # arrays, grown to capacity once (see CAPC)
-    cap = grow_to(&mut b, CAPC);
-    grow_to(&mut ob, 4096);       # edit.c's ob[4096]
-    grow_to(&mut sc, 512);        # save's chunk (the static buf's 1024 block holds it)
+    let ob = buf in ed;           # arrays, sized to capacity once (see GAP)
+    cap = reserve(&mut b, size + GAP);   # ONE grow to the byte-exact size C mallocs
+    reserve(&mut ob, 4096);       # edit.c's ob[4096]
+    reserve(&mut sc, 512);        # save's chunk: sized like the others (reserve
+                                  # moves its 512 bytes into the pool - the static
+                                  # buf's 1024 block would hold them too, but this
+                                  # keeps one sizing story for every flat Buf)
     gs = 0;
     if (size > 0) {               # edit.c reads straight into b; read's M contract
       let fd = open(fname, 0);    # wants an array, so the bytes ride a 512-byte
