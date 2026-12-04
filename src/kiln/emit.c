@@ -744,6 +744,7 @@ char *poolmsg = "kiln: pool() must run before any allocation\n";
 char *pooloommsg = "kiln: the pool request does not fit memory\n";
 int poolbaseoff; int poolszoff;               // the anchor words and the message
 int poolmsgoff; int pooloomoff;               // offsets (emit_program lays them)
+int poolpad;                                  // pad before POOLBASE (see below)
 
 int get_dyfit(void);        // the runtime fit tail (with the traps below)
 
@@ -1054,10 +1055,11 @@ int emit_data(void) {
     emit_bytes(zeros, 8);                   // at entry, zero is their pre-run face
   }
   if (poolusers) {                          // pool() users append the two anchor
-    emit_bytes(zeros, 8);                   // words (the prologue stores over the
-    emit_bytes(poolmsg, strlen(poolmsg));   // zeros at entry) and pool()'s two
-    emit_bytes(pooloommsg, strlen(pooloommsg));   // trap messages: a non-user's
-  }                                         // image ends before every byte here
+    if (poolpad) emit_bytes(zeros, poolpad);   // words (word-aligned by poolpad,
+    emit_bytes(zeros, 8);                   // the prologue stores over the zeros
+    emit_bytes(poolmsg, strlen(poolmsg));   // at entry) and pool()'s two trap
+    emit_bytes(pooloommsg, strlen(pooloommsg));   // messages: a non-user's image
+  }                                         // ends before every byte here
   return 0;
 }
 
@@ -1593,15 +1595,17 @@ int emit_program(char *path) {
   }
   poolbaseoff = 0; poolszoff = 0;           // pool() users only: the anchor words
   poolmsgoff = 0; pooloomoff = 0;           // and the two messages close the image
-  if (poolusers) {                          // at the true end (after the argc/argv
-    pend = xtblbase + xtblarea;             // words when they are there), so every
-    if (needsargs) pend = argvoff + 4;      // existing offset is untouched. The end
-    poolbaseoff = pend;                     // is 4-aligned either way: words first,
-    poolszoff = pend + 4;                   // the messages' odd lengths follow
-    poolmsgoff = pend + 8;
-    pooloomoff = poolmsgoff + strlen(poolmsg);
-    dataoff = pooloomoff + strlen(pooloommsg);
-  }
+  poolpad = 0;                              // at the true end (after the argc/argv
+  if (poolusers) {                          // words when they are there), so every
+    pend = xtblbase + xtblarea;             // existing offset is untouched. With
+    if (needsargs) pend = argvoff + 4;      // no hdr/xtbl/argv area the end is the
+    poolpad = (4 - (pend & 3)) & 3;         // raw post-literal dataoff - literal
+    poolbaseoff = pend + poolpad;           // lengths are arbitrary, so the anchor
+    poolszoff = poolbaseoff + 4;            // words pad up to 4 like every other
+    poolmsgoff = poolbaseoff + 8;           // word region of the image (hdrpad,
+    pooloomoff = poolmsgoff + strlen(poolmsg);   // xtblpad, argpad) before the
+    dataoff = pooloomoff + strlen(pooloommsg);   // ldr/str shapes read and write
+  }                                         // them; the messages' odd lengths last
   f = prevfns;
   while (f) {
     if (f->marked) { emit_fn(f); if (nerr) break; }

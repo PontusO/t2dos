@@ -67,11 +67,11 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	addw	r2, r9, #119
+	addw	r2, r9, #120
 	str	r0, [r2]
 	movw	r1, #0
 	movt	r1, #16
-	addw	r2, r9, #123
+	addw	r2, r9, #124
 	str	r1, [r2]
 	addw	r0, r9, #0
 	ldr	r0, [r0]
@@ -104,15 +104,15 @@ kL5:
 	movw	r0, #4096
 	addw	r1, r9, #0
 	ldr	r1, [r1]
-	addw	r2, r9, #119
+	addw	r2, r9, #120
 	ldr	r2, [r2]
 	cmp	r1, r2
 	bne.w	kL6
 	addw	r1, r9, #4
 	ldr	r1, [r1]
-	addw	r2, r9, #119
+	addw	r2, r9, #120
 	ldr	r2, [r2]
-	addw	r3, r9, #123
+	addw	r3, r9, #124
 	ldr	r3, [r3]
 	adds	r2, r2, r3
 	cmp	r1, r2
@@ -139,9 +139,9 @@ kL5:
 	adds	r2, r0, r1
 	addw	r3, r9, #0
 	str	r0, [r3]
-	addw	r3, r9, #119
+	addw	r3, r9, #120
 	str	r0, [r3]
-	addw	r3, r9, #123
+	addw	r3, r9, #124
 	str	r1, [r3]
 	addw	r3, r9, #4
 	str	r2, [r3]
@@ -150,7 +150,7 @@ kL5:
 kL6:
 	movw	r0, #2
 	push	{r0}
-	addw	r0, r9, #127
+	addw	r0, r9, #128
 	push	{r0}
 	movw	r0, #44
 	push	{r0}
@@ -183,7 +183,7 @@ kL6:
 kL7:
 	movw	r0, #2
 	push	{r0}
-	addw	r0, r9, #171
+	addw	r0, r9, #172
 	push	{r0}
 	movw	r0, #43
 	push	{r0}
@@ -279,6 +279,7 @@ kL3:
 	.byte	107, 105, 108, 110, 58, 32, 37, 100, 32, 98, 121, 116, 101, 115, 32, 100
 	.byte	111, 101, 115, 32, 110, 111, 116, 32, 102, 105, 116, 32, 116, 104, 101, 32
 	.byte	37, 100, 32, 98, 121, 116, 101, 32, 116, 97, 114, 103, 101, 116, 10, 0
+	.byte	0
 	.byte	0, 0, 0, 0, 0, 0, 0, 0
 	.byte	107, 105, 108, 110, 58, 32, 112, 111, 111, 108, 40, 41, 32, 109, 117, 115
 	.byte	116, 32, 114, 117, 110, 32, 98, 101, 102, 111, 114, 101, 32, 97, 110, 121
