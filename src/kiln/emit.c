@@ -648,14 +648,16 @@ int emit_args(struct Node *a) {
 // memory-safety promise does not stop at the syscall door (the check pass proved
 // the shapes; the limits themselves are read from the argument nodes here).
 int emit_len_check(struct Node *c, int nargs);
-int emit_argc(void);                 // the pseudo-builtins (main.c's numbers 200/201:
-int emit_arg(struct Node *c);        // kiln answers them, no syscall is behind them)
+int emit_argc(void);                 // the pseudo-builtins (main.c's numbers 200/201/202:
+int emit_arg(struct Node *c);        // kiln answers them; only pool pays a syscall,
+int emit_pool(struct Node *c);       // and it pays a raw one, like the prologue does)
 int emit_exec(struct Node *c);       // the variadic builtin: a baked argv table
 
 int emit_call(struct Node *c) {
   int n;
   if (builtin_num(c->s) == 200) return emit_argc();   // no arguments reach the stack
   if (builtin_num(c->s) == 201) return emit_arg(c);   // and r8 stays untouched
+  if (builtin_num(c->s) == 202) return emit_pool(c);  // pool re-anchors the pool
   if (builtin_num(c->s) == 1) return emit_exec(c);    // exec fills its own words
   n = arg_count(c->a);
   emit_args(c->a);
@@ -733,6 +735,15 @@ int trapoff;                                  // the bounds trap's message, like
 char *trapfmt = "kiln: index out of bounds: %d (length %d)\n";
 int fitoff;                                   // and the syscall fit trap's
 char *fitfmt = "kiln: %d bytes does not fit the %d byte target\n";
+
+// pool()'s runtime state, all of it conditional (the 4c builder ruling): every
+// word and message below joins the image ONLY for programs that name pool(),
+// so every other program's bytes - and every existing golden - stay put.
+int poolusers;                                // lit_walk's pre-walk saw a 202 call
+char *poolmsg = "kiln: pool() must run before any allocation\n";
+char *pooloommsg = "kiln: the pool request does not fit memory\n";
+int poolbaseoff; int poolszoff;               // the anchor words and the message
+int poolmsgoff; int pooloomoff;               // offsets (emit_program lays them)
 
 int get_dyfit(void);        // the runtime fit tail (with the traps below)
 
@@ -816,6 +827,86 @@ int emit_arg(struct Node *c) {
   return 0;                               // r0 carries the count or the -1 out
 }
 
+// pool(n): re-anchor the program pool at a fresh malloc(n) block, so a program
+// can size its pool to its task instead of paying POOL everywhere (the 4c plan,
+// approach A). It must run before any allocation: the moved-check reads the two
+// cursors against the anchors the prologue stored for pool users (POOLBASE/
+// POOLSZ, conditional .Ldata words) - first call, both cursors sit exactly on
+// them, and a second pool() passes too because the stores below refresh them.
+// A failed malloc exits with pool's own OOM line. The old block is NOT freed:
+// u_malloc returns b + 1 past an 8-byte Blk header and u_free unlinks at p - 8,
+// so freeing demands the RAW pointer - the prologue (and every later anchor)
+// keeps only the 8-aligned copy, and whether aligned == raw rests on an
+// allocator-alignment guarantee we do not lean on. The block stays; u_free_all
+// reclaims every program block at exit (kernel.ino's u_malloc/u_free).
+// r0..r3 only, the cc convention: an expression context keeps its intermediates
+// on the stack, and the syscall's argument is the pushed copy (sys_call pops it;
+// the keeper copy under it survives as n, which is also the call's answer).
+int emit_pool(struct Node *c) {
+  int lmoved; int loom; int ldone;
+  lmoved = labn; loom = labn + 1; ldone = labn + 2;
+  labn = labn + 3;
+  emit_expr(c->a->a);                     // r0 = n
+  r9_addr(1, DCUR);
+  oput("\tldr\tr1, [r1]\n");              // the moved-check: DCUR has not budged
+  r9_addr(2, poolbaseoff);
+  oput("\tldr\tr2, [r2]\n");
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbne.w\tkL%d\n", lmoved);
+  r9_addr(1, DGROW);
+  oput("\tldr\tr1, [r1]\n");              // and neither has DGROW: base + size
+  r9_addr(2, poolbaseoff);
+  oput("\tldr\tr2, [r2]\n");
+  r9_addr(3, poolszoff);
+  oput("\tldr\tr3, [r3]\n");
+  oput("\tadds\tr2, r2, r3\n");
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbne.w\tkL%d\n", lmoved);
+  oput("\tpush\t{r0}\n");                 // the keeper (the syscall arg goes above)
+  oput("\tpush\t{r0}\n");
+  sys_call(64, 1);                        // malloc(n): the prologue's raw SYS 64
+  oput("\tcmp\tr0, #0\n");
+  ol1("\tbeq.w\tkL%d\n", loom);
+  oput("\tpop\t{r1}\n");                  // r1 = n: the size, back from the keeper
+  oput("\tadds\tr0, r0, #7\n");
+  oput("\tbic.w\tr0, r0, #7\n");          // the prologue's 8-align idiom, once
+  oput("\tadds\tr2, r0, r1\n");           // r2 = new base + n (DGROW's new value;
+  r9_addr(3, DCUR);                       // computed first: r9_addr's far shape
+  oput("\tstr\tr0, [r3]\n");              // re-anchor: DCUR = the new base
+  r9_addr(3, poolbaseoff);
+  oput("\tstr\tr0, [r3]\n");              // POOLBASE = the new base
+  r9_addr(3, poolszoff);
+  oput("\tstr\tr1, [r3]\n");              // POOLSZ = n (the second call's anchor)
+  r9_addr(3, DGROW);
+  oput("\tstr\tr2, [r3]\n");              // DGROW = the new top, falling down
+  oput("\tmov\tr0, r1\n");                // the answer is the size, not the base
+  ol1("\tb.w\tkL%d\n", ldone);
+  ol1("kL%d:\n", lmoved);                 // a cursor moved: write(2, ..); exit(1),
+  imm(0, 2);                              // the prologue OOM trap's shape, and the
+  oput("\tpush\t{r0}\n");                 // pool() docs' promise the check enforces
+  str_addr(poolmsgoff);
+  oput("\tpush\t{r0}\n");
+  imm(0, strlen(poolmsg));
+  oput("\tpush\t{r0}\n");
+  sys_call(35, 3);
+  imm(0, 1);
+  oput("\tpush\t{r0}\n");
+  sys_call(0, 1);
+  ol1("kL%d:\n", loom);                   // malloc(n) failed: the pool request is
+  imm(0, 2);                              // bigger than the heap - same trap shape
+  oput("\tpush\t{r0}\n");
+  str_addr(pooloomoff);
+  oput("\tpush\t{r0}\n");
+  imm(0, strlen(pooloommsg));
+  oput("\tpush\t{r0}\n");
+  sys_call(35, 3);
+  imm(0, 1);
+  oput("\tpush\t{r0}\n");
+  sys_call(0, 1);
+  ol1("kL%d:\n", ldone);                  // the success path lands here with r0 = n
+  return 0;
+}
+
 int lit_reg(struct Node *nd) {
   nd->off = dataoff;
   dataoff = dataoff + nd->val + 1;                    // the bytes and the NUL
@@ -879,9 +970,11 @@ int lit_walk(struct Node *nd) {
   if (nd->kind == NStr) return lit_reg(nd);
   if (nd->kind == NCall) {
     if (nd->val) xtbl_reg(nd);       // an exec site (check's mark): its table
-    lit_walk_stmts(nd->a);           // registers here, and an unreached fn
-    return 0;                        // drops it along with itself
-  }
+    if (builtin_num(nd->s) == 202)   // the program names pool(): this walk runs
+      poolusers = 1;                 // before the data layout, and on exactly
+    lit_walk_stmts(nd->a);           // the marked bodies - the layout and emit
+    return 0;                        // see the same set (a literal's offsets
+  }                                  // ride on the same guarantee)
   if (nd->kind == NStructNew) { lit_walk_stmts(nd->a); return 0; }   // field values
   if (nd->kind == NBin || nd->kind == NIndex) { lit_walk(nd->a); lit_walk(nd->b); return 0; }
   if (nd->kind == NUn || nd->kind == NAssign || nd->kind == NLet || nd->kind == NLen) {
@@ -960,6 +1053,11 @@ int emit_data(void) {
     if (argpad) emit_bytes(zeros, argpad);  // image: emit_arg_save overwrites them
     emit_bytes(zeros, 8);                   // at entry, zero is their pre-run face
   }
+  if (poolusers) {                          // pool() users append the two anchor
+    emit_bytes(zeros, 8);                   // words (the prologue stores over the
+    emit_bytes(poolmsg, strlen(poolmsg));   // zeros at entry) and pool()'s two
+    emit_bytes(pooloommsg, strlen(pooloommsg));   // trap messages: a non-user's
+  }                                         // image ends before every byte here
   return 0;
 }
 
@@ -1161,6 +1259,13 @@ int emit_glue(void) {
   oput("\tadds\tr1, r0, r1\n");
   ol1("\taddw\tr2, r9, #%d\n", DGROW);
   oput("\tstr\tr1, [r2]\n");                  // grow cursor = pool + POOL, falling down
+  if (poolusers) {                        // pool() named: the moved-check's anchors
+    r9_addr(2, poolbaseoff);              // (a non-user reaches neither word: the
+    oput("\tstr\tr0, [r2]\n");            // two extra stores stay off the image)
+    imm2(1, POOL);                        // r0 still carries the aligned base
+    r9_addr(2, poolszoff);
+    oput("\tstr\tr1, [r2]\n");            // POOLSZ = POOL: the first call's anchor
+  }
   s = statlist;                               // static bufs: their cap and data are
   while (s) {                                 // fixed in .Ldata, so the header can
     if (s->used && s->kind == KBuf) {         // be filled in right here - and only
@@ -1434,7 +1539,7 @@ int stat_compact(void) {
 // the whole program to the file path: the header, the functions in source order, and
 // the data image (cc's write_data shape; the string literals join it in Task 5)
 int emit_program(char *path) {
-  struct Fn *f; struct Node *h;
+  struct Fn *f; struct Node *h; int pend;
   obuf = malloc(OBUFSZ);
   if (!obuf) { kwrite2("kiln: out of memory\n"); return 1; }
   opos = 0;
@@ -1485,6 +1590,17 @@ int emit_program(char *path) {
     argpad = (4 - ((xtblbase + xtblarea) & 3)) & 3;    // close the image, 4-aligned
     argcoff = xtblbase + xtblarea + argpad;   // for the ldr pair (R1: a program
     argvoff = argcoff + 4;                  // that names neither keeps its bytes)
+  }
+  poolbaseoff = 0; poolszoff = 0;           // pool() users only: the anchor words
+  poolmsgoff = 0; pooloomoff = 0;           // and the two messages close the image
+  if (poolusers) {                          // at the true end (after the argc/argv
+    pend = xtblbase + xtblarea;             // words when they are there), so every
+    if (needsargs) pend = argvoff + 4;      // existing offset is untouched. The end
+    poolbaseoff = pend;                     // is 4-aligned either way: words first,
+    poolszoff = pend + 4;                   // the messages' odd lengths follow
+    poolmsgoff = pend + 8;
+    pooloomoff = poolmsgoff + strlen(poolmsg);
+    dataoff = pooloomoff + strlen(pooloommsg);
   }
   f = prevfns;
   while (f) {

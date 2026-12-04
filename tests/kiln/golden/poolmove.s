@@ -1,0 +1,288 @@
+	.syntax unified
+	.thumb
+	.text
+	.global	main
+main:
+	push	{r7, lr}
+	mov	r7, sp
+	movw	r1, #8
+	movt	r1, #0
+	sub.w	sp, sp, r1
+	movw	r0, #0
+	movt	r0, #16
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #64
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+	adds	r0, r0, #7
+	bic.w	r0, r0, #7
+	cmp	r0, #0
+	bne.w	kL0
+	movw	r0, #2
+	push	{r0}
+	addw	r0, r9, #8
+	push	{r0}
+	movw	r0, #20
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #3
+	movs	r0, #35
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #12
+	movw	r0, #1
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL0:
+	addw	r1, r9, #0
+	str	r0, [r1]
+	movw	r1, #0
+	movt	r1, #16
+	adds	r1, r0, r1
+	addw	r2, r9, #4
+	str	r1, [r2]
+	addw	r2, r9, #119
+	str	r0, [r2]
+	movw	r1, #0
+	movt	r1, #16
+	addw	r2, r9, #123
+	str	r1, [r2]
+	addw	r0, r9, #0
+	ldr	r0, [r0]
+	subw	r1, r7, #4
+	str	r0, [r1]
+	addw	r0, r9, #0
+	ldr	r0, [r0]
+	movw	r1, #64
+	movt	r1, #0
+	adds	r2, r0, r1
+	addw	r3, r9, #4
+	ldr	r3, [r3]
+	cmp	r2, r3
+	bls.w	kL2
+	b.w	kL3
+kL2:
+	addw	r3, r9, #0
+	str	r2, [r3]
+	mov	r1, r0
+	movw	r3, #0
+kL4:
+	cmp	r1, r2
+	bhs.w	kL5
+	str	r3, [r1]
+	add	r1, #4
+	b.w	kL4
+kL5:
+	subw	r1, r7, #8
+	str	r0, [r1]
+	movw	r0, #4096
+	addw	r1, r9, #0
+	ldr	r1, [r1]
+	addw	r2, r9, #119
+	ldr	r2, [r2]
+	cmp	r1, r2
+	bne.w	kL6
+	addw	r1, r9, #4
+	ldr	r1, [r1]
+	addw	r2, r9, #119
+	ldr	r2, [r2]
+	addw	r3, r9, #123
+	ldr	r3, [r3]
+	adds	r2, r2, r3
+	cmp	r1, r2
+	bne.w	kL6
+	push	{r0}
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #64
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+	cmp	r0, #0
+	beq.w	kL7
+	pop	{r1}
+	adds	r0, r0, #7
+	bic.w	r0, r0, #7
+	adds	r2, r0, r1
+	addw	r3, r9, #0
+	str	r0, [r3]
+	addw	r3, r9, #119
+	str	r0, [r3]
+	addw	r3, r9, #123
+	str	r1, [r3]
+	addw	r3, r9, #4
+	str	r2, [r3]
+	mov	r0, r1
+	b.w	kL8
+kL6:
+	movw	r0, #2
+	push	{r0}
+	addw	r0, r9, #127
+	push	{r0}
+	movw	r0, #44
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #3
+	movs	r0, #35
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #12
+	movw	r0, #1
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL7:
+	movw	r0, #2
+	push	{r0}
+	addw	r0, r9, #171
+	push	{r0}
+	movw	r0, #43
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #3
+	movs	r0, #35
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #12
+	movw	r0, #1
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL8:
+	subw	r1, r7, #4
+	ldr	r1, [r1]
+	addw	r2, r9, #0
+	str	r1, [r2]
+	movw	r0, #0
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL1:
+	mov	sp, r7
+	pop	{r7, pc}
+kL3:
+	movw	r0, #2
+	push	{r0}
+	addw	r0, r9, #8
+	push	{r0}
+	movw	r0, #20
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #3
+	movs	r0, #35
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #12
+	movw	r0, #1
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+	.data
+.Ldata:
+	.byte	0, 0, 0, 0, 0, 0, 0, 0
+	.byte	107, 105, 108, 110, 58, 32, 111, 117, 116, 32, 111, 102, 32, 109, 101, 109
+	.byte	111, 114, 121, 10
+	.byte	107, 105, 108, 110, 58, 32, 105, 110, 100, 101, 120, 32, 111, 117, 116, 32
+	.byte	111, 102, 32, 98, 111, 117, 110, 100, 115, 58, 32, 37, 100, 32, 40, 108
+	.byte	101, 110, 103, 116, 104, 32, 37, 100, 41, 10, 0
+	.byte	107, 105, 108, 110, 58, 32, 37, 100, 32, 98, 121, 116, 101, 115, 32, 100
+	.byte	111, 101, 115, 32, 110, 111, 116, 32, 102, 105, 116, 32, 116, 104, 101, 32
+	.byte	37, 100, 32, 98, 121, 116, 101, 32, 116, 97, 114, 103, 101, 116, 10, 0
+	.byte	0, 0, 0, 0, 0, 0, 0, 0
+	.byte	107, 105, 108, 110, 58, 32, 112, 111, 111, 108, 40, 41, 32, 109, 117, 115
+	.byte	116, 32, 114, 117, 110, 32, 98, 101, 102, 111, 114, 101, 32, 97, 110, 121
+	.byte	32, 97, 108, 108, 111, 99, 97, 116, 105, 111, 110, 10
+	.byte	107, 105, 108, 110, 58, 32, 116, 104, 101, 32, 112, 111, 111, 108, 32, 114
+	.byte	101, 113, 117, 101, 115, 116, 32, 100, 111, 101, 115, 32, 110, 111, 116, 32
+	.byte	102, 105, 116, 32, 109, 101, 109, 111, 114, 121, 10

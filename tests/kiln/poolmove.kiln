@@ -1,0 +1,8 @@
+## exit: 1
+fn main() -> int {
+  region r {
+    let a = [byte; 64] in r;
+    pool(4096);
+  }
+  exit(0);
+}

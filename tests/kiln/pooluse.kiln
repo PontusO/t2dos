@@ -1,0 +1,11 @@
+## expect: B\n
+fn main() -> int {
+  pool(4096);
+  region r {
+    let a = [byte; 64] in r;
+    a[0] = 65;
+    putchar(a[0] + 1);
+    putchar(10);
+  }
+  exit(0);
+}

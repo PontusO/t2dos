@@ -262,8 +262,9 @@ int check_call(struct Node *nd) {
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
-    if (builtin_num(nd->s) >= 200)
+    if (builtin_num(nd->s) >= 200 && builtin_num(nd->s) < 202)
       needsargs = 1;          // argc/arg named: main's preamble saves the two words
+                              // (pool is 202: it names neither, and pays for nothing)
     if (builtin_var(nd->s))
       nd->val = 1;            // an exec site: check's mark, lit_walk's cue - the
                               // call gets its own table area in .Ldata (emit.c)
