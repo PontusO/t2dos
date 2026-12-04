@@ -1,6 +1,6 @@
 # Kiln phase 4c — load past the ceiling, and the hygiene backlog
 
-Date: 2026-12-04. Status: draft for owner approval.
+Date: 2026-12-04. Status: builder-checked, awaiting owner approval.
 Follows: phase 4b2 (`2026-12-02-kiln-phase4b2-board-design.md`), whose close-out
 booked everything this phase picks up.
 
@@ -91,9 +91,13 @@ accepted bare string literal, the four 4a carry nits, and three tools papercuts.
   `--selfhost` is the proof. Kernel, `src/compiler/*` and `src/userland/edit.c`
   are frozen (`edit.c` is the oracle; `check_ref` must stay `different: 0` for
   untouched reasons).
-- Goldens: `tests/edit/golden/*` are read-only; `tests/kiln` golden `.s` files
-  re-bless only where codegen legitimately moves (new builtins used by nothing
-  existing ⇒ existing goldens must not move).
+- Goldens: `tests/edit/golden/*` are read-only; `tests/kiln` golden `.s`
+  files re-bless **only where codegen legitimately moves**. Precise reading
+  (builder-check ruling): programs that reference nothing new must emit
+  byte-identically — that is what makes the conditional-`pool()`-emission
+  design honest, and a mass re-bless is evidence of the wrong mechanism, not
+  a fix. The port itself calls `pool()`, so the port's own golden `.s` (if it
+  is a case) moves by `--bless` legitimately; nothing else may.
 - Board discipline as in 4b2: one serial port, `uhubctl -l 3-1.4 -p 4 -a cycle
   -d 3` only, never kill a screen; parity via `check_edit.py --board`.
 - Gates at the phase head: `check_edit --pc` + `--board` (with the new
@@ -118,10 +122,23 @@ accepted bare string literal, the four 4a carry nits, and three tools papercuts.
 1. **`pool(N)` builtin** (kiln-internal, pseudo-builtin table `>= 200` like
    the others, `check.c`'s contract judging unchanged otherwise): must run
    before any pool allocation — if either cursor has moved it traps with a
-   named message. It `malloc(N)`s a fresh pool, frees the prologue block, and
-   re-anchors base/`DCUR`/`DGROW`; a failed `malloc` exits with the pool's OOM
-   message style. Programs that never call it behave exactly as today
-   (`POOL`, prologue unchanged semantics).
+   named message. It `malloc(N)`s a fresh pool and re-anchors base/`DCUR`/
+   `DGROW`; a failed `malloc` exits with the pool's OOM message style.
+   Mechanism rulings from the builder check:
+   - The runtime today stores only the two cursors. `pool()` needs pool base
+     and size as **conditional runtime state: emitted only for programs that
+     reference `pool()`**, together with any prologue addition it needs.
+     Programs not calling `pool()` must emit byte-identically (their goldens
+     are frozen); the moved-check is then "cursors still at their anchors".
+   - **No `free` of the prologue block.** `u_malloc` returns `b + 1` past an
+     8-byte `Blk` header and `u_free` unlinks at `p - 8`, so freeing demands
+     the *raw* pointer — but the prologue keeps only its 8-aligned copy, and
+     whether aligned == raw rests on an allocator-alignment guarantee we do
+     not lean on (a wrong guess silently corrupts the task heap list). The
+     initial `POOL` block simply stays; `u_free_all` reclaims every program
+     block at exit. A `pool()` program therefore transiently holds ~1 MiB +
+     its sized pool — MBs on the Challenger's PSRAM, and the spike records
+     the ceiling with that double holding in mind.
 2. **Exact grow** — `reserve(&mut t, n)` (same builtin family; naming to the
    builder): grows a Buf/array to **at least `n` in one allocation** (bump
    `DGROW` by the target size, copy old contents once), replacing
