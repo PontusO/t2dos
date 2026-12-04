@@ -253,7 +253,8 @@ int m_is_arr_borrow(struct Node *a) {
 // one call: a builtin's argument count comes from the table, a fn of this file's from
 // its parameter list. A builtin's contract characters then judge each argument:
 // S a string literal or a live Buf name (the path a program computed), B a string
-// literal, a borrow or a live Buf name, M a &mut borrow, i (or none) any scalar.
+// literal, a borrow or a live Buf name, M a &mut borrow, i (or none) any scalar
+// but never a bare string literal (the i positions below judge it).
 // The arguments are checked first: their kinds are what the contracts read.
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
@@ -361,6 +362,13 @@ int check_call(struct Node *nd) {
           kerr(nd->line, m);
         }
       }
+      if (c != 'S' && c != 'B' && c != 'M' && arg->a && arg->a->kind == NStr) {
+        sprintf(m, "argument %d of '%s': the i contract wants an int, "
+                   "this is a string", i + 1, nd->s);
+        kerr(nd->line, m);              // a bare literal reads like putchar('x')
+      }                                 // in C but hands the word-reading i
+                                        // position text: every i of every
+                                        // builtin refuses it (S and B want it)
       if (c != 'S' && c != 'B' && c != 'M' && is_compound_value(arg->a)
           && !is_arr_name(arg->a)) {     // the i contract reads the word: a
         sprintf(m, "argument %d of '%s': this parameter wants a scalar", i + 1, nd->s);

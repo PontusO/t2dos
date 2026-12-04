@@ -1,0 +1,8 @@
+## error: argument 1 of 'putchar': the i contract wants an int, this is a string
+# the literal hole: a bare string literal at a builtin's i position reads like
+# putchar('x') in C but gives the contract text where it wants a word. It is a
+# check error, not a codegen surprise.
+fn main() -> int {
+  putchar("x");
+  exit(0);
+}

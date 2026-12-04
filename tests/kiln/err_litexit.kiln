@@ -1,0 +1,6 @@
+## error: argument 1 of 'exit': the i contract wants an int, this is a string
+# the same literal at exit's i position: the rule is the CONTRACT, judged for
+# every builtin, not a putchar special case.
+fn main() -> int {
+  exit("x");
+}
