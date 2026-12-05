@@ -200,6 +200,13 @@ class Case:
                 if kind != 'lines':                # the naws header's raw-parse pattern
                     raise SystemExit('%s line %d: ## gen: wants "lines <count> <width>": %r'
                                      % (os.path.relpath(path, ROOT), lineno, line))
+                if int(width) < 10:
+                    # '%08d ' is 9 columns before the content: a width under 10
+                    # (8 digits + the column + '\n') cannot fit, and gen_bytes
+                    # would silently emit OVER-width lines - refuse the config
+                    raise SystemExit('%s line %d: ## gen: width must be >= 10 '
+                                     '(eight-digit line numbers plus a column): %r'
+                                     % (os.path.relpath(path, ROOT), lineno, line))
                 self.gen = (int(count), int(width))
             else:
                 self.skip = val or 'skip-4b2'
