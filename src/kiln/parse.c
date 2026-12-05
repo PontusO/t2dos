@@ -491,6 +491,7 @@ int bin_prec(int t) {
   if (t == TAnd) return 2;
   if (t == TBitOr) return 3;
   if (t == TBitXor) return 4;
+  if (t == TRef) return 5;
   if (t == TEq || t == TNe) return 6;
   if (t == TLt || t == TGt || t == TLe || t == TGe) return 7;
   if (t == TShl || t == TShr) return 8;

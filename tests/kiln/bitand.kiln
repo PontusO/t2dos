@@ -1,0 +1,27 @@
+## expect: 52 3 1 1\n
+# phase 5: bitwise-AND through the context split - a bare & is infix AND once
+# a complete operand sits to its left and stays a borrow in operand position,
+# so one token carries both meanings without any lookahead. The precedence
+# lines are deliberately unparenthesised: 1 ^ 3 & 2 is 3 only while & binds
+# tighter than ^ (the other order gives 2), and 1 | 3 & 4 is 1 only while &
+# binds tighter than | (the other order gives 0). The borrow line is the
+# side-by-side proof: a file that mixes both still parses and runs.
+fn bump(&mut b) -> int {        # pushes one byte through the borrow
+  push b, 65;
+  return 0;
+}
+fn main() -> int {
+  region outer {
+    let x = buf in outer;
+    bump(&mut x);
+    put_int(4660 & 255);        # 52: 0x1234 & 0xff, the byte mask
+    putchar(32);
+    put_int(1 ^ 3 & 2);         # 3: & before ^ (the other order gives 2)
+    putchar(32);
+    put_int(1 | 3 & 4);         # 1: & before | (the other order gives 0)
+    putchar(32);
+    put_int(len x);             # 1: the borrow still parses beside bitwise &
+    putchar(10);
+  }
+  exit(0);
+}

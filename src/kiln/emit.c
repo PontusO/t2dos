@@ -606,6 +606,7 @@ int emit_expr(struct Node *e) {
     else if (e->val == TBitXor) oput("\teors\tr0, r1, r0\n");
     else if (e->val == TShl) oput("\tlsl.w\tr0, r1, r0\n");
     else if (e->val == TShr) oput("\tasr.w\tr0, r1, r0\n");
+    else if (e->val == TRef) oput("\tands\tr0, r1, r0\n");
     else if (e->val == TEq) return emit_cc("eq");
     else if (e->val == TNe) return emit_cc("ne");
     else if (e->val == TLt) return emit_cc("lt");
