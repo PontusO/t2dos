@@ -853,6 +853,14 @@ and prelude `put_chunk`, and programs that never use them did not move a byte.
   (dropped-with-cause: `needsargs`, above); recorded minors: `tok_name` says
   "an operator" for the five new tokens, and `&` vs `==`/`<<` levels plus
   `&mut x & mask` are unpinned coverage notes.
+- Post-integration hardening (`77526a8`, reviewed clean): both named silent-fallthrough
+  arms now REFUSE — the NUn arm ends in an explicit `TNot` row + `kerr`, the NBin arm
+  in an explicit `TGe` row + `kerr("internal: this binary op has no emit row")`, so a
+  future operator token without an emit row is a loud kiln bug, not a silent `ge`
+  compare. Byte-identity proven live (124 goldens unmoved, `editk.bin` still
+  `227f09f8`); san 248 runs 0 hits; soup 3000 fresh seed 20261208 0/0; `--selfhost`
+  SEVEN IDENTICAL on the board cc, kiln 152443 B (+220 B = the two guards);
+  `root/bin/kiln.bin` is now sha `ea2e6d2b`.
 - Bench state left behind: telnetd 2323/sesame running; board ip 192.168.1.150;
   board `/bin` carries current `edit.bin`, `editk.bin`, `basic.bin` (the harness
   re-puts them every run); `--selfhost` left its `/src/*2.bin` artifacts, as always.
