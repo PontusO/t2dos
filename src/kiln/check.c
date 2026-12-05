@@ -762,6 +762,19 @@ int chk_if(struct Node *nd) {
 // and returned (scalars: an array or a borrow has no move in v1), and the in-region
 // of an array. Every path that is not an argument list clears chk_arg first, so a
 // borrow can only reach a check_expr that was entered as one.
+// the parse binds a bare name with stat_find, which only sees statics registered
+// so far: a file-scope static declared below its use reads as no name there. The
+// rejection stands (a static is declare-before-use, like C) but the message says
+// what to move. Writes the caller's m, answers 1 when nm names such a late static;
+// consts keep their own second look in check_expr1.
+int late_static(char *nm, char *m) {
+  struct Sym *s;
+  s = stat_find(nm);
+  if (!s || s->kind == KConst) return 0;
+  sprintf(m, "'%s' is declared later in the file - move it above this use", nm);
+  return 1;
+}
+
 int check_expr1(struct Node *nd) {
   char m[2 * NAMEMAX + 128];      // the move message names the same name twice
   char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];   // the mismatch's two words
@@ -788,8 +801,9 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NVar) {
     if (!nd->sym) {                             // a const defined on a later line read
       s = stat_find(nd->s);                     // as no name when parse got here: only
-      if (s && s->kind == KConst) nd->sym = s;  // consts get this second look, a late
-    }                                           // static stays the error it always was
+      if (s && s->kind == KConst) nd->sym = s;  // consts get this second look; a static
+    }                                           // below its use is reported next.
+    if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind == KConst) {              // the fold: the use becomes the const's
       if (nd->sym->line > nd->line) {           // literal, so no name reaches the moves
@@ -811,6 +825,7 @@ int check_expr1(struct Node *nd) {
   }                // the compound assignment or the owned parameter applies it
   if (nd->kind == NBorrow) {
     if (!chk_arg) return kerr(nd->line, "borrow wants a call argument");
+    if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;      // a borrow reads the name too (it
@@ -829,6 +844,7 @@ int check_expr1(struct Node *nd) {
     if (!nd->a || nd->a->kind != NVar)        // operand is a USE, never a move:
       return kerr(nd->line, "clone wants a buf, struct or array");   // the source
     s = nd->a->sym;                           // keeps its bytes and stays live
+    if (!s && late_static(nd->a->s, m)) return kerr(nd->line, m);
     if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
     if (region_open(nd, s)) return 1;
     if (s->kind != KBuf && s->kind != KBufOwn && s->kind != KStruct
@@ -847,6 +863,7 @@ int check_expr1(struct Node *nd) {
     if (!nd->a || nd->a->kind != NVar)    // arm's rule: no check_expr tripwire, a
       return kerr(nd->line, "cannot take a field of this");   // compound reads through
     s = nd->a->sym;                       // its fields only
+    if (!s && late_static(nd->a->s, m)) return kerr(nd->line, m);
     if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
     if (region_open(nd, s)) return 1;
     if (mv_use(nd, s)) return 1;
@@ -861,6 +878,7 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NArrNew || nd->kind == NBufNew)
     return kerr(nd->line, "an array wants a let with 'in'");
   if (nd->kind == NPush) {
+    if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
       return kerr(nd->line, "push wants a buf");
@@ -875,6 +893,7 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NClear) {
+    if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
       return kerr(nd->line, "clear wants a buf");
@@ -921,6 +940,7 @@ int check_expr1(struct Node *nd) {
       if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "an array element wants a scalar");
       return 0;
     }
+    if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     s = nd->sym;
     if (s->kind == KConst) {                    // refuse the name while it is still a
@@ -1155,6 +1175,7 @@ int check_expr1(struct Node *nd) {
     chk_arg = 0;
     if (nd->a && nd->a->kind == NVar) {       // a compound base reads through len
       s = nd->a->sym;                          // only: no check_expr tripwire
+      if (!s && late_static(nd->a->s, m)) return kerr(nd->line, m);
       if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
       if (region_open(nd, s)) return 1;
       if (mv_use(nd, s)) return 1;
@@ -1373,7 +1394,8 @@ int check_program(void) {
         sprintf(m, "'%s' is not defined before this const", u->s);
         kerr(u->line, m);
       }
-      else { sprintf(m, "no such name '%s'", u->s); kerr(u->line, m); }
+      else if (late_static(u->s, m)) kerr(u->line, m);   // a fold stopped on a static
+      else { sprintf(m, "no such name '%s'", u->s); kerr(u->line, m); }   // declared below
     }
     k = k->next;
   }

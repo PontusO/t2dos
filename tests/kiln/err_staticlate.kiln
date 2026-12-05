@@ -1,0 +1,13 @@
+## error: 'n' is declared later in the file - move it above this use
+# A fn naming a static declared below it stays a rejection (a static reads
+# like a declare-before-use name, C's rule) but the message must say what
+# is wrong: the static exists, it only sits after this use. A name that is
+# nowhere at all keeps the plain no such name (err_name.kiln).
+fn f() -> int {
+  n = 7;
+  return n;
+}
+int n;
+fn main() -> int {
+  exit(f() - 7);
+}
