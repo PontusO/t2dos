@@ -1,9 +1,10 @@
-# ^R on a .bas the board's basic REJECTS: runbas saves (clean), clears, execs
-# /bin/basic.bin, which prints "FILE:1: Syntax error" and exits 1 - the editor's
-# tail then reads "\r\nPress any key (exit 1)" (the doubled CR of the cooked
-# console, folded), any key repaints the editor, and one ^X quits clean: the
-# editor still exits 0, so sh prints no [exit line and rc is '0' on both legs.
-# rmbasexit is the sibling of runbasic with the nonzero child: board-only, the
-# board basic's FILE-mode exit semantics are the subject and there is no golden.
-## board-only: board basic
+# ^R on a .bas basic REJECTS: runbas saves (clean), clears, execs /bin/basic.bin,
+# which prints "FILE:1: Syntax error" and exits 1 - the editor's tail then glues
+# "\r\nPress any key (exit 1)" (the doubled CR of the cooked console, folded),
+# any key repaints the editor, and one ^X quits clean: the editor still exits 0,
+# so sh prints no [exit line and rc is '0' on both legs. The child's FILE-mode
+# prefix is the file argument runbas passes - identical on both platforms through
+# the editor; a direct `echo | basic` run just had a different argv. PC golden
+# since 4d: the PC basic is the same src/basic and exits 1 on this input in
+# FILE mode too, so the rc!=0 note gets its golden and the 4b1 deferral closes.
 ## keys: \x00\x12q\x18

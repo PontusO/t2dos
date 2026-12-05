@@ -460,9 +460,9 @@ fn runbas(&mut b, &mut ob) -> int {   # ^R (C's run_bas): SAVE FIRST - the dirty
   conctl(2, 7, 0);              # CON_COLOR 7 0: the driver emits ESC[37;40m on fd 1
                                 # NOW - before the ob flush below (the golden's order)
   out(&mut ob, "\r\nPress any key");
-  if (code != 0) {              # the exit code shows ONLY on failure - and the
-    out(&mut ob, " (exit ");    # corpus is quiet on a nonzero child: traced equal
-    outn(&mut ob, code);        # (same out/outn/flush order as C), no script covers it
+  if (code != 0) {              # the exit code shows ONLY on failure: rmbasexit.txt
+    out(&mut ob, " (exit ");    # pins the nonzero note (golden since 4d), runbasic.txt
+    outn(&mut ob, code);        # pins the zero child (same out/outn/flush order as C)
     out(&mut ob, ")");
   }
   flush(&mut ob);
