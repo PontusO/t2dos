@@ -543,8 +543,8 @@ on the first NULL, cap 32 MiB). Nothing but this section is committed.
   ladder: `ok 1..6`, last success 6,291,456 (6 MiB), `fail 7 6291456`, clean
   exit 0, prompt returns, `free` again shows 7,742,844 - the kernel's
   per-program reclaim gave every byte back, no wedge. Board ceiling:
-  **6 MiB of malloc-able PSRAM per program** in 1 MiB blocks; the ~1.4 MB
-  between that and the idle-free figure is the task's own stack, `Blk`
+  **6 MiB of malloc-able PSRAM per program** in 1 MiB blocks; at most ~1.4 MB
+  between that and the idle-free figure goes to the task's own stack, `Blk`
   headers and fragmentation - budget it, it is the same for any program.
 - Host (`host_linux.c` `SYS_malloc` is a plain `calloc(1, n)` passthrough, so
   the host ceiling is the machine's libc, not the OS's; measured natively
@@ -656,7 +656,7 @@ site counters, built and run off-tree). Line numbers are current.
   registering statics/structs before any body is parsed) so a fn may name
   a later static — safe, statics live from program start and the
   reachability compaction already runs post-mark; if the rejection is kept
-  instead, the message must say `declared later in this file`. Pin: a new
+  instead, the message must say `declared later in the file`. Pin: a new
   staticfwd.kiln (compile + run `7`), or an err_ message case; check_edit
   untouched either way.
 - **Incidental find, NOT one of the four — CRITICAL, Task 7 should take it
@@ -701,17 +701,18 @@ C editor agree at 300 KB on hardware.
     verified by adversarial compiles, no phantom pool users).
   - **bigfile both-leg proof**: streams 8001 B byte-equal, fetched save
     300031 B == b'X' + generated (computed, never blessable), GREEN twice
-    ~78 s/leg, 16 cases board, 13+3 SKIP PC.
+    ~78 s per dual-leg run, 16 cases board, 13+3 SKIP PC.
   - **the literal check error** (Task 5): bare string at builtin-`i` rejected
-    at compile; contract-level, zero codegen; suite 117 → 121 cases (five new:
-    err_litint, pooluse, poolmove, reserve, reservenoop; plus intmax).
+    at compile; contract-level, zero codegen; suite 111 → 121 (ten new:
+    err_litputchar, err_litexit, pooluse, poolmove, reserve, reservenoop,
+    intmax, err_intmaxarr, err_staticlate, err_staticstore).
   - **the five Task-7 items**: (A) lexer INT_MAX guard (lex.c:92-94 saturated
     2e9..INT_MAX to 2e8, Critical; fixed to true overflow guard, zero goldens
     moved because no corpus literal reaches 2e9); (B) append_int negative
     digits — INT_MIN prints whole (13 goldens moved, all reach append_int;
     kL renumber in appendint.kiln); (C) dead NLet arm removed from emit_expr
     (structurally unreachable, zero bytes); (D) static-after-fn reworded
-    `declared later in this file` (rejection kept, matches C); (E) san_kiln
+    `declared later in the file` (rejection kept, matches C); (E) san_kiln
     docstring de-numbered (stale "222 runs" → describes the pattern).
   - **the fit-message pin timing**: retired — DEAD, not reproducible; all four
     fit pins green at HEAD, the unpinned arg() cap trap re-ran right.
@@ -727,8 +728,9 @@ C editor agree at 300 KB on hardware.
   kiln 150203 B (mandatory re-run this phase, kiln sources changed);
   `root/bin/kiln.bin` sha256 `d92d7359` 150203 B forced double-build identical;
   `root/bin/editk.bin` `b08887be` 37819 B; goldens: `tests/edit/golden` empty
-  diff since `4572419`, `tests/kiln/golden` only the 13 append_int-legit moves
-  + pooluse/poolmove re-bless + 5 new case goldens.
+  diff since `4572419`; `tests/kiln/golden` net delta: 5 added (pooluse.s
+  poolmove.s reserve.s reservenoop.s intmax.s) + 10 modified (the 13
+  append_int-legit movers minus 3 that were branch-new); no other changes.
 - Bench state left behind: kernel = HEAD bin; telnetd 2323/sesame running;
   board ip 192.168.1.150; board `/bin` has current edit.bin, editk.bin,
   basic.bin from the check_edit staging; no scratch files remain.
