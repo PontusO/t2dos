@@ -203,6 +203,14 @@ class Case:
                 self.gen = (int(count), int(width))
             else:
                 self.skip = val or 'skip-4b2'
+        if self.pending and self.board_only:
+            # the vacuous combination: run_board skips the port leg for a pending
+            # case, and a board-only case has no golden and relies on C-vs-Kiln
+            # equality - with one leg that is nothing to check, and it PASSES
+            raise SystemExit('%s: ## kiln-pending: has no meaning for a ## board-only: '
+                             'case - the pending mark drops the port leg on the board '
+                             'too, leaving one binary with no golden and no equality '
+                             'to check (pick one)' % os.path.relpath(path, ROOT))
         if self.gen:
             # the generated payload IS the case's one data sibling: FILE, args and
             # the post machinery work unchanged, and nothing lands in CASES

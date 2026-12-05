@@ -48,6 +48,9 @@ if (not os.access(SAN, os.X_OK)
         or any(os.path.getmtime(os.path.join(ROOT, s)) > os.path.getmtime(SAN)
                for s in srcs)):
     print('building sanitizer kiln -> %s' % SAN)
+    d = os.path.dirname(SAN)   # a bare checkout has no build/ for the default target
+    if d:
+        os.makedirs(d, exist_ok=True)
     subprocess.run(['gcc', '-O1', '-g', '-fsanitize=address,undefined',
                     '-fno-omit-frame-pointer', '-w', '-I', '.', '-I', 'src/kiln',
                     '-o', SAN] + srcs, cwd=ROOT, check=True)

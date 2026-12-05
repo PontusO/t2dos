@@ -208,6 +208,12 @@ class Board:
 
 
 def main(argv):
+    if len(argv) == 3 and argv[1:3] == ['run', '--raw']:
+        # argv validation before the port: bare 'run --raw' would otherwise fall
+        # through to the plain run below and execute the literal '--raw' on the board
+        print("board.py: run --raw needs a command: run --raw 'COMMAND' [WAIT_SECONDS]",
+              file=sys.stderr)
+        return 1
     try:
         if len(argv) >= 4 and argv[1] == 'put':
             Board().put(argv[2], argv[3])

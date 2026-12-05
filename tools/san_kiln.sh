@@ -24,6 +24,7 @@ export ASAN_OPTIONS=detect_leaks=0
 SAN=${SAN:-build/kiln-asan}
 if [ ! -x "$SAN" ] || [ -n "$(find src/kiln -name '*.c' -newer "$SAN" -print -quit)" ]; then
   echo "building sanitizer kiln -> $SAN"
+  mkdir -p "$(dirname "$SAN")"   # a bare checkout has no build/ for the default target
   # shellcheck disable=SC2046
   gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
       -w -I . -I src/kiln -o "$SAN" $(ls src/kiln/*.c | sort) || exit 1
