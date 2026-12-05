@@ -55,62 +55,94 @@ name-keyed move table, slot allocation, and every region diagnostic.
     *ban* resolving it, it only frees the name for the gate).
   - A **compound** use after its region closed still gets the good
     *"this name's region is closed"* diagnostic: resolution lands on the
-    closed binding's cell, and the move table (name-keyed, walked in source
-    order) is still `CLOSED` there — reuse does not resurrect it.
+    closed binding's cell, and the checker's depth rule (`region_open` on the
+    cell's `depth`, check.c:597–602) fires before any move-table read — reuse
+    does not resurrect it. (The move table has only LIVE/MOVED; the
+    diagnostic is the depth rule's, never the table's.)
 - Two live paths may each bind the same name in their own branch; each use
   resolves to its own branch's binding. A use after the branches picks the
-  later-written one — no program can do this today (the gate refuses), so this
-  is new-surface semantics, documented here, nothing moves.
+  cell later-*written-in-source* (the else-arm's) — and if the then-path ran,
+  that slot was never written: the read is garbage, exactly like every
+  may-never-have-run scalar read today (the prologue zeroes no slots). No
+  program can do any of this today (the gate refuses), so this is
+  new-surface semantics, documented here, nothing moves.
 - Statics shadowing: unchanged (already allowed). A `let` may change kind
   between bindings (`buf` region, later an `int`) — each binding is its own
   cell with its own kind; old uses type-check against theirs.
 
-## Mechanism (three changes, all in `parse.c` + one field)
+## Mechanism (four changes, two files, one new field)
 
-1. **`sym_find` scans `locals` from the tail** (newest first, still skipping
-   `KMark`), then `params`. For every program that compiles today there are no
-   duplicate names, so newest == the one match == today's answer: **every
-   resolution is provably unchanged**. Emit never calls `sym_find` (it reads
-   `nd->sym` pointers the parser stamped), so bytes cannot move.
-2. **Block-close stamping.** `parse_block` (or its callers) remembers the
-   locals tail on entry; on exit it stamps every value cell linked inside as
-   closed (new `Sym` field, e.g. `int closed`, `kiln.h` is internal — do NOT
-   overload `kind`: old AST pointers read the cell's `kind` for type-checking
-   and must see the real kind). Applies to `if`/`else`/`while` bodies and
-   `region` bodies (the region arm already brackets `curdepth` — the stamp
-   walk replaces nothing, it just adds the flag). Function-body cells are
-   never stamped (they close with the function). Parameters are never visited
-   (stamping walks `locals` only).
+1. **`sym_find` resolves to the newest match.** `locals` is singly-linked
+   head→newest (`sym_link` appends), so this is a **forward scan remembering
+   the last match** (still skipping `KMark`), then `params` as today. For
+   every program that compiles today there are no duplicate names, so newest
+   == the one match == today's answer: **every resolution is provably
+   unchanged**. Emit never calls `sym_find` (it reads `nd->sym` pointers the
+   parser stamped), so bytes cannot move. (Back-links are the alternative; if
+   taken, every `sym_link` call site — parse.c:652/:720/:820/:859 — must
+   maintain them. The forward scan is the default.)
+2. **Block-close stamping.** `parse_block` (parse.c:739 — the single block
+   routine, six callers) remembers the locals tail on entry; on exit it
+   stamps every value cell linked inside as closed (new `Sym` field, e.g.
+   `int closed` — `amalloc` zero-fills, no init code; `kiln.h` is internal —
+   do NOT overload `kind`: old AST pointers read the cell's `kind` for
+   type-checking and must see the real kind). A new flag param on
+   `parse_block`: TRUE at all five statement callers — bare block (:594),
+   `if`/`else` (:673/:674), `while` (:684), `region` (:727) — FALSE only at
+   the function-body call (:880), whose cells close with the function. The
+   region's `KMark` cell is linked *before* entry (parse.c:720) and skipped
+   by the walk either way. Parameters are never visited (stamping walks
+   `locals` only).
 3. **The `let` gate** (`parse.c:609`) asks a **live-only** lookup (newest
    match skipping closed cells *and* marks): refusal iff one exists. All other
    name reads (uses, borrows, assignments, `clear`, `len`) keep the plain
-   tail-scan `sym_find`, which may resolve to a closed binding exactly where
-   today's head-scan did.
+   newest-match `sym_find`, which may resolve to a closed binding exactly
+   where today's unique-match scan did.
 
-No `check.c` change is expected: `mv_bind` already re-owns a name (`mvstate =
-LIVE`, `mvline = 0` — the operation today's rebind statements use), and the
-move table's name keying is safe because siblings never interleave in the
-checker's source-order walk — that is the phase-3 invariant this design
-leans on instead of bending. If the check pass turns up a name-uniqueness
-assumption in `check.c` that bites, that is a design finding to bring back,
-not a license to start shadowing.
+4. **`check.c`: one stale-entry clear.** `mv_bind` already re-owns a name
+   (`mvstate = LIVE`, `mvline = 0` — the operation today's rebind statements
+   use) and the move table's name keying is safe because siblings never
+   interleave in the checker's source-order walk — the phase-3 invariant this
+   design leans on instead of bending. But the NLet arm reaches `mv_bind` only
+   on its COMPOUND paths: a re-binding with a *scalar* or *array* initializer
+   leaves a stale `MOVED` entry from the earlier same-name compound binding,
+   and the fresh binding then falsely reports *"use of 'b' after it was
+   moved"*. Fix: on the NLet paths that do not call `mv_bind` (the scalar
+   path via `check_expr`, and `NArrNew`), clear an existing entry —
+   `i = mv_find(nd->sym->name); if (i >= 0) { mvstate[i] = LIVE; mvline[i] =
+   0; mvdep[i] = regchkn; }`. Unreachable for any program legal today (names
+   are unique), so goldens cannot move.
+
+Everything else in the check pass audited name-clean (builder-check):
+`regchk`/`regchkn` is a stack of *open* region cells keyed per-node,
+`lit_in_region` matches only open regions, and `mvesc`/`mvbody`/`mvssav` are
+entry-indexed and restored by the loop's second walk. Anything further that
+bites is a design finding to bring back, not a license to start shadowing.
 
 ## Byte-identity (the standing anti-goal)
 
-Every old program: no duplicates → tail-scan ≡ head-scan; closed flags gate
-only new `let`s; `nd->sym` pointers identical → `check`/`emit` see identical
-ASTs. **Goldens must not move at all** — `tests/kiln/golden` diff empty,
+Every old program: no duplicates → newest-match ≡ unique match; closed flags
+gate only new `let`s; `nd->sym` pointers identical → `check`/`emit` see
+identical ASTs (emit's frame prologue iterates no locals list — it just
+`sub sp` — and does no per-slot zeroing). **Goldens must not move at all** — `tests/kiln/golden` diff empty,
 `tests/edit/golden` empty, `editk.bin` sha unchanged. `kiln.bin` itself moves
 (its source did): expect a new sha and a `--selfhost` obligation at
 integration (the 4c rule).
 
 ## Tests (new `tests/kiln/*.kiln` cases; error cases pin stderr)
 
-Reuse accepted: sibling regions (`buf in r`); sibling `if` blocks (ints);
-after-loop reuse and `let` inside a loop body (re-own per pass); `if`/`else`
-both binding the same name; kind change (`buf` then `int`); array and struct
+Reuse accepted: sibling regions (`buf in r`); sibling `if` blocks and sibling
+bare blocks `{ }` (ints); after-loop reuse and `let` inside a loop body
+(re-own per pass); `if`/`else` both binding the same name (with a
+read-after-branches stream pin documenting WHICH cell it reads — the
+else-arm's, garbage when the then-path ran, so the semantics is on record,
+not discovered later); kind change (`buf` then `int`); array and struct
 reuse; a reuse case that also exercises a move inside the first region (the
-re-own clears poison — `mv_bind`'s `mvline = 0`).
+re-own clears poison — `mv_bind`'s `mvline = 0`); and the **stale-MOVED pin**
+(the mechanism-4 shape): compound moved inside a closed region, a later
+same-name SCALAR `let`, then a NON-ARGUMENT read (`let n = b;` or `b + 1` —
+argument positions skip the `mv_use` check, so an argument use would pin
+nothing) — refuses "after it was moved" before the clear, compiles after.
 Still refused (message pinned): live nested shadow; same-block redefinition;
 parameter shadowing; compound use after closed region → *"region is closed"*
 with a later same-name binding existing (the resolution-priority pin);
