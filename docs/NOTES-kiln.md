@@ -734,3 +734,54 @@ C editor agree at 300 KB on hardware.
 - Bench state left behind: kernel = HEAD bin; telnetd 2323/sesame running;
   board ip 192.168.1.150; board `/bin` has current edit.bin, editk.bin,
   basic.bin from the check_edit staging; no scratch files remain.
+
+## Current state (Phase 4d complete)
+
+The last code-traced-equal legs carry goldens; the reserve cursor cannot wrap.
+
+- What landed (branch `kiln-4d` cut from main `478ee02`, spec
+  `2026-12-05-kiln-phase4d-test-debt-design.md`, plan
+  `2026-12-05-kiln-phase4d-test-debt.md`, ledger
+  `.superpowers/sdd/2026-12-05-kiln-phase4d-test-debt/progress.md`, spec `ecf2ac1`,
+  plan `addd728`, commits `59f47db`..`ad533b5` (3 implementation tasks), all review
+  clean, ZERO code/test changes at the gate close-out):
+  - **rmbasexit un-marked** (Task 1 `59f47db`): `## board-only:` gone, first PC
+    golden blessed — `.out` 1200 B with the glued ` (exit 1)` note at byte offset
+    641 (space-led, 0-based; the editor's tail after basic's FILE-mode reject), `.post0` 8 B, `.rc`
+    `0` (the CHILD exits 1, the editor still exits 0). One corpus change closes
+    BOTH 4b1 deferrals: the `^R` exit-N leg at PC, and basic-on-board `^R` — the
+    board sweep now compares both board legs against the blessed PC golden,
+    strictly stronger than the old board-only dual-leg equality. No fallback was
+    needed: both board legs matched the golden, twice.
+  - **`## gen:` width guard** (Task 2 `99ec979`): width < 10 refuses at parse
+    naming the constraint (the `'%08d '` prefix is already 9 columns + newline;
+    smaller widths would silently emit over-width lines). Refusal precedes every
+    mode's staging/serial — a bad config never touches the board.
+  - **the reserve absurd-n guard** (Task 3 `ad533b5`): one `blo.w kL<oom>`
+    adjacent to the `subs r1, r1, r0` in `emit_reserve` sends an absurd `n` to the
+    SHARED pool OOM (`kiln: out of memory`, exit 1, empty stdout). RED was silent
+    corruption: `reserve(&mut t, 2000000000)` committed the wrapped cursor, exited
+    0 printing 2000000000, a later push segfaulted (qemu rc 139) — the meet cmp
+    cannot see a wrapped cursor, it lands high and still "fits". Goldens:
+    `reserve.s` +1, `reservenoop.s` +2, `reserveoom.s` new, blo lines only.
+    The brief's 3000000000 pin was VACUOUS — the lexer saturates past-INT_MAX
+    literals to 2e8 (lex.c:93-99), which the meet check already rejects honestly;
+    the pin is 2000000000, INT_MAX's neighbour.
+- Gates at head `ad533b5` (2026-12-05, all green):
+  `check_edit.py --pc` ok 14 (2 SKIP: bigfile, nawsresize); `check_kiln.py --pc`
+  ok 122; `check_make.py --pc` ok 57; `make check` rc 0; `check_ref.py`
+  different: 0; `san_kiln.sh` 244 runs, hits: 0; `soup_kiln.py --cases 300
+  --seed 20261206` (fresh seed) 0 hits 0 timeouts; `check_edit.py --board` FULL
+  16/16 GREEN TWICE, sweep logs byte-identical (the double-sweep ruling:
+  editk.bin bytes changed at `ad533b5`); `check_make.py --board` ok; `--selfhost`
+  SEVEN tools IDENTICAL INCLUDING kiln 150235 B 15.7 s (mandatory re-run, emit.c
+  changed); `root/bin/kiln.bin` sha256 `650e68f6`, `root/bin/editk.bin`
+  `775bf3ff` 37835 B; goldens audit `478ee02..HEAD`: `tests/edit/golden` only the
+  three rmbasexit files added, `tests/kiln/golden` only reserve.s/reservenoop.s
+  modified + reserveoom.s added, nothing else.
+- Forward-looking (recorded, out of scope): the prelude's push-doubling
+  `subs r2, r2, r0` has NO equivalent borrow guard — unreachable without a
+  corrupt len >= 2^30, but a future hardening phase may want the symmetry.
+- Bench state left behind: console reclaimed, shell prompt responsive; no
+  `/tmp/edittest` scratch on the board; telnetd 2323/sesame running; board ip
+  192.168.1.150; board `/bin` has current edit.bin, editk.bin, basic.bin.
