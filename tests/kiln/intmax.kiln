@@ -1,0 +1,16 @@
+## expect: 2000000000\n2147483647\n1999999999\n200000000\n
+# the lexer's saturation guard: literals up to INT_MAX keep their value -
+# the whole [2000000000, 2147483647] band once printed 200000000 - and only
+# a literal past INT_MAX saturates to the sentinel 200000000 (array counts
+# read the literal, and a wrapped count would defeat the pool bound).
+fn main() -> int {
+  put_int(2000000000);
+  putchar(10);
+  put_int(2147483647);                    # INT_MAX itself
+  putchar(10);
+  put_int(1999999999);                    # just below the old bad guard
+  putchar(10);
+  put_int(9999999999);                    # past INT_MAX: the sentinel, by design
+  putchar(10);
+  exit(0);
+}

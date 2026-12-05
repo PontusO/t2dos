@@ -1,0 +1,9 @@
+## error: an array of 2147483647 elements does not fit the pool
+# INT_MAX is a legal literal (see intmax.kiln) yet still a rejected count:
+# the pool check reads the true value now, not the old accidental 200000000.
+fn main() -> int {
+  region r {
+    let a = [byte; 2147483647] in r;
+  }
+  exit(0);
+}

@@ -69,7 +69,7 @@ char *tok_name(int t) {
 // leaves tok = TBad and is skipped, so the parser can carry on reporting; '&' and '|'
 // are unknown until borrows arrive with their own tokens in a later phase.
 int lex(void) {
-  int c; int i; int n; int v; int h; char *was;
+  int c; int i; int n; int v; int h; int sat; char *was;
   while (1) {
     c = *srcp & 255;
     if (c == 0) break;
@@ -86,13 +86,17 @@ int lex(void) {
   // a number: decimal. A literal past int's range saturates rather than wrapping:
   // the check pass reads an array count from it, and a wrapped count would defeat
   // both the pool bound and the bounds check (kiln's own ints do not saturate).
+  // The guard waits for the digit that would pass INT_MAX, so every literal that
+  // fits int keeps its value. Saturation is flagged, not compared: the sentinel
+  // 200000000 is itself a legal accumulator ("2000000000" passes through it).
   if (c >= '0' && c <= '9') {
-    v = 0;
+    v = 0; sat = 0;
     while (c >= '0' && c <= '9') {
-      if (v > 199999999) { v = 200000000; }
+      if (sat || v > 214748364 || (v == 214748364 && c > '7')) { sat = 1; }
       else { v = v * 10 + (c - '0'); }
       srcp = srcp + 1; c = *srcp & 255;
     }
+    if (sat) { v = 200000000; }
     num = v;
     tok = TInt;
     return tok;
