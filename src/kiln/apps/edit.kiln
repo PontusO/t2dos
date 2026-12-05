@@ -357,8 +357,8 @@ fn term_size(&mut ob) -> int {    # move far down-right, ask where the cursor en
   let r = 0;
   let k = sysinfo(5);             # the port rides sysinfo like C rides INFO_CONSOLE
   csz = k;
-  cols = k % 65536;               # (no bitwise ops: / and % split the halves)
-  hgt = k / 65536;
+  cols = k & 65535;               # the halves are non-negative - what makes
+  hgt = k >> 16;                  # & / >> exact here (asr floors, / truncates)
   if (cols < 20) { cols = 80; }
   if (hgt < 4) { hgt = 24; }
   csi(&mut ob, "999;999H");
@@ -382,8 +382,8 @@ fn term_size(&mut ob) -> int {    # move far down-right, ask where the cursor en
 fn resized() -> int {             # getkey said K_RESIZE (the main loop's dispatch arm
                                   # and runbas's any-key wait both feed it, like C)
   csz = sysinfo(5);
-  cols = csz % 65536;
-  hgt = csz / 65536;
+  cols = csz & 65535;
+  hgt = csz >> 16;
   if (cols < 20) { cols = 80; }
   if (hgt < 4) { hgt = 24; }
   rows = hgt - 1;
@@ -420,7 +420,7 @@ fn save(&mut b) -> int {
 fn isbas() -> int {               # C's is_bas: does fname end in ".bas", case-insensitive.
   if (fnlen < 4) { return 0; }    # C lowercases with |32: its accept set per letter is
   let i = fnlen - 4;              # exactly {lower, upper} - the pairs below ARE those
-  if (fname[i] != 46) { return 0; }    # semantics (the language has no bitwise or)
+  if (fname[i] != 46) { return 0; }    # semantics
   let c = fname[i + 1];
   if (c != 98 && c != 66) { return 0; }
   c = fname[i + 2];
