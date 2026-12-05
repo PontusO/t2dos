@@ -785,3 +785,74 @@ The last code-traced-equal legs carry goldens; the reserve cursor cannot wrap.
 - Bench state left behind: console reclaimed, shell prompt responsive; no
   `/tmp/edittest` scratch on the board; telnetd 2323/sesame running; board ip
   192.168.1.150; board `/bin` has current edit.bin, editk.bin, basic.bin.
+
+## Current state (Phase 5 complete)
+
+The ergonomics that made the first real program limp are retired — bitwise operators
+and prelude `put_chunk`, and programs that never use them did not move a byte.
+
+- What landed (branch `kiln-5` cut from main `c0a98d8`, spec
+  `2026-12-05-kiln-phase5-ergonomics-design.md`, plan
+  `2026-12-05-kiln-phase5-ergonomics.md`, ledger
+  `.superpowers/sdd/2026-12-05-kiln-phase5-ergonomics/progress.md`, spec `9438ff9`,
+  plan `4bef610` + the pins fix `0b9f431`, commits `6feab31`+`3516a4b` `e6a58f3`
+  `176c6ac` `1251a2c` (4 implementation tasks), all review clean, ZERO goldens moved
+  at the gate close-out):
+  - **bitwise operators** (Tasks 1-2 `6feab31`+`3516a4b`, `e6a58f3`): `& | ^ << >> ~`,
+    C precedence and C signedness. `| ^ << >> ~` are new tokens; **`&` reuses the
+    borrow token `TRef` by position** — `bin_prec` is consulted only after a complete
+    operand while both borrow sites read `TRef` where an operand or parameter
+    starts: structural separation, zero lexer change (the reviewer's hostile
+    sentence `a & &mut b` parses as `a & (&mut b)`, coherent). Ladder: TOr 1,
+    TAnd 2, `|` 3, `^` 4, `&` 5, `==`/`!=` 6, relational 7, shifts 8, `+`/`-` 9,
+    `*` `/` `%` 10 — internal numbers, never emitted. Emits `ands orrs eors mvns
+    lsl.w asr.w` (REGISTER shifts, `n` is runtime; pre-verified byte-identical
+    against the GNU oracle). `check.c` untouched (NBin/NUn are already scalar,
+    bitwise inherits). Two silent-fallthrough traps avoided: the NUn arm's `!x`
+    tail, the NBin arm's terminal `ge`.
+  - **Pins truth**: precedence pins must be UNPARENTHESISED — inner parens force the
+    grouping and the pin then passes under ANY precedence (the plan's first pins were
+    value-symmetric; caught at review). The signedness pin is a PAIR, `(-7) >> 1`
+    is `-4` against `(-7) / 2` is `-3` (`(-8) >> 1` distinguishes nothing).
+    `bitand.kiln` proves mask + precedence + a live `bump(&mut x)` borrow in ONE
+    compilation — the coexistence pin.
+  - **prelude `put_chunk`** (Task 3 `176c6ac`): `fn put_chunk(&mut b, int fd,
+    int from, int n) -> int` tiles `b[from..from+n]` through `write` in ≤512-byte
+    steps via the prelude static `buf wscratch` — push, never index-write (the
+    `pnum` precedent; unreserved index-writes are UB here). `edit.kiln`'s local
+    helper, `buf sc` and its `reserve` are gone; the heap-budget comment now counts
+    the prelude's scratch. Reachable-only is why unreaching programs' goldens never
+    moved. **DROPPED (owner ratified): the `arg`-terminator helper** — a prelude
+    body naming `arg` flips `needsargs` (a NAMING gate, checked over the whole
+    prelude regardless of reachability) and grows EVERY program's main preamble +
+    two `.Ldata` words, moving the entire golden set; the gate keys on the resolved
+    call node, so comment text can never fire it.
+  - **the editor dogfoods** (Task 4 `1251a2c`): `% 65536` / `/ 65536` became
+    `& 65535` / `>> 16` at both sysinfo-unpacking sites — an identity because the
+    packed halves are non-negative by construction (`kernel.ino:789` packs
+    `width | height << 16`; telnetd guards positive). `isbas()` keeps its letter
+    pairs (exactly C's `| 32` accept sets, recomputed over 0-255); its stale
+    "no bitwise or" note is retired COMMENT-ONLY, proven by `editk.bin` sha
+    identity across a rebuild.
+- Gates at head `1251a2c` (2026-12-05, all green): `check_kiln.py --pc` ok 124
+  (+`bitops` +`bitand`); `check_edit.py --pc` ok 14 (2 SKIP); `check_edit.py
+  --kiln` ok 14 byte-equal; `make check` rc 0 (incl. the prelude stale-image leg);
+  `check_ref.py` identical: 38, different: 0; `san_kiln.sh` 248 runs, hits: 0;
+  `soup_kiln.py` 3000 cases fresh seed 20261205, 0 hits 0 timeouts;
+  `check_edit.py --board` FULL 16/16 GREEN TWICE with byte-identical sweep logs
+  (the double-sweep ruling: `editk.bin` bytes changed; the NAWS cases are
+  `resized()`'s only real coverage, the board legs its definitive test);
+  `--selfhost` SEVEN tools IDENTICAL including kiln 152223 B 15.9 s (sorted order,
+  prelude_img regen included); `root/bin/kiln.bin` sha256 `7170c3f0` 152223 B,
+  `root/bin/editk.bin` `227f09f8` 37865 B; goldens audit `c0a98d8..HEAD`:
+  `tests/edit/golden` EMPTY, `tests/kiln/golden` only `bitops.s` + `bitand.s`
+  added.
+- Forward-looking: the region-`let` sibling-rename friction is the last `0m` item
+  and gets its own phase (it touches the phase-3 move checker's shadow/poison
+  invariants); the `arg`+push-0 duty stays as the documented contract
+  (dropped-with-cause: `needsargs`, above); recorded minors: `tok_name` says
+  "an operator" for the five new tokens, and `&` vs `==`/`<<` levels plus
+  `&mut x & mask` are unpinned coverage notes.
+- Bench state left behind: telnetd 2323/sesame running; board ip 192.168.1.150;
+  board `/bin` carries current `edit.bin`, `editk.bin`, `basic.bin` (the harness
+  re-puts them every run); `--selfhost` left its `/src/*2.bin` artifacts, as always.
