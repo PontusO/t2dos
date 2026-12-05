@@ -11,20 +11,21 @@ buf pnum;                               # put_int's scratch: declared where
 
 fn append_int(&mut b, int n) -> int {   # appends n's decimal digits through
   let start = len b;                    # the borrow and returns how many
-  let m = n;                            # bytes it appended (len can only
-  if (m < 0) { push b, 45; m = 0 - m; } # grow, never place: the digits go
-  if (m == 0) { push b, 48; }           # out most-significant first
-  else {                                # the sign is normalised here, once,
-    let p = 1;                          # so the loops below only ever see a
-    while (m / p >= 10) { p = p * 10; } # non-negative m
-    while (p > 0) {                     # INT_MIN: 0 - m wraps back to m, so
-      push b, 48 + m / p;               # the first loop leaves p at 1 (that
-      m = m % p;                        # quotient never reaches 10) and the
-      p = p / 10;                       # second ends after one byte: it is
-    }                                   # 48 + INT_MIN truncated, a '0'
-  }                                     # (0 - INT_MIN prints as "-0")
-  return len b - start;
-}
+  if (n < 0) { push b, 45; }            # bytes it appended (len can only
+  let m = n;                            # grow, never place: the digits go
+  if (m > 0) { m = 0 - m; }             # out most-significant first). The
+  if (m == 0) { push b, 48; }           # sign is paid for once, up front,
+  else {                                # and m then stays non-positive:
+    let p = -1;                         # INT_MIN's magnitude must never be
+    while (p >= m / 10) { p = p * 10; } # flipped (0 - INT_MIN wraps back to
+    while (p < 0) {                     # INT_MIN), so p runs through the
+      push b, 48 + m / p;               # negative powers of ten and every
+      m = m % p;                        # digit is m / p - two negatives,
+      p = p / 10;                       # a digit; m % p keeps m's sign and
+    }                                   # the last p / 10 is 0, which ends
+  }                                     # the loop: kiln divides toward
+  return len b - start;                 # zero, like C. INT_MIN prints
+}                                       # whole - "-0" was the old wrap
 
 fn put_int(int n) -> int {              # renders n through the scratch and
   clear pnum;                           # writes it: the byte count is the

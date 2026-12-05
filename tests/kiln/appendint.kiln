@@ -1,7 +1,9 @@
-## expect: row 42 2\nrow 42-7 2\n
+## expect: row 42 2\nrow 42-7 2\n-2147483648 11\n
 # append_int appends the decimal digits through the &mut borrow and reports
 # how many bytes it appended: the same b accumulates, so the second call
 # sees the first one's bytes (2 for 42, then 2 for 0 - 7: sign and digit).
+# The third leg is INT_MIN, reached by arithmetic (1073741824 * 2 - a literal
+# of it is not an int): its magnitude must survive the printing whole.
 fn main() -> int {
   region r {
     let b = "row " in r;
@@ -14,6 +16,13 @@ fn main() -> int {
     write(1, &b, len b);
     putchar(32);
     putchar(48 + n);
+    putchar(10);
+    clear b;
+    n = append_int(&mut b, 1073741824 * 2);
+    write(1, &b, len b);
+    putchar(32);
+    putchar(48 + n / 10);                   # 11 bytes: '-' and ten digits
+    putchar(48 + n % 10);
     putchar(10);
   }
   exit(0);
