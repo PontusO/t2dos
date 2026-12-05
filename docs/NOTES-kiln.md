@@ -617,6 +617,16 @@ site counters, built and run off-tree). Line numbers are current.
   all evaluation). The one honest remnant: the shared tail's word "target"
   means a Buf's live LEN at B/M but its CAP at arg() — documented and
   self-consistent, not stale. Retire.
+- **Task 7 verdict (2026-12-05):** fit-message pin timing **retired with
+  evidence** — no code change; the four fit pins are green at HEAD and the
+  unpinned arg() cap trap re-ran right. The other four landed: lexer INT_MAX
+  guard (`kiln: lexer saturation guards INT_MAX, not one digit early`, the
+  Critical folded into this task), append_int negative digits (`... builds
+  digits negatively - INT_MIN prints whole`), dead NLet arm retired
+  (`kiln: retire the structurally unreachable NLet arm in emit_expr`), and
+  static-after-fn reworded, rejection kept per owner ruling (`kiln: a static
+  named before its declaration says so`; san_kiln's stale run count folded
+  in as its own tools: commit).
 - **append_int-at-milestone — LIVE; IS the "INT_MIN prints -0" papercut
   (mapping: same item, not a fifth).** The milestone reading dies:
   termprog.kiln never hand-rolled digits — it used put_int from its
