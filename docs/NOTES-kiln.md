@@ -572,3 +572,103 @@ case's keys deliberately contain NO cut/paste: clip accumulation past the
 room constant (RUNTIME_ROOM 65536, `## 4c heap`) remains the port's known
 boundary vs C - C's clip has no such ceiling - and this case must not lean
 on it. Serial staging was ample: whole dual-leg run 1 m 18 s, no flake.
+
+## 4c nits
+
+Task 6 recon (2026-12-05), the four 4a-ledger carry nits re-grounded against
+HEAD `0b841c8`. No code touched here; every probe ran from /tmp scratch (the
+instrumented reachability counts come from a scratch copy of src/kiln with
+site counters, built and run off-tree). Line numbers are current.
+
+- **dead NAssign routing — LIVE, narrowly; the dead half is the NLet.**
+  All four hint sites (check.c:887, emit.c:583, lit_walk emit.c:1047,
+  emit_stmt emit.c:1445 — the old 870/583/887/1272 at `7fff541`) route
+  `NLet || NAssign`; instrumented counts over the whole 117-case suite plus
+  edit.kiln plus one subexpression-assign probe: check 762, stmtA 313,
+  stmtL 239, litA 314, litL 239 — all
+  alive. The NAssign half of the emit_expr arm is NOT dead: it is reachable
+  and correct (subexpression assigns — `y = (x = 1) + 0`, `f(x = 5)`,
+  `if ((x = 3) > 2)` all compile and run right, the parser admits them
+  through parse_expr via parens and call args), but NO corpus case exercises
+  it (exprA fires only under probes). What never fires and CANNOT fire is
+  the NLet alternative at emit.c:583: `nnew(NLet)` exists once, at
+  parse.c:656 inside parse_stmt — a let is a statement, never a sub-
+  expression — so `e->kind == NLet` in emit_expr is structurally dead
+  (exprL=0 everywhere). Minimal fix: drop `e->kind == NLet ||` from
+  emit.c:583 (arm becomes NAssign-only). No emitted byte moves: the
+  alternative is structurally unreachable, so no golden can differ (corpus
+  exprL=0 confirms). Pin: golden-set stability (R1) alone; optionally a
+  small assignexpr.kiln to cover the surviving NAssign arm.
+- **fit-message pin timing — DEAD / not reproducible; likely a
+  mis-transcription.** The fitfmt string (emit.c:740) is unchanged since it
+  was introduced at `5b552b9` (`git log -S` single hit), and all its users
+  are fresh at trap time at HEAD: the per-limit tails print r0 and the
+  function-local fitn[i] (fitn/fitlab/get_fit emit.c:1154-1171, reset per
+  function at emit_fn), the dyn tail prints r2 set at the jump site (live
+  len at emit_len_check emit.c:1216, cap at emit_arg emit.c:801), and r2
+  survives `str_addr`'s far shape (emit.c:1063 uses r1 only, so far images
+  are safe). All four pins pass at HEAD (oobbuf, oobint, ooblen runtime,
+  err_statsmall compile-time — suite 117 green), and the UNPINNED arg()
+  cap trap was run: a 1100-char argv against the 1024 static prints
+  `kiln: 1025 bytes does not fit the 1024 byte target`, exit 1 — correct
+  count, correct target. Searched: tail/message history (one commit), the
+  pins' history (5b552b9 + `182d80e` int-array bound), register liveness,
+  emit-order (args pushed, then checks, then sys_call — count tested after
+  all evaluation). The one honest remnant: the shared tail's word "target"
+  means a Buf's live LEN at B/M but its CAP at arg() — documented and
+  self-consistent, not stale. Retire.
+- **append_int-at-milestone — LIVE; IS the "INT_MIN prints -0" papercut
+  (mapping: same item, not a fifth).** The milestone reading dies:
+  termprog.kiln never hand-rolled digits — it used put_int from its
+  creation (`5f153ca`). The defect is append_int itself (prelude.kiln:12-
+  27): for INT_MIN, `0 - m` wraps back to INT_MIN, the p-loop leaves p=1
+  and one digit `48 + INT_MIN` truncates to '0' — pinned in the file's own
+  comment as "terminates honestly" but unfixed. Repro at HEAD:
+  `put_int(1073741824 * 2)` prints `-0` (INT_MIN as a literal is
+  unreachable, see the lexer finding below). No case pins it (appendint
+  covers 42 and -7 only). Minimal fix: after the negate, if m is still
+  negative (the INT_MIN wrap), append the digits of `0 - m / 10` (which
+  fits) and push the last digit `48 - m % 10` — or equivalent; Task
+  7's call. Pin: extend appendint.kiln's `## expect:` with the INT_MIN leg
+  (regenerates nothing else; prelude_img regen leg of make check catches
+  the stale image).
+- **static-after-fn clash — LIVE; IS the "static-in-fold says `no such
+  name`" papercut (mapping: same item).** A static declared after a fn
+  that references it is false-rejected: `fn f() { n = 7; ... } int n;`
+  says `no such name 'n'` twice (and for a `buf b` the same), while the
+  same program with the static first compiles and prints 7. Not a layout
+  clash and not a silent miscompile — a wrong-message false rejection:
+  names bind at PARSE through stat_find (parse.c:469, plus 375/690/704),
+  which only knows statics registered so far, while fn-to-fn forward calls
+  are legal by design (name-based emit resolves later) and consts have
+  their own `is not defined before this const` wording. Minimal fix: hoist
+  file-scope static registration above the fn-body parse (a first pass
+  registering statics/structs before any body is parsed) so a fn may name
+  a later static — safe, statics live from program start and the
+  reachability compaction already runs post-mark; if the rejection is kept
+  instead, the message must say `declared later in this file`. Pin: a new
+  staticfwd.kiln (compile + run `7`), or an err_ message case; check_edit
+  untouched either way.
+- **Incidental find, NOT one of the four — CRITICAL, Task 7 should take it
+  first: the lexer saturates valid ints.** lex.c:92, `if (v > 199999999) {
+  v = 200000000; }` (guard from `5b552b9`): every literal in
+  [2000000000, 2147483647] silently compiles to 200000000 — `put_int(
+  2147483647)` prints `200000000`, `2147483647 / 1000000000` folds to 0,
+  2000000001/2100000000 all print `200000000`, while 1999999999 prints
+  right. It is the same overflow-guard family the guard's comment promises
+  ("saturates rather than wrapping") but the threshold kills a whole valid
+  band and the fill is an intermediate, not INT_MAX. Minimal fix: saturate
+  only on true overflow (`v > 214748364 || (v == 214748364 && c > '7')` →
+  2147483647). Pin: put_int(2147483647) prints its own digits (new case or
+  folded into appendint.kiln). No corpus literal reaches 2e9 today, so
+  goldens stay put.
+- **pool/reserve vs the four (one line each, no fix):** routing — they are
+  NCall pseudo-builtins dispatched at emit_call:662-663 before the 583 arm,
+  untouched by nit 1; fit — reserve jumps to get_oom (fixed string, no
+  %d), pool pays its own two conditional messages, neither uses
+  fitfmt/get_fit/get_dyfit; append_int/lexer — a `pool(N)` or `reserve(&b,
+  N)` literal in [2e9, INT_MAX] silently receives 200000000 as pure
+  collateral of the lexer finding, nothing intrinsic; static-after-fn — a
+  reserve target `buf` declared late hits the generic false rejection, and
+  pool()'s state words are compiler-appended .Ldata words, not user
+  statics, so nothing special.
