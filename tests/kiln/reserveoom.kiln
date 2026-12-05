@@ -1,0 +1,17 @@
+## exit: 1
+# An absurd n must trap on the pool's shared OOM line and never commit a wrapped
+# grow cursor: the fit test's subs borrows exactly when n exceeds the cursor,
+# and the borrow IS the absurd-n condition (the 4d close of the 4c trust model).
+# n is INT_MAX's neighbour, not past INT_MAX: a literal past int's range lands on
+# the lexer's saturation sentinel (lex.c), a value the cursors-meet check already
+# rejects honestly; an n in int's range yet above the 32-bit cursor wraps the fit
+# test's subtraction, and today the wrapped cursor COMMITTED silently.
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    let n = reserve(&mut b, 2000000000);
+    put_int(n);
+    putchar(10);
+  }
+  exit(0);
+}

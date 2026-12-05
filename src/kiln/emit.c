@@ -945,6 +945,13 @@ int emit_reserve(struct Node *c) {
   r9_addr(1, DGROW);
   oput("\tldr\tr1, [r1]\n");
   oput("\tsubs\tr1, r1, r0\n");           // the new block hangs below the cursor
+  ol1("\tblo.w\tkL%d\n", get_oom());      // the borrow is n beyond the cursor's own
+                                          // offset: an absurd n, so the subtraction
+                                          // wrapped. The cursors-meet cmp cannot see
+                                          // a wrapped cursor - it lands high, still
+                                          // "fitting" - so this borrow is the only
+                                          // guard, and it stays adjacent: r9_addr's
+                                          // far shape (adds) would clobber the flags.
   r9_addr(3, DCUR);
   oput("\tldr\tr3, [r3]\n");
   oput("\tcmp\tr1, r3\n");

@@ -545,6 +545,7 @@ kL30:
 	addw	r1, r9, #4
 	ldr	r1, [r1]
 	subs	r1, r1, r0
+	blo.w	kL28
 	addw	r3, r9, #0
 	ldr	r3, [r3]
 	cmp	r1, r3
@@ -587,6 +588,7 @@ kL35:
 	addw	r1, r9, #4
 	ldr	r1, [r1]
 	subs	r1, r1, r0
+	blo.w	kL28
 	addw	r3, r9, #0
 	ldr	r3, [r3]
 	cmp	r1, r3
