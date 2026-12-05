@@ -174,10 +174,12 @@ int lex(void) {
   else if (c == '%') tok = TPercent;
   else if (c == '=') { if (*srcp == '=') { srcp = srcp + 1; tok = TEq; } else tok = TAssign; }
   else if (c == '!') { if (*srcp == '=') { srcp = srcp + 1; tok = TNe; } else tok = TNot; }
-  else if (c == '<') { if (*srcp == '=') { srcp = srcp + 1; tok = TLe; } else tok = TLt; }
-  else if (c == '>') { if (*srcp == '=') { srcp = srcp + 1; tok = TGe; } else tok = TGt; }
+  else if (c == '<') { if (*srcp == '<') { srcp = srcp + 1; tok = TShl; } else if (*srcp == '=') { srcp = srcp + 1; tok = TLe; } else tok = TLt; }
+  else if (c == '>') { if (*srcp == '>') { srcp = srcp + 1; tok = TShr; } else if (*srcp == '=') { srcp = srcp + 1; tok = TGe; } else tok = TGt; }
   else if (c == '&') { if (*srcp == '&') { srcp = srcp + 1; tok = TAnd; } else tok = TRef; }
-  else if (c == '|') { if (*srcp == '|') { srcp = srcp + 1; tok = TOr; } else tok = TBad; }
+  else if (c == '|') { if (*srcp == '|') { srcp = srcp + 1; tok = TOr; } else tok = TBitOr; }
+  else if (c == '^') tok = TBitXor;
+  else if (c == '~') tok = TBitNot;
   else tok = TBad;
   return tok;
 }

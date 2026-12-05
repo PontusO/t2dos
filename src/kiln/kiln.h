@@ -79,6 +79,7 @@ enum { TEOF = 0, TInt, TStr, TId,
   TLBrace, TRBrace, TLParen, TRParen, TLBrack, TRBrack, TComma, TSemi, TDot,
   TAssign, TEq, TNe, TLt, TGt, TLe, TGe, TNot, TAnd, TOr,
   TPlus, TMinus, TMul, TDiv, TPercent,
+  TBitOr, TBitXor, TShl, TShr, TBitNot,
   TLet, TIf, TElse, TWhile, TBreak, TContinue, TReturn, TFn,
   TByte, TRegion, TIn, TRef, TBad };
 

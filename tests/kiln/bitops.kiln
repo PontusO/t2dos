@@ -1,0 +1,25 @@
+## expect: -1 7 5 2 32 -4 -3\n
+# phase 5: bitwise | ^ << >> ~ with C precedence. Each expression is parened so
+# one printed number pins one claim, and two of the lines pin the precedence
+# itself: (2 | (1 ^ 3)) is 2 only while ^ binds tighter than |, and
+# (1 << (2 + 3)) is 32 only while + binds tighter than <<. The last two lines
+# are the contrast that proves >> is an arithmetic shift: ((-7) >> 1) floors
+# to -4 while ((-7) / 2) truncates toward zero to -3. No '&' here: bitwise-AND
+# is the next task.
+fn main() -> int {
+  put_int(~0);                # -1
+  putchar(32);
+  put_int((6 | 1));           # 7
+  putchar(32);
+  put_int((6 ^ 3));           # 5
+  putchar(32);
+  put_int(2 | (1 ^ 3));       # 2: ^ before |
+  putchar(32);
+  put_int(1 << (2 + 3));      # 32: + before <<
+  putchar(32);
+  put_int((-7) >> 1);         # -4: asr floors
+  putchar(32);
+  put_int((-7) / 2);          # -3: sdiv truncates
+  putchar(10);
+  exit(0);
+}

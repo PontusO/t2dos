@@ -587,6 +587,7 @@ int emit_expr(struct Node *e) {
   if (e->kind == NUn) {
     emit_expr(e->a);
     if (e->val == TMinus) { oput("\tnegs\tr0, r0\n"); return 0; }
+    if (e->val == TBitNot) { oput("\tmvns\tr0, r0\n"); return 0; }
     return emit_norm01("eq");                  // !x: 1 exactly when x is zero
   }
   if (e->kind == NBin) {
@@ -601,6 +602,10 @@ int emit_expr(struct Node *e) {
     else if (e->val == TMul) oput("\tmuls\tr0, r1\n");
     else if (e->val == TDiv) oput("\tsdiv\tr0, r1, r0\n");
     else if (e->val == TPercent) { oput("\tsdiv\tr2, r1, r0\n"); oput("\tmls\tr0, r2, r0, r1\n"); }
+    else if (e->val == TBitOr) oput("\torrs\tr0, r1, r0\n");
+    else if (e->val == TBitXor) oput("\teors\tr0, r1, r0\n");
+    else if (e->val == TShl) oput("\tlsl.w\tr0, r1, r0\n");
+    else if (e->val == TShr) oput("\tasr.w\tr0, r1, r0\n");
     else if (e->val == TEq) return emit_cc("eq");
     else if (e->val == TNe) return emit_cc("ne");
     else if (e->val == TLt) return emit_cc("lt");

@@ -482,22 +482,26 @@ struct Node *parse_primary(void) {
   return 0;
 }
 
-// the operator ladder: = (right, lowest) | || | && | == != | < > <= >= | + - | * / %
-// | unary - ! | primary. parse_bin climbs by precedence, left-associative (it parses
-// the right side at minprec+1, so the same operator on the right falls back out).
+// the operator ladder (C's): = (right, lowest) | || | && | | ^ | == != | < > <= >=
+// | << >> | + - | * / % | unary - ! ~ | primary. parse_bin climbs by precedence,
+// left-associative (it parses the right side at minprec+1, so the same operator on
+// the right falls back out). 5 is the bitwise-& slot, held for the TRef split.
 int bin_prec(int t) {
   if (t == TOr) return 1;
   if (t == TAnd) return 2;
-  if (t == TEq || t == TNe) return 3;
-  if (t == TLt || t == TGt || t == TLe || t == TGe) return 4;
-  if (t == TPlus || t == TMinus) return 5;
-  if (t == TMul || t == TDiv || t == TPercent) return 6;
+  if (t == TBitOr) return 3;
+  if (t == TBitXor) return 4;
+  if (t == TEq || t == TNe) return 6;
+  if (t == TLt || t == TGt || t == TLe || t == TGe) return 7;
+  if (t == TShl || t == TShr) return 8;
+  if (t == TPlus || t == TMinus) return 9;
+  if (t == TMul || t == TDiv || t == TPercent) return 10;
   return 0;
 }
 
 struct Node *parse_un(void) {
   struct Node *nd; int t; struct Node *a; struct Node *ix;
-  if (tok == TMinus || tok == TNot) {
+  if (tok == TMinus || tok == TNot || tok == TBitNot) {
     t = tok;
     nd = nnew(NUn);
     nd->val = t;
