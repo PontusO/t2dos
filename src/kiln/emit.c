@@ -580,7 +580,10 @@ int emit_expr(struct Node *e) {
     oput("\tldr\tr0, [r0]\n");
     return 0;
   }
-  if (e->kind == NLet || e->kind == NAssign) return emit_assign(e);
+  if (e->kind == NAssign) return emit_assign(e);      // a let is never a sub-expression:
+                                                      // parse_stmt is nnew(NLet)'s only
+                                                      // site, so emit_expr only ever
+                                                      // sees the assign half of that arm
   if (e->kind == NUn) {
     emit_expr(e->a);
     if (e->val == TMinus) { oput("\tnegs\tr0, r0\n"); return 0; }
