@@ -838,7 +838,7 @@ and prelude `put_chunk`, and programs that never use them did not move a byte.
   (+`bitops` +`bitand`); `check_edit.py --pc` ok 14 (2 SKIP); `check_edit.py
   --kiln` ok 14 byte-equal; `make check` rc 0 (incl. the prelude stale-image leg);
   `check_ref.py` identical: 38, different: 0; `san_kiln.sh` 248 runs, hits: 0;
-  `soup_kiln.py` 3000 cases fresh seed 20261205, 0 hits 0 timeouts;
+  `soup_kiln.py` 3000 cases fresh seed 20261207, 0 hits 0 timeouts;
   `check_edit.py --board` FULL 16/16 GREEN TWICE with byte-identical sweep logs
   (the double-sweep ruling: `editk.bin` bytes changed; the NAWS cases are
   `resized()`'s only real coverage, the board legs its definitive test);
