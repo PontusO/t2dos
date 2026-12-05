@@ -50,7 +50,6 @@ buf fname;                        # the path: arg's bytes + the pushed NUL (belo
 buf msg;                          # C's char[128]: len msg is its strlen
 buf line;                         # the status line's build area
 buf num;                          # outn's scratch (edit.c's num[16])
-buf sc;                           # save's chunk: write has no offset arg (see put_chunk)
 buf clip;                         # the cut/copy buffer (clen is its visible length)
 buf findbuf;                      # the find term (fnn is its visible length; len
                                   # findbuf is the high-water mark, never read as a length)
@@ -393,20 +392,6 @@ fn resized() -> int {             # getkey said K_RESIZE (the main loop's dispat
 }
 
 # ------------------------------------------------------------------ commands
-fn put_chunk(&mut b, int fd, int from, int n) -> int {  # write has no offset argument,
-  let written = 0;                # so C's write(fd, b + off, n) goes through sc: same
-  let off = 0;                    # bytes on disk, in 512-byte steps
-  while (off < n) {
-    let k = n - off;
-    if (k > 512) { k = 512; }
-    let i = 0;
-    while (i < k) { sc[i] = b[from + off + i]; i = i + 1; }
-    written = written + write(fd, &sc, k);
-    off = off + k;
-  }
-  return written;
-}
-
 fn save(&mut b) -> int {
   let fd = open(fname, 1);        # OPEN_WRITE
   if (fd < 0) {
@@ -711,7 +696,8 @@ fn main() -> int {
   pool(size + GAP + 65536);       # C parity, from stat: the pool holds exactly the
                                   # gap buffer's size + GAP plus room - 65536 is the
                                   # RUNTIME_ROOM of the 4c spike (docs/NOTES-kiln.md):
-                                  # ob 4096 + sc 512 + clip/findbuf growth and the
+                                  # ob 4096 + the prelude's wscratch 512 +
+                                  # clip/findbuf growth and the
                                   # regions' bumps, rounded up. Runs before any
                                   # region allocates: st3's bump already rewound.
   region ed {
@@ -719,10 +705,6 @@ fn main() -> int {
     let ob = buf in ed;           # arrays, sized to capacity once (see GAP)
     cap = reserve(&mut b, size + GAP);   # ONE grow to the byte-exact size C mallocs
     reserve(&mut ob, 4096);       # edit.c's ob[4096]
-    reserve(&mut sc, 512);        # save's chunk: sized like the others (reserve
-                                  # moves its 512 bytes into the pool - the static
-                                  # buf's 1024 block would hold them too, but this
-                                  # keeps one sizing story for every flat Buf)
     gs = 0;
     if (size > 0) {               # edit.c reads straight into b; read's M contract
       let fd = open(fname, 0);    # wants an array, so the bytes ride a 512-byte

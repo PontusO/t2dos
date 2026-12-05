@@ -32,3 +32,25 @@ fn put_int(int n) -> int {              # renders n through the scratch and
   append_int(&mut pnum, n);             # write's, so put_int counts like
   return write(1, pnum, len pnum);      # print does
 }
+
+buf wscratch;                           # put_chunk's scratch: declared where
+                                        # its user sits, paid for only by
+                                        # programs that reach put_chunk
+
+fn put_chunk(&mut b, int fd, int from, int n) -> int {  # write has no offset
+  let written = 0;                      # argument, so writing b[from..from+n]
+  let off = 0;                          # goes through the scratch in 512-byte
+  while (off < n) {                     # steps; the total written is what
+    let k = n - off;                    # the caller's byte count adds up
+    if (k > 512) { k = 512; }           # against
+    clear wscratch;
+    let i = 0;                          # push, never index-write: the scratch
+    while (i < k) {                     # grows like pnum's, with no reserve
+      push wscratch, b[from + off + i]; # dependency
+      i = i + 1;
+    }
+    written = written + write(fd, &wscratch, k);
+    off = off + k;
+  }
+  return written;
+}
