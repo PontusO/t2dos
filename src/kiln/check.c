@@ -906,8 +906,12 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NAssign) {
     if (nd->b) {                              // a store through a target node: the
       s2 = nd->b->a;                          // index store a[i] = v or the field
-      if (!s2 || s2->kind != NVar || !s2->sym)// store p.x = v (the board cc reads a
-        return kerr(nd->line, "no such name");// triple -> as prose: the base lives here)
+      if (!s2 || s2->kind != NVar || !s2->sym){    // store p.x = v (the board cc reads
+        if (s2 && s2->kind == NVar &&         // a triple -> as prose: the base lives
+            late_static(s2->s, m))            // here). A static base declared below
+          return kerr(nd->line, m);           // takes the use's message; a base that
+        return kerr(nd->line, "no such name");// exists nowhere stays the plain one.
+      }
       s = s2->sym;
       if (nd->b->kind == NDot) {              // a field store mirrors the index
         if (s->kind != KStruct && s->kind != KStructB)   // store below: the region,

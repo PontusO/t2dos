@@ -1,0 +1,14 @@
+## error: 'p' is declared later in the file - move it above this use
+# The store target reads it too: p.x = v (and the index store b[i] = v)
+# through a base declared later gets the same order-aware message as the
+# read side. A store base that exists nowhere keeps the plain no such
+# name (err_assign.kiln pins that).
+struct P { int x; }
+fn f() -> int {
+  p.x = 7;
+  return 0;
+}
+P p;
+fn main() -> int {
+  exit(f());
+}
