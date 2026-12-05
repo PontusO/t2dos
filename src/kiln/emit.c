@@ -588,7 +588,8 @@ int emit_expr(struct Node *e) {
     emit_expr(e->a);
     if (e->val == TMinus) { oput("\tnegs\tr0, r0\n"); return 0; }
     if (e->val == TBitNot) { oput("\tmvns\tr0, r0\n"); return 0; }
-    return emit_norm01("eq");                  // !x: 1 exactly when x is zero
+    if (e->val == TNot) return emit_norm01("eq");    // !x: 1 exactly when x is zero
+    return kerr(e->line, "internal: this unary op has no emit row");
   }
   if (e->kind == NBin) {
     if (e->val == TAnd) return emit_logic(e, 0);
@@ -612,7 +613,11 @@ int emit_expr(struct Node *e) {
     else if (e->val == TLt) return emit_cc("lt");
     else if (e->val == TGt) return emit_cc("gt");
     else if (e->val == TLe) return emit_cc("le");
-    else return emit_cc("ge");                 // TGe
+    else if (e->val == TGe) return emit_cc("ge");
+    else return kerr(e->line, "internal: this binary op has no emit row");
+                                // every prec-bearing token is rowed above: an
+                                // unrowed one is a kiln bug, and refuses here
+                                // rather than silently emitting a ge compare
     return 0;
   }
   return notyet(e);
