@@ -10,9 +10,9 @@
 # over the sorted sources, the 4a pattern); set SAN=/path/to/kiln to reuse
 # an existing build.
 #
-# Expected output: "san suite: <2 x cases> runs, hits: 0" - 222 runs at the
-# 4b2 head (111 cases, both compile paths). Runtime class: about a minute
-# (plus the one-off sanitizer build when build/kiln-asan is missing/stale).
+# Expected output: "san suite: <2 x cases> runs, hits: 0" - every case through
+# both driver paths (compile with -S, compile to a .bin). Runtime class: about
+# a minute (plus the one-off sanitizer build when build/kiln-asan is missing/stale).
 #
 # Promoted from /tmp/opencode/kiln_san_suite.sh (phase 4b2 review).
 cd "$(dirname "$0")/.." || exit 1
