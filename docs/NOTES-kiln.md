@@ -682,3 +682,53 @@ site counters, built and run off-tree). Line numbers are current.
   reserve target `buf` declared late hits the generic false rejection, and
   pool()'s state words are compiler-appended .Ldata words, not user
   statics, so nothing special.
+
+## Current state (Phase 4c complete)
+
+The pool, the bigfile and the hygiene backlog are all closed; the port and the
+C editor agree at 300 KB on hardware.
+
+- What landed (branch `kiln-4c`, spec `2026-12-04-kiln-phase4c-pool-and-hygiene-design.md`,
+  plan `2026-12-04-kiln-phase4c-pool-and-hygiene.md`, ledger
+  `.superpowers/sdd/2026-12-04-kiln-phase4c-pool-and-hygiene/progress.md`,
+  commits `16ac2b6`..`64c4728` (18), all tasks review clean):
+  - **pool:202:i / reserve:203:Mi** (C-parity: pool(n) allocates from DGROW at
+    the gap ceiling; gap exactly 262144 = C's edit `malloc(size+262144)` slack;
+    board ceiling 6 MiB vs port peak 1,676,286 at 300 KB = 4,615,170 spare;
+    RUNTIME_ROOM 65536 stays; reserve is one-step, overlap-safe: target block
+    is the caller's, DGROW advances, no region rewinds DGROW, no-free ruling).
+    Conditional emission: pool() only when named (lit_walk walk-set == emit-set
+    verified by adversarial compiles, no phantom pool users).
+  - **bigfile both-leg proof**: streams 8001 B byte-equal, fetched save
+    300031 B == b'X' + generated (computed, never blessable), GREEN twice
+    ~78 s/leg, 16 cases board, 13+3 SKIP PC.
+  - **the literal check error** (Task 5): bare string at builtin-`i` rejected
+    at compile; contract-level, zero codegen; suite 117 → 121 cases (five new:
+    err_litint, pooluse, poolmove, reserve, reservenoop; plus intmax).
+  - **the five Task-7 items**: (A) lexer INT_MAX guard (lex.c:92-94 saturated
+    2e9..INT_MAX to 2e8, Critical; fixed to true overflow guard, zero goldens
+    moved because no corpus literal reaches 2e9); (B) append_int negative
+    digits — INT_MIN prints whole (13 goldens moved, all reach append_int;
+    kL renumber in appendint.kiln); (C) dead NLet arm removed from emit_expr
+    (structurally unreachable, zero bytes); (D) static-after-fn reworded
+    `declared later in this file` (rejection kept, matches C); (E) san_kiln
+    docstring de-numbered (stale "222 runs" → describes the pattern).
+  - **the fit-message pin timing**: retired — DEAD, not reproducible; all four
+    fit pins green at HEAD, the unpinned arg() cap trap re-ran right.
+  - **three papercuts closed**: bare-literal-at-builtin-`i` (Task 5), static-in-fold
+    says `no such name` → reworded (Task 7), INT_MIN prints `-0` (Task 7).
+- Gates at head `64c4728` (2026-12-05, all green):
+  `check_edit.py --pc` ok 13 (3 SKIP); `check_kiln.py --pc` ok 121;
+  `check_make.py --pc` ok 57; `make check` rc 0; `check_ref.py` different: 0;
+  `san_kiln.sh` 242 runs, hits: 0; `soup_kiln.py --cases 300 --seed 20261205`
+  0 hits 0 timeouts; `check_edit.py --board` FULL 16/16 GREEN TWICE (the
+  phase's double-sweep ruling, bigfile dual-leg ~78 s); `check_make.py --board`
+  ok (kiln leg byte-identical); `--selfhost` SEVEN tools IDENTICAL INCLUDING
+  kiln 150203 B (mandatory re-run this phase, kiln sources changed);
+  `root/bin/kiln.bin` sha256 `d92d7359` 150203 B forced double-build identical;
+  `root/bin/editk.bin` `b08887be` 37819 B; goldens: `tests/edit/golden` empty
+  diff since `4572419`, `tests/kiln/golden` only the 13 append_int-legit moves
+  + pooluse/poolmove re-bless + 5 new case goldens.
+- Bench state left behind: kernel = HEAD bin; telnetd 2323/sesame running;
+  board ip 192.168.1.150; board `/bin` has current edit.bin, editk.bin,
+  basic.bin from the check_edit staging; no scratch files remain.
