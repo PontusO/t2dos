@@ -959,7 +959,11 @@ closes with this phase.
     the NArrNew `s` stamp (`parse_let` overwrites `s`, so the element name
     rides `s2`); the "byte/int-only `val`" (`val` is live sizing math and
     becomes the element byte size); and `emit_bounds` already checked element
-    counts, so its "fix" was no change at all.
+    counts, so its "fix" was no change at all. A THIRD correction rode the same
+    trail at the final review: the spec's parser bullet claimed bare nested
+    literals exist only at binding positions, but Task 1's execution falsified
+    it — they already parsed at argument positions, its parse step was a NO-OP,
+    and the real work was the CHECK/EMIT recursion (both spec sites corrected).
   - **nested fields** (Task 1 `18db956` + fix wave `e95b0f8`, 8 cases, 143 to
     151): byte-offset layout, nested literals, paths read through the root.
     The fix wave retired the review's C1: the STORE side was left on slot

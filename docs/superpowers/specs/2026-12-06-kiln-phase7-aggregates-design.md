@@ -3,8 +3,11 @@
 Revised after the builder check: it refuted two mechanism sketches (the NArrNew
 `s` stamp — `parse_let` overwrites `s` with the region name; the "byte/int-only"
 `val` marker — it is live sizing math at check.c:1142 and emit.c:186), deleted a
-phantom change (`emit_bounds` already counts elements), and caught the parse
-gaps for `a[i].x` / `&place` / chained stores plus the nested-literal hole.
+phantom change (`emit_bounds` already counts elements), caught the parse gaps
+for `a[i].x` / `&place` / chained stores, and named nested-literal CONSTRUCTION
+as the semantic requirement — execution then showed the PARSE needed no change
+(Task 1's parse step was a NO-OP: bare literals already parsed at argument
+positions), so the CHECK/EMIT recursion was the real work.
 Those rulings are folded below; the rest of its site audit verified true.
 
 ## Purpose
@@ -129,8 +132,10 @@ Parser (`src/kiln/parse.c`):
   the new shapes are new to them, next bullet families).
 - Literals at call/let/store positions: inside a literal's argument list (and
   as a place-store RHS), a TId naming a defined struct followed by `{` parses
-  a nested BARE literal (no `in`); today only `Name { ... } in r` exists at
-  binding positions.
+  a nested BARE literal (no `in`). Execution showed the PARSE already handled
+  this — bare nested literals parsed at argument positions too, not only at
+  binding positions — so the parser needed no change here; the CHECK/EMIT
+  recursion over the literal is the work (Mechanism check/emit bullets).
 - Statics sizing (:176-177) and struct params (:863/:896): `d->size`.
 
 Checker (`src/kiln/check.c`):
