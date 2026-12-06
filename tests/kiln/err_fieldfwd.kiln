@@ -1,0 +1,10 @@
+## error: already-defined struct
+# Semantics 1's other leg: the field type is resolved with def_find, so it must
+# be defined BEFORE this struct, exactly like a static's type word.
+struct Outer { Inner i; int n; }
+
+struct Inner { int x; int y; }
+
+fn main() -> int {
+  exit(0);
+}

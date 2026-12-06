@@ -155,18 +155,30 @@ int emit_bump(int sz) {
 
 // the struct literal's fields, left to right into the fresh block: the base rides
 // on the stack under each evaluation (a field expression may call), the value in
-// r0, the store at the field's offset. The base comes back in r0.
-int emit_fields(struct Node *lit) {
-  struct Node *c; int off;
-  off = 0;
+// r0, the store at the field's byte offset (from the field Sym). A nested struct
+// field's own literal is built at its offset by the same words-into-memory walk:
+// the base register (r0) and a running field offset, one recursion per level. The
+// base comes back in r0.
+int emit_fields(struct Node *lit, int base) {
+  struct Node *c; struct Sym *fs; struct SDef *d; int off;
+  d = def_find(lit->s);                       // its declaration (check proved the name)
+  fs = d ? d->fields : 0;                     // walk the fields with the arguments
+  off = base;
   oput("\tpush\t{r0}\n");
   c = lit->a;
   while (c) {
-    emit_expr(c->a);
-    oput("\tldr\tr1, [sp]\n");
-    ol1("\tstr\tr0, [r1, #%d]\n", off);
-    off = off + 4;
+    if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew) {
+      oput("\tldr\tr0, [sp]\n");              // a nested field: the base from under
+      emit_fields(c->a, off);                 // the evaluations, and its literal
+      off = off + fs->size;                   // builds its words at [base, #off]
+    } else {                                  // (the same words-into-memory story,
+      emit_expr(c->a);                        // one level deeper)
+      oput("\tldr\tr1, [sp]\n");
+      ol1("\tstr\tr0, [r1, #%d]\n", off);
+      off = off + 4;
+    }
     c = c->b;
+    if (fs) fs = fs->next;
   }
   oput("\tpop\t{r0}\n");
   return 0;
@@ -179,9 +191,9 @@ int emit_alloc(struct Node *nd) {
   int sz; struct SDef *d; int n; int lok;
   if (nd->a->kind == NBufNew) sz = 12 + 256;      // the header and its first block
   else if (nd->a->kind == NStr) sz = 12 + 256;    // a bound string: the same standard
-  else if (nd->a->kind == NStructNew) {           // Buf block a buf let bumps
-    d = def_find(nd->a->s);                       // 4 bytes per field, no header
-    sz = 4 * d->nfields;
+  else if (nd->a->kind == NStructNew) {           // Buf block a buf let bumps; a
+    d = def_find(nd->a->s);                       // struct bumps its field bytes
+    sz = d->size;                                 // (SDef.size), no header
   }
   else sz = nd->a->off * nd->a->val;
   emit_bump(sz);
@@ -219,7 +231,7 @@ int emit_alloc(struct Node *nd) {
     ol1("kL%d:\n", lok + 1);
     oput("\tpop\t{r0}\n");                        // the header is the let's value
   }
-  if (nd->a->kind == NStructNew) emit_fields(nd->a);
+  if (nd->a->kind == NStructNew) emit_fields(nd->a, 0);
   var_addr(1, nd->sym);
   oput("\tstr\tr0, [r1]\n");
   return 0;
@@ -502,7 +514,9 @@ int emit_expr(struct Node *e) {
   char m[300];
   struct Sym *ebs;
   struct SDef *d;
+  struct Node *p;
   int lok;
+  int off;
   if (!e) return imm(0, 0);                   // a return with no value: 0, like cc's
   if (e->kind == NInt) return imm(0, e->val);
   if (e->kind == NPush) return emit_push(e);
@@ -526,15 +540,29 @@ int emit_expr(struct Node *e) {
   }
   if (e->kind == NStructNew) {                // a struct literal is its block's base,
     d = def_find(e->s);                       // wherever it is read: the let path
-    emit_bump(4 * d->nfields);                // above routes through emit_alloc, and
-    return emit_fields(e);                    // a call argument rides this one
+    emit_bump(d->size);                       // above routes through emit_alloc, and
+    return emit_fields(e, 0);                 // a call argument rides this one
   }
   if (e->kind == NClone) return emit_clone(e);   // the copy: a fresh header/base
                                                  // in r0, like any fresh value
-  if (e->kind == NDot) {                      // p.x: the base's slot through var_base,
-    ebs = e->a->sym;                          // the field four bytes per index in
-    var_base(0, ebs);                         // (the check pass kept the base a name)
-    return ol1("\tldr\tr0, [r0, #%d]\n", 4 * e->val);
+  if (e->kind == NDot) {                      // p.x, and r.inner.x: the ROOT's slot
+    if (!e->sym) {                            // through var_base, one load at the
+      sprintf(m, "internal: unresolved field '%s'", e->s);   // path's byte offset. The
+      return kerr(e->line, m);                // check stamps every NDot with its
+    }                                         // field Sym: one without it is a
+    off = e->sym->off;                        // checker gap, so refuse loudly - a
+    p = e->a;                                 // silent fallback would address the
+    while (p->kind == NDot) {                 // wrong word. Summing the chain's
+      if (!p->sym) {                          // offsets keeps an old flat path's
+        sprintf(m, "internal: unresolved field in a path");  // number at 4 * index
+        return kerr(e->line, m);
+      }
+      off = off + p->sym->off;
+      p = p->a;
+    }
+    if (!p->sym) { sprintf(m, "no such name '%s'", p->s); return kerr(e->line, m); }
+    var_base(0, p->sym);
+    return ol1("\tldr\tr0, [r0, #%d]\n", off);
   }
   if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
     ebs = e->a->sym;                                  // borrow off a call argument

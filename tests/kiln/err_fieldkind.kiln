@@ -1,0 +1,8 @@
+## error: already-defined struct
+# Semantics 1: a field holds values. A buf field would own region memory, and
+# ownership in a field is a later phase - refused here with its own wording.
+struct S { buf b; }
+
+fn main() -> int {
+  exit(0);
+}

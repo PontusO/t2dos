@@ -1,0 +1,16 @@
+## error: cannot bind a field of a struct
+# Semantics Non-goals: binding a name to a sub-place is refused; the wording
+# points at fields and & and never promises a clone of a place (which does not
+# exist). kiln's exact message here: "cannot bind a field of a struct to a
+# name: take its fields, or borrow the whole name with &" (check.c).
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn main() -> int {
+  region r {
+    let o = Outer { Inner { 1, 2 }, 5 } in r;
+    let q = o.i;
+  }
+  exit(0);
+}

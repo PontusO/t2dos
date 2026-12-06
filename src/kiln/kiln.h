@@ -52,8 +52,9 @@
 //           expressions (list cells, positional: check matches them to the def).
 //           A literal is a value: let, argument and rebind positions all build it
 //           through the one emit_expr path
-//   NDot    a = the base (a struct name), s = the field name, val = the field's
-//           index in its struct once check has resolved it
+//   NDot    a = the base (a struct name, or another NDot: a path), s = the field
+//           name, val = the field's index in its struct and sym = its field Sym
+//           once check has resolved it (the Sym's off is the byte offset emit reads)
 //   NClone  a = the operand (an owned NVar), s = the region name (Task 4)
 //   NBorrow s = the name, val = 0 for & and 1 for &mut, sym = what it borrows
 //           (a borrow is only legal as a call argument: check.c's position rule),
@@ -110,6 +111,10 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define KConst 11         // a file-scope const: the name is folded to its literal by
                           // check.c's NVar arm, so this kind lives only in the static
                           // table - never in an expression, and never in emit.c
+#define KArrStruct 11     // an array of structs (phase 7 Task 3 binds it; the value
+                          // shares KConst's number on purpose: KConst lives only in
+                          // the static table, this kind only in region bindings, and
+                          // no site ever reads both through one Sym)
 
 // the runtime words every emitted program starts reserving in .Ldata, and the size
 // of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1).
@@ -131,15 +136,19 @@ struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth
                                         // for reuse, never the slot
              int val;                   // a KConst: the value its fold computed
              int line;                  // a KConst: the line of its definition
-             struct SDef *sdef;         // a struct-typed name: which struct (parse resolves)
+             struct SDef *sdef;         // a struct-typed name (or a struct field): which struct
+                                        // (parse resolves)
              struct Node *pend;         // a KConst whose fold stopped on a name that was
                                         // no const yet: that NVar, the use's line and all
                                         // (check.c judges it once the file is complete)
              struct Sym *next; };
 // a declared struct (parse.c keeps them all in deflist, source order): the fields
-// ride a plain Sym list (their names are scoped to the struct), and the layout is
-// four bytes per field in declaration order.
-struct SDef { char *name; struct Sym *fields; int nfields; struct SDef *next; };
+// ride a plain Sym list (their names are scoped to the struct). The layout is the
+// fields' byte sizes summed in declaration order: a scalar field is 4 bytes, a
+// nested one its own struct's size (SDef.size, computed at the closing brace; the
+// field Syms carry the running byte offsets). Word-granular: every old flat
+// struct's numbers still read 4*i / 4*nfields.
+struct SDef { char *name; struct Sym *fields; int nfields; int size; struct SDef *next; };
 // off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
 // own field, so no int ever travels through a struct Node *). a, b, c: the children
 // by kind (see the AST note). tk/td: the check pass's kind/depth answers for an

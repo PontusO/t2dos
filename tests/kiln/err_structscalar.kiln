@@ -1,0 +1,15 @@
+## error: take a field of it
+# Semantics 3: a path that ends in a nested field is a place of struct type,
+# not a word: put_int (like every scalar consumer) refuses it and says how to
+# read the value - through its fields.
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn main() -> int {
+  region r {
+    let o = Outer { Inner { 1, 2 }, 5 } in r;
+    put_int(o.i);
+  }
+  exit(0);
+}

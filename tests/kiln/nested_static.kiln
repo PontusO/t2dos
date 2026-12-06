@@ -1,0 +1,18 @@
+## expect: 0 0 0\n
+# a static of a nested struct: the .Ldata image zero-fills the whole span, so
+# every field of the path reads zero (stores land in the next task).
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+Outer g;
+
+fn main() -> int {
+  put_int(g.i.x);
+  putchar(32);
+  put_int(g.i.y);
+  putchar(32);
+  put_int(g.n);
+  putchar(10);
+  exit(0);
+}

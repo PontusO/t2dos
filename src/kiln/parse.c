@@ -173,8 +173,8 @@ int parse_stat(void) {
   else if (ty == 3) {                             // a struct static: the .Ldata image
     s->kind = KStruct;                            // already zero-fills every byte it
     s->sdef = d;                                  // spans, so the fields start zero
-    s->size = 4 * d->nfields;                     // with nothing to emit per field
-    s->span = s->size;
+    s->size = d->size;                            // its bytes; nothing to emit per
+    s->span = s->size;                            // field: the image spans them zero
     statoff = statoff + s->span;
   }
   else { s->size = 1; s->span = 4; statoff = statoff + 4; }
@@ -333,11 +333,14 @@ int parse_const(void) {
 }
 
 // ------------------------------------------------------------------ struct defs
-// struct Name { int x; byte y; } - fields are scalars only (compound fields are a
-// later phase), separated by ',' or ';' with no trailing separator required. The
-// name reads like any other name: reserved words and redefinition are errors.
+// struct Name { int x; byte y; Inner i; } - fields are scalars or the names of
+// ALREADY-DEFINED structs (definition order, like a static's type word), separated
+// by ',' or ';' with no trailing separator required. The name reads like any other
+// name: reserved words and redefinition are errors. Each field Sym rides the byte
+// offset it starts at, so emit needs nothing but the Sym to address a field.
 int parse_def(void) {
-  struct SDef *d; char *nm; char m[NAMEMAX + 128];
+  struct SDef *d; struct SDef *d2; struct Sym *f;
+  char *nm; char m[NAMEMAX + 128]; int off;
   lex();                                        // the word "struct"
   if (tok != TId) { perr_at(TId); return 1; }
   nm = nsave(name);
@@ -352,21 +355,32 @@ int parse_def(void) {
   if (expect(TLBrace)) return 1;
   d = (struct SDef *)amalloc(sizeof(struct SDef));   // amalloc zeroes it
   d->name = nm;
+  off = 0;
   while (tok != TRBrace && tok != TEOF) {
-    if (tok != TByte && !(tok == TId && !strcmp(name, "int"))) {
-      perr("a struct field wants int or byte");
-      return 1;
-    }
+    d2 = 0;                                     // the field's struct, if it names one
+    if (tok == TId && strcmp(name, "int")) d2 = def_find(name);
+    if (!d2 && tok != TByte && !(tok == TId && !strcmp(name, "int"))) {
+      perr("a struct field holds values: int, byte or an already-defined struct");
+      return 1;                                 // ONE message for every non-value:
+    }                                           // a buf field would own region
+                                                // memory, a later-defined name is
+                                                // no type yet
     lex();                                        // the type word
     if (tok != TId) { perr_at(TId); return 1; }
     if (field_find(d, name)) { sprintf(m, "redefinition of field '%s'", name); return perr(m); }
     if (reserved(name)) { perr("cannot use a builtin or prelude word as a field name"); return 1; }
-    d->fields = sym_link(d->fields, name, d->nfields, 0);
+    d->fields = sym_link(d->fields, name, off, 0);      // off: the field's BYTE offset
+    f = d->fields;
+    while (f->next) f = f->next;                        // the cell sym_link appended
+    if (d2) { f->kind = KStruct; f->sdef = d2; f->size = d2->size; off = off + d2->size; }
+    else { f->size = 4; off = off + 4; }                // a scalar: one word, as ever
     d->nfields = d->nfields + 1;
     lex();
     if (tok == TComma || tok == TSemi) lex();     // separators: a trailing one is noise
   }
-  if (expect(TRBrace)) return 1;
+  d->size = off;                                  // one value's bytes, summed at the
+  if (expect(TRBrace)) return 1;                  // closing brace: for an old flat
+                                                  // struct exactly 4 * nfields
   if (!d->nfields) { sprintf(m, "struct '%s' needs at least one field", nm); return perr(m); }
   if (tok == TSemi) lex();                        // "struct P { int x; };" reads too
   if (!deflist) deflist = d; else deftail->next = d;
@@ -860,7 +874,7 @@ int parse_program(void) {
             sprintf(cm, "no such struct %s", tn); perr(cm); return nerr;
           }
           s->kind = KStructB;
-          s->size = 4 * d->nfields;               // its bytes: the fit limit at a syscall
+          s->size = d->size;                      // its bytes: the fit limit at a syscall
           s->sdef = d;
         } else {
           s->kind = KBuf;                         // a borrow parameter is a Buf view:
@@ -893,7 +907,7 @@ int parse_program(void) {
         d = def_find(tn);                         // struct, an owned buf, or the
         if (d) {                                  // decorative "int" (a scalar as
           s->kind = KStruct;                      // before); anything else is no
-          s->size = 4 * d->nfields;               // type at all
+          s->size = d->size;                      // type at all
           s->sdef = d;
         }
         else if (!strcmp(tn, "buf")) s->kind = KBufOwn;

@@ -1,0 +1,17 @@
+## expect: 2 5\n
+# nested fields read: the literal nests (a BARE Inner literal inside the Outer
+# one), the dot chains, and the path loads land at the field's byte offset.
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn main() -> int {
+  region r {
+    let o = Outer { Inner { 1, 2 }, 5 } in r;
+    put_int(o.i.y);
+    putchar(32);
+    put_int(o.n);
+    putchar(10);
+  }
+  exit(0);
+}

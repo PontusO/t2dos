@@ -1,0 +1,15 @@
+## error: wants a value of type
+# Semantics 10 both ways: a STRUCT field wants a literal of its own type (line
+# 1 gives it a bare number), and a scalar field keeps today's rule (line 2
+# gives it a struct literal, which is a value, not an int).
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn main() -> int {
+  region r {
+    let a = Outer { 3, 4 } in r;
+    let b = Outer { Inner { 1, 2 }, Inner { 3, 4 } } in r;
+  }
+  exit(0);
+}
