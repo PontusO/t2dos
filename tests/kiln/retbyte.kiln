@@ -1,0 +1,25 @@
+## expect: 200 7 250\n
+# -> byte stores a const or an in-range literal (law 2).
+const C = 250;
+
+fn big() -> byte {
+  return 200;
+}
+
+fn small() -> byte {
+  return 7;
+}
+
+fn folded() -> byte {
+  return C;
+}
+
+fn main() -> int {
+  put_int(big());
+  putchar(32);
+  put_int(small());
+  putchar(32);
+  put_int(folded());
+  putchar(10);
+  exit(0);
+}

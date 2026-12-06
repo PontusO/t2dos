@@ -1,0 +1,12 @@
+## error: this fn returns a borrow - return &name
+# An unaddressed return from a -> &T fn is the same law seen from the other
+# side (law 3).
+struct Point { int x; int y; }
+
+fn g(&Point p) -> &Point {
+  return p;
+}
+
+fn main() -> int {
+  exit(0);
+}

@@ -1,0 +1,11 @@
+## expect: U
+# return; stays legal with no declared return type (law 4): the old default.
+fn say() {
+  putchar(85);
+  return;
+}
+
+fn main() -> int {
+  say();
+  exit(0);
+}

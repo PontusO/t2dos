@@ -1,0 +1,7 @@
+## error: no bool return - return int 0/1
+# bool is refused as a return type with its own honest message (law 1).
+fn f() -> bool { return 1; }
+
+fn main() -> int {
+  exit(0);
+}

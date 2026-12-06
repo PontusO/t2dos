@@ -1,0 +1,16 @@
+## error: cannot return a borrow: the region ends before the caller sees it
+# -> &T accepts &name only for a parameter or a global: a callee-owned name
+# dies at the rts, so the borrow dangles (law 3).
+struct Point { int x; int y; }
+
+fn f() -> &Point {
+  region r {
+    let p = Point { 1, 2 } in r;
+    return &p;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  exit(0);
+}

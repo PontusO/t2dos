@@ -1,0 +1,11 @@
+## error: struct returns arrive in the next task
+# The literal form rides the same placeholder (Task 2 builds it).
+struct Point { int x; int y; }
+
+fn mkr() -> Point {
+  return Point { 1, 2 };
+}
+
+fn main() -> int {
+  exit(0);
+}

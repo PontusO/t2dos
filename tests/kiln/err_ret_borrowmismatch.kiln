@@ -1,0 +1,13 @@
+## error: wants a Q, this is a Point
+# The returned borrow must fit the declared struct (law 3): the borrow's own
+# struct type against the fn's -> &T.
+struct Q { int a; int b; }
+struct Point { int x; int y; }
+
+fn g(&Point p) -> &Q {
+  return &p;
+}
+
+fn main() -> int {
+  exit(0);
+}

@@ -1,0 +1,9 @@
+## error: the byte range is 0-255
+# A negative literal is out of range (law 2).
+fn f() -> byte {
+  return -1;
+}
+
+fn main() -> int {
+  exit(0);
+}

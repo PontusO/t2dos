@@ -872,11 +872,63 @@ struct Node *parse_block(int close) {
 }
 
 // ------------------------------------------------------------------ top level
+// the fn header's [ -> type ]: phase 8's law 1. The type is int, byte, a
+// declared struct, or & + a declared struct (the borrow return); bool, buf and
+// array spellings refuse with their honest reasons, and every unknown name -
+// '&' shown as written - names the fn and the type. The struct must already be
+// defined: the source-order law makes forward use a refuse here, not a second
+// pass. Omitting the arrow leaves RETUnit, today's default.
+int parse_ret(struct Fn *f) {
+  int m; int kind; struct SDef *d;
+  char nm[NAMEMAX]; char cm[NAMEMAX + 80];
+  f->ret = RETUnit; f->retstruct = 0;
+  if (tok != TMinus) return 0;              // no arrow: the unit default
+  lex();                                    // the '-' of the arrow (no token
+  if (tok != TGt) { perr_at(TGt); return 1; }   // of its own: TMinus TGt)
+  lex();
+  m = 0;
+  if (tok == TRef) { m = 1; lex(); }        // -> &T: a borrow return
+  if (tok == TLBrack) { perr("no array return - pass a Buf or a struct"); return 1; }
+  if (tok == TByte) {                       // byte is a keyword token of its own
+    if (m) { perr("a borrow return wants a struct: -> &Point"); return 1; }
+    lex();
+    if (tok == TLBrack) { perr("no array return - pass a Buf or a struct"); return 1; }
+    f->ret = RETByte;
+    return 0;
+  }
+  if (tok != TId) {
+    if (m) perr("a borrow return wants a struct: -> &Point");   // a bare &
+    else perr("a return type wants int, byte, a struct or &struct");
+    return 1;
+  }
+  strcpy(nm, name);                         // lex overwrites name: keep the word
+  if (!strcmp(nm, "bool")) { perr("no bool return - return int 0/1"); return 1; }
+  if (!strcmp(nm, "buf")) {
+    perr("cannot return a Buf - Bufs are owned by their region");
+    return 1;
+  }
+  kind = 0; d = 0;
+  if (!strcmp(nm, "int")) kind = RETInt;    // int reads as a word (kiln.h: TInt
+  else d = def_find(nm);                    // is the number literal), a struct
+  lex();                                    // by its declared name
+  if (tok == TLBrack) { perr("no array return - pass a Buf or a struct"); return 1; }
+  if (m) {
+    if (kind == RETInt) { perr("a borrow return wants a struct: -> &Point"); return 1; }
+    if (!d) { sprintf(cm, "%s: unknown return type &%s", f->name, nm); perr(cm); return 1; }
+    f->ret = RETBorrow; f->retstruct = d;
+    return 0;
+  }
+  if (kind == RETInt) { f->ret = RETInt; return 0; }
+  if (d) { f->ret = RETStruct; f->retstruct = d; return 0; }
+  sprintf(cm, "%s: unknown return type %s", f->name, nm);
+  return perr(cm);
+}
+
 // fn NAME ( params ) [ -> type ] { statements }, one after another, in source order.
 // The parameter list already takes "int n" as well as "n": the first name is then the
-// type's, and Task 4 is where the types get checked. The return type is skipped
-// because the arrow needs no token of its own (TMinus TGt) and the type names are
-// plain identifiers; a later phase can check it instead of skipping it.
+// type's, and Task 4 is where the types get checked. The return type is checked by
+// parse_ret above: what it records (f->ret, f->retstruct) is the law check.c's NRet
+// arm enforces, so the decoration of phases 3-7 is gone.
 int parse_program(void) {
   struct Fn *f; struct Fn *tail; char *tn; char *pn; int np; int m; struct Sym *s;
   struct SDef *d; char cm[NAMEMAX + 40]; char *tmp;
@@ -904,7 +956,8 @@ int parse_program(void) {
     if (fn_find(name) || stat_find(name)) { perr("redefinition of a function"); return nerr; }   // ld
     f = (struct Fn *)amalloc(sizeof(struct Fn));                                          // would say
     f->name = nsave(name);                                                   // it too late
-    lex();
+    f->line = tkline;                            // the fn word's line: a whole-fn
+    lex();                                       // law reports at it (NRet arm)
     if (expect(TLParen)) return nerr;
     np = 0;
     while (tok != TRParen && tok != TEOF) {
@@ -981,7 +1034,7 @@ int parse_program(void) {
       else break;
     }
     if (expect(TRParen)) return nerr;
-    while (tok != TLBrace && tok != TEOF) lex();
+    if (parse_ret(f)) return nerr;              // [ -> type ] checked, not skipped
     if (tok != TLBrace) { perr_at(TLBrace); return nerr; }
     curfn = f;
     f->body = parse_block(0);

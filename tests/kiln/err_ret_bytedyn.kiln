@@ -1,0 +1,10 @@
+## error: the byte range is 0-255
+# A runtime value cannot be shown to be a byte: only a const or in-range
+# literal stores (law 2).
+fn f(int n) -> byte {
+  return n;
+}
+
+fn main() -> int {
+  exit(0);
+}

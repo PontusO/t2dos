@@ -159,6 +159,17 @@ struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth
 // field Syms carry the running byte offsets). Word-granular: every old flat
 // struct's numbers still read 4*i / 4*nfields.
 struct SDef { char *name; struct Sym *fields; int nfields; int size; struct SDef *next; };
+// the declared return type of a fn (phase 8 law 1, parsed by parse_program, read
+// by check.c's NRet arm). RETUnit is the omitted ->: today's default, where a
+// bare return; stays legal. RETInt and RETUnit judge return expr; alike.
+// RETStruct's retsdef names the struct whose VALUE the call will deliver (the
+// sret mechanism is Task 2: the checker placeholder-refuses its returns);
+// RETBorrow's retsdef names the struct a returned &name must borrow.
+#define RETUnit 0
+#define RETInt 1
+#define RETByte 2
+#define RETStruct 3
+#define RETBorrow 4
 // off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
 // own field, so no int ever travels through a struct Node *). a, b, c: the children
 // by kind (see the AST note). tk/td: the check pass's kind/depth answers for an
@@ -169,7 +180,12 @@ struct Node { int kind; int line; int val; int off; int tk; int td;
                                     // bootstrapped cc types only the first name of
                                     // a comma-chained pointer declaration
 struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
-            int nlocals; int frame; int marked; struct Fn *next; };
+            int nlocals; int frame; int marked;
+            int ret;               // the declared return kind (RET*, phase 8 law 1)
+            struct SDef *retstruct;// its struct for RETStruct/RETBorrow, else 0
+            int line;              // the line of the fn word: the one a law that
+                                   // judges the whole fn reports at
+            struct Fn *next; };
 
 // ------------------------------------------------------------------ globals
 // state.c: the arena the AST lives in (a malloc'd block: a static array of that size

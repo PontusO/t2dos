@@ -1,0 +1,11 @@
+## error: this fn returns a borrow - return one
+# A -> &T fn that never returns a borrow is a checker error (law 3): the
+# caller can never receive what the type promises.
+struct Point { int x; int y; }
+
+fn g(&Point p) -> &Point {
+}
+
+fn main() -> int {
+  exit(0);
+}

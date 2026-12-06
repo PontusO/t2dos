@@ -1,0 +1,9 @@
+## error: the byte range is 0-255
+# -> byte stores a const or in-range literal only (law 2): 300 is out of range.
+fn f() -> byte {
+  return 300;
+}
+
+fn main() -> int {
+  exit(0);
+}

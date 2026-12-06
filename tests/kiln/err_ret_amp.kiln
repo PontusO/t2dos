@@ -1,0 +1,7 @@
+## error: a borrow return wants a struct: -> &Point
+# A bare & with no struct name after it is an honest refuse at parse (law 1).
+fn f() -> & { return 0; }
+
+fn main() -> int {
+  exit(0);
+}

@@ -1,0 +1,16 @@
+## error: cannot return this as int
+# A struct-typed expression where int is declared (law 2): the value does not
+# travel in a word.
+struct Point { int x; int y; }
+
+fn f() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+    return p;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  exit(0);
+}

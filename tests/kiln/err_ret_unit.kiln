@@ -1,0 +1,10 @@
+## error: this fn returns a value - return one
+# There is no implicit zero (law 4): return; is legal only with no declared
+# return type.
+fn f() -> int {
+  return;
+}
+
+fn main() -> int {
+  exit(0);
+}

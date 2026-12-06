@@ -1,0 +1,10 @@
+## error: unknown return type Later
+# The source-order law (spec 1): a struct defined LATER is not a type here -
+# forward use is an honest refuse, not a second pass.
+fn f() -> Later { return 0; }
+
+struct Later { int x; }
+
+fn main() -> int {
+  exit(0);
+}

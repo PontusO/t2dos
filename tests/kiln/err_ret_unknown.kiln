@@ -1,0 +1,8 @@
+## error: f: unknown return type banana
+# The return type is checked at parse (phase 8 law 1): a name that is not
+# int, byte or an already-defined struct refuses, naming the fn and the type.
+fn f() -> banana { return 1; }
+
+fn main() -> int {
+  exit(0);
+}

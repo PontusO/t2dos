@@ -1,0 +1,7 @@
+## error: no array return - pass a Buf or a struct
+# The array spelling that opens with [ refuses too (law 5).
+fn f() -> [byte; 4] { return 0; }
+
+fn main() -> int {
+  exit(0);
+}

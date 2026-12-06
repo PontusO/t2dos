@@ -1,0 +1,7 @@
+## error: a borrow return wants a struct: -> &Point
+# &int borrows what is not a struct: the same honest refuse (law 1).
+fn f() -> &int { return 0; }
+
+fn main() -> int {
+  exit(0);
+}

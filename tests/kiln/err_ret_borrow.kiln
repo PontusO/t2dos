@@ -1,0 +1,16 @@
+## error: cannot return a borrow: the region ends before the caller sees it
+# Borrow returns live under a declared -> &T only (law 3): at -> int the
+# honest reason is said, not the position rule's "borrow wants a call argument".
+struct Point { int x; int y; }
+
+fn f() -> int {
+  region r {
+    let p = Point { 1, 2 } in r;
+    return &p;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  exit(0);
+}

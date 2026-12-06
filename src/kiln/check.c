@@ -12,6 +12,10 @@ int needsargs;      // a call named argc or arg: emit saves the two words the ru
                     // the bill is paid in the image, only when a program names them)
 int chk_depth;      // while bodies open around the node being checked (break/continue)
 int chk_arg;        // 1 while checking a call's direct arguments: the borrow position
+struct Fn *chkfn;   // the function whose body is being checked (check_program sets
+                    // it per function): the NRet arm reads its declared return type
+int borret;         // the -> &T law's per-function witness: a return did hand back
+                    // a borrow; check_program asks it when the body is done
 struct Sym *regchk[64];   // the region blocks open at the node being checked (check)
 int regchkn;              // borrows and escape rules read this stack
 
@@ -676,6 +680,19 @@ int is_compound_name(struct Node *nd) {
       || s->kind == KArrByte || s->kind == KArrInt || is_arr_struct(s);
 }
 
+// a compound expression at a scalar return: the struct family names the type
+// that does not fit the declared word (phase 8 law 2: "cannot return this as
+// int"); the Buf and plain-array families keep the full listing the arm has
+// always read. ret tells which scalar the fn declared (RETUnit reads as int).
+int ret_compound(int ln, int tk, int ret) {
+  if (tk == KStruct || tk == KStructB || tk == KArrStruct) {
+    if (ret == RETByte) return kerr(ln, "cannot return this as byte");
+    return kerr(ln, "cannot return this as int");
+  }
+  return kerr(ln, "cannot return a Buf, struct or array: return a scalar or a"
+                  " borrow");
+}
+
 // any compound VALUE: a name, an anonymous struct literal or a clone. The
 // scalar positions (a builtin's i contract) read this: a literal or a clone
 // pushed as an int argument is the same mistake as a bare name, and only
@@ -962,6 +979,7 @@ int check_expr1(struct Node *nd) {
   struct Node *s2;
   struct Node *s3;
   struct SDef *d;
+  struct Fn *f;
   char *rn;
   int i;
   int ok;
@@ -1603,15 +1621,58 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NRet) {
-    chk_arg = 0;
-    if (is_compound_name(nd->a))            // named here: the move rule would
-      return kerr(nd->line, "cannot return a Buf, struct or array: return a scalar or a"
-                            " borrow");      // speak of a move about a type error
-    check_expr(nd->a);
-    if (nd->a && nd->a->tk != KScalar && nd->a->kind != NBorrow)
-      return kerr(nd->line, "cannot return a Buf, struct or array");
-    return 0;
-  }
+    f = chkfn;                                // the phase 8 return law: the
+    if (!nd->a) {                             // declared type is the contract
+      if (f->ret == RETUnit) return 0;        // return; is legal only where no
+      return kerr(nd->line, "this fn returns a value - return one");   // -> was
+    }                                         // written (the old default): the
+    if (f->ret == RETStruct) {                // checker does not see control
+      if (nd->a->kind == NBorrow)             // flow, so there is no implicit
+        return kerr(nd->line, "cannot return a borrow: the region ends before the"
+                              " caller sees it");                       // value.
+      return kerr(nd->line, "struct returns arrive in the next task");  // (Task 2
+    }                                         // builds the value move and
+    if (f->ret == RETBorrow) {                // replaces the placeholder).
+      if (nd->a->kind != NBorrow)
+        return kerr(nd->line, "this fn returns a borrow - return &name");
+      sv = chk_arg;                           // a return is the other place a
+      chk_arg = 1;                            // borrow may stand (law 3): the
+      i = check_expr(nd->a);                  // position rule reads the flag,
+      chk_arg = sv;                           // the law below is the escape one
+      if (i) return 1;
+      s = nd->a->sym;
+      if (!s->isparam && !s->isstatic)        // only a binding that outlives
+        return kerr(nd->line, "cannot return a borrow: the region ends before the"
+                              " caller sees it");                       // the
+      d = s->sdef;                            // call may travel: a parameter
+      if (nd->a->a) d = place_sdef(nd->a->a); // or a global, never a name the
+      if (d != f->retstruct) {                // callee owns (its block dies at
+        sprintf(w1, "a %s", f->retstruct->name);      // the rts). A &place borrow
+        if (d) sprintf(w2, "a %s", d->name);          // answers with its
+        else arg_word(w2, nd->a);                     // terminal's struct.
+        sprintf(m, "return &%s: wants %s, this is %s", nd->a->s, w1, w2);
+        return kerr(nd->line, m);             // the same SDef is the same shape,
+      }                                       // so identity judges the fit too.
+      borret = 1;                             // the whole-fn law's witness
+      return 0;
+    }
+    if (nd->a->kind == NBorrow)               // -> int, -> byte or no ->: the
+      return kerr(nd->line, "cannot return a borrow: the region ends before the"
+                            " caller sees it");  // honest reason, not the
+    if (is_compound_name(nd->a))              // position rule's wording.
+      return ret_compound(nd->line, nd->a->sym->kind, f->ret);   // named here:
+    chk_arg = 0;                            // the move rule would speak of a
+    check_expr(nd->a);                      // move about a type error
+    if (nd->a->tk != KScalar)
+      return ret_compound(nd->line, nd->a->tk, f->ret);
+    if (f->ret == RETByte && !(nd->a->kind == NInt && nd->a->val >= 0
+        && nd->a->val <= 255))              // -> byte stores a const or an
+      return kerr(nd->line, "the byte range is 0-255");   // in-range literal (a
+    return 0;                               // KConst folds to a literal by
+  }                                         // now); a runtime value cannot be
+                                            // shown to be a byte, and a
+                                            // negative literal is out of
+                                            // range (law 2's range wording)
   return 0;
 }
 
@@ -1657,6 +1718,7 @@ int check_program(void) {
   struct Sym *p;
   struct Sym *k;
   struct Node *u;
+  int nb;
   char m[NAMEMAX + 64];
   k = statlist;                             // a const whose fold stopped on a name
   while (k) {                               // reads the table complete now: a forward
@@ -1682,12 +1744,17 @@ int check_program(void) {
     mvsp = 0;
     mvessp = 0;                         // per-function resets (belt and braces)
     mv_secondwalk = 0;
-    p = f->params;                          // boundary: an owned parameter joins
-    while (p) {                             // the callee's table live, at depth 0
+    nb = nerr;                              // the fn law below reports only what
+    chkfn = f;                              // the body's own walk left unspoken:
+    borret = 0;                             // a program does not get reported
+    p = f->params;                          // twice (an unaddressed return from
+    while (p) {                             // a -> &T fn already said its piece,
       if (p->kind == KBufOwn || p->kind == KStruct) mv_bind(p->name, 0, 1);
-      p = p->next;
-    }
+      p = p->next;                          // boundary: an owned parameter joins
+    }                                       // the callee's table live, at depth 0
     check_stmts(f->body);                   // a loop's re-entry skip is per-body (nb)
+    if (f->ret == RETBorrow && !borret && nerr == nb)
+      kerr(f->line, "this fn returns a borrow - return one");
     f = f->next;
   }
   return nerr;

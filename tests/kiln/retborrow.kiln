@@ -1,0 +1,29 @@
+## expect: OK\n
+# -> &T means what it says (law 3): return &param is legal exactly because
+# the parameter outlives the call, and so does a borrow of a global. The
+# binding law for what a caller may DO with the value is Task 2's; here the
+# two returned addresses read back as ints pin that the path executes.
+struct Point { int x; int y; }
+
+Point G;
+
+fn id(&Point p) -> &Point {
+  return &p;
+}
+
+fn glob() -> &Point {
+  return &G;
+}
+
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    let b = id(&o);
+    let c = glob();
+    if (a == b) { putchar(79); }
+    if (a != c) { putchar(75); }
+    putchar(10);
+  }
+  exit(0);
+}

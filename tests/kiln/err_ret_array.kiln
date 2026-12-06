@@ -1,0 +1,7 @@
+## error: no array return - pass a Buf or a struct
+# Arrays never travel (law 5): -> int[4] refuses at parse.
+fn f() -> int[4] { return 0; }
+
+fn main() -> int {
+  exit(0);
+}

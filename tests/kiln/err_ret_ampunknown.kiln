@@ -1,0 +1,8 @@
+## error: g: unknown return type &banana
+# A borrow return names a struct too: the unknown name refuses with the
+# type as printed, '&' and all (phase 8 law 1).
+fn g() -> &banana { return 0; }
+
+fn main() -> int {
+  exit(0);
+}

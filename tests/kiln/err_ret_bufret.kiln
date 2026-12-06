@@ -1,0 +1,7 @@
+## error: cannot return a Buf - Bufs are owned by their region
+# Buf is not a return type yet: the ownership phase owns them (law 1, law 5).
+fn f() -> buf { return 0; }
+
+fn main() -> int {
+  exit(0);
+}
