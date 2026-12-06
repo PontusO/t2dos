@@ -1,0 +1,26 @@
+## expect: 5 4 9\n
+# a whole-element store from a BARE literal, indexed by a RUNTIME i: the phase-6
+# non-foldable shape (let i = 0; i = i + 2;) so the address is computed in the
+# run. The read-back rides the same i: an index scaled by the wrong byte size
+# would print zeros. The last line reads through a deeper path, a[i].t.x, whose
+# offset is the element's base plus the field's.
+struct Q { int x; int y; }
+
+struct P { Q t; int n; }
+
+fn main() -> int {
+  region r {
+    let a = [P; 4] in r;
+    let i = 0;
+    i = i + 2;                       # a runtime index: 2
+    a[i] = P { Q { 3, 4 }, 9 };      # the element place takes the whole value
+    a[i].t.x = 5;                    # and its fields store through it
+    put_int(a[i].t.x);
+    putchar(32);
+    put_int(a[i].t.y);
+    putchar(32);
+    put_int(a[i].n);
+    putchar(10);
+  }
+  exit(0);
+}

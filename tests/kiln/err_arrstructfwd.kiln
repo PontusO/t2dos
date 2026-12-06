@@ -1,0 +1,14 @@
+## error: an array wants byte, int or an already-defined struct
+# The element type must be a struct the file has already declared, exactly like
+# a field's type (declare-before-use). kiln's exact message here: "an array
+# wants byte, int or an already-defined struct" (parse.c) - today's wording
+# grows its list, so a buf element, an int-typed word and a name that is no
+# struct (or not one YET) all answer with the same words.
+fn main() -> int {
+  region r {
+    let a = [Later; 2] in r;         # Later is declared below: no type yet
+  }
+  exit(0);
+}
+
+struct Later { int x; }

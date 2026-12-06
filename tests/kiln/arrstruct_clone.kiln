@@ -1,0 +1,35 @@
+## expect: 3 2 3 6 99 3\n
+# clone of an array of structs: the copy's byte width is the ELEMENT COUNT times
+# the element's size, so a clone that still read 4 bytes an element would lose
+# every word past an element's first. The clone is a copy, not an alias: the
+# source keeps its own bytes (the last line reads a[1].x after b[1].x moved).
+struct P { int x; int y; }
+
+fn main() -> int {
+  region r {
+    let a = [P; 3] in r;
+    a[0].x = 1;
+    a[0].y = 2;
+    a[1].x = 3;
+    a[1].y = 4;
+    a[2].x = 5;
+    a[2].y = 6;
+    region r2 {
+      let b = clone a in r2;         # the array-clone path, at struct width
+      put_int(len b);               # 3: the count travels
+      putchar(32);
+      put_int(b[0].y);
+      putchar(32);
+      put_int(b[1].x);
+      putchar(32);
+      put_int(b[2].y);
+      putchar(32);
+      b[1].x = 99;                   # the clone owns its bytes
+      put_int(b[1].x);
+      putchar(32);
+      put_int(a[1].x);               # 3: the source is untouched
+      putchar(10);
+    }
+  }
+  exit(0);
+}

@@ -396,20 +396,41 @@ struct Node *parse_args(void);
 struct Node *parse_un(void);
 struct Node *parse_bin(int minprec);
 
-// the postfix dot chain: p.x, and r.inner.x. parse_primary's names and the
-// TRef arm's &place share this one loop, so a borrow sits over exactly the
-// NVar-plus-NDot shape a read walks (and the [ postfix keeps its own site in
-// parse_un until Task 3 generalises the two together).
-struct Node *parse_dots(struct Node *nd) {
-  struct Node *dt;
-  while (tok == TDot) {                       // postfix field access: the loop
-    lex();                                    // chains, and the check pass is
-    if (tok != TId) { perr_at(TId); return 0; }   // the field rules' home
-    dt = nnew(NDot);
-    dt->a = nd;
-    dt->s = nsave(name);
-    lex();
-    nd = dt;
+// the postfix chain: p.x, r.inner.x, a[i], a[i].x, &a[i].t - field dots and
+// array brackets, read in any order until neither follows. parse_primary's
+// names and the TRef arm's &place share this one loop, so a borrow, a read and
+// a store's target all sit over exactly the same NVar-rooted chain (the check
+// pass resolves it as a place: root plus byte offsets). The node kinds and the
+// order they are consumed in are the ones parse_primary's dots and parse_un's
+// [ built before phase 7: p.x is the same NDot, a[i] the same NIndex over the
+// same NVar - the goldens are the proof.
+struct Node *parse_post(struct Node *nd) {
+  struct Node *dt; struct Node *a; struct Node *ix;
+  while (tok == TDot || tok == TLBrack) {
+    if (tok == TDot) {                      // postfix field access: the loop
+      lex();                                // chains, and the check pass is
+      if (tok != TId) { perr_at(TId); return 0; }   // the field rules' home
+      dt = nnew(NDot);
+      dt->a = nd;
+      dt->s = nsave(name);
+      lex();
+      nd = dt;
+    } else {                                // postfix [ ]: byte and int arrays and
+      lex();                                // literal bytes keep the base's exact
+      a = parse_expr();                     // read - a bare chain ends here, so a
+      if (!a) return 0;                     // following 'in' is still the let's. A
+      if (expect(TRBrack)) return 0;        // struct array (and any chain already
+      ix = nnew(NIndex);                    // over an element) carries on: its
+      ix->a = nd;                           // element is a place the dots above
+      ix->b = a;                            // resolve
+      if (nd->kind == NDot || nd->kind == NIndex
+          || (nd->kind == NVar && nd->sym && nd->sym->kind == KArrStruct
+              && !nd->sym->isconst)) {      // KArrStruct and KConst share 11: the
+        nd = ix;                            // isconst tag (kiln.h) is the KConst
+      } else {                              // test, and a const is a static, never
+        return ix;                          // a region binding
+      }
+    }
   }
   return nd;
 }
@@ -428,28 +449,39 @@ struct Node *parse_primary(void) {
     nd->sym = sym_find(curfn, nd->s);
     if (!nd->sym) nd->sym = stat_find(nd->s);
     lex();
-    if (tok == TDot) {                        // &place (&o.i, Task 2): the same
-      dt = nnew(NVar);                        // postfix chain a read parses,
+    if (tok == TDot || tok == TLBrack) {      // &place (&o.i, &a[i], Task 2-3): the
+      dt = nnew(NVar);                        // same postfix chain a read parses,
       dt->s = nd->s;                          // under the borrow - the root name
       dt->sym = nd->sym;                      // stays in s/sym, so the region,
-      dt = parse_dots(dt);                    // move and immutability rules read
+      dt = parse_post(dt);                    // move and immutability rules read
       if (!dt) return 0;                      // the root as they always have
       nd->a = dt;
     }
     return nd;
   }
-  if (tok == TLBrack) {                         // [byte; n] / [int; n]: an array lives
-    lex();                                      // in a region, and only a let with
-    if (tok == TByte) v = 1;                    // 'in' gives it one (check.c sees to
-    else if (tok == TId && !strcmp(name, "int")) v = 4;   // that, and to the count)
-    else { perr("an array wants byte or int"); return 0; }
-    lex();
+  if (tok == TLBrack) {                         // [byte; n] / [int; n] / [P; n]: an
+    lex();                                      // array lives in a region, and only
+    v = 0;                                      // a let with 'in' gives it one (check
+    d = 0;                                      // .c sees to that, and to the count)
+    nm = 0;
+    if (tok == TByte) v = 1;
+    else if (tok == TId && !strcmp(name, "int")) v = 4;
+    else if (tok == TId) {                      // an ALREADY-DEFINED struct is the
+      d = def_find(name);                       // element type: declare-before-use,
+      if (d) { nm = nsave(name); v = d->size; }  // exactly like a field's type. val
+    }                                           // is the element's BYTE size (the
+    if (!v) {                                   // pool fit, the region bump and the
+      perr("an array wants byte, int or an already-defined struct");   // index scale
+      return 0;                                 // all read it there), and the type
+    }                                           // name rides s2 (s is the region
+    lex();                                      // name: parse_let stamps it below)
     if (expect(TSemi)) return 0;
     k = 0;                                      // the count is a literal - or, the
     if (tok == TId) k = stat_find(name);        // consts being folded by now, an
     nd = nnew(NArrNew);                         // earlier const (check and emit read
     nd->val = v;                                // the count as a plain number either
-    if (tok == TInt) { nd->off = num; lex(); }  // way, from the literal or the fold)
+    nd->s2 = nm;                                // way, from the literal or the fold)
+    if (tok == TInt) { nd->off = num; lex(); }
     else if (k && k->kind == KConst) { nd->off = k->val; lex(); }
     else { perr_at(TInt); return 0; }
     if (expect(TRBrack)) return 0;
@@ -529,7 +561,7 @@ struct Node *parse_primary(void) {
     nd->s = nm;
     nd->sym = sym_find(curfn, nm);            // check.c reports what is not there
     if (!nd->sym) nd->sym = stat_find(nm);    // a static reads like any other name
-    return parse_dots(nd);                    // the postfix field chain, shared
+    return parse_post(nd);                    // the postfix chain, shared
                                               // with &place above
   }
   perr_at(TId);
@@ -708,10 +740,21 @@ struct Node *parse_stmt(void) {
     while (s->next) s = s->next;                     // sym_link appends: the new cell
     s->depth = curdepth;                              // its region: task 4's escape
     if (v->kind == NArrNew) {                           // the element count rides the
-      s->kind = v->val == 1 ? KArrByte : KArrInt;       // symbol: bounds checks and
-      s->size = v->off;                                 // emission both read it there
-    }                                                   // rule will read this one
+      if (v->s2) {                                      // symbol: bounds checks and
+        s->kind = KArrStruct;                           // emission both read it there
+        s->sdef = def_find(v->s2);                      // (Semantics 5: the element is
+      }                                                 // a struct - sdef says which,
+      else s->kind = v->val == 1 ? KArrByte : KArrInt;  // and the kind's number doubles
+      s->size = v->off;                                 // as KConst: a static and never
+    }                                                   // a region binding (kiln.h)
     if (v->kind == NBufNew) s->kind = KBuf;
+    if (v->kind == NClone && v->a && v->a->kind == NVar   // a clone of a struct
+        && v->a->sym && v->a->sym->kind == KArrStruct     // array stamps its fresh
+        && !v->a->sym->isconst) {               // name at parse time too (check.c
+      s->kind = KArrStruct;                   // repeats it from the same source):
+      s->sdef = v->a->sym->sdef;              // len b and b[i] above resolve the
+      s->size = v->a->sym->size;              // element only while the kind says
+    }                                         // struct
     nd = nnew(NLet);
     nd->sym = s;
     nd->a = v;

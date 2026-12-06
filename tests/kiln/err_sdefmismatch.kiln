@@ -1,0 +1,21 @@
+## error: wants a value of type 'Q'
+# A place store wants a value OF THE PLACE'S TYPE: sdef identity, the same law
+# for an element of a struct array and for a nested field. Both slots below are
+# Q-typed, so both answers name Q: "an array element wants a value of type 'Q'"
+# (the element leg, check.c) and "a struct field wants a value of type 'Q'"
+# (the field leg, check.c) - one family, the wanted type on one side.
+struct P { int x; int y; }
+
+struct Q { int x; int y; }
+
+struct Outer { Q q; int n; }
+
+fn main() -> int {
+  region r {
+    let a = [Q; 2] in r;
+    let o = Outer { Q { 1, 2 }, 3 } in r;
+    a[0] = P { 1, 2 };               # the element place: no P fits a Q slot
+    o.q = P { 1, 2 };                # the field place: the same refusal
+  }
+  exit(0);
+}

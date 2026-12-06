@@ -254,10 +254,19 @@ int emit_fstore(struct Node *nd) {
     off = off + p->sym->off;
     p = p->a;
   }
-  if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
-  s = p->sym;
-  emit_expr(nd->a);
-  var_base(1, s);
+  if (p->kind == NIndex) {                    // a field of an element (Task 3): the
+    if (emit_eaddr(p)) return 1;              // element's own address first (bounds
+    if (off) ol1("\taddw\tr1, r1, #%d\n", off);   // and the field offsets above it),
+    oput("\tpush\t{r1}\n");                   // the value after: its arithmetic
+    emit_expr(nd->a);                         // clobbers scratch, so the place
+    oput("\tpop\t{r1}\n");                    // rides the stack, and the word
+    return ol1("\tstr\tr0, [r1, #%d]\n", 0);  // lands at the top of the place
+  } else {                                    // today's value-first shape: the
+    if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
+    s = p->sym;
+    emit_expr(nd->a);
+    var_base(1, s);
+  }
   return ol1("\tstr\tr0, [r1, #%d]\n", off);
 }
 
@@ -306,12 +315,19 @@ int emit_pstore(struct Node *nd) {
     off = off + p->sym->off;
     p = p->a;
   }
-  if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
-  emit_pstore_words(nd->a);                   // phase one: the words on the stack,
+  if (p->kind == NIndex) {                    // a whole-element store (Task 3): the
+    if (emit_eaddr(p)) return 1;              // element's address comes first (its
+    oput("\tpush\t{r1}\n");                   // bounds trap and any index reads run
+    if (off) ol1("\taddw\tr1, r1, #%d\n", off);   // before any value), and the place
+    emit_pstore_words(nd->a);                 // rides the pushes: the word reads
+  } else {                                    // would otherwise clobber r1
+    if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
+    emit_pstore_words(nd->a);                 // phase one: the words on the stack,
                                               // every read still seeing the old place
-  var_base(1, p->sym);                        // phase two: the place, base in r1...
-  if (off) ol1("\taddw\tr1, r1, #%d\n", off); // ...at the path's byte offset...
-  d = def_find(nd->a->s);                     // ...and d->size words wide (check
+    var_base(1, p->sym);                      // phase two: the place, base in r1...
+    if (off) ol1("\taddw\tr1, r1, #%d\n", off);   // ...at the path's byte offset...
+  }
+  d = def_find(nd->a->s);                     // ...and d->size bytes wide (check
   imm2(2, d->size);                           // proved the literal's sdef; the layout
   oput("\tadds\tr2, r1, r2\n");               // law is word-granular, size % 4 == 0)
   lok = labn;                                 // r2 is the cursor, walking back:
@@ -322,16 +338,26 @@ int emit_pstore(struct Node *nd) {
   oput("\tstr\tr0, [r2]\n");                   // exchanging cleanly
   oput("\tcmp\tr1, r2\n");
   ol1("\tblo.w\tkL%d\n", lok);
-  return 0;
+  if (p->kind == NIndex) oput("\tpop\t{r0}\n");   // the whole-element store sheds
+  return 0;                                   // the stashed place, now dead
 }
 
-// a[i] = v: index first (its trap wants r0), the value after, the store last
+// a[i] = v: index first (its trap wants r0), the value after, the store last.
+// From Task 3 the target may be an element of a struct array: it takes a WHOLE
+// value (a[i] = P {..}), the two-phase whole-place copy emit_pstore runs.
 int emit_ixstore(struct Node *nd) {
   struct Sym *s;
   struct Node *bx;
   int lok;
   bx = nd->b;                                 // (the check pass proved this chain)
   s = bx->a->sym;
+  if (s && s->sdef) {                         // a whole-element store goes to the
+    if (!nd->a || nd->a->kind != NStructNew)  // place, not a word: a scalar that
+      return kerr(nd->line,                 // reached this far is a checker gap,
+                  "internal: an element store wants a whole value");   // refused
+    return emit_pstore(nd);                   // loudly, as everywhere in emit
+  }                                           // (s->sdef is the kind-11 test here:
+                                                // a byte or int array carries none)
   if (s->kind == KBuf || s->kind == KBufOwn) {  // runtime bounds against len, then
     emit_expr(nd->b->b);                      // the byte lands at data[len..]
     var_base(1, s);
@@ -486,8 +512,11 @@ int emit_clone(struct Node *nd) {
     oput("\tadd\tsp, #12\n");             // the limit, the block, the source:
     return 0;                             // r0 (the header) is the value
   }
-  sz = s->size;                           // a struct: 4 bytes a field; an int
-  if (s->kind == KArrInt) sz = 4 * s->size;   // array: 4 bytes an element
+  sz = s->size;                           // a struct: the whole block - an owned
+  if (s->kind == KArrInt) sz = 4 * s->size;   // param (KStructB) never travels, so
+  if (s->kind == KStructB) sz = 0;        // this is Task 1's field-byte sum, and
+  if (is_arr_struct(s)) sz = s->size * s->sdef->size;   // a struct array (Task 3)
+                                          // clones at elements x element-bytes
   emit_bump(sz);                          // (a byte array copies byte by byte)
   oput("\tpush\t{r0}\n");                 // the new base, under the loop
   var_base(1, s);
@@ -516,7 +545,8 @@ int emit_clone(struct Node *nd) {
 }
 
 int emit_assign(struct Node *nd) {
-  if (nd->b && nd->b->kind == NDot && nd->a && nd->a->kind == NStructNew)
+  if (nd->b && nd->a && nd->a->kind == NStructNew
+      && (nd->b->kind == NDot || nd->b->kind == NIndex))
     return emit_pstore(nd);                   // the whole-place store goes to the
                                               // place, not to emit_alloc (which
                                               // would bump a fresh block under the
@@ -592,6 +622,29 @@ int emit_logic(struct Node *e, int isor) {
 }
 
 // the value of e in r0
+// the element's address in r1 (Task 3): the index with its bounds trap, scaled by
+// the element's BYTE size and folded onto the array's base. Bounds stay element-
+// count, the scale is bytes - the two numbers the array's Sym carries. The check
+// pass proved the chain, so the root is a single NVar of a struct array.
+int emit_eaddr(struct Node *pl) {
+  struct Sym *s;
+  struct Node *root;
+  int esz;
+  root = pl;
+  if (emit_expr(pl->b)) return 1;
+  if (root->a && root->a->kind == NIndex)
+    return kerr(pl->line, "internal: element of an element");
+  s = root->a && root->a->kind == NVar ? root->a->sym : 0;
+  if (!s || !s->sdef) return kerr(pl->line, "internal: no type on this element");
+  emit_bounds(pl->line, s->size);
+  esz = s->sdef->size;
+  var_base(1, s);
+  if (esz == 4) oput("\tlsl\tr0, r0, #2\n");
+  else if (esz != 1) { imm2(2, esz); oput("\tmuls\tr0, r2\n"); }
+  oput("\tadds\tr1, r1, r0\n");
+  return 0;
+}
+
 int emit_expr(struct Node *e) {
   char m[300];
   struct Sym *ebs;
@@ -625,6 +678,10 @@ int emit_expr(struct Node *e) {
         off = off + p->sym->off;              // same base (a bare name keeps this
         p = p->a;                             // exact instruction text).
       }
+      if (p->kind == NIndex) {                // a borrow of an ELEMENT (&a[i], and
+        if (emit_eaddr(p)) return 1;          // &a[i].t through the offsets above):
+        oput("\tmov\tr0, r1\n");              // the element's own address is the
+      }                                       // place; the field offset adds below
       if (off) ol1("\taddw\tr0, r0, #%d\n", off);
     }
     if (e->sym && (e->sym->kind == KBuf || e->sym->kind == KBufOwn) && !e->off)
@@ -653,6 +710,10 @@ int emit_expr(struct Node *e) {
       off = off + p->sym->off;
       p = p->a;
     }
+    if (p->kind == NIndex) {                // a[i].x, a[i].t.b: the element's own
+      if (emit_eaddr(p)) return 1;          // address (bounds and scale included)
+      return ol1("\tldr\tr0, [r1, #%d]\n", off);   // lands in r1, and the summed
+    }                                       // field offset loads the field from it
     if (!p->sym) { sprintf(m, "no such name '%s'", p->s); return kerr(e->line, m); }
     var_base(0, p->sym);
     return ol1("\tldr\tr0, [r0, #%d]\n", off);
@@ -1319,7 +1380,7 @@ int get_dyfit(void) {
 // Unsigned, so a negative count reads as huge and traps too.
 int emit_len_check(struct Node *c, int nargs) {
   int i; int ch; int lok; int lim; int dyn;
-  struct Node *arg; struct Node *b; struct Sym *s;
+  struct Node *arg; struct Node *b; struct Node *p; struct Sym *s;
   i = 0;
   arg = c->a;
   while (arg) {
@@ -1336,13 +1397,28 @@ int emit_len_check(struct Node *c, int nargs) {
       if (b && b->kind == NStr) lim = b->val;
       if (b && b->kind == NBorrow && b->sym) {
         s = b->sym;
-        if (b->a && b->a->kind == NDot && b->a->sym)   // &place (fix round): the
-          s = b->a->sym;                        // borrow lends the PLACE's bytes -
-        if (s->kind == KBuf || s->kind == KBufOwn) dyn = 1;   // the terminal field
-        else {                                  // Sym's size is the lend (a byte
-          lim = s->size;                     // the target is bytes: an int array
-          if (s->kind == KArrInt) lim = lim * 4;   // lends 4*N of them
+        p = 0;
+        if (b->a) {                                     // a &place chain: walk to the
+          p = b->a;                                     // root the same way the borrow
+          while (p->kind == NDot) {                     // emit does - and a struct
+            if (!p->sym)                                // element may sit at its end
+              return kerr(c->line,                      // (&a[i], &a[i].t): the lend
+                          "internal: unresolved field in a borrow path");   // is then
+            p = p->a;                                   // the element's bytes, at
+          }                                             // any depth in the chain
+          if (p->kind == NIndex) {
+            if (!s->sdef)
+              return kerr(c->line, "internal: an index in a borrow of this");
+            lim = s->sdef->size;
+            s = 0;
+          }
         }
+        if (s && (s->kind == KBuf || s->kind == KBufOwn)) dyn = 1;   // the terminal
+        else if (s) {                           // field Sym's size is the lend (a
+          lim = s->size;                        // byte the target is bytes: an int
+          if (s->kind == KArrInt) lim = lim * 4;   // array lends 4*N of them)
+          if (s->sdef) lim = s->size * s->sdef->size;   // a struct array lends
+        }                                       // elements x bytes
       }
       if (b && b->kind == NVar && b->sym && b->sym->kind == KBuf) {
         s = b->sym;                          // a live Buf name at a B position

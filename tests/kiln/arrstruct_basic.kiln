@@ -1,0 +1,25 @@
+## exit: 1
+## expect: 3 7 4\nkiln: index out of bounds: 4 (length 4)\n
+# an array of structs: the let stamps a [P; 4] with the element's BYTE size for
+# the bump and the index scale, while len and the bounds trap keep the element
+# COUNT. Every field of every element is a place: write it, read it back, and
+# an index past the last element traps with the count as the length.
+struct P { int x; int y; }
+
+fn main() -> int {
+  region r {
+    let a = [P; 4] in r;
+    a[0].x = 1;
+    a[0].y = 2;
+    a[1].x = 3;
+    a[1].y = 7;
+    put_int(a[1].x);
+    putchar(32);
+    put_int(a[1].y);                # 3 7: the fields round-trip
+    putchar(32);
+    put_int(len a);                 # 4: len is the count, not the bytes
+    putchar(10);
+    put_int(a[4].x);                # the pin: index 4 against length 4
+  }
+  exit(0);
+}

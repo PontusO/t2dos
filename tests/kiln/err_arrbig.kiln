@@ -1,0 +1,13 @@
+## error: does not fit the pool
+# The same pool fit as every other array, on the element's BYTE size: P is two
+# words, so 131073 of them are 1048584 bytes - past the 1 MB pool. A val marker
+# that still read 4 would let this through (131073 * 4 fits), so the refusal is
+# the proof that an array's element size is the struct's own byte size.
+struct P { int x; int y; }
+
+fn main() -> int {
+  region r {
+    let a = [P; 131073] in r;        # 262146 words > POOL
+  }
+  exit(0);
+}

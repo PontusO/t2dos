@@ -1,0 +1,33 @@
+## expect: 3 4 5 6\n
+# &a[i] at a struct-borrow parameter: the borrow lends the ELEMENT's bytes, at
+# the array's base plus i * P's byte size, and sdef identity decides the fit.
+# &a[i].t is a place path through an element: the same base plus the field's
+# offset, lent to a Q borrow.
+struct Q { int x; int y; }
+
+struct P { Q t; int n; }
+
+fn show(&P p, &Q q) -> int {
+  put_int(p.t.x);
+  putchar(32);
+  put_int(p.t.y);
+  putchar(32);
+  put_int(q.x);
+  putchar(32);
+  put_int(q.y);
+  putchar(10);
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let a = [P; 3] in r;
+    a[1].t.x = 3;
+    a[1].t.y = 4;
+    a[1].n = 9;
+    a[0].t.x = 5;
+    a[0].t.y = 6;
+    show(&a[1], &a[0].t);
+  }
+  exit(0);
+}

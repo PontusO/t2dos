@@ -1,0 +1,15 @@
+## error: cannot bind a field of a struct
+# An element of a struct array is a place, not a value: the same Non-goals rule
+# that refuses let p = o.i refuses let p = a[0], with the same words pointing at
+# fields and & (never a clone of a place, which does not exist). kiln's exact
+# message here: "cannot bind a field of a struct to a name: take its fields, or
+# borrow the whole name with &" (check.c).
+struct P { int x; int y; }
+
+fn main() -> int {
+  region r {
+    let a = [P; 4] in r;
+    let p = a[0];                    # a place is not a value to own
+  }
+  exit(0);
+}
