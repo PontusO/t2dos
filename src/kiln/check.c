@@ -116,6 +116,19 @@ int mv_bind(char *nm, int dep, int ln) {
   return i;                                // statement level revives the name
 }                                          // on every pass (the loop rule)
 
+// a fresh binding revives the NAME: the old value is gone with its region,
+// the table must not still mourn it. Only the NLet paths that do not reach
+// mv_bind call this (the scalar tail, NArrNew); a re-owning mv_bind already
+// revives. Names are unique in every program legal today, so no old program
+// ever finds an entry here.
+int mv_reset(struct Sym *s) {
+  int i;
+  if (!s) return 0;
+  i = mv_find(s->name);
+  if (i >= 0) { mvstate[i] = LIVE; mvline[i] = 0; mvdep[i] = regchkn; }
+  return 0;
+}
+
 // reading a moved name is the use-after-move error, at every use site; a name
 // with no entry (a borrow, a static, an array) answers silently.
 int mv_use(struct Node *nd, struct Sym *s) {
@@ -1122,6 +1135,7 @@ int check_expr1(struct Node *nd) {
         sprintf(m, "an array of %d elements does not fit the pool", nd->a->off);
         return kerr(nd->line, m);        // a wrapping or pool-sized count would defeat
       }                                  // both the arena bound and the bounds check
+      if (nd->a->kind == NArrNew) mv_reset(nd->sym);   // an array re-binding revives
       return 0;
     }
     check_expr(nd->a);
@@ -1173,6 +1187,7 @@ int check_expr1(struct Node *nd) {
     if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a)
         && nd->a->kind != NBorrow)          // a misplaced borrow: the child named
       return kerr(nd->line, "a let binds a scalar or an array");   // the reason
+    mv_reset(nd->sym);                     // a scalar re-binding: revive the name
     return 0;
   }
   if (nd->kind == NLen) {

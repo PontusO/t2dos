@@ -1,0 +1,8 @@
+## expect: 7A
+fn take(b buf) -> int { return 0; }
+fn main() -> int {
+  region a { let b = buf in a; push b, 1; take(b); }    # b moves: stale MOVED entry
+  { let b = 7; let n = b; putchar(n + 48); }            # scalar re-binding compiles
+  region a { let b = [byte; 2] in a; b[0] = 65; write(1, &b, 1); }  # array too
+  exit(0);
+}
