@@ -275,6 +275,14 @@ int m_is_arr_borrow(struct Node *a) {
   return a->sym->kind == KArrByte || a->sym->kind == KArrInt;
 }
 
+// a &place borrow (Task 2): the chain the check pass resolved. Its TERMINAL
+// field Sym carries the byte count the borrow lends - a field's size is already
+// a byte number (Task 1's layout), so the fit rules read it directly.
+int m_is_place_borrow(struct Node *a) {
+  if (!a || a->kind != NBorrow || !a->a || a->a->kind != NDot) return 0;
+  return a->a->sym && a->a->sym->kind == KStruct;
+}
+
 // one call: a builtin's argument count comes from the table, a fn of this file's from
 // its parameter list. A builtin's contract characters then judge each argument:
 // S a string literal or a live Buf name (the path a program computed), B a string
@@ -373,17 +381,37 @@ int check_call(struct Node *nd) {
         }                         // took would stay unreachable behind len == 0
       }
       if (c == 'M' && builtin_num(nd->s) < 200 && !arg->b
-          && arg->a && m_is_arr_borrow(arg->a)) {
+          && arg->a && (m_is_arr_borrow(arg->a) || m_is_place_borrow(arg->a))) {
         // the M position is the last argument: no count rides the stack, so the
         // syscall's write is fixed - stat is the only such builtin today and the
         // kernel writes its stat_t, 3 ints (sys.h). an array that lends fewer bytes
         // fails here, at compile time, where read's counted fit trap cannot reach.
+        // A &place borrow joins the rule lending the PLACE's bytes (fix round):
+        // the kernel cannot write stat_t into a field that owns fewer than 12.
         bs = arg->a->sym;
+        if (arg->a->a && arg->a->a->kind == NDot && arg->a->a->sym)
+          bs = arg->a->a->sym;                      // &place: the terminal field
         lim = bs->size;
         if (bs->kind == KArrInt) lim = lim * 4;      // the same lend as emit's check
         if (lim < 12) {
           sprintf(m, "argument %d of '%s': %d bytes does not fit the 12 byte target",
                   i + 1, nd->s, lim);
+          kerr(nd->line, m);
+        }
+      }
+      if ((c == 'B' || c == 'M') && builtin_num(nd->s) < 200 && arg->b
+          && arg->a && m_is_place_borrow(arg->a)) {
+        // a &place borrow at a counted position meets a LITERAL count in the
+        // compile (fix round): the borrow lends the PLACE's bytes - the terminal
+        // field Sym's size - and an overshoot is a bug the compiler can see.
+        // Whole-name borrows keep today's runtime fit trap exactly as the oob
+        // cases pin it, and a COMPUTED count on a place rides that same tail,
+        // sized by the terminal field (emit's lend check).
+        bs = arg->a->a->sym;
+        lim = bs->size;
+        if (arg->b->a && arg->b->a->kind == NInt && arg->b->a->val > lim) {
+          sprintf(m, "argument %d of '%s': %d bytes does not fit the %d byte target",
+                  i + 1, nd->s, arg->b->a->val, lim);
           kerr(nd->line, m);
         }
       }

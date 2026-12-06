@@ -261,15 +261,43 @@ int emit_fstore(struct Node *nd) {
   return ol1("\tstr\tr0, [r1, #%d]\n", off);
 }
 
-// o.i = Inner { 7, 8 }: the whole-place store. The bare literal builds its
-// words DIRECTLY at the destination place - emit_fields takes the base in r0
-// and walks [base, #off] word by word (the let's own construction shape, no
-// temp and no bump: a place store owns nothing new). The place is the root's
-// base plus the chain's stamped byte offsets, the same sum the read and the
-// field store make.
+// the place store's phase one: the literal's words, left to right, each pushed
+// above the frame. A nested struct field expands into its own words - the same
+// flattening the let path's emit_fields walks, only stored later. Nothing
+// touches the destination yet, so a word that READS the place reads the old
+// words: the literal behaves as a value, exactly like the same literal at a let.
+int emit_pstore_words(struct Node *lit) {
+  struct Node *c; struct Sym *fs; struct SDef *d;
+  d = def_find(lit->s);                       // its declaration (check proved the name)
+  fs = d ? d->fields : 0;                     // walk the fields with the arguments
+  c = lit->a;
+  while (c) {
+    if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew)
+      emit_pstore_words(c->a);                // nested field: its words, in order
+    else {
+      emit_expr(c->a);
+      oput("\tpush\t{r0}\n");
+    }
+    c = c->b;
+    if (fs) fs = fs->next;
+  }
+  return 0;
+}
+
+// o.i = Inner { 7, 8 }: the whole-place store, in two phases - the literal is a
+// VALUE (fix round 1). Phase one pushes every word (emit_pstore_words); phase
+// two pops them onto the place. The pop order is the push order REVERSED, so
+// the stores walk the place DOWNWARD from its end: the last word pushed sits on
+// top and lands on the last word of the place, and each pop walks four bytes
+// back toward the base - base below, cursor above, until they meet. No pool
+// bump is taken anywhere mid-statement (the phase-4a lesson: a loop body would
+// leak the cursor one block per turn). The place is the root's base plus the
+// chain's stamped byte offsets, the same sum the read, the field store and the
+// borrow emit make.
 int emit_pstore(struct Node *nd) {
   struct Node *p;
-  int off;
+  struct SDef *d;
+  int off; int lok;
   p = nd->b;                                  // (the check pass proved this chain
   off = 0;                                    // and stamped every NDot's field Sym:
   while (p->kind == NDot) {                   // one without it is a checker gap,
@@ -279,9 +307,22 @@ int emit_pstore(struct Node *nd) {
     p = p->a;
   }
   if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
-  var_base(0, p->sym);
-  if (off) ol1("\taddw\tr0, r0, #%d\n", off);
-  return emit_fields(nd->a, 0);
+  emit_pstore_words(nd->a);                   // phase one: the words on the stack,
+                                              // every read still seeing the old place
+  var_base(1, p->sym);                        // phase two: the place, base in r1...
+  if (off) ol1("\taddw\tr1, r1, #%d\n", off); // ...at the path's byte offset...
+  d = def_find(nd->a->s);                     // ...and d->size words wide (check
+  imm2(2, d->size);                           // proved the literal's sdef; the layout
+  oput("\tadds\tr2, r1, r2\n");               // law is word-granular, size % 4 == 0)
+  lok = labn;                                 // r2 is the cursor, walking back:
+  labn = labn + 2;                            // pop, step down, store, repeat while
+  ol1("kL%d:\n", lok);                        // the cursor stays above the base -
+  oput("\tpop\t{r0}\n");                      // so word k from the top lands on
+  oput("\tsub\tr2, #4\n");                     // place word (n-k), the swap literal
+  oput("\tstr\tr0, [r2]\n");                   // exchanging cleanly
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tblo.w\tkL%d\n", lok);
+  return 0;
 }
 
 // a[i] = v: index first (its trap wants r0), the value after, the store last
@@ -1295,8 +1336,10 @@ int emit_len_check(struct Node *c, int nargs) {
       if (b && b->kind == NStr) lim = b->val;
       if (b && b->kind == NBorrow && b->sym) {
         s = b->sym;
-        if (s->kind == KBuf || s->kind == KBufOwn) dyn = 1;
-        else {
+        if (b->a && b->a->kind == NDot && b->a->sym)   // &place (fix round): the
+          s = b->a->sym;                        // borrow lends the PLACE's bytes -
+        if (s->kind == KBuf || s->kind == KBufOwn) dyn = 1;   // the terminal field
+        else {                                  // Sym's size is the lend (a byte
           lim = s->size;                     // the target is bytes: an int array
           if (s->kind == KArrInt) lim = lim * 4;   // lends 4*N of them
         }

@@ -542,16 +542,21 @@ kL30:
 	pop	{r0}
 	subw	r1, r7, #8
 	str	r0, [r1]
-	subw	r0, r7, #8
-	ldr	r0, [r0]
-	push	{r0}
 	movw	r0, #7
-	ldr	r1, [sp]
-	str	r0, [r1, #0]
+	push	{r0}
 	movw	r0, #8
-	ldr	r1, [sp]
-	str	r0, [r1, #4]
+	push	{r0}
+	subw	r1, r7, #8
+	ldr	r1, [r1]
+	movw	r2, #8
+	movt	r2, #0
+	adds	r2, r1, r2
+kL31:
 	pop	{r0}
+	sub	r2, #4
+	str	r0, [r2]
+	cmp	r1, r2
+	blo.w	kL31
 	subw	r0, r7, #8
 	ldr	r0, [r0]
 	ldr	r0, [r0, #0]

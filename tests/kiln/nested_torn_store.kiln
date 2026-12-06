@@ -1,0 +1,23 @@
+## expect: 2 1 3\n
+# the place-store literal is a VALUE: every word is evaluated before any store
+# reaches the destination, so this swap reads the OLD words (2 1) - exactly
+# what the same literal at a let prints. Inner sits at byte 4 of Outer, so the
+# store lands at a non-zero place offset (and the pop-walk measures from the
+# far end back to it). The neighbour n keeps its own word.
+struct Inner { int x; int y; }
+
+struct Outer { int n; Inner i; }
+
+fn main() -> int {
+  region r {
+    let o = Outer { 3, Inner { 1, 2 } } in r;
+    o.i = Inner { o.i.y, o.i.x };
+    put_int(o.i.x);
+    putchar(32);
+    put_int(o.i.y);
+    putchar(32);
+    put_int(o.n);
+    putchar(10);
+  }
+  exit(0);
+}
