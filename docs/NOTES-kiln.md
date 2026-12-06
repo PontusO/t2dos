@@ -947,8 +947,8 @@ closes with this phase.
   `.superpowers/sdd/2026-12-06-kiln-phase7-aggregates/progress.md`, commits
   `18db956` `83b5d37` `7fb3e9c` (3 implementation tasks) + `e95b0f8` `106d820`
   `5077ae0` (one fix wave per task) + `1944b10` (the dogfood — executed BEFORE
-  the close-out by controller order-swap ruling, so the phase record is written
-  once, at the true final head), all review clean):
+  the close-out by controller order-swap ruling) + the close-out `760fc17`
+  + the final-review fix wave `da5d649` `71ebf77`, all review clean):
   - **the rule**: value-semantics aggregates. A struct field is a byte range in
     its root's block; a place is (root, offset) and reads and stores reach
     through the root; an array carries its element byte size and its elements
@@ -992,11 +992,29 @@ closes with this phase.
     sizes the TERMINAL NODE (`NDot` → field bytes, `NIndex` → element bytes,
     bare name → root with the product gated on the array kind), pinned with
     the computed-count trap case `err_borrowlen_runtime`.
+  - **final-review fix wave** (`da5d649` + `71ebf77`): the whole-branch seat
+    found a fourth soundness bug that every task pin missed because every
+    goldened literal word was a CONSTANT — a computed word inside a
+    whole-element place store clobbers `r1` (the `NBin` emit pops it), and the
+    element-place pop-walk then stored its words through the stale stash:
+    `a[i] = P { Q { 40 + 2, 4 }, 9 };` with a runtime `i` SIGSEGVs (the
+    constant-word control passed — the pin blind spot). On the board this
+    class is an unbounded PSRAM write, not a trap. The walk now RELOADS the
+    stash after the words (`ldr r1, [sp, #d->size]` — the word-granular
+    layout law makes the stash offset exact; the reviewer verified the
+    arithmetic at 3-, 5- and 6-word shapes and stack balance across loop
+    iterations), the field `addw` lands after the reload, and the computed-
+    word legs extending `arrstruct_store` pin it (its golden moved — a
+    same-phase golden, insertion-only). The same wave corrected the spec's
+    falsified parse claim (the third correction, above).
   - **the phase's lesson, condensed**: the builder check refuted the spec
     BEFORE code (phase 6's "principle right, inventory wrong" precedent,
     repeated), and all THREE task reviews caught a real soundness bug in their
     layer before it could merge — silent store corruption (T1), a torn write
-    and a lending-law hole (T2), a length-law regression (T3). Whole-corpus
+    and a lending-law hole (T2), a length-law regression (T3) — and the FINAL
+    review caught a fourth that every task pin missed because each goldened
+    literal word was a constant: the clobbered element-place base (the
+    final-review fix wave, above). Whole-corpus
     byte identity was independently re-verified twice by reviewers against
     base-built compilers (0 asm diffs; "stronger than asked").
   - **dogfood** (Task 5 `1944b10`): the sibling-region renames phase 6 made
@@ -1011,16 +1029,20 @@ closes with this phase.
     `err_arrstructfwd`, `err_borrowlen`, `err_borrowstore`, `err_elemlet`,
     `err_fieldfwd`, `err_fieldkind`, `err_litfield`, `err_place_scalar`,
     `err_placelet`, `err_sdefmismatch`, `err_structscalar`).
-- Gates at head `1944b10` (2026-12-06, all green): `check_kiln.py --pc` ok 168;
+- Gates at head `71ebf77` (2026-12-06, all green, re-measured after the
+  final-review fix wave): `check_kiln.py --pc` ok 168;
   `check_edit.py --pc` ok 14 (2 SKIP: bigfile, nawsresize, board-only);
   `check_edit.py --kiln` ok 14 byte-equal (same SKIPs); `make check` rc 0
   (pipefail); `check_ref.py` identical: 38, different: 0 (cc untouched);
   `san_kiln.sh` 336 runs, hits: 0; `soup_kiln.py` 3000 cases fresh seed
-  20261212, 0 hits 0 timeouts; goldens audit `0ce7e69..HEAD`: `tests/edit/golden`
-  EMPTY, `tests/kiln/golden` additions ONLY — 13 files, 9741 lines, zero `M`
-  lines; `root/bin/kiln.bin` moved to `d1eb9899` 168103 B; `root/bin/editk.bin`
-  `227f09f8` 37865 B — SURVIVED the whole phase including the dogfood, measured
-  identical at this head. Board legs were NOT run at this head (owner-gated,
+  20261213, 0 hits 0 timeouts; goldens audit `0ce7e69..HEAD`: `tests/edit/golden`
+  EMPTY, `tests/kiln/golden` additions ONLY — 13 files, 10004 lines, zero `M`
+  lines (the pin's own golden `arrstruct_store.s` moved inside the wave that
+  extended its program — same-phase, insertion-only, verified twice);
+  `root/bin/kiln.bin` moved to `1ee9e825` 168099 B (the compiler rebuilt with
+  the wave's reload); `root/bin/editk.bin`
+  `227f09f8` 37865 B — SURVIVED the whole phase including the dogfood and the
+  fix wave, measured identical at this head. Board legs were NOT run at this head (owner-gated,
   controller-run); this block claims no board number.
 - Deferred minors (roll-up list, none blocking): diagnostic order on
   doubly-wrong place stores (`in` reported before the sdef mismatch); the
@@ -1033,7 +1055,11 @@ closes with this phase.
   `a[i][j]` store "no such name" misreport family; kind-11 doubling stays a
   documented footgun (`isconst` guards + the `kiln.h` comment, no renumber);
   `err_litfield`'s wrong-sdef leg unpinned; `check_call`'s sprintf duplication
-  (house style); plus the phase-6 carry-overs unchanged (`sym_live`/`sym_find`
+  (house style); the final review's shipped trio (a `&a[i].t` syscall lend with
+  a COMPUTED count rests on inspection, `&a[i]` is pinned; the clone-refusal
+  two-family wording — parse's "clone wants a name to copy" vs check's "clone
+  wants a buf, struct or array"; a place at a call-argument position unpinned);
+  plus the phase-6 carry-overs unchanged (`sym_live`/`sym_find`
   loop duplication, the refused array-alias `let`'s silent-0 noise,
   `parse_block`'s dead snapshot walk when `close == 0`).
 - Bench state unchanged since phase 5: telnetd 2323/sesame running; board ip
