@@ -1,0 +1,10 @@
+## expect: A
+fn take(b buf) -> int { return 0; }
+fn main() -> int {
+  region a { let b = buf in a; push b, 1; take(b); }     # b moves: stale MOVED entry
+  region r { let src = [byte; 2] in r; src[0] = 65;
+             let b = clone src in r; putchar(b[0]); }    # an array-clone re-binding
+  exit(0);                                               # revives b: the read prints A
+}                                                        # (the alias shape lets no pin:
+                                                         # let b = src; is refused by the
+                                                         # NVar arm's array-move message)

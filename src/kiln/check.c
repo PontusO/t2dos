@@ -117,10 +117,10 @@ int mv_bind(char *nm, int dep, int ln) {
 }                                          // on every pass (the loop rule)
 
 // a fresh binding revives the NAME: the old value is gone with its region,
-// the table must not still mourn it. Only the NLet paths that do not reach
-// mv_bind call this (the scalar tail, NArrNew); a re-owning mv_bind already
-// revives. Names are unique in every program legal today, so no old program
-// ever finds an entry here.
+// the table must not still mourn it. Every NLet path that does not reach
+// mv_bind calls this (the scalar tail, NArrNew, the array clone); a re-owning
+// mv_bind already revives. Names are unique in every program legal today, so
+// no old program ever finds an entry here.
 int mv_reset(struct Sym *s) {
   int i;
   if (!s) return 0;
@@ -1158,9 +1158,10 @@ int check_expr1(struct Node *nd) {
         }
         if (nd->sym->kind == KBuf || nd->sym->kind == KStruct)
           mv_bind(nd->sym->name, regchkn, nd->line);    // a fresh owner, live from here
+        else mv_reset(nd->sym);                 // an array clone binds an array
       }                                       // (arrays stay out: they never
-      return 0;                               // move)
-    }
+      return 0;                               // move, so no mv_bind: the name
+    }                                         // revives through the clear)
     if (nd->a && is_compound_name(nd->a)) {   // let q = p: the name moves. A
       s = nd->a->sym;                         // moved source and an array were
       if (!is_arr_name(nd->a)) {              // named by the NVar arm above
