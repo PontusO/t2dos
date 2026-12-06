@@ -24,7 +24,7 @@ Value semantics end-to-end: the returned struct must behave EXACTLY like a liter
 
 ## Reconstructed-plan note
 
-This plan was rebuilt after an environment rollback destroyed the first plan commit and the kiln-8 worktree (tasks 1–4 re-executed from the record). Everything the first pass learned is baked into the tasks below: the `src_off` helper, the root paths a place-reach must cover (`NVar`, `NParamOwn`, `NField`, `NIndex`, `NRetrieval`, and call-bound roots), the `fit_tail` place-size rule with the `v`-chain product, the `regcheck` 63-vs-64 bound, the literal-pair reload discipline, and the `if/else` condition-kind trap (the condition is checked with `chk_arg = 1` — a struct call there must be refused with the bind-first wording, not the scalar one).
+This plan was rebuilt after an environment rollback destroyed the first plan commit and the kiln-8 worktree (tasks 1–4 re-executed from the record). Everything the first pass learned is baked into the tasks below: the `src_off` helper, the root paths a place-reach must cover (`NVar`, `NParamOwn`, `NField`, `NIndex`, `NRetrieval`, and call-bound roots), the literal-pair reload discipline, and the `if/else` condition-kind trap (the condition is checked with `chk_arg = 1` — a struct call there must be refused with the bind-first wording, not the scalar one).
 
 ---
 
@@ -48,9 +48,9 @@ Steps. The destination: at a bind site emit bump-for-size + push the dest word a
 
 **Files:** `src/kiln/emit.c` (1, 2, 3, 10), `src/kiln/check.c` (4, 5, 6, 8), `src/kiln/emit.c`+`parse.c` (7, struct statics), `tests/kiln/check_kiln.py` (pins).
 
-**Interfaces:** Produces: the spec's "The deferred-minor roll-up" list 1–10 as specified there — each with a pin, behavior-preserving (goldens unchanged; if one moves, the task took a wider path than the spec allows: STOP and report).
+**Interfaces:** Produces: the spec's (corrected) "The deferred-minor roll-up" list 1-7 as specified there — each with a pin or byte-identity proof, behavior-preserving (goldens unchanged; if one moves, the task took a wider path than the spec allows: STOP and report). The STAY-deferred rulings in the same section are recorded, not coded.
 
-Steps: work the list in order, one commit per coherent batch (1–4 hygiene, 5–8 correctness, 10 hardening), each with `--pc` + `--edit`; the fit_tail rule (5) is the place-size law from the spec — terminal `Sym *`, array-kind gate, product over `v`-chains, computed count → 4.
+Steps: work the list in order, one commit per coherent batch (1-2 diagnostics, 3+7 dead code with byte-identity proof, 4-6 wording/pins), each with `--pc` + `--edit`.
 
 ### Task 4: Close-out — gates, records, handover
 

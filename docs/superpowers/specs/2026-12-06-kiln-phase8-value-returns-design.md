@@ -133,34 +133,41 @@ struct kind's placements.
 - Escape (mv) checks for a returned owned name poison the source on the return
   path; a return after a move is a normal use-after-move error.
 
-### The deferred-minor roll-up (folded in, one task)
+### The deferred-minor roll-up (folded in, one task) — CORRECTED
 
-1. `FNeg`'s dead `bne`/`nel` (emit.c's BNEL label) - delete.
-2. Bounds check const-folded away when the index is a literal inside range.
-3. `NModU` unsigned modulo emit arm (checker's unsigned `->` already needs it).
-4. `regcheck`'s 63-vs-64 off-by-one on `regchkn`.
-5. The fit tail's silent truncation - size the PLACE, not the root (terminal
-   `Sym *`), gated by array kind, product over `v`-chains, computed count falls
-   back to 4. (The phase-7 ledger's deferred item "fit_tail size is root-width,
-   not place-width" is THIS one; it is not a new bug.)
-6. A warning channel for unused locals (printed once, stderr, `file:line: warn:`
-   wording, never fails a build).
-7. Struct-typed globals/statics: a `let G = Point 1 2;` at global scope with
-   `dim`, zero-init stays as-is; the ask is a struct static that is
-   LITERAL-initialized lands its words in `.Ldata` (follow the phase-7 static
-   machinery's list).
-8. Parse: type-position words (`int`, `byte`, struct names) as a keyword set -
-   a binding name may not shadow a type word; refuse with the honest wording.
-9. The `return &calleeOwned` hole closes with Task 1's borrow rule (pin + refuse,
-   with tests) - it is a law, so it lives in Task 1, not here.
-10. `kerr`'s 512-byte line buffer gets a hard bound check (truncate, never
-    overflow).
+(This section was rebuilt from memory after the environment rollback and named
+items this codebase does not have - no `FNeg`/BNEL pair, no `NModU`, `regchkn`
+already bounds at 64. The binding list is the record's: HANDOVER `0s`'s
+"Deferred minors to the roll-up list" plus the `0r` carry-overs it names.)
 
-Each gets a pin (a case or an existing case extended); goldens do not move - the
-roll-up is behavior-preserving by construction (1 is dead code; 2-3 are new
-emits on new paths; 4-10 fix edges that no pre-existing program exercises). If
-implementation proves otherwise, same-phase goldens may move (phase 7's ruling) -
-record it, do not silently roll gates.
+RETIRED by this task (each gets a pin or a byte-identity proof; goldens do not
+move - any retirement that moves one took a wider path than the spec allows):
+
+ 1. Diagnostic order on doubly-wrong place stores: report the sdef/type mismatch
+    before the `in`-form note.
+ 2. The `o.i = q;` wording: "wants a value of type" while holding one - the real
+    law is literal-only; say that.
+ 3. Dead `var_base` call before `emit_eaddr` (the value path computes the base
+    twice; prove zero emitted bytes for the removal).
+ 4. The `len (expr)` wording quirk.
+ 5. The `a[i][j]` store "no such name" misreport family: honest wording.
+ 6. The final review's trio: (a) `&a[i].t` at a syscall lend with a COMPUTED
+    count rests on inspection - pin it like `&a[i]` is pinned; (b) the
+    clone-refusal two-family wording (parse's "clone wants a name to copy" vs
+    check's - one honest wording); (c) a place at a call-argument position is
+    unpinned - pin it (Task 2's bind-first law touches this exact position).
+ 7. `parse_block`'s dead snapshot walk when `close == 0` (the `0r` carry-over) -
+    delete, prove byte identity.
+
+STAY deferred, with this spec recording the ruling (no code): the place-only-
+vs-whole-name literal-length asymmetry (unifying moves the `oobint`/`ooblen`
+runtime-trap pins - stays by decision); the whole-name-under-length stat-M gap
+(arrays-only rule); kind-11 doubling as a documented footgun (`isconst` guards,
+no renumber); `sym_live`/`sym_find` loop duplication (house pattern per `0r`);
+the refused array-alias `let`'s silent-0 follow-up noise (pre-existing).
+
+The `return &calleeOwned` hole closes with Task 1's borrow rule (pin + refuse,
+with tests) - it is a law, so it lives in Task 1, not here.
 
 ## Testing
 
