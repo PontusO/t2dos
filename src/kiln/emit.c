@@ -315,21 +315,23 @@ int emit_pstore(struct Node *nd) {
     off = off + p->sym->off;
     p = p->a;
   }
-  if (p->kind == NIndex) {                    // a whole-element store (Task 3): the
-    if (emit_eaddr(p)) return 1;              // element's address comes first (its
-    oput("\tpush\t{r1}\n");                   // bounds trap and any index reads run
-    if (off) ol1("\taddw\tr1, r1, #%d\n", off);   // before any value), and the place
-    emit_pstore_words(nd->a);                 // rides the pushes: the word reads
-  } else {                                    // would otherwise clobber r1
+  d = def_find(nd->a->s);                     // the literal's sdef (check proved it),
+                                              // d->size bytes wide (the layout law is
+  if (p->kind == NIndex) {                    // word-granular, size % 4 == 0). A whole
+    if (emit_eaddr(p)) return 1;              // -element store (Task 3): the element's
+    oput("\tpush\t{r1}\n");                   // address comes first (its bounds trap
+    emit_pstore_words(nd->a);                 // and any index reads run before any
+    ol1("\tldr\tr1, [sp, #%d]\n", d->size);   // value) and the place rides the pushes.
+  } else {                                    // A non-constant word clobbers r1 (a
     if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
-    emit_pstore_words(nd->a);                 // phase one: the words on the stack,
-                                              // every read still seeing the old place
-    var_base(1, p->sym);                      // phase two: the place, base in r1...
-    if (off) ol1("\taddw\tr1, r1, #%d\n", off);   // ...at the path's byte offset...
-  }
-  d = def_find(nd->a->s);                     // ...and d->size bytes wide (check
-  imm2(2, d->size);                           // proved the literal's sdef; the layout
-  oput("\tadds\tr2, r1, r2\n");               // law is word-granular, size % 4 == 0)
+    emit_pstore_words(nd->a);                 // bin pops r1, an indexed read rebases
+                                              // it), so the walk reloads the stash
+    var_base(1, p->sym);                      // from under the d->size word pushes -
+  }                                           // nested literals push their words too,
+  if (off) ol1("\taddw\tr1, r1, #%d\n", off); // so the count stays the literal's size.
+                                              // Phase two: base in r1, at the path's
+  imm2(2, d->size);                           // byte offset, cursor d->size above...
+  oput("\tadds\tr2, r1, r2\n");               // ...and the two meet by the pops below
   lok = labn;                                 // r2 is the cursor, walking back:
   labn = labn + 2;                            // pop, step down, store, repeat while
   ol1("kL%d:\n", lok);                        // the cursor stays above the base -

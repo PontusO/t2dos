@@ -1,9 +1,14 @@
-## expect: 5 4 9\n
+## expect: 5 4 9\n42 4 9\n42 7 9\n
 # a whole-element store from a BARE literal, indexed by a RUNTIME i: the phase-6
 # non-foldable shape (let i = 0; i = i + 2;) so the address is computed in the
 # run. The read-back rides the same i: an index scaled by the wrong byte size
 # would print zeros. The last line reads through a deeper path, a[i].t.x, whose
 # offset is the element's base plus the field's.
+# The final legs pin the final-review fix: a COMPUTED literal word (40 + 2)
+# clobbers r1 while the place stashes under the pushes, so the place walk must
+# reload its base - without the reload this SIGSEGVs on the board and qemu. The
+# a[i].t leg adds a non-zero field offset, and its read-back of a[i].n pins
+# that the narrower store leaves the neighbour's word alone.
 struct Q { int x; int y; }
 
 struct P { Q t; int n; }
@@ -20,6 +25,20 @@ fn main() -> int {
     put_int(a[i].t.y);
     putchar(32);
     put_int(a[i].n);
+    putchar(10);
+    a[i] = P { Q { 40 + 2, 4 }, 9 }; # computed words: r1 cannot carry the place
+    put_int(a[i].t.x);
+    putchar(32);
+    put_int(a[i].t.y);
+    putchar(32);
+    put_int(a[i].n);                 # 42 4 9: the whole-element swap landed
+    putchar(10);
+    a[i].t = Q { 40 + 2, 7 };        # ...and through a non-zero field offset
+    put_int(a[i].t.x);
+    putchar(32);
+    put_int(a[i].t.y);
+    putchar(32);
+    put_int(a[i].n);                 # 42 7 9: the Q store kept n, wrote x and y
     putchar(10);
   }
   exit(0);
