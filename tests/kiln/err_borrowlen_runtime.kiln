@@ -1,0 +1,17 @@
+## exit: 1
+## expect: kiln: 10 bytes does not fit the 8 byte target\n
+# the same law with a COMPUTED count (fix round 1's pin): the count is built at
+# runtime, so the compile-time rule cannot see it and the emitted fit tail must
+# answer. A borrow of a place lends the PLACE's bytes - the tail is sized by the
+# terminal field (Inner: 8), never by the root Outer or a product of its size.
+struct Inner { int x; int y; }
+struct Outer { int n; Inner i; int m; }
+fn main() -> int {
+  region r {
+    let o = Outer { 1, Inner { 2, 3 }, 4 } in r;
+    let n = 0;
+    n = n + 10;
+    write(1, &o.i, n);
+  }
+  exit(0);
+}

@@ -1397,29 +1397,27 @@ int emit_len_check(struct Node *c, int nargs) {
       if (b && b->kind == NStr) lim = b->val;
       if (b && b->kind == NBorrow && b->sym) {
         s = b->sym;
-        p = 0;
-        if (b->a) {                                     // a &place chain: walk to the
-          p = b->a;                                     // root the same way the borrow
-          while (p->kind == NDot) {                     // emit does - and a struct
-            if (!p->sym)                                // element may sit at its end
-              return kerr(c->line,                      // (&a[i], &a[i].t): the lend
-                          "internal: unresolved field in a borrow path");   // is then
-            p = p->a;                                   // the element's bytes, at
-          }                                             // any depth in the chain
-          if (p->kind == NIndex) {
-            if (!s->sdef)
-              return kerr(c->line, "internal: an index in a borrow of this");
-            lim = s->sdef->size;
-            s = 0;
-          }
+        p = b->a;                                     // a &place lends the PLACE,
+        if (p && p->kind == NDot) {                   // not the root: a chain ending
+          if (!p->sym)                                // in a field (&o.i, and from
+            return kerr(c->line,                      // Task 3 &a[i].t) lends that
+                        "internal: unresolved field in a borrow path");   // terminal
+          lim = p->sym->size;                         // field Sym's own bytes
+          s = 0;                                      // (already a byte number)
+        } else if (p && p->kind == NIndex) {          // a chain ending at an index
+          if (!s->sdef)                               // (&a[i]) lends one element's
+            return kerr(c->line, "internal: an index in a borrow of this");
+          lim = s->sdef->size;                        // bytes (the checker proved
+          s = 0;                                      // the root is a struct array)
         }
-        if (s && (s->kind == KBuf || s->kind == KBufOwn)) dyn = 1;   // the terminal
-        else if (s) {                           // field Sym's size is the lend (a
-          lim = s->size;                        // byte the target is bytes: an int
-          if (s->kind == KArrInt) lim = lim * 4;   // array lends 4*N of them)
-          if (s->sdef) lim = s->size * s->sdef->size;   // a struct array lends
-        }                                       // elements x bytes
-      }
+        if (s && (s->kind == KBuf || s->kind == KBufOwn)) dyn = 1;   // a whole-name
+        else if (s) {                                 // borrow rides the root's
+          lim = s->size;                              // byte size: an int array
+          if (s->kind == KArrInt) lim = lim * 4;      // lends 4*N of them, a struct
+          if (is_arr_struct(s))                       // array elements x element
+            lim = lim * s->sdef->size;                // bytes (a KStruct name already
+        }                                             // holds a byte count: never
+      }                                               // multiply a struct's size)
       if (b && b->kind == NVar && b->sym && b->sym->kind == KBuf) {
         s = b->sym;                          // a live Buf name at a B position
         dyn = 1;                             // (check's mark): its live len bounds

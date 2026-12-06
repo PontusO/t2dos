@@ -239,6 +239,8 @@ int check_program(void);
 int check_main(void);
 struct Fn *fn_find(char *nm);
 int arg_count(struct Node *a);
+int is_arr_struct(struct Sym *s);       // a struct-array Sym (not the kind-11
+                                        // KConst that shares its number)
 // emit.c: the .s goes to the file path, which emit opens, writes and closes itself (a
 // FILE has no type in the subset the compiler is written in, so it takes a name)
 int emit_program(char *path);

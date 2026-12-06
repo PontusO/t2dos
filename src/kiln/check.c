@@ -424,7 +424,7 @@ int check_call(struct Node *nd) {
         // field Sym's size - and an overshoot is a bug the compiler can see.
         // Whole-name borrows keep today's runtime fit trap exactly as the oob
         // cases pin it, and a COMPUTED count on a place rides that same tail,
-        // sized by the terminal field (emit's lend check).
+        // sized by the place's terminal field or element (emit's lend check).
         lim = place_bytes(arg->a->a);       // the terminal's bytes: a field's size,
                                             // or one element's (Task 3)
         if (arg->b->a && arg->b->a->kind == NInt && arg->b->a->val > lim) {
