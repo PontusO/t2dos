@@ -1,0 +1,18 @@
+## expect: 5
+# The same revival through a break-escaped move: the escape belongs to the OLD
+# owner (the region buf is gone when the region closes), so mv_reset clears the
+# sticky mvesc mark under the same guard as mvbody - a fresh binding's value
+# never escaped. The break fires on the last pass, where the slot already holds
+# the previous pass's 5, so the run is deterministic.
+fn take(b buf) -> int { return 0; }
+fn main() -> int {
+  let i = 0;
+  while (i < 2) {
+    region r { let b = buf in r; take(b); }   # this pass's owner moves...
+    if (i == 1) { break; }                    # ...and the move escapes here
+    let b = 5;                                # a fresh owner: never escaped
+    i = i + 1;
+  }
+  putchar(b + 48);                            # reads the fresh owner: prints 5
+  exit(0);
+}

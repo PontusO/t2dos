@@ -1,0 +1,16 @@
+## expect: 5
+# A re-binding at the loop body's top statement level revives a moved name on
+# every pass - the loop rule mv_bind already follows - so mv_reset must clear
+# mvbody too: the exit rule must not re-mark the revived name MOVED from the
+# old owner's move inside the region. (Found by the phase-6 final review.)
+fn take(b buf) -> int { return 0; }
+fn main() -> int {
+  let i = 0;
+  while (i < 2) {
+    region r { let b = buf in r; take(b); }   # the old owner moves, gone with r
+    let b = 5;                                # a fresh scalar owner, body top level
+    i = i + 1;
+  }
+  putchar(b + 48);                            # the fresh owner reads: prints 5
+  exit(0);
+}

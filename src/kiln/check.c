@@ -125,7 +125,17 @@ int mv_reset(struct Sym *s) {
   int i;
   if (!s) return 0;
   i = mv_find(s->name);
-  if (i >= 0) { mvstate[i] = LIVE; mvline[i] = 0; mvdep[i] = regchkn; }
+  // mv_reset IS a re-own, so it carries mv_bind's guarded clear: a re-own at
+  // the loop body's top statement level revives the name on every pass (the
+  // loop rule), and the exit rule must not re-mark it MOVED from the old
+  // owner's marks - an escape that broke out with the OLD value mourns a
+  // different owner, the same bug class Mechanism 4 forbids.
+  if (i >= 0) {
+    mvstate[i] = LIVE;
+    mvline[i] = 0;
+    mvdep[i] = regchkn;
+    if (chk_top && !chk_ifn) { mvbody[i] = 0; mvesc[i] = 0; }
+  }
   return 0;
 }
 
