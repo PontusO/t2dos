@@ -1,0 +1,14 @@
+## error: wants a value of type
+# a struct-typed place takes a whole value, not a scalar word: storing a bare
+# int into the nested field o.i is refused with the literal rule's own words.
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn main() -> int {
+  region r {
+    let o = Outer { Inner { 1, 2 }, 5 } in r;
+    o.i = 5;
+  }
+  exit(0);
+}

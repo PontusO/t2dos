@@ -1,0 +1,20 @@
+## error: cannot store through a &
+# the immutable side of a place borrow: &o.i lends the field READ-ONLY, so a
+# store through the &Inner parameter answers with today's immutability rule
+# (the same sentence a bare & struct borrow already gave).
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn poke(&Inner q) -> int {
+  q.x = 5;                 # q borrows: only &mut may store
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let o = Outer { Inner { 1, 2 }, 5 } in r;
+    poke(&o.i);
+  }
+  exit(0);
+}

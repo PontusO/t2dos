@@ -1,0 +1,20 @@
+## expect: 7 8 5\n
+# the whole-place store: a BARE literal (no 'in' - there is no fresh name to
+# bind) written word-wise into o.i. The neighbour keeps its word.
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn main() -> int {
+  region r {
+    let o = Outer { Inner { 1, 2 }, 5 } in r;
+    o.i = Inner { 7, 8 };
+    put_int(o.i.x);
+    putchar(32);
+    put_int(o.i.y);
+    putchar(32);
+    put_int(o.n);
+    putchar(10);
+  }
+  exit(0);
+}

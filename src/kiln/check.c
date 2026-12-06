@@ -474,6 +474,8 @@ int check_call(struct Node *nd) {
         kerr(nd->line, m);
       } else if (p->kind == KStructB) {           // a struct borrow: the target is
         bs = a2->sym;                             // that struct, owned or re-borrowed
+        if (a2->a && a2->a->kind == NDot)         // (&place, Task 2: the field the
+          bs = a2->a->sym;                        // path ends on is the target)
         if (bs) {                                 // (its base rides, no header at all)
           ok = (bs->kind == KStruct || bs->kind == KStructB) && bs->sdef == p->sdef;
           if (!ok) {
@@ -916,6 +918,12 @@ int check_expr1(struct Node *nd) {
         && nd->sym->kind != KBufOwn && nd->sym->kind != KStruct
         && nd->sym->kind != KStructB)
       return kerr(nd->line, "borrow wants an array or a struct");
+    if (nd->a) {                              // &place (&o.i, Task 2): the chain
+      if (check_expr(nd->a)) return 1;        // resolves as a read (the root's
+      fs = nd->a->sym;                        // region and use ran above). Only a
+      if (!fs || fs->kind != KStruct)         // struct field is borrowable - a
+        return kerr(nd->line, "borrow wants an array or a struct");   // scalar
+    }                                         // address has no surface this phase
     if (nd->val == 1 && is_ref_param(nd->sym) && !nd->sym->ismut)
       // &mut stays with the owner: only a read-only BORROW parameter may not
       // mint it (an owned parameter owns its bytes outright)
@@ -998,11 +1006,16 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NAssign) {
     if (nd->b) {                              // a store through a target node: the
       s2 = nd->b->a;                          // index store a[i] = v or the field
-      if (!s2 || s2->kind != NVar || !s2->sym){    // store p.x = v (the board cc reads
-        if (s2 && s2->kind == NVar &&         // a triple -> as prose: the base lives
-            late_static(s2->s, m))            // here). A static base declared below
-          return kerr(nd->line, m);           // takes the use's message; a base that
-        return kerr(nd->line, "no such name");// exists nowhere stays the plain one.
+      if (nd->b->kind == NDot && s2 &&        // store p.x = v (the board cc reads
+          s2->kind == NDot) {                 // a triple -> as prose: the base lives
+        while (s2 && s2->kind == NDot) s2 = s2->a;   // here). A chained field store
+        if (!s2) return kerr(nd->line, "no such name");   // (Task 2) walks down to the
+      }                                       // root first: every rule below reads
+      if (!s2 || s2->kind != NVar || !s2->sym){    // the root, bare, as a single dot
+        if (s2 && s2->kind == NVar &&         // does. A static base declared below
+            late_static(s2->s, m))            // takes the use's message; a base that
+          return kerr(nd->line, m);           // exists nowhere stays the plain one.
+        return kerr(nd->line, "no such name");
       }
       s = s2->sym;
       if (nd->b->kind == NDot) {              // a field store mirrors the index
@@ -1013,6 +1026,13 @@ int check_expr1(struct Node *nd) {
         if (s->kind == KStructB && s->isparam && !s->ismut)    // or re-owns its own name
           return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
         d = s->sdef;
+        if (nd->b->a->kind == NDot) {         // a chain (o.i.x = 6): the read arm
+          if (check_expr(nd->b->a)) return 1; // resolves the inner dots (its field
+          fs = nd->b->a->sym;                 // Sym must be a struct to carry on
+          if (!fs || fs->kind != KStruct)     // into), and the last dot reads the
+            return kerr(nd->line, "cannot take a field of this");   // sdef it left
+          d = fs->sdef;
+        }
         i = field_index(d, nd->b->s);
         if (i < 0) { sprintf(m, "no field '%s' in '%s'", nd->b->s, d->name);
                      return kerr(nd->line, m); }
@@ -1021,6 +1041,18 @@ int check_expr1(struct Node *nd) {
                                               // reads the field Sym's BYTE offset
         chk_arg = 0;
         check_expr(nd->a);
+        if (nd->b->sym && nd->b->sym->kind == KStruct) {   // a struct-typed place
+          fs = nd->b->sym;                    // takes a WHOLE value (Semantics 4):
+          if (nd->a && nd->a->kind == NStructNew && !nd->a->s2
+              && def_find(nd->a->s) == fs->sdef)
+            return 0;                         // the whole-place store - the walk
+                                              // above already ran check_struct_lit
+          if (nd->a && nd->a->kind == NStructNew && nd->a->s2)  // the 'in' binds a
+            return kerr(nd->line, "a place store wants a bare literal (no 'in')");   // fresh
+                                              // name: a place has none to bind
+          sprintf(m, "a struct field wants a value of type '%s'", fs->sdef->name);
+          return kerr(nd->line, m);           // one word into an aggregate is not
+        }                                     // a store, it is the wrong value
         if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a struct field wants a scalar");
         return 0;
       }

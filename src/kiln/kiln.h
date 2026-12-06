@@ -56,7 +56,8 @@
 //           name, val = the field's index in its struct and sym = its field Sym
 //           once check has resolved it (the Sym's off is the byte offset emit reads)
 //   NClone  a = the operand (an owned NVar), s = the region name (Task 4)
-//   NBorrow s = the name, val = 0 for & and 1 for &mut, sym = what it borrows
+//   NBorrow s = the name, val = 0 for & and 1 for &mut, sym = what it borrows;
+//             a = &place (Task 2): the NVar+NDot chain under the root (s/sym stay the root's)
 //           (a borrow is only legal as a call argument: check.c's position rule),
 //           off = 1 when a builtin's B/M position set it: the borrow then lends its
 //           target's BYTES; a borrow argument to a fn's own borrow parameter lends

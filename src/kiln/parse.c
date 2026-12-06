@@ -396,6 +396,24 @@ struct Node *parse_args(void);
 struct Node *parse_un(void);
 struct Node *parse_bin(int minprec);
 
+// the postfix dot chain: p.x, and r.inner.x. parse_primary's names and the
+// TRef arm's &place share this one loop, so a borrow sits over exactly the
+// NVar-plus-NDot shape a read walks (and the [ postfix keeps its own site in
+// parse_un until Task 3 generalises the two together).
+struct Node *parse_dots(struct Node *nd) {
+  struct Node *dt;
+  while (tok == TDot) {                       // postfix field access: the loop
+    lex();                                    // chains, and the check pass is
+    if (tok != TId) { perr_at(TId); return 0; }   // the field rules' home
+    dt = nnew(NDot);
+    dt->a = nd;
+    dt->s = nsave(name);
+    lex();
+    nd = dt;
+  }
+  return nd;
+}
+
 struct Node *parse_primary(void) {
   struct Node *nd; struct Node *dt; char *nm; int v; struct Node *nl; char m[300];
   struct SDef *d; struct Sym *k;
@@ -410,6 +428,14 @@ struct Node *parse_primary(void) {
     nd->sym = sym_find(curfn, nd->s);
     if (!nd->sym) nd->sym = stat_find(nd->s);
     lex();
+    if (tok == TDot) {                        // &place (&o.i, Task 2): the same
+      dt = nnew(NVar);                        // postfix chain a read parses,
+      dt->s = nd->s;                          // under the borrow - the root name
+      dt->sym = nd->sym;                      // stays in s/sym, so the region,
+      dt = parse_dots(dt);                    // move and immutability rules read
+      if (!dt) return 0;                      // the root as they always have
+      nd->a = dt;
+    }
     return nd;
   }
   if (tok == TLBrack) {                         // [byte; n] / [int; n]: an array lives
@@ -503,16 +529,8 @@ struct Node *parse_primary(void) {
     nd->s = nm;
     nd->sym = sym_find(curfn, nm);            // check.c reports what is not there
     if (!nd->sym) nd->sym = stat_find(nm);    // a static reads like any other name
-    while (tok == TDot) {                     // postfix field access: p.x (a field is
-      lex();                                  // a scalar, so no postfix reads follow
-      if (tok != TId) { perr_at(TId); return 0; }   // it: the loop cannot chain)
-      dt = nnew(NDot);
-      dt->a = nd;
-      dt->s = nsave(name);
-      lex();
-      nd = dt;
-    }
-    return nd;
+    return parse_dots(nd);                    // the postfix field chain, shared
+                                              // with &place above
   }
   perr_at(TId);
   return 0;

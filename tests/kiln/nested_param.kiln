@@ -1,0 +1,28 @@
+## expect: 9 9 2\n
+# a borrow of a place: &o.i lends the field's bytes to a &Inner parameter.
+# Inner sits at byte 4 of Outer, so the & must carry the path's offset (a
+# lost offset would print n and i.x); the owned Outer name reads through its
+# own chain in the callee. The immutability of & rides with it (see
+# err_borrowstore).
+struct Inner { int x; int y; }
+
+struct Outer { int n; Inner i; }
+
+fn show(o Outer, &Inner q) -> int {
+  put_int(o.i.x);          # 9: chained read through the owned parameter
+  putchar(32);
+  put_int(q.x);            # 9: through the borrow, at [o + 4]
+  putchar(32);
+  put_int(q.y);            # 2
+  putchar(10);
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let o = Outer { 5, Inner { 1, 2 } } in r;
+    o.i.x = 9;
+    show(o, &o.i);
+  }
+  exit(0);
+}

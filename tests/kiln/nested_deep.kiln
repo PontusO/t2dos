@@ -1,0 +1,27 @@
+## expect: 42 9\n
+# a store through a three-deep path (three dots): the chain walks to the root
+# and its offsets sum to C.v's byte. Definition order (C, then B, then A) is
+# the field-type rule.
+#
+# A path into a CLOSED region still refuses, with today's wording ("this
+# name's region is closed: move the use inside it"): the region and move
+# checks run on the ROOT name, so the path never escapes them (Task 1's root
+# resolution owns that rule; it is documented here, not asserted).
+struct C { int v; }
+
+struct B { C c; int w; }
+
+struct A { B b; }
+
+fn main() -> int {
+  region r {
+    let a = A { B { C { 1 }, 5 } } in r;
+    a.b.c.v = 42;
+    a.b.w = 9;
+    put_int(a.b.c.v);
+    putchar(32);
+    put_int(a.b.w);
+    putchar(10);
+  }
+  exit(0);
+}

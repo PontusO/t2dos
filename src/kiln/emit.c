@@ -261,6 +261,29 @@ int emit_fstore(struct Node *nd) {
   return ol1("\tstr\tr0, [r1, #%d]\n", off);
 }
 
+// o.i = Inner { 7, 8 }: the whole-place store. The bare literal builds its
+// words DIRECTLY at the destination place - emit_fields takes the base in r0
+// and walks [base, #off] word by word (the let's own construction shape, no
+// temp and no bump: a place store owns nothing new). The place is the root's
+// base plus the chain's stamped byte offsets, the same sum the read and the
+// field store make.
+int emit_pstore(struct Node *nd) {
+  struct Node *p;
+  int off;
+  p = nd->b;                                  // (the check pass proved this chain
+  off = 0;                                    // and stamped every NDot's field Sym:
+  while (p->kind == NDot) {                   // one without it is a checker gap,
+    if (!p->sym)                              // refused loudly, as in the read)
+      return kerr(nd->line, "internal: unresolved field in a store path");
+    off = off + p->sym->off;
+    p = p->a;
+  }
+  if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
+  var_base(0, p->sym);
+  if (off) ol1("\taddw\tr0, r0, #%d\n", off);
+  return emit_fields(nd->a, 0);
+}
+
 // a[i] = v: index first (its trap wants r0), the value after, the store last
 int emit_ixstore(struct Node *nd) {
   struct Sym *s;
@@ -452,6 +475,11 @@ int emit_clone(struct Node *nd) {
 }
 
 int emit_assign(struct Node *nd) {
+  if (nd->b && nd->b->kind == NDot && nd->a && nd->a->kind == NStructNew)
+    return emit_pstore(nd);                   // the whole-place store goes to the
+                                              // place, not to emit_alloc (which
+                                              // would bump a fresh block under the
+                                              // target's own frame slot)
   if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
                 || nd->a->kind == NStructNew
                 || (nd->a->kind == NStr && nd->a->s2))) return emit_alloc(nd);
@@ -547,9 +575,20 @@ int emit_expr(struct Node *e) {
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
   if (e->kind == NBorrow) {                   // a borrow is its array's base; a Buf's
     var_base(0, e->sym);                      // syscall argument is its bytes, while a
+    if (e->a) {                               // an owned param lends the same bytes.
+      off = 0;                                // A borrow of a PLACE (&o.i, Task 2)
+      p = e->a;                               // adds the chain's stamped byte
+      while (p->kind == NDot) {               // offsets to the root: the same sum
+        if (!p->sym)                          // the read and the store make, on the
+          return kerr(e->line, "internal: unresolved field in a borrow path");
+        off = off + p->sym->off;              // same base (a bare name keeps this
+        p = p->a;                             // exact instruction text).
+      }
+      if (off) ol1("\taddw\tr0, r0, #%d\n", off);
+    }
     if (e->sym && (e->sym->kind == KBuf || e->sym->kind == KBufOwn) && !e->off)
-      oput("\tldr\tr0, [r0, #8]\n");          // an owned param lends the same bytes
-    return 0;                                 // fn argument is its header (Task 4)
+      oput("\tldr\tr0, [r0, #8]\n");          // an fn argument is its header (Task 4)
+    return 0;
   }
   if (e->kind == NStructNew) {                // a struct literal is its block's base,
     d = def_find(e->s);                       // wherever it is read: the let path
