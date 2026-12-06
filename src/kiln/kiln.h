@@ -111,10 +111,15 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define KConst 11         // a file-scope const: the name is folded to its literal by
                           // check.c's NVar arm, so this kind lives only in the static
                           // table - never in an expression, and never in emit.c
-#define KArrStruct 11     // an array of structs (phase 7 Task 3 binds it; the value
-                          // shares KConst's number on purpose: KConst lives only in
-                          // the static table, this kind only in region bindings, and
-                          // no site ever reads both through one Sym)
+#define KArrStruct 11     // an array of structs (phase 7 Task 3 binds it). The number
+                          // deliberately collides with KConst's: a KConst lives only
+                          // in the static table, this kind only in region bindings,
+                          // and the collision stays safe because EVERY KConst reader
+                          // discriminates past the kind: check.c's fold and its store
+                          // guard read the Sym's isconst flag (only parse_const
+                          // stamps it), and parse.c's readers plus late_static run
+                          // on stat_find's or statlist's answer, which never holds a
+                          // region binding. A new KConst reader must guard likewise.
 
 // the runtime words every emitted program starts reserving in .Ldata, and the size
 // of the malloc'd pool main hands the bump allocator (exhaustion is fatal, v1).
@@ -132,6 +137,10 @@ struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth
              int used;                  // a static: a marked body named it (emit.c's
                                         // mark walk sets it, stat_compact packs on it)
              int ismut;                 // a &mut parameter: 1 (a & parameter: 0)
+             int isconst;               // a KConst: THE KConst test. Kind 11 doubles
+                                        // as KArrStruct (kiln.h), so kind alone lies
+                                        // once Task 3 binds struct arrays; only
+                                        // parse_const stamps this
              int closed;                // a binding whose block closed: frees the name
                                         // for reuse, never the slot
              int val;                   // a KConst: the value its fold computed

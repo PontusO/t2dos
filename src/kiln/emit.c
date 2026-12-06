@@ -238,14 +238,27 @@ int emit_alloc(struct Node *nd) {
 }
 
 // p.x = v: the value first, then the base through var_base (the one path every
-// field access takes), stored at the field's offset: the mirror of emit_expr's
-// NDot read.
+// field access takes), stored at the field's byte offset: the mirror of
+// emit_expr's NDot read - the target's stamped field Syms sum to the offset
+// (today only a one-dot scalar-field store reaches the checker; chained stores
+// arrive with Task 2 and ride the same sum).
 int emit_fstore(struct Node *nd) {
   struct Sym *s;
-  s = nd->b->a->sym;                    // (the check pass proved this chain)
+  struct Node *p;
+  int off;
+  p = nd->b;                                  // (the check pass proved this chain
+  off = 0;                                    // and stamped every NDot's field Sym:
+  while (p->kind == NDot) {                   // one without it is a checker gap,
+    if (!p->sym)                              // refused loudly, as in the read)
+      return kerr(nd->line, "internal: unresolved field in a store path");
+    off = off + p->sym->off;
+    p = p->a;
+  }
+  if (!p->sym) return kerr(nd->line, "internal: no symbol under a store path");
+  s = p->sym;
   emit_expr(nd->a);
   var_base(1, s);
-  return ol1("\tstr\tr0, [r1, #%d]\n", 4 * nd->b->val);
+  return ol1("\tstr\tr0, [r1, #%d]\n", off);
 }
 
 // a[i] = v: index first (its trap wants r0), the value after, the store last

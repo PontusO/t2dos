@@ -319,6 +319,8 @@ int parse_const(void) {
   s = (struct Sym *)amalloc(sizeof(struct Sym));   // amalloc zeroes it: no off, no slot
   s->name = nm;
   s->kind = KConst;
+  s->isconst = 1;                           // kind 11 doubles as KArrStruct: the
+                                            // KConst readers trust this stamp, not it
   s->line = ln;                               // a use reading above this is a forward one
   s->val = fold_add();
   if (nerr) return 1;                         // a hard fold error perr'd itself

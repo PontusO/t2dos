@@ -887,14 +887,15 @@ int check_expr1(struct Node *nd) {
     }                                           // below its use is reported next.
     if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
-    if (nd->sym->kind == KConst) {              // the fold: the use becomes the const's
-      if (nd->sym->line > nd->line) {           // literal, so no name reaches the moves
-        sprintf(m, "'%s' is not defined before this const", nd->s);   // or emit below
-        return kerr(nd->line, m);
-      }
-      nd->kind = NInt;                          // in place: nd->line is already the
-      nd->val = nd->sym->val;                   // use's line, and the int keeps no name
-      return 0;
+    if (nd->sym->kind == KConst && nd->sym->isconst) {   // the fold: the use becomes
+      if (nd->sym->line > nd->line) {           // the const's literal, so no name
+        sprintf(m, "'%s' is not defined before this const", nd->s);   // reaches the
+        return kerr(nd->line, m);               // moves or emit below. isconst and
+      }                                         // not the kind alone: 11 doubles
+                                                // as KArrStruct (kiln.h): a struct
+      nd->kind = NInt;                          // array's name never folds. In
+      nd->val = nd->sym->val;                   // place: nd->line is already the
+      return 0;                                 // use's line, and the int keeps no name
     }
     if (region_open(nd, nd->sym)) return 1;
     if (!chk_arg && mv_use(nd, nd->sym)) return 1;
@@ -1015,7 +1016,9 @@ int check_expr1(struct Node *nd) {
         i = field_index(d, nd->b->s);
         if (i < 0) { sprintf(m, "no field '%s' in '%s'", nd->b->s, d->name);
                      return kerr(nd->line, m); }
-        nd->b->val = i;                       // emit's offset rides the NDot node
+        nd->b->val = i;                       // the position stays stamped (Task 2's
+        nd->b->sym = field_at(d, i);          // store arm reuses it); emit's store
+                                              // reads the field Sym's BYTE offset
         chk_arg = 0;
         check_expr(nd->a);
         if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a struct field wants a scalar");
@@ -1038,7 +1041,10 @@ int check_expr1(struct Node *nd) {
     if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     s = nd->sym;
-    if (s->kind == KConst) {                    // refuse the name while it is still a
+    if (s->kind == KConst && s->isconst) {      // refuse the name while it is still a
+                                                // const (isconst, not the kind alone:
+                                                // 11 doubles as KArrStruct, whose
+                                                // array law refuses below on its own)
       sprintf(m, "'%s' is a const: it cannot be assigned to", nd->s);   // name: read on
       return kerr(nd->line, m);                 // as a use it would fold to a literal
     }

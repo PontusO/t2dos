@@ -1,0 +1,19 @@
+## expect: 9 2\n
+# a store to a scalar field that lives AFTER a nested field: n's byte offset is
+# 8, its position's 4 - the store must land on #8 (the field Sym's offset, like
+# the load reads), and Inner keeps its own words (y still prints 2).
+struct Inner { int x; int y; }
+
+struct Outer { Inner i; int n; }
+
+fn main() -> int {
+  region r {
+    let o = Outer { Inner { 1, 2 }, 5 } in r;
+    o.n = 9;
+    put_int(o.n);
+    putchar(32);
+    put_int(o.i.y);
+    putchar(10);
+  }
+  exit(0);
+}
