@@ -621,15 +621,15 @@ fn dispatch(&mut b, &mut ob, int k) -> int {   # edit.c's main-loop chain; 1 = q
     else { mark = cur; msgstr("mark set"); }
   }
   if (k == 11) {                              # ^K: C passes lastk == 11 && cliplines
-    let ka = 0;
-    if (lastk == 11) { if (cliplines != 0) { ka = 1; } }
-    cutk(&mut b, ka);
+    let app = 0;
+    if (lastk == 11) { if (cliplines != 0) { app = 1; } }
+    cutk(&mut b, app);
     want = col_of(&mut b, cur);
   }
   if (k == 3) {                               # ^C: the same append rule off lastk
-    let kc = 0;
-    if (lastk == 3) { if (cliplines != 0) { kc = 1; } }
-    copyk(&mut b, kc);
+    let app = 0;
+    if (lastk == 3) { if (cliplines != 0) { app = 1; } }
+    copyk(&mut b, app);
     want = col_of(&mut b, cur);
   }
   if (k == 21) { pastek(&mut b); want = col_of(&mut b, cur); }             # ^U
@@ -656,11 +656,11 @@ fn dispatch(&mut b, &mut ob, int k) -> int {   # edit.c's main-loop chain; 1 = q
     }
   }
   if (k == KPGDN) {
-    let j = 1;
-    while (j < rows) {
+    let i = 1;
+    while (i < rows) {
       if (down(&mut b) == 0) { break; }
       if (more_below(&mut b) != 0) { top = lend(&mut b, top) + 1; }
-      j = j + 1;
+      i = i + 1;
     }
   }
   if (k == 13) { lastcr = 1; }
