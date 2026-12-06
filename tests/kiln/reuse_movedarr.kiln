@@ -1,0 +1,12 @@
+## expect: A
+# The NArrNew clear (mv_reset at the array re-binding) with no scalar revive in
+# between: reuse_movedscalar's array row sat behind one, so only THIS shape
+# distinguishes that call site. The moved-compound b is revived by the array
+# re-binding, and the b[0] READ trips mv_use on the array path.
+fn take(b buf) -> int { return 0; }
+fn main() -> int {
+  region a { let b = buf in a; push b, 65; take(b); }   # old owner moves: stale MOVED
+  region a { let b = [byte; 2] in a;                    # array re-binding: revive
+    b[0] = 65; putchar(b[0]); }                         # the read prints A
+  exit(0);
+}

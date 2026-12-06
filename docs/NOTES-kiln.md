@@ -911,10 +911,16 @@ renames are now EXPRESSIBLE; `edit.kiln` itself was not rewritten (not this phas
   `root/bin/editk.bin` sha256 `227f09f8` 37865 B (unchanged — no editor or
   prelude surface moved), `root/bin/kiln.bin` moved to `992eaeac` 153595 B.
 - Deferred minors (phase-7/roll-up list, none blocking): `sym_live`/`sym_find`
-  loop duplication kept as the house pattern (ruling); `mv_reset` mirrors
-  `mv_bind`'s three writes but not the `mvbody` loop line (unreachable today);
-  the refused array-alias `let`'s silent-0 follow-up noise (pre-existing);
-  `parse_block`'s dead snapshot walk when `close == 0`.
+  loop duplication kept as the house pattern (ruling); the refused array-alias
+  `let`'s silent-0 follow-up noise (pre-existing); `parse_block`'s dead
+  snapshot walk when `close == 0`. RETIRED by the final-review fix wave: the
+  `mv_reset` gap (mirrored `mv_bind`'s three writes but not the guarded
+  `mvbody` loop line — claimed unreachable above, that was FALSE: a re-binding
+  at the loop body's top after a region move falsely reported "use after
+  move", and a break-escaped move did the same through the sticky `mvesc`;
+  found late, by the final seat, not by the task seats) — fixed under
+  `mv_bind`'s guard, both clears, pinned by `reuse_looprebind.kiln` and
+  `reuse_loopesc.kiln`.
 - `0m`'s friction list is CLOSED — region-`let` was its last item. The board
   legs (`--selfhost`, `check_edit.py --board`) have NOT run: they wait for the
   owner's go-ahead, and nothing here claims a board number.
