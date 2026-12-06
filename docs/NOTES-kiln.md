@@ -932,3 +932,109 @@ renames are now EXPRESSIBLE; `edit.kiln` itself was not rewritten (not this phas
   192.168.1.150; serial `/dev/ttyACM2`; board `/bin` carries current
   `edit.bin`, `editk.bin`, `basic.bin` (the harness re-puts them every run);
   `--selfhost` left its `/src/*2.bin` artifacts, as always.
+
+## Current state (Phase 7 complete)
+
+Value-semantics aggregates: struct fields are byte ranges in the root's block,
+a place is (root, offset), an array carries an element byte size — and `0k`'s
+"deliberately later" line (arrays of structs, nested structs, compound fields)
+closes with this phase.
+
+- What landed (branch `kiln-7` cut from main `0ce7e69` — the spec `36b84df` and
+  plan `0ce7e69` are main's own tip commits, so the merge is a fast-forward —
+  spec `2026-12-06-kiln-phase7-aggregates-design.md` (`36b84df`), plan
+  `2026-12-06-kiln-phase7-aggregates.md` (`0ce7e69`), ledger
+  `.superpowers/sdd/2026-12-06-kiln-phase7-aggregates/progress.md`, commits
+  `18db956` `83b5d37` `7fb3e9c` (3 implementation tasks) + `e95b0f8` `106d820`
+  `5077ae0` (one fix wave per task) + `1944b10` (the dogfood — executed BEFORE
+  the close-out by controller order-swap ruling, so the phase record is written
+  once, at the true final head), all review clean):
+  - **the rule**: value-semantics aggregates. A struct field is a byte range in
+    its root's block; a place is (root, offset) and reads and stores reach
+    through the root; an array carries its element byte size and its elements
+    are places. Region-owning fields are refused by law — struct fields are
+    scalars and nested structs only (no `buf`, no array inside a struct).
+  - **builder check** (before code, folded into the spec at `36b84df`): it
+    REFUTED two of the spec's mechanism sketches and DELETED a phantom change —
+    the NArrNew `s` stamp (`parse_let` overwrites `s`, so the element name
+    rides `s2`); the "byte/int-only `val`" (`val` is live sizing math and
+    becomes the element byte size); and `emit_bounds` already checked element
+    counts, so its "fix" was no change at all.
+  - **nested fields** (Task 1 `18db956` + fix wave `e95b0f8`, 8 cases, 143 to
+    151): byte-offset layout, nested literals, paths read through the root.
+    The fix wave retired the review's C1: the STORE side was left on slot
+    positions while loads read byte offsets — a one-level `o.n = 9;` on a
+    struct with a nested field before the scalar SILENTLY corrupted (printed
+    `5 9`); one stamped-Sym offset walk now serves load and store, pinned by
+    `nested_write_order`. And C2: the kind-11 collision (`KConst` vs
+    `KArrStruct`) carried a false "never meet" comment — fixed with a
+    dedicated `Sym.isconst` guard and an exhaustive audit of all 23 KConst
+    reader sites.
+  - **path writes** (Task 2 `83b5d37` + fix wave `106d820`, 8 cases, 151 to
+    159): chained stores, whole-place literal stores, borrows of places. The
+    fix wave retired the review's C1 (place borrows lent the ROOT's byte count
+    — `write(1, &o.i, 12)` on an 8-byte place ran; the length law now follows
+    the terminal Sym at both ruled sites, plus a compile refusal for an
+    over-length LITERAL at a place-only borrow, `err_borrowlen`) and its I1
+    (place-store literals built word-by-word into the destination — torn reads
+    (`o.i = Inner { o.i.y, o.i.x }` printed `2 2`); now TWO-PHASE: every word
+    pushed first (`emit_pstore_words`), then stored, pinned by
+    `nested_torn_store`).
+  - **arrays of structs** (Task 3 `7fb3e9c` + fix wave `5077ae0`, 9 cases, 159
+    to 168): element byte sizes in `val`, element places, clone and lend at
+    struct width. The fix wave retired the review's C1: the runtime fit tail
+    REGRESSED the length law for COMPUTED counts (the `sdef` product fired for
+    non-array kinds — `movw #144` squared a 12-byte struct's limit); it now
+    sizes the TERMINAL NODE (`NDot` → field bytes, `NIndex` → element bytes,
+    bare name → root with the product gated on the array kind), pinned with
+    the computed-count trap case `err_borrowlen_runtime`.
+  - **the phase's lesson, condensed**: the builder check refuted the spec
+    BEFORE code (phase 6's "principle right, inventory wrong" precedent,
+    repeated), and all THREE task reviews caught a real soundness bug in their
+    layer before it could merge — silent store corruption (T1), a torn write
+    and a lending-law hole (T2), a length-law regression (T3). Whole-corpus
+    byte identity was independently re-verified twice by reviewers against
+    base-built compilers (0 asm diffs; "stronger than asked").
+  - **dogfood** (Task 5 `1944b10`): the sibling-region renames phase 6 made
+    EXPRESSIBLE but left unwritten retire from `edit.kiln`'s dispatch — the
+    `^K`/`^C` append temporaries `ka`/`kc` both become `app`, the `KPGUP`/
+    `KPGDN` loop counters both become `i`. The retune emitted a BYTE-IDENTICAL
+    `editk.bin` (names are compile-time-only, the slot count is unchanged) —
+    measured fact at this head, stronger than stream parity.
+  - **corpus**: 25 new cases (143 to 168) — 13 with goldens (eight `nested_*`
+    incl. the torn-write and write-order pins, four `arrstruct_*`, plus the
+    runtime-trap `err_borrowlen_runtime`), 12 refuse-only (`err_arrbig`,
+    `err_arrstructfwd`, `err_borrowlen`, `err_borrowstore`, `err_elemlet`,
+    `err_fieldfwd`, `err_fieldkind`, `err_litfield`, `err_place_scalar`,
+    `err_placelet`, `err_sdefmismatch`, `err_structscalar`).
+- Gates at head `1944b10` (2026-12-06, all green): `check_kiln.py --pc` ok 168;
+  `check_edit.py --pc` ok 14 (2 SKIP: bigfile, nawsresize, board-only);
+  `check_edit.py --kiln` ok 14 byte-equal (same SKIPs); `make check` rc 0
+  (pipefail); `check_ref.py` identical: 38, different: 0 (cc untouched);
+  `san_kiln.sh` 336 runs, hits: 0; `soup_kiln.py` 3000 cases fresh seed
+  20261212, 0 hits 0 timeouts; goldens audit `0ce7e69..HEAD`: `tests/edit/golden`
+  EMPTY, `tests/kiln/golden` additions ONLY — 13 files, 9741 lines, zero `M`
+  lines; `root/bin/kiln.bin` moved to `d1eb9899` 168103 B; `root/bin/editk.bin`
+  `227f09f8` 37865 B — SURVIVED the whole phase including the dogfood, measured
+  identical at this head. Board legs were NOT run at this head (owner-gated,
+  controller-run); this block claims no board number.
+- Deferred minors (roll-up list, none blocking): diagnostic order on
+  doubly-wrong place stores (`in` reported before the sdef mismatch); the
+  `o.i = q;` wording ("wants a value of type" while holding one — the real law
+  is literal-only); the place-only-vs-whole-name literal-length compile
+  asymmetry (the place-only leg refuses, the whole-name leg stays runtime-trap
+  by decision — unifying would move the `oobint`/`ooblen` runtime-trap pins);
+  the pre-existing whole-name-under-length stat-M gap (arrays-only rule); dead
+  `var_base` before `emit_eaddr`; the `len (expr)` wording quirk; the
+  `a[i][j]` store "no such name" misreport family; kind-11 doubling stays a
+  documented footgun (`isconst` guards + the `kiln.h` comment, no renumber);
+  `err_litfield`'s wrong-sdef leg unpinned; `check_call`'s sprintf duplication
+  (house style); plus the phase-6 carry-overs unchanged (`sym_live`/`sym_find`
+  loop duplication, the refused array-alias `let`'s silent-0 noise,
+  `parse_block`'s dead snapshot walk when `close == 0`).
+- Bench state unchanged since phase 5: telnetd 2323/sesame running; board ip
+  192.168.1.150; serial `/dev/ttyACM2`; board `/bin` carries current
+  `edit.bin`, `editk.bin`, `basic.bin` (the harness re-puts them every run);
+  `--selfhost` left its `/src/*2.bin` artifacts, as always. The board's
+  `/src/kiln` still holds the phase-6 source set — a `--selfhost` re-run at
+  this head belongs to the controller's board legs.
