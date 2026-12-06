@@ -42,14 +42,34 @@ struct Sym *sym_link(struct Sym *head, char *nm, int off, int isparam) {
   return head;
 }
 
+// the newest binding of nm: locals is linked head->newest, so a use of a name
+// means the most recently linked cell (a closed one is a valid answer: closing
+// frees the name for the let gate, it does not ban resolving it)
 struct Sym *sym_find(struct Fn *f, char *nm) {
-  struct Sym *s;
+  struct Sym *s; struct Sym *hit;
   if (!f) return 0;
+  hit = 0;
   s = f->locals;
-  while (s) { if (s->kind != KMark && !strcmp(s->name, nm)) return s; s = s->next; }
+  while (s) { if (s->kind != KMark && !strcmp(s->name, nm)) hit = s; s = s->next; }
+  if (hit) return hit;
   s = f->params;
   while (s) { if (s->kind != KMark && !strcmp(s->name, nm)) return s; s = s->next; }
   return 0;
+}
+
+// the gate's question: is a binding of nm LIVE here (a closed one does not
+// count)? Same walk as sym_find, skipping closed cells too - a parameter is
+// never closed (the flag is let-only) but the walk stays uniform
+struct Sym *sym_live(struct Fn *f, char *nm) {
+  struct Sym *s; struct Sym *hit;
+  if (!f) return 0;
+  hit = 0;
+  s = f->locals;
+  while (s) { if (s->kind != KMark && !s->closed && !strcmp(s->name, nm)) hit = s; s = s->next; }
+  if (hit) return hit;
+  s = f->params;
+  while (s) { if (s->kind != KMark && !s->closed && !strcmp(s->name, nm)) hit = s; s = s->next; }
+  return hit;
 }
 
 // ------------------------------------------------------------------ statics
@@ -584,14 +604,14 @@ struct Node *parse_args(void) {
 }
 
 // ------------------------------------------------------------------ statements
-struct Node *parse_block(void);
+struct Node *parse_block(int close);
 
 // one statement, or 0 for nothing (an empty statement, a block with nothing in it, or
 // a statement that failed to parse: then nerr says so)
 struct Node *parse_stmt(void) {
   struct Node *nd; struct Node *v; struct Sym *s; char m[NAMEMAX + 40], *nm; int off;
   if (tok == TSemi) { lex(); return 0; }
-  if (tok == TLBrace) return parse_block();           // a block: its cells splice in
+  if (tok == TLBrace) return parse_block(1);          // a block: its cells splice in
   if (tok == TReturn) {
     lex();
     nd = nnew(NRet);
@@ -606,9 +626,9 @@ struct Node *parse_stmt(void) {
     lex();
     if (tok != TId) { perr_at(TId); return 0; }
     nm = nsave(name);
-    if (sym_find(curfn, nm)) {                  // one flat scope per function: a let
+    if (sym_live(curfn, nm)) {                  // one LIVE binding per name: a let
       perr("redefinition of a name in this function");   // cannot shadow a parameter or
-      return 0;                                 // an earlier let
+      return 0;                                 // a let whose block is still open
     }
     s = stat_find(nm);
     if (s && s->kind == KConst) {               // and a const's name belongs to the
@@ -670,8 +690,8 @@ struct Node *parse_stmt(void) {
     nd->a = parse_expr();
     if (!nd->a) return 0;
     if (expect(TRParen)) return 0;
-    nd->b = parse_block();                            // a dangling else binds to the
-    if (tok == TElse) { lex(); nd->c = parse_block(); }  // nearest if, as written
+    nd->b = parse_block(1);                           // a dangling else binds to the
+    if (tok == TElse) { lex(); nd->c = parse_block(1); }  // nearest if, as written
     return nd;
   }
   if (tok == TWhile) {
@@ -681,7 +701,7 @@ struct Node *parse_stmt(void) {
     nd->a = parse_expr();
     if (!nd->a) return 0;
     if (expect(TRParen)) return 0;
-    nd->b = parse_block();
+    nd->b = parse_block(1);
     return nd;
   }
   if (tok == TBreak) { lex(); if (expect(TSemi)) return 0; return nnew(NBreak); }
@@ -724,7 +744,7 @@ struct Node *parse_stmt(void) {
     s->depth = curdepth + 1;
     nd->sym = s;                              // emission restores via this exact cell
     curdepth = curdepth + 1;
-    nd->a = parse_block();                    // its name lives apart from values:
+    nd->a = parse_block(1);                   // its name lives apart from values:
     curdepth = curdepth - 1;                  // sym_find skips marks
     return nd;
   }
@@ -735,9 +755,15 @@ struct Node *parse_stmt(void) {
   return nd;
 }
 
-// '{' statements '}': the statements as a chain of list cells (0: no statement)
-struct Node *parse_block(void) {
+// '{' statements '}': the statements as a chain of list cells (0: no statement).
+// close TRUE (every statement caller) closes the block: the value cells its lets
+// linked become closed, freeing those names for the next let. The function body
+// passes FALSE - its cells close with the function.
+struct Node *parse_block(int close) {
   struct Node *head; struct Node *tail; struct Node *cell; struct Node *st; char *was;
+  struct Sym *s; struct Sym *snap;
+  snap = 0; s = curfn->locals;                // the locals tail on entry: everything
+  while (s) { snap = s; s = s->next; }        // linked past it was bound in here
   if (expect(TLBrace)) return 0;
   head = 0; tail = 0;
   while (tok != TRBrace && tok != TEOF) {
@@ -761,7 +787,11 @@ struct Node *parse_block(void) {
   }
   if (nerr) return head;
   expect(TRBrace);
-  return head;
+  if (close) {                                // the block's lets are over: stamp its
+    s = snap ? snap->next : curfn->locals;    // value cells closed (a nested block
+    while (s) { if (s->kind != KMark) s->closed = 1; s = s->next; }   // stamped its own
+  }                                           // already, restamping is harmless; the
+  return head;                                // region's KMark cell is skipped either way
 }
 
 // ------------------------------------------------------------------ top level
@@ -877,7 +907,7 @@ int parse_program(void) {
     while (tok != TLBrace && tok != TEOF) lex();
     if (tok != TLBrace) { perr_at(TLBrace); return nerr; }
     curfn = f;
-    f->body = parse_block();
+    f->body = parse_block(0);
     curfn = 0;
     if (nerr) return nerr;
     f->nlocals = sym_count(f->locals);        // 'let' lands in Task 2

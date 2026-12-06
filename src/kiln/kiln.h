@@ -127,6 +127,8 @@ struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth
              int used;                  // a static: a marked body named it (emit.c's
                                         // mark walk sets it, stat_compact packs on it)
              int ismut;                 // a &mut parameter: 1 (a & parameter: 0)
+             int closed;                // a binding whose block closed: frees the name
+                                        // for reuse, never the slot
              int val;                   // a KConst: the value its fold computed
              int line;                  // a KConst: the line of its definition
              struct SDef *sdef;         // a struct-typed name: which struct (parse resolves)

@@ -1,0 +1,6 @@
+## error: redefinition
+fn main() -> int {
+  let t = 1;
+  if (t) { let t = 2; }
+  exit(0);
+}

@@ -1,0 +1,14 @@
+## expect: 7
+# the name is moved (passed by value) in the first region and bound fresh,
+# with a different value, in the second: the stream pins both sums.
+struct Point { int x; int y; }
+
+fn take(p Point) -> int { return p.x + p.y; }
+
+fn main() -> int {
+  let t = 0;
+  region r { let p = Point { 1, 2 } in r; t = t + take(p); }
+  region r { let p = Point { 2, 2 } in r; t = t + take(p); }
+  putchar(t + 48);                      # 3 + 4
+  exit(0);
+}

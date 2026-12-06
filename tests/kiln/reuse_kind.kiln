@@ -1,0 +1,8 @@
+## expect: AB
+# the same name, one binding a compound (a Buf in a region), the next a scalar:
+# each binding is its own cell with its own kind.
+fn main() -> int {
+  region a { let x = buf in a; push x, 65; write(1, &x, len x); }
+  { let x = 66; putchar(x); }
+  exit(0);
+}

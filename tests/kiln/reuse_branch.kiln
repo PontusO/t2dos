@@ -1,0 +1,14 @@
+## expect: 2
+# both arms bind v: each use inside an arm resolves to that arm's own binding,
+# and a read after the branches resolves to the cell later-written-in-source -
+# the else arm's. The flag is computed at run time (never a folded constant),
+# so the else arm deterministically runs and that slot is written. Had the
+# then arm run the same read is garbage (the slot was never written): this is
+# new-surface semantics, spec 2026-12-06, on record here.
+fn main() -> int {
+  let c = 1;
+  c = c - 1;                            # 0 at run time: the else arm takes it
+  if (c) { let v = 1; } else { let v = 2; }
+  putchar(v + 48);                      # the else cell: 2
+  exit(0);
+}

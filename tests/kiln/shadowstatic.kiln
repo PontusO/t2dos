@@ -1,0 +1,13 @@
+## expect: 43
+# a local still shadows nothing and statics are still shadowable: the name
+# resolves sequentially - the static inside main, the local inside f.
+int g;
+
+fn f() -> int { let g = 3; return g; }
+
+fn main() -> int {
+  g = 4;
+  putchar(g + 48);                      # the static: 4
+  putchar(f() + 48);                    # the local: 3
+  exit(0);
+}

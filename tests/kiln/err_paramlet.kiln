@@ -1,0 +1,7 @@
+## error: redefinition
+# a parameter is live until the function ends: a let never shadows one.
+fn f(int x) -> int { let x = 1; return x; }
+
+fn main() -> int {
+  exit(f(1));
+}

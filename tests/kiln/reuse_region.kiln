@@ -1,0 +1,6 @@
+## expect: AB
+fn main() -> int {
+  region a { let b = buf in a; push b, 65; write(1, &b, len b); }
+  region a { let b = buf in a; push b, 66; write(1, &b, len b); }
+  exit(0);
+}

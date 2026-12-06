@@ -1,0 +1,10 @@
+## error: region is closed
+# the resolution-priority pin: the push after the region closed resolves to
+# the closed binding's own cell (the checker's depth rule fires), and the
+# later sibling binding under the same name changes nothing.
+fn main() -> int {
+  region r { let b = buf in r; }
+  push b, 1;
+  region a { let b = buf in a; }
+  exit(0);
+}

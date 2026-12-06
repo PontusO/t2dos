@@ -1,0 +1,9 @@
+## expect: 5
+# the pre-existing looseness, kept on purpose (spec 2026-12-06): reading a
+# scalar after its block closed still compiles - the use resolves to that
+# closed binding, exactly as it did before reuse existed.
+fn main() -> int {
+  if (1) { let t = 5; }
+  putchar(t + 48);
+  exit(0);
+}

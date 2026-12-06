@@ -1,0 +1,18 @@
+## expect: aAbBc
+# a let inside a loop body is re-bound each pass (the loop rule mv_bind already
+# follows), and the name stays free for the sibling block after the loop.
+fn main() -> int {
+  let i = 0;
+  while (i < 2) {
+    let w = 97;
+    putchar(w + i);
+    region r {
+      let b = buf in r;
+      push b, 65 + i;
+      write(1, &b, len b);
+    }
+    i = i + 1;
+  }
+  { let w = 99; putchar(w); }
+  exit(0);
+}

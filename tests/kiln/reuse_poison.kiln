@@ -1,0 +1,12 @@
+## expect: A
+# the first region moves b (passed by value: the name is poisoned after it);
+# the sibling region's let re-owns the name - mv_bind's re-own clears the
+# poison (mvline = 0) - so the fresh binding is usable. This compiles before
+# Task 2's check.c clear too: the compound re-bind path already re-owns.
+fn take(b buf) -> int { return 0; }
+
+fn main() -> int {
+  region r { let b = buf in r; push b, 88; take(b); }
+  region r { let b = buf in r; push b, 65; write(1, &b, len b); }
+  exit(0);
+}

@@ -1,0 +1,9 @@
+## error: innermost region
+# naming a CLOSED region keeps the exact existing refusal ('r' is not the
+# innermost region here, the substring err_regname pins): the reuse gate must
+# not have opened this door.
+fn main() -> int {
+  region r { }
+  { let b = buf in r; }
+  exit(0);
+}
