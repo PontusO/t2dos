@@ -864,3 +864,61 @@ and prelude `put_chunk`, and programs that never use them did not move a byte.
 - Bench state left behind: telnetd 2323/sesame running; board ip 192.168.1.150;
   board `/bin` carries current `edit.bin`, `editk.bin`, `basic.bin` (the harness
   re-puts them every run); `--selfhost` left its `/src/*2.bin` artifacts, as always.
+
+## Current state (Phase 6 complete)
+
+One live binding per name: closing a block or region frees the name for reuse —
+and `0m`'s last friction item, the sibling-region rename, retires with it. The
+renames are now EXPRESSIBLE; `edit.kiln` itself was not rewritten (not this phase).
+
+- What landed (branch `kiln-6` cut from main `47a13b0` — the two spec commits are
+  branch ancestors, so the merge is a fast-forward — spec
+  `2026-12-06-kiln-phase6-region-let-design.md` (`ff9ce71` + the builder-check
+  fix `47a13b0`), plan `2026-12-06-kiln-phase6-region-let.md` (`b964a28`), ledger
+  `.superpowers/sdd/2026-12-06-kiln-phase6-region-let/progress.md`, commits
+  `2dd5302` `186edbf` `2456b3b` (2 implementation tasks), all review clean):
+  - **the rule**: one LIVE binding per name. Closing a block/region frees the
+    name; shadowing a LIVE name (parameters included) and same-block
+    redefinition stay refused; a CLOSED binding stays RESOLVABLE — today's
+    read-after-block looseness and the region diagnostics are deliberately
+    preserved, not hardened.
+  - **parser** (Task 1 `2dd5302`, 14 cases): `Sym.closed` field; `sym_find`
+    answers the NEWEST match so a reused name resolves to the fresh binding;
+    new `sym_live` — the shadow gate sees only live bindings; `parse_block(int
+    close)` stamps `closed` on the region's bindings at exit, five callers
+    pass the close point; the `let` redefinition gate is live-only.
+  - **checker** (Task 2 `186edbf` + `2456b3b`): `mv_reset` — a re-binding path
+    that completes without `mv_bind` clears a stale MOVED entry (name back
+    LIVE, `mvline` 0, depth `regchkn`). The honest mechanism story: design
+    Mechanism 4 predicted TWO stale-MOVED sites; the implementer's audit over
+    every NLet path found the clone-array path as a third, and the controller
+    ruled the spec's PRINCIPLE ("every NLet path completing without `mv_bind`
+    clears a stale entry") over the plan's enumeration — `mv_reset` landed at
+    THREE sites: the scalar tail, `NArrNew`, the NClone-array-else. The design
+    got the principle right and the inventory wrong. The array-ALIAS shape
+    needs no clear: arrays cannot be moved at all — the permanent refusal is
+    `err_arrmove`'s law (probe-documented).
+  - **corpus**: 16 new cases (124 to 140) — 12 with goldens (eleven `reuse_*`
+    + `shadowstatic`), 4 refuse-only (`err_bufclosed`, `err_closeduse`,
+    `err_paramlet`, `err_shadowlive`).
+- Gates at head `2456b3b` (2026-12-06, all green): `check_kiln.py --pc` ok 140;
+  `check_edit.py --pc` ok 14 (2 SKIP: bigfile, nawsresize, board-only);
+  `check_edit.py --kiln` ok 14 byte-equal (same SKIPs); `make check` rc 0;
+  `check_ref.py` identical: 38, different: 0 (cc untouched); `san_kiln.sh`
+  280 runs, hits: 0; `soup_kiln.py` 3000 cases fresh seed 20261210, 0 hits
+  0 timeouts; goldens audit `47a13b0..HEAD`: `tests/edit/golden` EMPTY,
+  `tests/kiln/golden` additions ONLY — 12 files, 3479 lines, zero `M` lines;
+  `root/bin/editk.bin` sha256 `227f09f8` 37865 B (unchanged — no editor or
+  prelude surface moved), `root/bin/kiln.bin` moved to `992eaeac` 153595 B.
+- Deferred minors (phase-7/roll-up list, none blocking): `sym_live`/`sym_find`
+  loop duplication kept as the house pattern (ruling); `mv_reset` mirrors
+  `mv_bind`'s three writes but not the `mvbody` loop line (unreachable today);
+  the refused array-alias `let`'s silent-0 follow-up noise (pre-existing);
+  `parse_block`'s dead snapshot walk when `close == 0`.
+- `0m`'s friction list is CLOSED — region-`let` was its last item. The board
+  legs (`--selfhost`, `check_edit.py --board`) have NOT run: they wait for the
+  owner's go-ahead, and nothing here claims a board number.
+- Bench state unchanged since phase 5: telnetd 2323/sesame running; board ip
+  192.168.1.150; serial `/dev/ttyACM2`; board `/bin` carries current
+  `edit.bin`, `editk.bin`, `basic.bin` (the harness re-puts them every run);
+  `--selfhost` left its `/src/*2.bin` artifacts, as always.
