@@ -1042,8 +1042,16 @@ closes with this phase.
   `root/bin/kiln.bin` moved to `1ee9e825` 168099 B (the compiler rebuilt with
   the wave's reload); `root/bin/editk.bin`
   `227f09f8` 37865 B — SURVIVED the whole phase including the dogfood and the
-  fix wave, measured identical at this head. Board legs were NOT run at this head (owner-gated,
-  controller-run); this block claims no board number.
+  fix wave, measured identical at this head. Board legs DONE at head with the
+  owner's go-ahead (2026-12-06, `/dev/ttyACM2`): `check_toolchain.py --selfhost`
+  SEVEN tools IDENTICAL — cc 230296 B 37.8 s, as 81668 B, ld 23777 B, ar 14603 B,
+  nm 9453 B, objdump 41538 B, kiln 168099 B 17.3 s (the board's own cc rebuilds
+  the changed compiler byte-identically), and the board-built `cc2.bin` passes
+  test4..test12/test15; `check_edit.py --board` FULL 16/16 GREEN THREE times —
+  one `clipboardblock` C-leg flake across the three sweeps (post data absent on
+  the first pass, recovered by the harness's built-in retry inside the same
+  sweep), the two captured full logs identical apart from that inserted retry
+  trace.
 - Deferred minors (roll-up list, none blocking): diagnostic order on
   doubly-wrong place stores (`in` reported before the sdef mismatch); the
   `o.i = q;` wording ("wants a value of type" while holding one — the real law
@@ -1066,5 +1074,4 @@ closes with this phase.
   192.168.1.150; serial `/dev/ttyACM2`; board `/bin` carries current
   `edit.bin`, `editk.bin`, `basic.bin` (the harness re-puts them every run);
   `--selfhost` left its `/src/*2.bin` artifacts, as always. The board's
-  `/src/kiln` still holds the phase-6 source set — a `--selfhost` re-run at
-  this head belongs to the controller's board legs.
+  `/src/kiln` now carries the phase-7 source set (refreshed by the selfhost leg).
