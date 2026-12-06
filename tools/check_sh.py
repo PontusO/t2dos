@@ -88,6 +88,9 @@ def main(argv):
     os.makedirs(TMP)
     for s in glob.glob(os.path.join(CASES, '*.sh')):
         shutil.copy(s, TMP)
+    for s in glob.glob(os.path.join(CASES, '*.kiln')):   # the sh cases that run the
+        shutil.copy(s, TMP)                              # kiln compiler stage their
+                                                         # source next to the scripts
     names = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(CASES, '*.in')))
     bad = 0
     try:

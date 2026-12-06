@@ -1,0 +1,13 @@
+## error: bind the result first
+# The if-test reads a value; it does not bind one (law 1: branches
+# materialize different blocks). Bind first, then test the field.
+struct Point { int x; int y; }
+
+fn mk() -> Point {
+  return Point { 1, 2 };
+}
+
+fn main() -> int {
+  if (mk()) { putchar(88); }
+  exit(0);
+}

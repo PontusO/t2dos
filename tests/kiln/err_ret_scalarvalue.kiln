@@ -1,0 +1,12 @@
+## error: cannot return this as Point
+# A scalar, a string and a call of another kind are law 2's answer at a value
+# signature: nothing here is a Point.
+struct Point { int x; int y; }
+
+fn f(int v) -> Point {
+  return v + 1;
+}
+
+fn main() -> int {
+  exit(0);
+}

@@ -1,0 +1,5 @@
+T2DOS shell, type help
+/> kiln -o /tmp/sh/x.bin /tmp/sh/kilnrun.kiln
+/> /tmp/sh/x.bin
+45
+/> 

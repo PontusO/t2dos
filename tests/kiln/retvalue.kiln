@@ -1,0 +1,29 @@
+## expect: OK\n
+# Task 2 turned the placeholder into the value move: return name; at a -> Point
+# fn copies the owned value's words into the caller's destination. The move
+# law rides the copy: passing 'a' into pass's owned parameter moves it (the
+# reads below the pass use only b), and a borrow parameter keeps refusing by
+# name (law 4, next task's error cases).
+struct Point { int x; int y; }
+
+fn mk(int v) -> Point {
+  region r {
+    let q = Point { v, v + 1 } in r;
+    return q;
+  }
+}
+
+fn pass(Point q) -> Point {
+  return q;
+}
+
+fn main() -> int {
+  region z {
+    let a = mk(3);
+    let b = pass(a) in z;
+    if (b.x == 3) { putchar(79); }
+    if (b.y == 4) { putchar(75); }
+    putchar(10);
+  }
+  exit(0);
+}

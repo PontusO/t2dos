@@ -1,0 +1,13 @@
+## error: cannot return a borrow as Point - return an owned name
+# The named case of the same law: a &Point parameter is a borrow, and a
+# borrow does not move - its words belong to the caller on the other side of
+# the signature.
+struct Point { int x; int y; }
+
+fn esc(&Point p) -> Point {
+  return p;
+}
+
+fn main() -> int {
+  exit(0);
+}

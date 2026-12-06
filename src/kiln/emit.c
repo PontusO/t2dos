@@ -104,8 +104,11 @@ int notyet(struct Node *nd) {
 // The caller pushed the arguments left to right, so the last parameter is the
 // shallowest: 8 + 4*(nparams-1-off), counting r7's own saved r7 and lr)
 int var_addr(int rd, struct Sym *s) {
+  int extra;
   if (s->isstatic) return r9_addr(rd, s->off);                       // .Ldata slot
-  if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + 4 * (sym_count(ecurf->params) - 1 - s->off));
+  extra = 0;                       // a -> Point fn took one hidden word more: the
+  if (s->isparam && ecurf && ecurf->ret == RETStruct) extra = 4;     // destination
+  if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + extra + 4 * (sym_count(ecurf->params) - 1 - s->off));
   return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
 }
 
@@ -153,14 +156,145 @@ int emit_bump(int sz) {
   return 0;
 }
 
+// ---------------------------------------------------------------- value returns
+// (phase 8 Task 2: the machinery behind `-> Point`. The caller pushes the
+// destination as the LAST stack word, so it is [r7,#8] at entry — the callee's
+// prologue parks that word one slot above every local, where the forward and
+// every return shape find it. A value is memory the CALLER owns: r0-r3 may die
+// anywhere between the two frames and nothing is lost.)
+
+// the parked destination word of the fn being emitted (its address, then the
+// word itself in rd): r7 - 4*(nlocals+1), inside the one hidden word of the
+// frame parse.c reserved for it (only -> Point fns have it).
+int emit_dest_slot(int rd) {
+  ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (ecurf->nlocals + 1));
+  return ol2("\tldr\tr%d, [r%d]\n", rd, rd);
+}
+
+// copy sz bytes from r0 into [r1): the words a named return carries across the
+// frame boundary. sz is a struct size: word-granular, at least one word.
+int emit_wcopy(int sz) {
+  int lok;
+  lok = labn;
+  labn = labn + 1;
+  imm2(2, sz);
+  ol1("kL%d:\n", lok);
+  oput("\tldr\tr3, [r0]\n");
+  oput("\tstr\tr3, [r1]\n");
+  oput("\tadd\tr0, #4\n");
+  oput("\tadd\tr1, #4\n");
+  oput("\tsubs\tr2, #4\n");
+  ol1("\tbne.w\tkL%d\n", lok);
+  return 0;
+}
+
+// the address of a whole-struct place (a name, p.g, a[i], a[i].g) in r0: the
+// same walks the read, the field store and the borrow emit make - the root's
+// base through var_base (a KStruct name's slot holds the block the region gave
+// it; a KStructB parameter's word IS the address), the stamped field offsets
+// summed, an element's address through emit_eaddr (bounds and scale included).
+int emit_src_addr(struct Node *e) {
+  struct Node *p;
+  int off;
+  if (e->kind == NVar) {
+    if (!e->sym) return kerr(e->line, "no such name");
+    return var_base(0, e->sym);
+  }
+  if (e->kind == NIndex) {
+    if (emit_eaddr(e)) return 1;
+    return oput("\tmov\tr0, r1\n");           // the element's own address
+  }
+  off = 0;                                    // NDot: the chain's byte offsets,
+  p = e;                                      // the sum the field read makes,
+  while (p->kind == NDot) {                   // minus the final load: the
+    if (!p->sym)                              // place's address is the answer
+      return kerr(e->line, "internal: unresolved field in a return path");
+    off = off + p->sym->off;
+    p = p->a;
+  }
+  if (p->kind == NIndex) {
+    if (emit_eaddr(p)) return 1;
+    oput("\tmov\tr0, r1\n");
+  } else {
+    if (!p->sym) return kerr(e->line, "no such name");
+    var_base(0, p->sym);
+  }
+  if (off) ol1("\taddw\tr0, r0, #%d\n", off);
+  return 0;
+}
+
+// the struct a place holds, word-for-word (the sizes the layout law made
+// exact): a field's stamped Sym, an element's array sdef, a name's own sdef.
+int emit_place_size(struct Node *e) {
+  struct Node *p;
+  p = e;
+  if (p->kind == NDot) return p->sym && p->sym->sdef ? p->sym->sdef->size : 0;
+  if (p->kind == NIndex) p = p->a;
+  return p->kind == NVar && p->sym && p->sym->sdef ? p->sym->sdef->size : 0;
+}
+
+// let p = mk(); / let p = mk() in r; : the binding law's own site. The args go
+// up first (the bump clobbers r0-r3, never the stack), the fresh block becomes
+// the destination — pushed LAST — and the base the caller chose comes back from
+// the stack after the bl, never from a register: bl is a clobber, the stack is
+// the truth. The frame slot then records the base exactly as emit_alloc's tail
+// does for a literal, so the let's name owns the block from this word on.
+int emit_sret_bind(struct Node *nd) {
+  struct Fn *g;
+  int n;
+  g = sret_call(nd->a);
+  n = arg_count(nd->a->a);
+  emit_args(nd->a->a);
+  emit_bump(g->retstruct->size);
+  oput("\tpush\t{r0}\n");                     // the destination: [sp, #4*n]
+  ols("\tbl\t%s\n", nd->a->s);
+  oput("\tldr\tr0, [sp]\n");                  // reload the destination (r0 died
+  ol1("\tadd\tsp, #%d\n", 4 * (n + 1));       // in the call; the stack did not)
+  var_addr(1, nd->sym);
+  oput("\tstr\tr0, [r1]\n");
+  return 0;
+}
+
+// one return shape of a -> Point fn (law 4's answer, three of them): a fresh
+// literal BUILDS its words into the caller's block (no bump here: the caller
+// already took the space - the phase-4a lesson, no cursor moves at a return);
+// a call forwards the parked destination along; a name or a place copies its
+// words. The destination is stashed below any computed source walk (the
+// pstore r1 lesson), and the value outlives the epilogue because it was never
+// in a register.
+int emit_ret_value(struct Node *st) {
+  struct Node *e;
+  int sz;
+  e = st->a;                                  // the check pass proved the shape
+  if (e->kind == NStructNew) {
+    emit_dest_slot(0);
+    emit_fields(e, 0);                        // words straight into the caller's
+  } else if (sret_call(e)) {                  // block
+    emit_call(e);                             // the forward: dest rides along
+  } else {
+    sz = emit_place_size(e);
+    if (!sz) return kerr(st->line, "internal: no struct under this return");
+    emit_dest_slot(0);
+    oput("\tpush\t{r0}\n");                   // the destination under the walk:
+    if (emit_src_addr(e)) return 1;           // a computed place may call, and a
+    oput("\tpop\t{r1}\n");                    // call rebases everything but the
+    emit_wcopy(sz);                           // stack
+  }
+  emit_unwind(0);                             // a return leaves every region; the
+  ol1("\tb.w\tkL%d\n", fnlab);                // value is memory the caller owns
+  return 0;
+}
+
 // the struct literal's fields, left to right into the fresh block: the base rides
 // on the stack under each evaluation (a field expression may call), the value in
 // r0, the store at the field's byte offset (from the field Sym). A nested struct
 // field's own literal is built at its offset by the same words-into-memory walk:
 // the base register (r0) and a running field offset, one recursion per level. The
-// base comes back in r0.
+// base comes back in r0. A struct field may also be a struct CALL (the binding
+// law's literal position, checked under chk_litfresh): the call's destination is
+// the field's own slot, base plus offset, and the callee writes its words there.
 int emit_fields(struct Node *lit, int base) {
-  struct Node *c; struct Sym *fs; struct SDef *d; int off;
+  struct Node *c; struct Sym *fs; struct SDef *d; int off; struct Fn *g; int n;
   d = def_find(lit->s);                       // its declaration (check proved the name)
   fs = d ? d->fields : 0;                     // walk the fields with the arguments
   off = base;
@@ -171,6 +305,15 @@ int emit_fields(struct Node *lit, int base) {
       oput("\tldr\tr0, [sp]\n");              // a nested field: the base from under
       emit_fields(c->a, off);                 // the evaluations, and its literal
       off = off + fs->size;                   // builds its words at [base, #off]
+    } else if (fs && fs->kind == KStruct && c->a && (g = sret_call(c->a))) {
+      n = arg_count(c->a->a);                 // a call word: its args first (the
+      emit_args(c->a->a);                     // outer base sits under them), then
+      ol1("\tldr\tr0, [sp, #%d]\n", 4 * n);   // the base itself, base plus the
+      if (off) ol1("\taddw\tr0, r0, #%d\n", off);   // field's byte offset: THIS
+      oput("\tpush\t{r0}\n");                 // field's destination, pushed last
+      ols("\tbl\t%s\n", c->a->s);
+      ol1("\tadd\tsp, #%d\n", 4 * (n + 1));   // nothing to reload: the callee
+      off = off + fs->size;                   // wrote the field's words itself
     } else {                                  // (the same words-into-memory story,
       emit_expr(c->a);                        // one level deeper)
       oput("\tldr\tr1, [sp]\n");
@@ -553,6 +696,11 @@ int emit_assign(struct Node *nd) {
                                               // place, not to emit_alloc (which
                                               // would bump a fresh block under the
                                               // target's own frame slot)
+  if (nd->kind == NLet && nd->a && sret_call(nd->a)) return emit_sret_bind(nd);
+                                              // the binding law's site: a struct
+                                              // call's value lands in the let's
+                                              // own fresh block (assigns of one
+                                              // were refused: rebind the name)
   if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
                 || nd->a->kind == NStructNew
                 || (nd->a->kind == NStr && nd->a->s2))) return emit_alloc(nd);
@@ -866,7 +1014,14 @@ int emit_call(struct Node *c) {
     emit_len_check(c, n);
     return sys_call(builtin_num(c->s), n);
   }
-  ols("\tbl\t%s\n", c->s);
+  if (fn_find(c->s) && fn_find(c->s)->ret == RETStruct) {   // a value call: the
+    emit_dest_slot(0);                    // destination joins the words as the
+    oput("\tpush\t{r0}\n");               // LAST one (the checker only lets a
+    ols("\tbl\t%s\n", c->s);              // value call stand at a bind site -
+    ol1("\tadd\tsp, #%d\n", 4 * (n + 1)); // handled on its own - a forward in a
+    return 0;                             // -> Point fn, or a literal's field
+  }                                       // word - and a forward passes the
+  ols("\tbl\t%s\n", c->s);                // parked word along unchanged)
   if (n) ol1("\tadd\tsp, #%d\n", 4 * n);
   return 0;
 }
@@ -1641,10 +1796,11 @@ int emit_stmt(struct Node *st) {
   if (!st) return 0;
   if (st->kind == NBlock) return emit_stmts(st);       // a spliced nested block
   if (st->kind == NRet) {
-    if (st->a) emit_expr(st->a); else imm(0, 0);       // the result r0 carries out
-    emit_unwind(0);                                    // a return leaves every region
-    ol1("\tb.w\tkL%d\n", fnlab);                       // the epilogue of this function
-    return 0;
+    if (ecurf && ecurf->ret == RETStruct) return emit_ret_value(st);   // the
+    if (st->a) emit_expr(st->a); else imm(0, 0);       // value return: three
+    emit_unwind(0);                                    // shapes, all of them
+    ol1("\tb.w\tkL%d\n", fnlab);                       // writing memory the
+    return 0;                                          // caller owns
   }
   if (st->kind == NRegion) return emit_region(st);
   if (st->kind == NIf) return emit_if(st);
@@ -1690,6 +1846,12 @@ int emit_fn(struct Fn *f) {
   oput("\tmov\tr7, sp\n");
   imm2(1, f->frame);                                   // the locals, 8-aligned
   oput("\tsub.w\tsp, sp, r1\n");
+  if (f->ret == RETStruct) {              // park the caller's destination word
+    oput("\taddw\tr0, r7, #8\n");         // (pushed last, right above the saved
+    oput("\tldr\tr0, [r0]\n");            // r7): every return shape and the
+    ol1("\tsubw\tr1, r7, #%d\n", 4 * (f->nlocals + 1));   // forward find it here
+    oput("\tstr\tr0, [r1]\n");            // again. Below sp already: the frame
+  }                                       // holds the one hidden word for it
   if (!strcmp(f->name, "main")) emit_glue();           // the pool, once per program
   fnlab = labn;
   labn = labn + 1;

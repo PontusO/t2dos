@@ -1,0 +1,16 @@
+## error: bind the result first
+# Law 1: a value call in an argument position materializes with no binding to
+# catch it - the value has nowhere to live. Bind the result, then pass it.
+struct Point { int x; int y; }
+
+fn mk(int v) -> Point {
+  return Point { v, v };
+}
+
+fn usep(Point q) -> int {
+  return q.x;
+}
+
+fn main() -> int {
+  exit(usep(mk(3)));
+}

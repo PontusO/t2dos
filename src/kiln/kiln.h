@@ -254,6 +254,8 @@ int expr_depth(struct Node *nd);        // and the region depth it lives at (nd-
 int check_program(void);
 int check_main(void);
 struct Fn *fn_find(char *nm);
+struct Fn *sret_call(struct Node *nd);  // the RETStruct fn a call names (check.c:
+                                        // the subject of the binding law, emit.c)
 int arg_count(struct Node *a);
 int is_arr_struct(struct Sym *s);       // a struct-array Sym (not the kind-11
                                         // KConst that shares its number)

@@ -16,6 +16,11 @@ struct Fn *chkfn;   // the function whose body is being checked (check_program s
                     // it per function): the NRet arm reads its declared return type
 int borret;         // the -> &T law's per-function witness: a return did hand back
                     // a borrow; check_program asks it when the body is done
+int chk_litfresh;   // 1 while checking a FRESH struct-literal build (a let): the
+                    // one context whose field words may be struct calls (the
+                    // binding law's literal position: each call writes its own
+                    // field slot). A store, an argument or a return literal is
+                    // not fresh: a call word there is the bind-first refuse.
 struct Sym *regchk[64];   // the region blocks open at the node being checked (check)
 int regchkn;              // borrows and escape rules read this stack
 
@@ -300,6 +305,24 @@ int m_is_place_borrow(struct Node *a) {
   return place_bytes(a->a) != 0;
 }
 
+// the RETStruct fn a call node names, or 0 (phase 8 Task 2: the SUBJECT of the
+// binding law). Such a call materializes only where a binding can catch it —
+// every other position refuses with the law's own wording, which one helper
+// speaks so all the placement arms stay verbatim alike.
+struct Fn *sret_call(struct Node *nd) {
+  struct Fn *f;
+  if (!nd || nd->kind != NCall || builtin_num(nd->s) >= 0) return 0;
+  f = fn_find(nd->s);
+  if (f && f->ret == RETStruct) return f;
+  return 0;
+}
+int bind_first(struct Node *nd) {
+  return kerr(nd->line, "bind the result first");
+}
+static int check_ret_struct(struct Node *nd, struct Fn *f);   // below, after
+                                                              // the return-law
+                                                              // helpers it calls
+
 // one call: a builtin's argument count comes from the table, a fn of this file's from
 // its parameter list. A builtin's contract characters then judge each argument:
 // S a string literal or a live Buf name (the path a program computed), B a string
@@ -310,7 +333,13 @@ int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
   struct SDef *d;
-  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim;
+  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim; int slf;
+  arg = nd->a;                                  // the bind-first law at the argument
+  while (arg) {                                 // position, every callee (the spec's
+    if (sret_call(arg->a))                      // f(mk()); a materialization wants
+      return bind_first(arg->a);                // a binding to catch it, and no
+    arg = arg->b;                               // argument list is one
+  }
   have = arg_count(nd->a);
   want = builtin_nargs(nd->s);
   if (want >= 0) {
@@ -332,9 +361,10 @@ int check_call(struct Node *nd) {
       return kerr(nd->line, m);
     }
     save = chk_arg;                              // a borrow is a value only directly
-    chk_arg = 1;                                 // in a call's argument list
-    check_stmts(nd->a);
-    chk_arg = save;
+    slf = chk_litfresh;                          // in a call's argument list (and
+    chk_arg = 1; chk_litfresh = 0;               // the binding law's fresh-build
+    check_stmts(nd->a);                          // flag does not cross into an
+    chk_litfresh = slf; chk_arg = save;          // argument's literal words)
     i = 0;                                       // the contracts, with kinds known
     arg = nd->a;
     while (arg) {
@@ -472,9 +502,10 @@ int check_call(struct Node *nd) {
     return kerr(nd->line, m);
   }
   save = chk_arg;                                // the arguments first: their kinds are
-  chk_arg = 1;                                   // what the parameters judge
+  slf = chk_litfresh;                            // what the parameters judge (the
+  chk_arg = 1; chk_litfresh = 0;                 // fresh-build flag stays out)
   check_stmts(nd->a);
-  chk_arg = save;
+  chk_litfresh = slf; chk_arg = save;
   arg = nd->a;
   p = f->params;
   i = 0;
@@ -641,6 +672,10 @@ int expr_kind(struct Node *nd) {
     return nd->val == 1 ? KArrByte : KArrInt;     // name rides s2 (Semantics 5)
   }
   if (nd->kind == NStructNew) return KStruct;
+  if (nd->kind == NCall && sret_call(nd))      // a -> Point call is a VALUE (the
+    return KStruct;                            // binding law judges where it may
+                                               // sit; every kind reader below sees
+                                               // a struct, never a fake scalar)
   if (nd->kind == NIndex) {                     // an element of a struct array is a
     p = nd->a;                                  // place OF that struct (Semantics 6):
     while (p && p->kind == NIndex) p = p->a;    // the arm proved the array (a chain
@@ -819,9 +854,14 @@ struct SDef *check_struct_lit(struct Node *nd) {
       fd = 0;                               // exactly its struct (Semantics 10): the
       if (c->a && c->a->kind == NStructNew) // NStructNew arm's check_expr has already
         fd = def_find(c->a->s);             // walked its arity and fields - here the
-      if (!fd || fd != fs->sdef) {          // type itself is judged
-        sprintf(m, "a struct field wants a value of type '%s'", fs->sdef->name);
-        kerr(nd->line, m);
+      else if (c->a && sret_call(c->a)) {   // if (Task 2 joins the family): a FRESH
+        if (!chk_litfresh)                  // build may take a struct call as the
+          bind_first(c->a);                 // field's word — the call copies its
+        else fd = sret_call(c->a)->retstruct;   // value into the field's slot, the
+      }                                     // element rule at the call's shape.
+      if (!fd || fd != fs->sdef) {          // Anywhere else the binding law
+        sprintf(m, "a struct field wants a value of type '%s'", fs->sdef->name);   // //
+        kerr(nd->line, m);                  // refuses it before the walk gets here
       }
     } else if (c->a && c->a->tk != KScalar && !is_arr_name(c->a))
       kerr(nd->line, "struct field wants an int");   // a bare buf or struct name
@@ -839,7 +879,9 @@ struct SDef *check_struct_lit(struct Node *nd) {
 // born at the current depth, so only the rebind caller has something to check).
 int lit_in_region(struct Node *nd, struct Node *lit) {
   char m[NAMEMAX + 128]; char *rn; struct Sym *s; int i;
-  rn = (lit->kind == NStructNew || lit->kind == NStr) ? lit->s2 : lit->s;
+  rn = (lit->kind == NStructNew || lit->kind == NCall || lit->kind == NStr)
+       ? lit->s2 : lit->s;              // a struct call's in-form (Task 2) keeps
+                                        // the region name in s2 too
   if (!rn) {
     if (lit->kind == NStructNew) return kerr(nd->line, "a struct wants 'in' with a region");
     return kerr(nd->line, "an array wants 'in' with a region");
@@ -985,6 +1027,8 @@ int check_expr1(struct Node *nd) {
   int ok;
   int sv;
   int sl;
+  int slf;                        // the fresh-literal flag's save
+  struct Fn *g;                   // a struct call's callee (the binding law)
   int sp;
   int eb;
   int re;
@@ -1066,6 +1110,8 @@ int check_expr1(struct Node *nd) {
     return lit_in_region(nd, nd);             // the NArrNew region rule
   }
   if (nd->kind == NDot) {                 // p.x, r.inner.x, and a[i].x: a field of a
+    if (sret_call(nd->a))                 // mk().x: the bind-first law (the model
+      return bind_first(nd->a);           // keeps no temporaries to select from)
     if (!nd->a || (nd->a->kind != NVar && nd->a->kind != NDot && nd->a->kind != NIndex))
       return kerr(nd->line, "cannot take a field of this");   // name, of another field
     if (nd->a->kind == NDot) {            // access, or of an element (the NIndex
@@ -1124,6 +1170,10 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NAssign) {
+    if (sret_call(nd->a))                     // p = mk(): rebinding an existing
+      return bind_first(nd->a);               // name from a struct call stays
+                                              // illegal (the binding law: only a
+                                              // fresh let catches a value)
     if (nd->b) {                              // a store through a target node: the
       s2 = nd->b->a;                          // index store a[i] = v or the field
       if (nd->b->kind == NDot && s2 &&        // store p.x = v (the board cc reads
@@ -1339,6 +1389,8 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NIndex) {
+    if (sret_call(nd->a))                     // mk()[0]: the select arm of the
+      return bind_first(nd->a);               // binding law, the index shape
     if (nd->a && nd->a->kind == NStr) {          // a literal's byte (phase 1)
       chk_arg = 0;
       check_expr(nd->b);
@@ -1385,8 +1437,10 @@ int check_expr1(struct Node *nd) {
         return 0;                                 // (an owner like any fresh Buf)
       }
       if (nd->a->kind == NStructNew) {           // the let's name owns the struct:
-        d = check_struct_lit(nd->a);             // its slot holds the block's base,
-        if (d) {                                 // and sdef says which struct the
+        slf = chk_litfresh; chk_litfresh = 1;    // a FRESH build: its field words
+        d = check_struct_lit(nd->a);             // may be struct calls (the binding
+        chk_litfresh = slf;                      // law's literal position writes
+        if (d) {                                 // their values into the field slots)
           nd->sym->kind = KStruct;               // fields resolve against
           nd->sym->size = d->size;
           nd->sym->sdef = d;
@@ -1403,6 +1457,19 @@ int check_expr1(struct Node *nd) {
       if (nd->a->kind == NArrNew) mv_reset(nd->sym);   // an array re-binding revives
       return 0;
     }
+    if (sret_call(nd->a)) {                   // let p = mk(); / let p = mk() in r; :
+      g = sret_call(nd->a);                   // the binding law's own position —
+      if (nd->a->s2                           // the call's value lands in this
+          && lit_in_region(nd, nd->a))        // fresh name's slot. 'in r' is
+        return 1;                             // optional (a bare let binds the
+      if (check_expr(nd->a))                  // innermost region, the literal's
+        return 1;                             // law); when it names one it must
+      nd->sym->kind = KStruct;                // be the innermost open, the
+      nd->sym->size = g->retstruct->size;     // array's rule again. The call
+      nd->sym->sdef = g->retstruct;           // walks FIRST: its arguments and
+      mv_bind(nd->sym->name, regchkn, nd->line);   // contracts speak before the
+      return 0;                               // binding is stamped, as the
+    }                                         // literal's path walks first
     check_expr(nd->a);
     if (nd->a && nd->a->kind == NClone) {     // let with a clone: the fresh name
       if (nd->a->a && nd->a->a->kind == NVar  // owns the copy: its kind is the
@@ -1479,7 +1546,9 @@ int check_expr1(struct Node *nd) {
     return kerr(nd->line, "len wants a string, a buf or an array");
   }
   if (nd->kind == NIf) {
-    chk_arg = 0;
+    if (sret_call(nd->a))                     // the if-expression refuse (binding
+      return bind_first(nd->a);               // law: branches materialize
+    chk_arg = 0;                              // different blocks)
     check_expr(nd->a);
     if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
       return place_as_scalar(nd, nd->a, "arithmetic wants scalars");   // the test reads a word
@@ -1487,8 +1556,10 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NWhile) {
-    chk_arg = 0;
-    check_expr(nd->a);
+    if (nd->a && sret_call(nd->a))            // the bind-first law again: the
+      return bind_first(nd->a);               // while's test is a position that
+    chk_arg = 0;                              // reads a value, not one that
+    check_expr(nd->a);                        // binds one
     if (nd->a && nd->a->tk != KScalar && !is_arr_name(nd->a))
       return place_as_scalar(nd, nd->a, "arithmetic wants scalars");   // as in the if's test
     // The loop rule: condition and body are checked once against the entry
@@ -1626,13 +1697,10 @@ int check_expr1(struct Node *nd) {
       if (f->ret == RETUnit) return 0;        // return; is legal only where no
       return kerr(nd->line, "this fn returns a value - return one");   // -> was
     }                                         // written (the old default): the
-    if (f->ret == RETStruct) {                // checker does not see control
-      if (nd->a->kind == NBorrow)             // flow, so there is no implicit
-        return kerr(nd->line, "cannot return a borrow: the region ends before the"
-                              " caller sees it");                       // value.
-      return kerr(nd->line, "struct returns arrive in the next task");  // (Task 2
-    }                                         // builds the value move and
-    if (f->ret == RETBorrow) {                // replaces the placeholder).
+    if (f->ret == RETStruct)                  // Task 2 (phase 8): the value
+      return check_ret_struct(nd, f);         // return law, the family the
+                                              // declared -> Point reads back.
+    if (f->ret == RETBorrow) {
       if (nd->a->kind != NBorrow)
         return kerr(nd->line, "this fn returns a borrow - return &name");
       sv = chk_arg;                           // a return is the other place a
@@ -1676,6 +1744,157 @@ int check_expr1(struct Node *nd) {
   return 0;
 }
 
+// law 2's answer for a compound at a scalar return, and law 4's for a scalar or
+// wrong compound at a struct return. ret tells which kind the fn declared: at
+// RETStruct the wanted word is the struct's own name (the family read backwards:
+// "cannot return this as Point").
+int ret_wrong(int ln, struct SDef *want) {
+  char m[NAMEMAX + 64];
+  sprintf(m, "cannot return this as %s", want->name);
+  return kerr(ln, m);
+}
+
+// law 4's named return (return name; / return place; at -> Point): the copy's
+// SOURCE belongs to this call or it cannot travel. The walk descends the read
+// path (the field reads' chain, mirrored) to the root name and the ownership
+// law answers: an owned local or an owned struct parameter moves; a borrow —
+// the borrowed parameter or a re-borrowed place — refuses with law 4's own
+// wording, a static with the move family's, and a terminal whose struct is not
+// the declared one with the wants family. A legal named return POISONS the root
+// exactly as a move poisons: mv_move with THIS line as the mover, so the loop
+// rule's body-mark and the break/continue escape stickiness follow
+// automatically (mv_move rides chk_loop). An ELEMENT's root is an array: arrays
+// never join the mv table (the let's rule), so mv_move answers that case quietly
+// and a returned element poisons nothing — the array itself never moves.
+int ret_value(struct Node *nd, struct Fn *f) {
+  char m[NAMEMAX + 128]; char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];
+  struct Node *p;
+  struct Sym *s;
+  struct SDef *d;
+  p = nd->a;
+  while (p && p->kind != NVar) p = p->a;      // the read walk's descent, mirrored
+  s = p ? p->sym : 0;
+  if (!s) return ret_wrong(nd->line, f->retstruct);   // (the walk spoke already)
+  if (is_ref_param(s) || s->kind == KStructB) {       // a borrow does not move
+    sprintf(m, "cannot return a borrow as %s - return an owned name",
+            f->retstruct->name);
+    return kerr(nd->line, m);
+  }
+  if (s->isstatic) {
+    sprintf(m, "cannot move '%s': static values do not move", s->name);
+    return kerr(nd->line, m);
+  }
+  d = place_sdef(nd->a);                        // the terminal's struct (identity
+  if (nd->a->kind == NVar && s->kind == KStruct && s->sdef)   // judges the fit, the
+    d = s->sdef;                                // borrow law's rule already)
+  if (!d || d != f->retstruct) {
+    sprintf(w1, "a %s", f->retstruct->name);
+    if (d) sprintf(w2, "a %s", d->name);
+    else arg_word(w2, nd->a);
+    sprintf(m, "return wants %s, this is %s", w1, w2);
+    return kerr(nd->line, m);
+  }
+  if (mv_use(nd, s)) return 1;                  // a return after a move is the
+  mv_move(s, nd->line);                         // normal use-after-move error,
+  return 0;                                     // and a live name moves HERE now
+}
+
+// The whole value-return law for -> Point (law 4 read for the value case). Four
+// shapes answer, each with its own family, and ONE mistake speaks once:
+//   NBorrow            - law 4's own words, at a signature that can now carry a
+//                        value: the borrow still dies with the callee.
+//   NStructNew         - a fresh literal builds INTO the caller's destination
+//                        (chk_litfresh lets check_struct_lit accept its words);
+//                        the struct must be the declared one.
+//   a call             - the forward: same-struct -> Point fns pass the parked
+//                        destination straight along (law 1's second sentence);
+//                        a different struct answers with the wants family, any
+//                        other kind with law 2's.
+//   name or place      - the ownership law over the walked path (ret_value): an
+//                        owned local or owned parameter moves (and poisons), a
+//                        borrow refuses, a static refuses, a foreign struct
+//                        answers with the wants family, an array has no word
+//                        (the plan's wording), and anything else is law 2's.
+static int check_ret_struct(struct Node *nd, struct Fn *f) {
+  char m[NAMEMAX + 128];
+  struct Node *e;
+  struct SDef *d;
+  struct Fn *g;
+  int i;
+  int saved;
+  int lf;
+  e = nd->a;
+  saved = chk_arg;
+  chk_arg = 1;                        // a return is not an argument position: a
+                                      // borrow may STAND here (the law below is
+                                      // the escape one, and it speaks by shape)
+  if (e->kind == NBorrow) {
+    chk_arg = saved;
+    sprintf(m, "cannot return a borrow as %s - return an owned name",
+            f->retstruct->name);
+    return kerr(nd->line, m);
+  }
+  if (e->kind == NStructNew) {
+    d = def_find(e->s);
+    if (!d || d != f->retstruct) {
+      chk_arg = saved;
+      sprintf(m, "return wants %s, this is %s", f->retstruct->name,
+              d ? d->name : e->s);
+      return kerr(nd->line, m);
+    }
+    lf = chk_litfresh;
+    chk_litfresh = 1;                 // the literal's words build into the
+    i = check_expr(e);                // destination: fresh values, the same
+    chk_litfresh = lf;               // story as the let's fresh build
+    chk_arg = saved;
+    return i;
+  }
+  if (sret_call(e)) {
+    g = fn_find(e->s);
+    if (!g || g->ret != RETStruct || g->retstruct != f->retstruct) {
+      chk_arg = saved;
+      if (g && g->ret == RETStruct && g->retstruct) {
+        sprintf(m, "return wants %s, this returns %s", f->retstruct->name,
+                g->retstruct->name);
+        return kerr(nd->line, m);
+      }
+      return ret_wrong(nd->line, f->retstruct);
+    }
+    i = check_expr(e);                // the destination rides along; nothing
+    chk_arg = saved;                  // moves, nothing poisons
+    return i;
+  }
+  if (is_arr_name(e)) {
+    chk_arg = saved;
+    return kerr(nd->line, "no array return - pass a Buf or a struct");
+  }
+  d = 0;
+  if (e->kind == NVar && e->sym) {
+    if (e->sym->kind != KStruct && e->sym->kind != KStructB) {
+      chk_arg = saved;
+      return ret_wrong(nd->line, f->retstruct);   // a scalar, a string, a Buf
+    }
+  } else if (e->kind == NDot || e->kind == NIndex) {
+    d = place_sdef(e);                // the terminal's struct, read down the
+    if (!d) {                         // path (p.g.f / a[i])
+      chk_arg = saved;
+      return ret_wrong(nd->line, f->retstruct);   // a scalar or borrowed-scalar
+    }                                                 // terminal
+    if (d != f->retstruct) {
+      chk_arg = saved;
+      sprintf(m, "return wants %s, this is %s", f->retstruct->name, d->name);
+      return kerr(nd->line, m);
+    }
+  } else {
+    chk_arg = saved;
+    return ret_wrong(nd->line, f->retstruct);     // arithmetic, a literal, a
+  }                                               // call of another kind: law 2
+  i = check_expr(e);
+  chk_arg = saved;
+  if (i) return i;
+  return ret_value(nd, f);            // the ownership law, and the poison
+}
+
 // one walk, then the stash: every caller (and the contracts) may read the kinds the
 // moment this returns, so the fields are set on every path, errors included.
 // The position flag belongs to the caller's walk: an arm that clears it for
@@ -1705,6 +1924,10 @@ int check_stmt(struct Node *st) {
     regchkn = regchkn - 1;
     return 0;
   }
+  if (st->kind == NCall && sret_call(st))      // the binding law's last word: a
+    return bind_first(st);                      // statement that builds a struct
+                                                // and binds nothing drops a value
+                                                // on the floor (law 1 refuses it)
   return check_expr(st);
 }
 

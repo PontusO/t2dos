@@ -1,0 +1,14 @@
+## error: after it was moved
+# The return line poisons: copying q's words into the caller's block moves
+# the name, and the checker does not see control flow - the read after the
+# return is a use-after-move exactly like a read after any other move.
+struct Point { int x; int y; }
+
+fn f(Point q) -> Point {
+  return q;
+  putchar(q.x);
+}
+
+fn main() -> int {
+  exit(0);
+}

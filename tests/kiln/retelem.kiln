@@ -1,0 +1,47 @@
+## expect: OKOKO\n
+# return place; for an element: the source address is COMPUTED after the
+# destination is stashed (emit_eaddr's bounds check, the scale and a call in
+# the index all clobber registers - only the stack carries the destination
+# across them, which is what this case pins). Two fresh bindings also take
+# two distinct blocks, and the value survives its own region closing.
+struct P { int x; int y; }
+
+fn idx() -> int {
+  return 2;
+}
+
+fn pick() -> P {
+  region r {
+    let a = [P; 4] in r;
+    a[0].x = 1;
+    a[0].y = 2;
+    a[2].x = 5;
+    a[2].y = 7;
+    return a[idx()];
+  }
+}
+
+fn mk(int v) -> P {
+  return P { v, v + 1 };
+}
+
+fn id(&P p) -> &P {
+  return &p;
+}
+
+fn main() -> int {
+  region z {
+    let e = pick() in z;
+    let p = mk(1) in z;
+    let q = mk(2) in z;
+    let ap = id(&p);
+    let aq = id(&q);
+    if (e.x == 5) { putchar(79); }
+    if (e.y == 7) { putchar(75); }
+    if (ap != aq) { putchar(79); }
+    if (p.x == 1) { putchar(75); }
+    if (q.y == 3) { putchar(79); }
+    putchar(10);
+  }
+  exit(0);
+}

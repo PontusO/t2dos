@@ -1,0 +1,18 @@
+struct Point { int x; int y; }
+
+fn mk(int v) -> Point {
+  return Point { v, v + 1 };
+}
+
+fn pass(Point q) -> Point {
+  return q;
+}
+
+fn main() -> int {
+  let a = mk(4);
+  let b = pass(a);
+  putchar(48 + b.x);
+  putchar(48 + b.y);
+  putchar(10);
+  exit(0);
+}

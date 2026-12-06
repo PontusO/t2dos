@@ -1,0 +1,13 @@
+## error: cannot return a borrow as Point - return an owned name
+# Law 4 at a value signature: the -> Point can carry a value now, but a
+# borrow still dies with the callee - the shape refuses, whatever the
+# signature can do.
+struct Point { int x; int y; }
+
+fn esc(&Point p) -> Point {
+  return &p;
+}
+
+fn main() -> int {
+  exit(0);
+}

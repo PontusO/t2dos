@@ -732,6 +732,13 @@ struct Node *parse_stmt(void) {
         v->s2 = nsave(name);                      // binds the name to a fresh Buf
         lex();                                    // copy of the literal
       }
+      if (v->kind == NCall && tok == TIn) {       // let p = mk() in r; : the binding
+        lex();                                    // law's in-form (phase 8 Task 2) —
+        if (tok != TId) { perr_at(TId); return 0; }   // a struct call's destination
+        v->s2 = nsave(name);                      // names its region (s keeps the
+        lex();                                    // callee's name), the array's
+      }                                           // law and the innermost rule
+                                                  // judge it in check.c
     }
     if (expect(TSemi)) return 0;
     off = sym_count(curfn->locals);
@@ -1035,13 +1042,18 @@ int parse_program(void) {
     }
     if (expect(TRParen)) return nerr;
     if (parse_ret(f)) return nerr;              // [ -> type ] checked, not skipped
+    if (!strcmp(f->name, "main") && f->ret == RETStruct)   // main's word is the
+      return perr("main cannot return a struct - it is the exit code");   // exit
     if (tok != TLBrace) { perr_at(TLBrace); return nerr; }
     curfn = f;
     f->body = parse_block(0);
     curfn = 0;
     if (nerr) return nerr;
     f->nlocals = sym_count(f->locals);        // 'let' lands in Task 2
-    f->frame = (4 * f->nlocals + 7) & -8;     // the same 8-aligned frame cc reserves
+    // Phase 8 Task 2: a -> Point fn gets ONE hidden slot above every local (the
+    // parked destination word, emit_fn's prologue read). Only struct-returning
+    // fns pay for it: Llocaln (nlocals) and every pre-existing frame stay exact.
+    f->frame = (4 * (f->nlocals + (f->ret == RETStruct ? 1 : 0)) + 7) & -8;
     if (!fnlist) fnlist = f; else tail->next = f;
     tail = f;
   }

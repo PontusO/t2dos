@@ -1,0 +1,12 @@
+## error: bind the result first
+# The while-test is the same position as the if-test: a read, not a binding.
+struct Point { int x; int y; }
+
+fn mk() -> Point {
+  return Point { 1, 2 };
+}
+
+fn main() -> int {
+  while (mk()) { putchar(88); }
+  exit(0);
+}

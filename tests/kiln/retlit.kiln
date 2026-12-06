@@ -1,0 +1,37 @@
+## expect: OKOKOK\n
+# The literal form of the value return (Task 2): the words build straight into
+# the caller's destination - no region bump on the return path, and the field
+# words may themselves be struct calls (the binding law's literal position).
+# A field-by-field factory returns the same way, and its value lands in a
+# struct field and in a fresh let alike.
+struct Point { int x; int y; }
+struct Outer { Point p; int t; }
+
+fn lit(int v) -> Point {
+  return Point { v, 90 + v };
+}
+
+fn factory(int v) -> Point {
+  region r {
+    let q = Point { 0, 0 } in r;
+    q.x = v;
+    q.y = v * 2;
+    return q;
+  }
+}
+
+fn main() -> int {
+  region z {
+    let a = lit(5);
+    let o = Outer { lit(1), 60 + 8 } in z;
+    let f = factory(3);
+    if (o.p.y == 91) { putchar(79); }
+    if (o.t == 68) { putchar(75); }
+    if (f.x == 3) { putchar(79); }
+    if (f.y == 6) { putchar(75); }
+    if (a.y == 95) { putchar(79); }
+    if (a.x == 5) { putchar(75); }
+    putchar(10);
+  }
+  exit(0);
+}

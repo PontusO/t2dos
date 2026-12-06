@@ -1,0 +1,13 @@
+## error: bind the result first
+# A statement that builds a struct and binds nothing drops the value on the
+# floor: no name catches it, so the binding law refuses the statement itself.
+struct Point { int x; int y; }
+
+fn mk() -> Point {
+  return Point { 1, 2 };
+}
+
+fn main() -> int {
+  mk();
+  exit(0);
+}

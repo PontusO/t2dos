@@ -1,0 +1,16 @@
+## error: return wants a Point, this is a Line
+# Identity judges the named return too: q's struct is the contract, and a
+# foreign struct's words cannot pass for the declared one.
+struct Point { int x; int y; }
+struct Line { int a; int b; }
+
+fn f() -> Point {
+  region r {
+    let q = Line { 1, 2 } in r;
+    return q;
+  }
+}
+
+fn main() -> int {
+  exit(0);
+}

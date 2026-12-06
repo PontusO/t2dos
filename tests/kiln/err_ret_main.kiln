@@ -1,0 +1,8 @@
+## error: main cannot return a struct - it is the exit code
+# main's word is the exit code (law 1's one exception): a -> there would
+# overwrite the value the shell reads.
+struct Point { int x; int y; }
+
+fn main() -> Point {
+  return Point { 1, 2 };
+}

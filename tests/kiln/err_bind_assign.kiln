@@ -1,0 +1,17 @@
+## error: bind the result first
+# Rebinding an existing name from a struct call is not the fresh-binding
+# position: the old value has no word that says what happened to it. Introduce
+# a new name (or assign a literal place-store).
+struct Point { int x; int y; }
+
+fn mk() -> Point {
+  return Point { 1, 2 };
+}
+
+fn main() -> int {
+  region r {
+    let p = Point { 0, 0 } in r;
+    p = mk();
+    exit(p.x);
+  }
+}

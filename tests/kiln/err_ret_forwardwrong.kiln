@@ -1,0 +1,17 @@
+## error: return wants Point, this returns Line
+# The forward is same-struct: the parked destination is one Point wide, so a
+# call that fills another struct cannot ride along. The wants family speaks.
+struct Point { int x; int y; }
+struct Line { int a; int b; }
+
+fn gl() -> Line {
+  return Line { 1, 2 };
+}
+
+fn f() -> Point {
+  return gl();
+}
+
+fn main() -> int {
+  exit(0);
+}

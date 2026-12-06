@@ -1,0 +1,14 @@
+## error: cannot move 'G': static values do not move
+# The ownership law on the named return: G belongs to the program, not to
+# this call - its words cannot travel into a caller. The move family speaks.
+struct Point { int x; int y; }
+
+Point G;
+
+fn esc() -> Point {
+  return G;
+}
+
+fn main() -> int {
+  exit(0);
+}
