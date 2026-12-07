@@ -1,0 +1,18 @@
+## error: wants a bare literal of type
+# A name that holds a value of EXACTLY the place's type is still not a place
+# store's answer (Task 3): the law is literal-ONLY, both sides of it. The
+# field leg stores a Q name into the Q field o.q; the element leg stores a Q
+# name into the Q element a[0]. Neither cascades: each says the law, once.
+struct Q { int x; int y; }
+struct P { Q q; int n; }
+
+fn main() -> int {
+  region r {
+    let q = Q { 1, 2 } in r;
+    let o = P { Q { 3, 4 }, 5 } in r;
+    let a = [Q; 2] in r;
+    o.q = q;
+    a[0] = q;
+  }
+  exit(0);
+}

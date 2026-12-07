@@ -1,0 +1,15 @@
+## error: return &o.q: wants a Point, this is a Q
+# The returned borrow's mismatch names the PLACE as written (Task 3): the
+# terminal's struct decides the fit, and the message says `&o.q`, not just
+# the root `&o` it used to blame. The bare-name leg is err_ret_borrowmismatch.
+struct Q { int a; int b; }
+struct Point { int x; int y; }
+struct Outer { Q q; int n; }
+
+fn g(&Outer o) -> &Point {
+  return &o.q;
+}
+
+fn main() -> int {
+  exit(0);
+}

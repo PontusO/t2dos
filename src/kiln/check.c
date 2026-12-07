@@ -804,6 +804,24 @@ struct SDef *place_sdef(struct Node *nd) {
   return 0;
 }
 
+// the place as its writer spelled it: the root, then each step in reading
+// order (o, o.q, o.i.x, a[]). The borrow-return mismatch names the PLACE
+// (Task 3): `return &o.q` said only `&o` while blaming a Q.
+void place_name(char *out, struct Node *nd) {
+  if (!nd) { strcpy(out, ""); return; }
+  if (nd->kind == NDot) {
+    place_name(out, nd->a);
+    sprintf(out + strlen(out), ".%s", nd->s);
+    return;
+  }
+  if (nd->kind == NIndex) {
+    place_name(out, nd->a);
+    sprintf(out + strlen(out), "[]");
+    return;
+  }
+  strcpy(out, nd->s ? nd->s : "?");
+}
+
 // the bytes a place owns: what a borrow of it lends (the length law follows the
 // terminal Sym). A field's own size; an element's byte size. 0: not a place.
 int place_bytes(struct Node *nd) {
@@ -1015,6 +1033,7 @@ int late_static(char *nm, char *m) {
 int check_expr1(struct Node *nd) {
   char m[2 * NAMEMAX + 128];      // the move message names the same name twice
   char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];   // the mismatch's two words
+  char w3[2 * NAMEMAX + 128];         // a returned borrow's place, spelled
   struct Sym *s;
   struct Sym *src;
   struct Sym *fs;
@@ -1174,20 +1193,24 @@ int check_expr1(struct Node *nd) {
                                               // fresh let catches a value)
     if (nd->b) {                              // a store through a target node: the
       s2 = nd->b->a;                          // index store a[i] = v or the field
-      if (nd->b->kind == NDot && s2 &&        // store p.x = v (the board cc reads
-          (s2->kind == NDot || s2->kind == NIndex)) {  // a triple -> as prose: the
-        while (s2 && (s2->kind == NDot       // base lives here). A chained field
-                    || s2->kind == NIndex))  // store (Task 2) walks down to the root
-          s2 = s2->a;                         // first: every rule below reads the
-        if (!s2) return kerr(nd->line, "no such name");   // root, bare, as a single
-      }                                       // dot does - and from Task 3 the walk
+      if (s2 && (s2->kind == NDot            // store p.x = v (the board cc reads
+                || s2->kind == NIndex)) {    // a triple -> as prose: the base lives
+        while (s2 && (s2->kind == NDot       // here). A chained field store (Task
+                    || s2->kind == NIndex))  // 2) walks down to the root first:
+          s2 = s2->a;                         // every rule below reads the root,
+        if (!s2) return kerr(nd->line, "no such name");   // bare, as one dot does
+      }                                       // - and from Task 3 the walk
       if (!s2 || s2->kind != NVar || !s2->sym){    // crosses a struct element too
-        if (s2 && s2->kind == NVar &&         // (a[i].x = v). A static base declared
-            late_static(s2->s, m))            // below takes the use's message; a base
-          return kerr(nd->line, m);           // that exists nowhere stays the plain
-        return kerr(nd->line, "no such name");   // one.
-      }
-      s = s2->sym;
+        if (s2 && s2->kind == NVar &&         // (a[i].x = v). The walk keys on the
+            late_static(s2->s, m))            // BASE's shape, not the target's, so
+          return kerr(nd->line, m);           // an index over a place (a[i][j])
+        return kerr(nd->line, "no such name");   // walks to its root too: a base
+      }                                       // that exists nowhere is the plain
+      s = s2->sym;                            // one, and a base that exists says
+      if (nd->b->kind == NIndex && nd->b->a != s2)   // what actually fails. The
+        return kerr(nd->line, "indexing wants an array");   // read arm's own words
+                                               // for a place that indexes a
+                                               // non-array, not "no such name"
       if (nd->b->kind == NDot) {              // a field store mirrors the index
         if (s->kind != KStruct && s->kind != KStructB   // store below: the region,
             && !is_arr_struct(s))             // the mut rule, a scalar value. An
@@ -1225,16 +1248,21 @@ int check_expr1(struct Node *nd) {
         check_expr(nd->a);
         if (nd->b->sym && nd->b->sym->kind == KStruct) {   // a struct-typed place
           fs = nd->b->sym;                    // takes a WHOLE value (Semantics 4):
-          if (nd->a && nd->a->kind == NStructNew && !nd->a->s2
-              && def_find(nd->a->s) == fs->sdef)
-            return 0;                         // the whole-place store - the walk
-                                              // above already ran check_struct_lit
-          if (nd->a && nd->a->kind == NStructNew && nd->a->s2)  // the 'in' binds a
-            return kerr(nd->line, "a place store wants a bare literal (no 'in')");   // fresh
-                                              // name: a place has none to bind
-          sprintf(m, "a struct field wants a value of type '%s'", fs->sdef->name);
-          return kerr(nd->line, m);           // one word into an aggregate is not
-        }                                     // a store, it is the wrong value
+          if (nd->a && nd->a->kind == NStructNew) {   // a literal is judged twice,
+            if (def_find(nd->a->s) != fs->sdef) {     // the TYPE first (a doubly
+              sprintf(m, "a struct field wants a value of type '%s'",   // wrong store
+                      fs->sdef->name);        // says what is wrong with the value
+              return kerr(nd->line, m);       // before what is wrong with the form)
+            }
+            if (nd->a->s2)                    // the 'in' binds a fresh name: a
+              return kerr(nd->line, "a place store wants a bare literal (no 'in')");   // place
+            return 0;                         // has none to bind. Right type and
+          }                                   // bare: the whole-place store - the
+                                              // walk above already ran check_struct_lit
+          sprintf(m, "a struct field wants a bare literal of type '%s'",   // the law
+                  fs->sdef->name);            // is literal-ONLY: a name holds a
+          return kerr(nd->line, m);           // value of exactly this type and is
+        }                                     // still not a store's answer
         if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "a struct field wants a scalar");
         return 0;
       }
@@ -1250,15 +1278,20 @@ int check_expr1(struct Node *nd) {
       if (nd->b->b && nd->b->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
       check_expr(nd->a);
       if (is_arr_struct(s)) {                 // an element of a struct array is a
-        if (nd->a && nd->a->kind == NStructNew && !nd->a->s2   // PLACE: it takes a
-            && def_find(nd->a->s) == s->sdef)                 // whole value of the
-          return 0;                           // element's own type (Semantics 4:
-        if (nd->a && nd->a->kind == NStructNew && nd->a->s2)   // check_struct_lit ran
-          return kerr(nd->line, "a place store wants a bare literal (no 'in')");   // with
-        sprintf(m, "an array element wants a value of type '%s'",   // the field arm)
-                s->sdef->name);               // the walk's own words, element side
-        return kerr(nd->line, m);
-      }
+        if (nd->a && nd->a->kind == NStructNew) {   // PLACE: it takes a whole value
+          if (def_find(nd->a->s) != s->sdef) {      // of the element's own type
+            sprintf(m, "an array element wants a value of type '%s'",   // (Semantics
+                    s->sdef->name);         // 4: check_struct_lit ran with the
+            return kerr(nd->line, m);       // field arm). Type before form, the
+          }                                 // field arm's order: a wrong literal
+          if (nd->a->s2)                    // says so even when it also rides 'in'
+            return kerr(nd->line, "a place store wants a bare literal (no 'in')");
+          return 0;
+        }
+        sprintf(m, "an array element wants a bare literal of type '%s'",   // literal-
+                s->sdef->name);             // only, element side: a name of the
+        return kerr(nd->line, m);           // element's own type is still not an
+      }                                     // element store's answer
       if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "an array element wants a scalar");
       return 0;
     }
@@ -1424,7 +1457,17 @@ int check_expr1(struct Node *nd) {
     if (nd->a && (nd->a->kind == NArrNew || nd->a->kind == NBufNew
                   || nd->a->kind == NStructNew
                   || (nd->a->kind == NStr && nd->a->s2))) {   // the region
-      if (lit_in_region(nd, nd->a)) return 1;
+      if (lit_in_region(nd, nd->a)) {         // a refusal about the REGION stamps
+        if (nd->a->kind == NStructNew) {      // the let's name with the shape it
+          d = def_find(nd->a->s);             // would have owned (arrays ride
+          if (d) {                            // parse's stamp, so their follow-ups
+            nd->sym->kind = KStruct;          // say nothing more). Task 3 gives
+            nd->sym->size = d->size;          // structs the same law: the region
+            nd->sym->sdef = d;                // message is the ONLY one a bad 'in'
+          }                                   // writes
+        }
+        return 1;
+      }
       if (nd->a->kind == NStr) {                  // a literal bound to a name: the
         if (nd->a->val > 256) {                   // name owns a fresh standard Buf
           sprintf(m, "a string of %d bytes does not fit a Buf", nd->a->val);   // (emit
@@ -1457,17 +1500,22 @@ int check_expr1(struct Node *nd) {
     }
     if (sret_call(nd->a)) {                   // let p = mk(); / let p = mk() in r; :
       g = sret_call(nd->a);                   // the binding law's own position —
-      if (nd->a->s2                           // the call's value lands in this
-          && lit_in_region(nd, nd->a))        // fresh name's slot. 'in r' is
-        return 1;                             // optional (a bare let binds the
-      if (check_expr(nd->a))                  // innermost region, the literal's
-        return 1;                             // law); when it names one it must
-      nd->sym->kind = KStruct;                // be the innermost open, the
-      nd->sym->size = g->retstruct->size;     // array's rule again. The call
-      nd->sym->sdef = g->retstruct;           // walks FIRST: its arguments and
-      mv_bind(nd->sym->name, regchkn, nd->line);   // contracts speak before the
-      return 0;                               // binding is stamped, as the
-    }                                         // literal's path walks first
+      if (nd->a->s2) {                        // the call's value lands in this
+        if (lit_in_region(nd, nd->a)) {       // fresh name's slot. Here 'in r' is
+          nd->sym->kind = KStruct;            // optional (a bare let binds the
+          nd->sym->size = g->retstruct->size; // call's value to this name; the
+          nd->sym->sdef = g->retstruct;       // literal path above is stricter —
+          return 1;                           // it REFUSES a bare struct literal).
+        }                                     // When it names one it must be the
+      }                                       // innermost open. A refusal stamps
+      if (check_expr(nd->a))                  // the name first (the literal path's
+        return 1;                             // law, Task 3): the region speaks
+      nd->sym->kind = KStruct;                // once and the follow-ups resolve
+      nd->sym->size = g->retstruct->size;     // silently. The call walks FIRST:
+      nd->sym->sdef = g->retstruct;           // its arguments and contracts speak
+      mv_bind(nd->sym->name, regchkn, nd->line);   // before the binding is stamped
+      return 0;                               // (stamped or refused)
+    }
     check_expr(nd->a);
     if (nd->a && nd->a->kind == NClone) {     // let with a clone: the fresh name
       if (nd->a->a && nd->a->a->kind == NVar  // owns the copy: its kind is the
@@ -1715,8 +1763,11 @@ int check_expr1(struct Node *nd) {
       if (d != f->retstruct) {                // callee owns (its block dies at
         sprintf(w1, "a %s", f->retstruct->name);      // the rts). A &place borrow
         if (d) sprintf(w2, "a %s", d->name);          // answers with its
-        else arg_word(w2, nd->a);                     // terminal's struct.
-        sprintf(m, "return &%s: wants %s, this is %s", nd->a->s, w1, w2);
+        else arg_word(w2, nd->a);                     // terminal's struct. Task 3
+        if (nd->a->a) place_name(w3, nd->a->a);       // names the place as written:
+        else strcpy(w3, nd->a->s);                    // `return &o.q` said only
+        sprintf(m, "return &%s: wants %s, this is %s",   // `&o` while blaming a Q
+                w3, w1, w2);
         return kerr(nd->line, m);             // the same SDef is the same shape,
       }                                       // so identity judges the fit too.
       borret = 1;                             // the whole-fn law's witness

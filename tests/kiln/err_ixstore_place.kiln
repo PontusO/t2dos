@@ -1,0 +1,18 @@
+## error: indexing wants an array
+# The store walk keys on the BASE's shape, not the target's (Task 3), so an
+# index over a place walks to its root like a field store does: a base that
+# exists says what actually fails - the read arm's own words - instead of the
+# old "no such name" about a name that is right there. The int-array leg
+# indexes a scalar element; the struct-array leg indexes a struct element
+# (a place, not an array). Both take the same message, once.
+struct Q { int x; int y; }
+
+fn main() -> int {
+  region r {
+    let n = [int; 4] in r;
+    n[0][1] = 5;
+    let a = [Q; 2] in r;
+    a[0][1] = 5;
+  }
+  exit(0);
+}

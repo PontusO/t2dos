@@ -1,0 +1,23 @@
+## error: 'z' is not the innermost region here
+# A struct binding refused by the REGION law speaks exactly once (Task 3): the
+# let's name is stamped with the shape the call would have owned (the array
+# sibling's parse stamp), so the follow-up `let n = p.x;` below resolves
+# silently instead of cascading "cannot take a field of this". (The harness
+# pins one message by substring and cannot assert the ABSENCE of a second
+# line; p.x resolving silently is what make-check's single-error output is.)
+struct P { int x; int y; }
+
+fn mk() -> P {
+  return P { 1, 2 };
+}
+
+fn main() -> int {
+  region z {
+    region y {
+      let p = mk() in z;
+      let n = p.x;
+      putchar(10);
+    }
+  }
+  exit(0);
+}

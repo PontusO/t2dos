@@ -1,0 +1,18 @@
+## error: a struct field wants a value of type 'Q'
+# A store literal is judged TYPE before FORM (Task 3): this RHS is doubly
+# wrong - the wrong struct AND an 'in' a place store has no name to bind -
+# and the message says what is wrong with the VALUE first. The bare wrong
+# type is err_sdefmismatch; the form-only fault is err_storein.
+struct Q { int x; int y; }
+struct R { int a; }
+struct P { Q q; int n; }
+
+fn main() -> int {
+  region r {
+    region z {
+      let o = P { Q { 3, 4 }, 5 } in z;
+      o.q = R { 7 } in r;
+    }
+  }
+  exit(0);
+}

@@ -499,9 +499,13 @@ struct Node *parse_primary(void) {
     lex();
     if (!strcmp(nm, "len")) {                   // len is a prelude word: on a literal
       if (tok != TStr && tok != TId) {          // it folds at parse, on a name it
-        perr("len wants a string literal");     // becomes an NLen the check pass kinds
-        return 0;
-      }
+        perr("len wants a string literal or a name");   // becomes an NLen the check
+        return 0;                               // pass kinds. The argument rides
+      }                                         // the word BARE: what follows is a
+                                                // literal or a name, and a paren
+                                                // (`len ("x")`) is neither - the
+                                                // honest wording names what may
+                                                // stand, not a literal only
       nd = parse_primary();                     // a literal's length folds here, so
       if (!nd) return 0;                        // a length-only literal never reaches
       if (nd->kind == NStr) {                   // the data image

@@ -1,6 +1,9 @@
-## error: wants a value of type
+## error: wants a bare literal of type
 # a struct-typed place takes a whole value, not a scalar word: storing a bare
 # int into the nested field o.i is refused with the literal rule's own words.
+# From Task 3 the refusal is the FULL law - a place store wants a BARE
+# LITERAL of this type, and the message says so even when the value on the
+# right happens to be the right type (see err_place_value for that leg).
 struct Inner { int x; int y; }
 
 struct Outer { Inner i; int n; }

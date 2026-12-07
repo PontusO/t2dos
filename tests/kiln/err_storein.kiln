@@ -1,0 +1,14 @@
+## error: a place store wants a bare literal (no 'in')
+# The FORM law kept its exact words (Task 3): a place has no fresh name for
+# an 'in' to bind, so even the RIGHT struct with an 'in' is refused - and
+# only after the type agrees, which is err_storeorder's order.
+struct Q { int x; int y; }
+struct P { Q q; int n; }
+
+fn main() -> int {
+  region r {
+    let o = P { Q { 3, 4 }, 5 } in r;
+    o.q = Q { 1, 2 } in r;
+  }
+  exit(0);
+}
