@@ -1,0 +1,15 @@
+# Phase 10 law 2: a MOVED-FROM name at an owning field is the field law's
+# case, not a use-after-move: the one message, once (the NVar arm's mv_use
+# never speaks here - the owning-field arm adjudicates the name itself).
+## error: this field owns a Buf - its word is a fresh call or a moved Buf name
+## once: this field owns a Buf - its word is a fresh call or a moved Buf name
+struct P { int n; buf b; }
+
+fn main() -> int {
+  region r {
+    let q = buf in r;
+    let z = q;
+    let p = P { 1, q } in r;
+  }
+  exit(0);
+}

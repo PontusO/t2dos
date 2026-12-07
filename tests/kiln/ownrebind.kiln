@@ -1,0 +1,29 @@
+## error: internal: owning fields land in the next task
+## once: internal: owning fields land in the next task
+# Accept pin, whole-name rebind with a moved name: `p = P { 2, q } in r;`
+# at a store position (chk_litfresh NOT set) takes the moved name - the word
+# rides emit_pstore_words like any word field (the refilled header leaks: the
+# documented model) - and the fresh `q`/`mkb` story above stays check-clean.
+# The call shape at THIS position would refuse (store has no call arm): the
+# rebind below is the moved-name shape the law blesses.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn mkp() -> P {
+  return P { 1, freshb() };
+}
+
+fn main() -> int {
+  region r {
+    let p = mkp() in r;
+    let q = buf in r;
+    p = P { 2, q } in r;
+  }
+  exit(0);
+}

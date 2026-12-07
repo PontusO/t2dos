@@ -246,10 +246,22 @@ int emit_place_size(struct Node *e) {
 // honest null Buf {0, 0, 0}) and the destination word - the header address -
 // lands in the let's slot, where every downstream Buf reader - fit tail, push,
 // index, len - already looks. No Buf surface reads anything else.
+//
+// Phase 10 stub (the law lands with Task 1, the mechanisms with Task 2): the
+// bind destination of an OWNING def must be SEEDED - every buf field gets a
+// zero-filled 12-byte header whose address rides in the field word (law 6) -
+// until then this site refuses, so no owning struct is ever born zero-filled
+// where a zero word would answer len with a flash read at address 0.
+int emit_own_stub(struct Node *nd) {
+  return kerr(nd->line, "internal: owning fields land in the next task");
+}
+
 int emit_sret_bind(struct Node *nd) {
   struct Fn *g;
   int n;
   g = sret_call(nd->a);
+  if (g->ret == RETStruct && def_owns(g->retstruct))
+    return emit_own_stub(nd);                   // bind-site seeding: Task 2
   n = arg_count(nd->a->a);
   emit_args(nd->a->a);
   emit_bump(g->ret == RETBuf ? 12 : g->retstruct->size);
@@ -381,12 +393,18 @@ int emit_fields(struct Node *lit, int base) {
   oput("\tpush\t{r0}\n");
   c = lit->a;
   while (c) {
+    if (fs && fs->kind == KBuf)               // phase 10 stub: an owning field's
+      return emit_own_stub(lit);              // word - the fresh-call header store
+                                              // or the moved name's load - is
+                                              // Task 2's emit_fields arm
     if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew) {
       oput("\tldr\tr0, [sp]\n");              // a nested field: the base from under
       emit_fields(c->a, off);                 // the evaluations, and its literal
       off = off + fs->size;                   // builds its words at [base, #off]
     } else if (fs && fs->kind == KStruct && c->a && (g = sret_call(c->a))) {
-      n = arg_count(c->a->a);                 // a call word: its args first (the
+      if (def_owns(g->retstruct))             // phase 10 stub: the nested call's
+        return emit_own_stub(lit);            // destination is a slot INSIDE this
+      n = arg_count(c->a->a);                 // block, and seeding it (before the
       emit_args(c->a->a);                     // outer base sits under them), then
       ol1("\tldr\tr0, [sp, #%d]\n", 4 * n);   // the base itself, base plus the
       if (off) ol1("\taddw\tr0, r0, #%d\n", off);   // field's byte offset: THIS
@@ -504,6 +522,8 @@ int emit_pstore_words(struct Node *lit) {
   fs = d ? d->fields : 0;                     // walk the fields with the arguments
   c = lit->a;
   while (c) {
+    if (fs && fs->kind == KBuf)               // phase 10 stub: the moved name's
+      return emit_own_stub(lit);              // word into the place is Task 2's
     if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew)
       emit_pstore_words(c->a);                // nested field: its words, in order
     else {
@@ -898,16 +918,21 @@ int emit_expr(struct Node *e) {
   if (e->kind == NStr) return str_addr(e->off);           // registered by the pre-walk
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
   if (e->kind == NBorrow) {                   // a borrow is its array's base; a Buf's
-    var_base(0, e->sym);                      // syscall argument is its bytes, while a
-    if (e->a) {                               // an owned param lends the same bytes.
-      off = 0;                                // A borrow of a PLACE (&o.i, Task 2)
-      p = e->a;                               // adds the chain's stamped byte
-      while (p->kind == NDot) {               // offsets to the root: the same sum
-        if (!p->sym)                          // the read and the store make, on the
+    if (is_buf_place(e->a))                   // syscall argument is its bytes, while a
+      return emit_own_stub(e);                // an owned param lends the same bytes.
+    var_base(0, e->sym);                      // A borrow of a PLACE (&o.i, Task 2)
+    if (e->a) {                               // adds the chain's stamped byte
+      off = 0;                                // offsets to the root: the same sum
+      p = e->a;                               // the read and the store make, on the
+      while (p->kind == NDot) {               // same base (a bare name keeps this
+        if (!p->sym)                          // exact instruction text). Phase 10:
           return kerr(e->line, "internal: unresolved field in a borrow path");
-        off = off + p->sym->off;              // same base (a bare name keeps this
-        p = p->a;                             // exact instruction text).
-      }
+        off = off + p->sym->off;              // the guard above refuses &p.b - the
+        p = p->a;                             // lend law needs the walk plus a
+      }                                       // final load (the header address is
+                                              // the field word's CONTENTS), which is
+                                              // Task 2's helper; today's walk would
+                                              // lend &field where a header is read
       if (p->kind == NIndex) {                // a borrow of an ELEMENT (&a[i], and
         if (emit_eaddr(p)) return 1;          // &a[i].t through the offsets above):
         oput("\tmov\tr0, r1\n");              // the element's own address is the
@@ -930,8 +955,12 @@ int emit_expr(struct Node *e) {
       sprintf(m, "internal: unresolved field '%s'", e->s);   // path's byte offset. The
       return kerr(e->line, m);                // check stamps every NDot with its
     }                                         // field Sym: one without it is a
-    off = e->sym->off;                        // checker gap, so refuse loudly - a
-    p = e->a;                                 // silent fallback would address the
+    if (e->sym->kind == KBuf)                 // phase 10 stub: a Buf field's word is
+      return emit_own_stub(e);                // no int to read - every use of the
+    off = e->sym->off;                        // place (len, index, push, the fit
+                                              // tail) is Task 2's header-address
+                                              // helper, so NO read of it emits
+    p = e->a;                                 // while the chain's offsets sum.
     while (p->kind == NDot) {                 // wrong word. Summing the chain's
       if (!p->sym) {                          // offsets keeps an old flat path's
         sprintf(m, "internal: unresolved field in a path");  // number at 4 * index

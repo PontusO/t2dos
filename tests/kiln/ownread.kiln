@@ -1,0 +1,18 @@
+# ownread: reading p.b gives no buf - the read is not a move.  Task 1
+# pins the check side: the bare field read carries no path, so it fails
+# the use test at the first consumer (arithmetic here); the split law
+# gives the answer (move p, read p.b out of the copy).  The emit read
+# stub behind it is task 2's data path, defended in vain here.
+## error: arithmetic wants scalars
+## once: arithmetic wants scalars
+struct P { buf b; int n; }
+
+fn leak(p P) -> int {
+  let s = 0;
+  s = s + p.b;
+  return s;
+}
+
+fn main() -> int {
+  exit(0);
+}

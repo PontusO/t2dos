@@ -340,6 +340,7 @@ int check_call(struct Node *nd) {
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
   struct SDef *d;
   char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim; int slf;
+  char w1p[NAMEMAX + 16];             // the phase 10 lend-law wording: the place
   arg = nd->a;                                  // the bind-first law at the argument
   while (arg) {                                 // position, every callee (the spec's
     if (sret_call(arg->a))                      // f(mk()); a materialization wants
@@ -384,7 +385,11 @@ int check_call(struct Node *nd) {
       if (c == 'S' && arg->a && arg->a->kind == NVar && arg->a->tk == KBuf)
         arg->val = 1;                    // the mark emit_args materialises: the
                                          // block pointer, not the header
-      if (c == 'S' && arg->a && arg->a->kind != NStr &&
+      if ((c == 'S' || c == 'B') && is_buf_place(arg->a)) {
+        place_name(w1p, arg->a);              // a bare p.b at a contract position
+        sprintf(m, "a field lends through a borrow: &%s", w1p);   // lends nothing
+        kerr(nd->line, m);                    // sound (phase 10): the marked-name
+      } else if (c == 'S' && arg->a && arg->a->kind != NStr &&
           !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
         arg_word(w1, arg->a);
         sprintf(m, "argument %d of '%s': S contract wants a string or a Buf, "
@@ -397,7 +402,8 @@ int check_call(struct Node *nd) {
                                          // print passes its own & parameter; the
                                          // mutation of read's M keeps its sigil)
       if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
-          arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
+          arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)
+          && !is_buf_place(arg->a)) {  // (the Buf field answered the lend law above)
         sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);
         kerr(nd->line, m);
       }
@@ -626,7 +632,12 @@ int check_call(struct Node *nd) {
             && bs && (bs->kind == KBuf || bs->kind == KBufOwn)) ok = 1;   // judged the
         else if (p->kind == KStruct && bs         // operand: live, owned, and
                  && bs->kind == KStruct && bs->sdef == p->sdef) ok = 1;   // in this region
-      }
+      } else if (is_buf_place(a2)) {          // own(p.b), phase 10: a field never
+        kerr(nd->line, "a struct owns its Buf fields - the struct moves, not the field");
+        ok = 1;                               // travels apart from its struct:
+      }                                       // the split wording speaks, and the
+                                              // wants family below must stay
+                                              // silent alongside it
       if (!ok && a2 && a2->kind != NBorrow && !is_compound_name(a2)) {
         if (is_struct_place(a2)) {              // a place does not travel by value
           sprintf(m, "argument %d of '%s': this is a struct, take a field of it",
@@ -692,6 +703,18 @@ int expr_kind(struct Node *nd) {
     return KStruct;                             // a path ending in a nested field is
                                                 // a place of that struct's type (the
                                                 // check stamped the field Sym)
+  if (nd->kind == NDot && nd->sym && nd->sym->kind == KBuf)
+    return KBuf;                                // phase 10: a path ending in a Buf
+                                                // field is the Buf's word (the header
+                                                // address). Without this stamp every
+                                                // scalar consumer reads p.b as an int
+                                                // - a SILENT leak of the header word
+                                                // (let x = p.b; would compile); with
+                                                // it the split refusals and the
+                                                // wants/scalar/contract families see
+                                                // a Buf. Only buf fields (phase 10
+                                                // grammar) can answer here, so no
+                                                // pre-phase program shifts.
   if (nd->kind == NClone && nd->a && nd->a->kind == NVar && nd->a->sym)
     return nd->a->sym->kind;                    // a clone is its source's kind
   if (nd->kind == NVar && nd->sym) return nd->sym->kind;
@@ -855,13 +878,78 @@ int place_as_scalar(struct Node *nd, struct Node *v, char *plain) {
   return kerr(nd->line, plain);
 }
 
+// a place whose terminal Sym is a KBuf field (phase 10): p.b. The walk's NDot
+// arm stamps the terminal field Sym, so this reads only after check_expr has
+// been over the path. It is the key of the split law - the struct owns the
+// field word, so the field never travels apart from the struct: the refusals
+// at a let's source, an owned-parameter argument, a -> buf return, a clone and
+// a field store all speak ONE wording through split_field, and &p.b plus the
+// emitter read the same key.
+int is_buf_place(struct Node *nd) {
+  if (!nd) return 0;
+  return nd->kind == NDot && nd->sym && nd->sym->kind == KBuf;
+}
+
+int split_field(int ln) {
+  return kerr(ln, "a struct owns its Buf fields - the struct moves, not the field");
+}
+
+// law 2's fill refusal for an owning literal field.
+int own_field_want(int ln) {
+  return kerr(ln, "this field owns a Buf - its word is a fresh call or a"
+                  " moved Buf name");
+}
+
+// filling an OWNING field (phase 10 law 2). Two shapes are legal: a `-> buf`
+// call - the phase-9 sret hands the field the header address - and ONLY at
+// the two chk_litfresh materializations (the fresh let build and the literal
+// return: a store position has no call arm, by law not by accident), and a
+// bare LIVE owned Buf name - the name MOVES into the block and mv_move's
+// poison cites the literal's line; the moved-name shape fills the fresh sites
+// AND the whole-name rebind / whole-place store, one shape for all of them.
+// Everything else - a scalar, a string, a borrow, a struct name, a name of
+// the wrong kind, a moved-from name - lands in the field's one message. And
+// one mistake speaks once: an inner walk that already spoke (the arity of a
+// call, a name whose region closed) silences this arm.
+int check_owning_field(struct Node *nd, struct Node *e) {
+  struct Fn *g;
+  struct Sym *s;
+  int i;
+  int nb;
+  if (e && e->kind == NVar && e->sym) {         // the name shape is adjudicated
+    s = e->sym;                                 // here, not by the NVar arm: a
+    if (region_open(nd, s)) return 1;           // moved-from name is the field
+    if (s->isstatic || is_ref_param(s))         // law's case, not a use-after-
+      return own_field_want(nd->line);          // move (a borrow or a static
+    if (s->kind == KBuf || s->kind == KBufOwn) {  // never moves in)
+      i = mv_find(s->name);
+      if (i < 0 || mvstate[i] == LIVE) {        // live: the word rides the block,
+        mv_move(s, nd->line);                   // and the poison cites THIS line
+        return 0;
+      }
+      return own_field_want(nd->line);          // moved-from: the law speaks
+    }
+    return own_field_want(nd->line);            // a name of the wrong kind
+  }
+  if (e && e->kind == NBorrow)                  // a lend is not a word: the
+    return own_field_want(nd->line);            // field wants an owner
+  nb = nerr;
+  check_expr(e);                                // walk the inside (a call's args,
+  if (nerr != nb) return 0;                     // a literal's fields): what spoke
+  g = e ? sret_call(e) : 0;                     // there, spoke once
+  if (g && g->ret == RETBuf && chk_litfresh)    // a fresh build takes the `-> buf`
+    return 0;                                   // call's header as the field word
+  return own_field_want(nd->line);              // a struct call at an owning
+}                                               // field, a buf call at a store,
+                                                // arithmetic: that one message
+
 // a struct literal against its declaration: the def, the field count, and every
 // field expression a scalar (or a name the move rule already spoke about). The
 // def comes back for the let's symbol; 0 when there is nothing to bind. The
 // expression arm and the NLet region block share this.
 struct SDef *check_struct_lit(struct Node *nd) {
   char m[NAMEMAX + 128]; struct SDef *d; struct SDef *fd;
-  struct Node *c; struct Sym *fs; int n;
+  struct Node *c; struct Sym *fs; int n; int spoken; struct Fn *g2;
   d = def_find(nd->s);
   if (!d) { sprintf(m, "no such struct %s", nd->s); kerr(nd->line, m); return 0; }
   n = arg_count(nd->a);
@@ -873,23 +961,39 @@ struct SDef *check_struct_lit(struct Node *nd) {
   c = nd->a;
   fs = d->fields;
   while (c) {
-    check_expr(c->a);
-    if (fs && fs->kind == KStruct) {        // a nested field wants a BARE literal of
-      fd = 0;                               // exactly its struct (Semantics 10): the
-      if (c->a && c->a->kind == NStructNew) // NStructNew arm's check_expr has already
-        fd = def_find(c->a->s);             // walked its arity and fields - here the
-      else if (c->a && sret_call(c->a)) {   // if (Task 2 joins the family): a FRESH
-        if (!chk_litfresh)                  // build may take a struct call as the
-          bind_first(c->a);                 // field's word — the call copies its
-        else fd = sret_call(c->a)->retstruct;   // value into the field's slot, the
-      }                                     // element rule at the call's shape.
-      if (!fd || fd != fs->sdef) {          // Anywhere else the binding law
-        sprintf(m, "a struct field wants a value of type '%s'", fs->sdef->name);   // //
-        kerr(nd->line, m);                  // refuses it before the walk gets here
-      }
-    } else if (c->a && c->a->tk != KScalar && !is_arr_name(c->a))
-      kerr(nd->line, "struct field wants an int");   // a bare buf or struct name
-    c = c->b;                                        // is a value, not an int
+    if (fs && fs->kind == KBuf) {         // an OWNING field (phase 10 law 2):
+      check_owning_field(nd, c->a);       // fresh call or moved name, else once
+    } else {
+      check_expr(c->a);
+      if (fs && fs->kind == KStruct) {        // a nested field wants a BARE literal of
+        fd = 0;                               // exactly its struct (Semantics 10): the
+        spoken = 0;                           // NStructNew arm's check_expr has already
+        if (c->a && c->a->kind == NStructNew) // walked its arity and fields - here the
+          fd = def_find(c->a->s);             // if (Task 2 joins the family): a FRESH
+        else if (c->a && sret_call(c->a)) {   // build may take a struct call as the
+          g2 = sret_call(c->a);               // field's word - the call copies its
+          if (g2->ret == RETBuf) {            // value into the field's slot, the
+                                              // element rule at the call's shape.
+            /* chk_litfresh hole fixed (phase 10): keyed on the RETURN kind -
+               a `-> buf` call fills no struct field's slot. No bind_first,
+               no fd: the field-kind wording below speaks it ONCE. */
+          } else if (chk_litfresh) {
+            fd = g2->retstruct;               // RETStruct fills fd as ever
+          } else {                            // a struct call at a store position
+            bind_first(c->a);                 // is the binding law's own case: bind-
+            spoken = 1;                       // first is what it says, ONCE - the
+          }                                   // field-kind arm stays silent
+        }
+        if (!spoken && (!fd || fd != fs->sdef)) {   // Anywhere else the binding law
+          sprintf(m, "a struct field wants a value of type '%s'", fs->sdef->name);
+          kerr(nd->line, m);                  // refuses it before the walk gets here
+        }
+      } else if (c->a && c->a->tk != KScalar && !is_arr_name(c->a))
+        kerr(nd->line, "struct field wants an int");   // a bare buf or struct name
+    }                                         // is a value, not an int (and from
+                                              // phase 10 a Buf field's path too:
+                                              // expr_kind stamps it KBuf)
+    c = c->b;
     if (fs) fs = fs->next;
   }
   return d;
@@ -1103,10 +1207,14 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "borrow wants an array or a struct");
     if (nd->a) {                              // &place (&o.i, &a[i]): the chain
       if (check_expr(nd->a)) return 1;        // resolves as a read (the root's
-      if (!place_sdef(nd->a))                 // region and use ran above). Only a
-        return kerr(nd->line, "borrow wants an array or a struct");   // struct place
-    }                                         // is borrowable - a scalar address has
-                                              // no surface this phase
+      if (!place_sdef(nd->a) && !is_buf_place(nd->a))   // region and use ran above).
+        return kerr(nd->line, "borrow wants an array or a struct");   // Only a struct
+                                                       // place is borrowable - a
+      // phase 10 law 4: a Buf field's place lends too (&p.b is a lend of the
+      // header, not a split: the struct keeps owning the word). The check-side
+      // state chosen for Task 1: this arm ACCEPTS it, and the emitter refuses
+      // the KBuf-terminal borrow with its stub until the next task.
+    }
     if (nd->val == 1 && is_ref_param(nd->sym) && !nd->sym->ismut)
       // &mut stays with the owner: only a read-only BORROW parameter may not
       // mint it (an owned parameter owns its bytes outright)
@@ -1115,7 +1223,13 @@ int check_expr1(struct Node *nd) {
   }
   if (nd->kind == NStructNew) { check_struct_lit(nd); return 0; }
   if (nd->kind == NClone) {                   // clone x in r: the only copy. The
-    if (!nd->a || nd->a->kind != NVar)        // operand is a USE, never a move:
+    if (nd->a && nd->a->kind == NDot) {       // operand is a USE, never a move:
+      if (check_expr(nd->a)) return 1;        // parse keeps it a name or a path.
+      if (is_buf_place(nd->a))                // Phase 10: clone p.b is the split
+        return split_field(nd->line);         // family's case (the parse gate
+      return kerr(nd->line, "clone wants a buf, struct or array name");   // widened
+    }                                         // so this speaks), and any other
+    if (!nd->a || nd->a->kind != NVar)        // path is still not a name.
       return kerr(nd->line, "clone wants a buf, struct or array name");   // parse
     s = nd->a->sym;                           // keeps its bytes and stays live
     if (!s && late_static(nd->a->s, m)) return kerr(nd->line, m);
@@ -1125,10 +1239,14 @@ int check_expr1(struct Node *nd) {
         && s->kind != KStructB && s->kind != KArrByte && s->kind != KArrInt
         && !is_arr_struct(s))                 // a struct array clones at its element
       return kerr(nd->line, "clone wants a buf, struct or array name");   // width (Task 3)
-    if (is_ref_param(s) || s->isstatic)       // a borrow lends the owner's view,
-      return kerr(nd->line, "clone wants an owned value");   // a static never
-    i = mv_find(s->name);                     // travels: neither is a source
-    if (i >= 0 && mvstate[i] != LIVE) {       // clone's own moved wording
+    if ((s->kind == KStruct || is_arr_struct(s))
+        && s->sdef && def_owns(s->sdef))      // phase 10 law 4: a word-copy would
+      return kerr(nd->line,                   // name one header from two live
+        "no clone of a struct that owns Bufs - move it");   // blocks, and poison does
+    if (is_ref_param(s) || s->isstatic)       // not cover clone (an array whose
+      return kerr(nd->line, "clone wants an owned value");   // element owns cannot
+    i = mv_find(s->name);                     // exist - the parse gate keeps that
+    if (i >= 0 && mvstate[i] != LIVE) {       // - but the law reads the def anyway)
       sprintf(m, "clone wants a live value: '%s' was moved (line %d)", s->name, mvline[i]);
       return kerr(nd->line, m);
     }
@@ -1250,6 +1368,12 @@ int check_expr1(struct Node *nd) {
         nd->b->val = i;                       // the position stays stamped (Task 2's
         nd->b->sym = field_at(d, i);          // store arm reuses it); emit's store
                                               // reads the field Sym's BYTE offset
+        if (nd->b->sym && nd->b->sym->kind == KBuf)   // an OWNING field (phase 10):
+          return split_field(nd->line);       // the field word - a header address -
+                                              // is never spelled by a field store:
+                                              // the struct moves, not the field.
+                                              // FIRST, so a broken value beneath
+                                              // it cannot stack a second message
         chk_arg = 0;
         check_expr(nd->a);
         if (nd->b->sym && nd->b->sym->kind == KStruct) {   // a struct-typed place
@@ -1365,6 +1489,9 @@ int check_expr1(struct Node *nd) {
       check_expr(nd->a);                    // the RHS walk speaks first: a moved
       if (nd->a && nd->a->kind == NBorrow)  // source is named there, and a
         return 1;                           // borrow by its own position rule
+      if (is_buf_place(nd->a))              // q = p.b (phase 10): extracting the
+        return split_field(nd->line);       // field word out of the struct is
+                                            // the split law's case
       if (is_compound_name(nd->a)) {        // a bare name: it moves into the
         src = nd->a->sym;                   // target's slot
         if (src == s) {
@@ -1526,6 +1653,13 @@ int check_expr1(struct Node *nd) {
     }                                         // Buf's check-side shape: len/index/
                                               // push/borrow/clone/move all see it)
     check_expr(nd->a);
+    if (is_buf_place(nd->a))                // let z = p.b (phase 10): the header
+      return split_field(nd->line);         // word must not leak out as an int,
+                                            // and the field never travels apart
+                                            // from the struct (the walk above
+                                            // resolved the path; a moved root
+                                            // has already spoken and left the
+                                            // Sym unstamped, so this stays quiet)
     if (nd->a && nd->a->kind == NClone) {     // let with a clone: the fresh name
       if (nd->a->a && nd->a->a->kind == NVar  // owns the copy: its kind is the
           && nd->a->a->sym) {                 // source's kind and layout (the
@@ -2009,6 +2143,8 @@ static int check_ret_buf(struct Node *nd, struct Fn *f) {
     return 0;                         // mover; the loop rule rides mv_move)
   }
   if (check_expr(e)) return 1;        // the walk still speaks for a bad name,
+  if (is_buf_place(e))                // return p.b (phase 10): the field word
+    return split_field(nd->line);     // leaves the struct only with the struct
   return kerr(nd->line, "this fn returns a Buf - return a Buf name");   // law 4's
 }                                     // honest catch-all: scalars, structs,
                                       // arrays, literals-that-are-not-strings,

@@ -1,0 +1,30 @@
+# ownretlit: a fn returning a struct that owns Buf fields meets a struct
+# literal at the return (mk) and a fresh call bound in a let (mk2).  The
+# filling law passes both - a fresh call is what an owning field wants -
+# so the check runs through to emit, where the first owning codegen shape
+# refuses with the stub message; the binding and store stubs are task 2's.
+# One mistake speaks once, and this pins it: one line, not three.
+## error: internal: owning fields land in the next task
+## once: internal: owning fields land in the next task
+struct P { buf b; }
+
+fn mk() -> P {
+  region r {
+    let q = "kiln" in r;
+    return P { q };
+  }
+}
+
+fn mk2() -> P {
+  region r {
+    let q = "kiln" in r;
+    return P { q };
+  }
+}
+
+fn main() -> int {
+  region r {
+    let p = mk2() in r;
+  }
+  exit(0);
+}

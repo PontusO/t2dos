@@ -1,0 +1,14 @@
+## error: a field lends through a borrow: &p.b
+## once: a field lends through a borrow: &p.b
+# A bare p.b at a builtin's B contract cannot lend: the marked-name machinery
+# stays name-keyed (law 4's field sentence). The message names the place and
+# shows the way - a borrow, which Task 2 makes the header lend.
+struct P { int n; buf b; }
+
+fn out(p P) -> int {
+  return write(1, p.b, 2);
+}
+
+fn main() -> int {
+  exit(0);
+}

@@ -1,0 +1,21 @@
+## error: struct field wants an int
+## once: struct field wants an int
+# The chk_litfresh hole, first pin: a `-> buf` call at an INT field of a
+# fresh literal speaks the scalar field's own truth - "struct field wants an
+# int" - exactly ONCE (the binding law never reaches a literal field arm, and
+# the return kind is read, not assumed).
+struct Q { int n; }
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn main() -> int {
+  region r {
+    let q = Q { freshb() } in r;
+  }
+  exit(0);
+}

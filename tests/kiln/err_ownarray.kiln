@@ -1,0 +1,13 @@
+# Phase 10 law 5: an OWNING struct as an array ELEMENT refuses at the element-
+# def site - nothing can legally fill an element (no whole-element store
+# carries a call arm, no field store a Buf arm). Arrays of non-owning structs
+# are untouched (arrstruct_* pin those).
+## error: a struct that owns Bufs does not live in an array yet: nothing fills its elements
+struct P { int n; buf b; }
+
+fn main() -> int {
+  region r {
+    let a = [P; 4] in r;
+  }
+  exit(0);
+}

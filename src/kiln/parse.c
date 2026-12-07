@@ -160,6 +160,10 @@ int parse_stat(void) {
     return nerr;
   }
   if (reserved(name)) { perr("cannot use a builtin or prelude word as a name"); return nerr; }
+  if (d && def_owns(d)) {                       // phase 10 law 5: no image can name
+    perr("a struct with Buf fields cannot be static: statics are program images");
+    return nerr;                                // a region block
+  }
   s = (struct Sym *)amalloc(sizeof(struct Sym));
   s->name = nsave(name);
   s->isstatic = 1;
@@ -189,6 +193,23 @@ int sym_count(struct Sym *s) { int n; n = 0; while (s) { n = n + 1; s = s->next;
 
 // the last cell of a list
 struct Node *list_tail(struct Node *l) { while (l->b) l = l->b; return l; }
+
+// phase 10: does this struct OWN a Buf - one of its fields is a buf, or a
+// nested struct field whose def owns (recursion ends: a field names only an
+// already-defined struct). The law's key: owning statics and owning array
+// elements refuse, the clone and the emitter's seed answer on it, and a
+// struct-array's element def is judged through the same Sym->sdef.
+int def_owns(struct SDef *d) {
+  struct Sym *f;
+  if (!d) return 0;
+  f = d->fields;
+  while (f) {
+    if (f->kind == KBuf) return 1;
+    if (f->kind == KStruct && def_owns(f->sdef)) return 1;
+    f = f->next;
+  }
+  return 0;
+}
 
 // ------------------------------------------------------------------ errors
 int perr(char *msg) { kerr(tkline, msg); return 1; }
@@ -342,7 +363,7 @@ int parse_const(void) {
 // offset it starts at, so emit needs nothing but the Sym to address a field.
 int parse_def(void) {
   struct SDef *d; struct SDef *d2; struct Sym *f;
-  char *nm; char m[NAMEMAX + 128]; int off;
+  char *nm; char m[NAMEMAX + 128]; int off; int isbuf;
   lex();                                        // the word "struct"
   if (tok != TId) { perr_at(TId); return 1; }
   nm = nsave(name);
@@ -360,13 +381,15 @@ int parse_def(void) {
   off = 0;
   while (tok != TRBrace && tok != TEOF) {
     d2 = 0;                                     // the field's struct, if it names one
-    if (tok == TId && strcmp(name, "int")) d2 = def_find(name);
-    if (!d2 && tok != TByte && !(tok == TId && !strcmp(name, "int"))) {
+    isbuf = 0;                                  // phase 10 law 1: buf lifts out of
+    if (tok == TId && !strcmp(name, "buf")) isbuf = 1;   // the refusal - the field's
+    else if (tok == TId && strcmp(name, "int")) d2 = def_find(name);   // word is the
+    if (!d2 && !isbuf && tok != TByte && !(tok == TId && !strcmp(name, "int"))) {
       perr("a struct field holds values: int, byte or an already-defined struct");
       return 1;                                 // ONE message for every non-value:
-    }                                           // a buf field would own region
-                                                // memory, a later-defined name is
-                                                // no type yet
+    }                                           // a later-defined name is no type
+                                                // yet (and arrays never move, so an
+                                                // array field stays out too)
     lex();                                        // the type word
     if (tok != TId) { perr_at(TId); return 1; }
     if (field_find(d, name)) { sprintf(m, "redefinition of field '%s'", name); return perr(m); }
@@ -374,7 +397,8 @@ int parse_def(void) {
     d->fields = sym_link(d->fields, name, off, 0);      // off: the field's BYTE offset
     f = d->fields;
     while (f->next) f = f->next;                        // the cell sym_link appended
-    if (d2) { f->kind = KStruct; f->sdef = d2; f->size = d2->size; off = off + d2->size; }
+    if (isbuf) { f->kind = KBuf; f->size = 4; off = off + 4; }  // the header-address
+    else if (d2) { f->kind = KStruct; f->sdef = d2; f->size = d2->size; off = off + d2->size; }
     else { f->size = 4; off = off + 4; }                // a scalar: one word, as ever
     d->nfields = d->nfields + 1;
     lex();
@@ -468,7 +492,12 @@ struct Node *parse_primary(void) {
     else if (tok == TId && !strcmp(name, "int")) v = 4;
     else if (tok == TId) {                      // an ALREADY-DEFINED struct is the
       d = def_find(name);                       // element type: declare-before-use,
-      if (d) { nm = nsave(name); v = d->size; }  // exactly like a field's type. val
+      if (d && def_owns(d)) {                   // exactly like a field's type. Phase
+        perr("a struct that owns Bufs does not live in an array yet: nothing fills"
+             " its elements");                  // 10 law 5: an owning ELEMENT refuses
+        return 0;                               // at this element-def site (no whole-
+      }                                         // element store carries a call arm,
+      if (d) { nm = nsave(name); v = d->size; } // no field store a Buf arm). val
     }                                           // is the element's BYTE size (the
     if (!v) {                                   // pool fit, the region bump and the
       perr("an array wants byte, int or an already-defined struct");   // index scale
@@ -522,16 +551,16 @@ struct Node *parse_primary(void) {
     if (!strcmp(nm, "clone")) {                   // clone is a prelude word: an
       nd = parse_primary();                       // owned compound name, copied
       if (!nd) return 0;                          // into the named region (the
-      if (nd->kind != NVar) {                     // check pass judges what it
+      if (nd->kind != NVar && nd->kind != NDot) { // check pass judges what it
         perr("clone wants a buf, struct or array name");   // names). Task 3: the
         return 0;                               // parse gate speaks the check's
       }                                         // law - one wording for the
-      nl = nnew(NClone);                          // whole clone family, and a
-      nl->a = nd;                                 // path (clone a[0]) is not a
-      if (expect(TIn)) return 0;                  // name
-      if (tok != TId) { perr_at(TId); return 0; }
-      nl->s = nsave(name);
-      lex();
+      nl = nnew(NClone);                          // whole clone family, and an
+      nl->a = nd;                                 // index (clone a[0]) is not a
+      if (expect(TIn)) return 0;                  // name. Phase 10 lets a FIELD
+      if (tok != TId) { perr_at(TId); return 0; } // path reach the checker: the
+      nl->s = nsave(name);                        // split law gives clone p.b its
+      lex();                                      // own family's wording.
       return nl;
     }
     if (tok == TLBrace) {                     // Name { ... }: a struct literal (a name

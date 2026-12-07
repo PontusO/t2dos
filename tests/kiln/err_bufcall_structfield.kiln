@@ -1,0 +1,33 @@
+## error: a struct field wants a value of type
+## once: a struct field wants a value of type
+# The chk_litfresh hole, second pin: a `-> buf` call at a STRUCT-typed field
+# is keyed on sret_call(...)->ret now - RETBuf fills no struct field's slot,
+# so the field-kind wording speaks ONCE. No bind_first rides along (the old
+# arm double-reported at store positions), and the fresh store below covers
+# the other side of the hole: q rebinds to a literal whose nested word is a
+# buf call, at a position chk_litfresh is NOT set.
+struct Inner { int x; }
+struct Outer { Inner g; int n; }
+
+fn mkinner() -> Inner {
+  return Inner { 1 };
+}
+
+fn mkout() -> Outer {
+  return Outer { Inner { 2 }, 3 };
+}
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn main() -> int {
+  region r {
+    let q = mkout() in r;
+    q = Outer { freshb(), 4 } in r;
+  }
+  exit(0);
+}

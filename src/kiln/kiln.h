@@ -248,6 +248,10 @@ struct Sym *sym_find(struct Fn *f, char *nm);
 struct Sym *stat_find(char *nm);      // a file-scope name, or 0
 struct SDef *def_find(char *nm);      // a declared struct, or 0 (declare-before-use)
 struct Sym *field_find(struct SDef *d, char *nm);   // a field name, or 0
+int def_owns(struct SDef *d);         // phase 10: does this struct own a Buf -
+                                      // a KBuf field, or a nested struct whose
+                                      // def owns (transitive: parse.c, and the
+                                      // element def of a struct array)
 int sym_count(struct Sym *s);
 struct Node *list_tail(struct Node *l);
 // check.c
@@ -262,6 +266,11 @@ struct Fn *sret_call(struct Node *nd);  // the RETStruct/RETBuf fn a call names
 int arg_count(struct Node *a);
 int is_arr_struct(struct Sym *s);       // a struct-array Sym (not the kind-11
                                         // KConst that shares its number)
+int is_buf_place(struct Node *nd);      // a place whose terminal Sym is a KBuf
+                                        // field (check.c): phase 10's split /
+                                        // lend / stub key, read after the walk
+void place_name(char *out, struct Node *nd);  // the place as its writer spelled
+                                        // it (check.c): the lend-law wording
 // emit.c: the .s goes to the file path, which emit opens, writes and closes itself (a
 // FILE has no type in the subset the compiler is written in, so it takes a name)
 int emit_program(char *path);

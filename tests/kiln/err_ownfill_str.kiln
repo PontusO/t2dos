@@ -1,0 +1,13 @@
+# Phase 10 law 2: a string literal at an owning field is a lend of bytes, not
+# an owner - the field's one message, ONCE (the borrow arm below says nothing
+# extra for the shapes this arm judges).
+## error: this field owns a Buf - its word is a fresh call or a moved Buf name
+## once: this field owns a Buf - its word is a fresh call or a moved Buf name
+struct P { int n; buf b; }
+
+fn main() -> int {
+  region r {
+    let p = P { 1, "kiln" } in r;
+  }
+  exit(0);
+}

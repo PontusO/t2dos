@@ -1,0 +1,14 @@
+# Phase 10 law 2: a borrow at an owning field lends a view, never ownership -
+# the field's one message (and the borrow's position law stays silent below
+# it: this arm speaks instead of walking).
+## error: this field owns a Buf - its word is a fresh call or a moved Buf name
+## once: this field owns a Buf - its word is a fresh call or a moved Buf name
+struct P { int n; buf b; }
+
+fn main() -> int {
+  region r {
+    let q = buf in r;
+    let p = P { 1, &q } in r;
+  }
+  exit(0);
+}

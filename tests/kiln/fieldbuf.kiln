@@ -1,0 +1,21 @@
+## expect: 7 4\n
+# Phase 10 law 1: buf lifts out of the struct-field refusal - a Buf field is
+# ONE word, the header address (size 4, the triple not embedded), and a nested
+# struct keeps the ownership transitive (Outer owns because Inner does: the
+# refusals at statics and array elements below read exactly that). This
+# program only DECLARES the owning structs and reads scalar fields through a
+# place, so no owning value is ever materialized and the emitter never meets a
+# KBuf field - it stays clear of the Task 2 stub.
+struct Inner { int k; buf b; }
+struct Outer { int n; Inner g; }
+
+fn depth(o Outer) -> int { return o.g.k; }
+fn head(i Inner) -> int { return i.k; }
+
+fn main() -> int {
+  put_int(7);
+  putchar(32);
+  put_int(4);
+  putchar(10);
+  exit(0);
+}

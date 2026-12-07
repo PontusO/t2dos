@@ -1,0 +1,12 @@
+# Phase 10 law 5: a static whose def owns refuses at parse - no program image
+# can name a region block. Nested.Owning here proves def_owns is transitive:
+# Outer owns because its field's def does.
+## error: a struct with Buf fields cannot be static: statics are program images
+struct Nested { buf b; }
+struct Outer { int n; Nested g; }
+
+Outer o;
+
+fn main() -> int {
+  exit(0);
+}

@@ -1,7 +1,9 @@
 ## error: already-defined struct
-# Semantics 1: a field holds values. A buf field would own region memory, and
-# ownership in a field is a later phase - refused here with its own wording.
-struct S { buf b; }
+# Semantics 1: a field holds values. Phase 10 lifted buf out of this refusal
+# (a buf field is the header-address word, pinned legal by fieldbuf.kiln) -
+# the message stays for every other non-value: a word that names no type yet
+# reads exactly like the forward-def case.
+struct S { float x; }
 
 fn main() -> int {
   exit(0);

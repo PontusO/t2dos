@@ -1,0 +1,15 @@
+## error: a struct owns its Buf fields - the struct moves, not the field
+## once: a struct owns its Buf fields - the struct moves, not the field
+# A field store into an owning field would spell the header address by hand
+# (a scalar sneaks, and "a struct field wants a scalar" would lie about a
+# moved name): the split law refuses the position itself, value aside.
+struct P { int n; buf b; }
+
+fn wr(p P) -> int {
+  p.b = 5;
+  return p.n;
+}
+
+fn main() -> int {
+  exit(0);
+}

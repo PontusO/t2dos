@@ -1,0 +1,18 @@
+## error: this field owns a Buf - its word is a fresh call or a moved Buf name
+## once: this field owns a Buf - its word is a fresh call or a moved Buf name
+# The chk_litfresh hole, third side: a STRUCT call (RETStruct - it fills a
+# slot with its block's words) at an OWNING field is not a header - the
+# owning-field wording refuses it once, at the fresh site included.
+struct S { int x; }
+struct P { int n; buf b; }
+
+fn mks() -> S {
+  return S { 1 };
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mks() } in r;
+  }
+  exit(0);
+}

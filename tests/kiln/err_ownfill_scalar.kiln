@@ -1,0 +1,12 @@
+# Phase 10 law 2: a scalar at an owning field lands in the field's one
+# message (the word is a header address, not a number to spell).
+## error: this field owns a Buf - its word is a fresh call or a moved Buf name
+## once: this field owns a Buf - its word is a fresh call or a moved Buf name
+struct P { int n; buf b; }
+
+fn main() -> int {
+  region r {
+    let p = P { 1, 2 } in r;
+  }
+  exit(0);
+}

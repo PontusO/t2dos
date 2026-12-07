@@ -1,0 +1,16 @@
+## error: use of 'q' after it was moved (moved at line 12)
+## once: moved at line 12
+# Accept pin, moved-name shape: `P { 1, q }` takes the live Buf's word and
+# the poison cites the LITERAL's line (line 12, not the binding's), and the
+# use-after refusal follows. The check runs to completion this way: the only
+# error is the use below, so the fill and the poison are law-clean.
+struct P { int n; buf b; }
+
+fn main() -> int {
+  region r {
+    let q = buf in r;
+    let p = P { 1, q } in r;
+    let z = q;
+  }
+  exit(0);
+}

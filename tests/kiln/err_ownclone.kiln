@@ -1,0 +1,18 @@
+## error: no clone of a struct that owns Bufs - move it
+## once: no clone of a struct that owns Bufs - move it
+# Phase 10 law 4: a word-copy of an owning struct would name one header from
+# two live blocks, and poison does not cover clone. The read is transitive -
+# an Inner-less Outer here owns through its nested field's def.
+struct Inner { int k; buf b; }
+struct Outer { int n; Inner g; }
+
+fn dbl(o Outer) -> int {
+  region r {
+    let c = clone o in r;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  exit(0);
+}

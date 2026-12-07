@@ -1,0 +1,21 @@
+## error: internal: owning fields land in the next task
+## once: internal: owning fields land in the next task
+# Accept pin, fresh-call shape: `P { 1, freshb() }` at a fresh let checks
+# CLEAN (law 2: the chk_litfresh site takes the -> buf call's header as the
+# field word) and only the emitter's stub refuses - the single error is the
+# stub line, which proves the checker said nothing.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+  }
+  exit(0);
+}

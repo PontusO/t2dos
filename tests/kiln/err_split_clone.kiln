@@ -1,0 +1,17 @@
+## error: a struct owns its Buf fields - the struct moves, not the field
+## once: a struct owns its Buf fields - the struct moves, not the field
+# Split family, fourth position: clone p.b (which today could not even
+# reach the checker - the parse gate for clone widened to a field path so
+# this family, not the "clone wants... name" wording, speaks it).
+struct P { int n; buf b; }
+
+fn dup(p P) -> int {
+  region r {
+    let c = clone p.b in r;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  exit(0);
+}

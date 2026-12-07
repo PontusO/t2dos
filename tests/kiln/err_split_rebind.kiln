@@ -1,0 +1,18 @@
+## error: a struct owns its Buf fields - the struct moves, not the field
+## once: a struct owns its Buf fields - the struct moves, not the field
+# A whole-name rebind FROM a Buf-field place extracts the field word out of
+# the struct - the split law's case (and NOT the "an array is assigned
+# element by element" wording an unclassified fall-through would answer).
+struct P { int n; buf b; }
+
+fn rb(p P) -> int {
+  region r {
+    let z = buf in r;
+    z = p.b;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  exit(0);
+}

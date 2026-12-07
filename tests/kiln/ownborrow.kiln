@@ -1,0 +1,34 @@
+## error: internal: owning fields land in the next task
+## once: internal: owning fields land in the next task
+# The check-side state chosen for &p.b (recorded for the report): the NBorrow
+# place law WIDENS to a KBuf-field terminal - the check ACCEPTS the lend
+# wherever &b would stand (law 4: a lend, not a split) - and the emit NBorrow
+# arm's KBuf-terminal stub is what refuses, because lending the HEADER needs
+# the walk plus a final load (Task 2's header-address helper): today's walk
+# would lend &field where the syscall reads the header (wrong, not loud).
+# The owner is an owned PARAMETER so this fn is the first one emitted and the
+# FIRST stub - the NBorrow arm's - is the one error.
+struct P { int n; buf b; }
+
+fn lend(p P) -> int {
+  return write(1, &p.b, 2);
+}
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn mkp() -> P {
+  return P { 1, freshb() };
+}
+
+fn main() -> int {
+  region r {
+    let p = mkp() in r;
+    lend(p);
+  }
+  exit(0);
+}
