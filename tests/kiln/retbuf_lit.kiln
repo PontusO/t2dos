@@ -1,0 +1,22 @@
+## expect: 2hhi!\n
+# Law 4 executed (Task 2 flipped this stub-refuse pin): `return "hi";` builds
+# the standard fresh Buf AT the return point - header + 256 block + the bytes -
+# and the bump lands in the caller's region because a -> buf return does not
+# rewind. The header triple rides the sret plumbing into the bind's zero-filled
+# destination; the bound name behaves like a literal-bound Buf from there:
+# len, index and a syscall lend all read it through the slot.
+fn f() -> buf {
+  return "hi";
+}
+
+fn main() -> int {
+  region r {
+    let b = f() in r;
+    put_int(len b);        # the header's len: 2
+    putchar(b[0]);         # index read: h
+    write(1, &b, len b);   # the lend: hi
+    print("!");
+    putchar(10);
+  }
+  exit(0);
+}

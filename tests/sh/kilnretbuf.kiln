@@ -1,0 +1,21 @@
+fn mk(int v) -> buf {
+  region r {
+    let b = buf in r;
+    push b, 82;
+    push b, 69;
+    push b, 88;
+    while (len b < v) { push b, 46; }
+    return b;
+  }
+}
+
+fn main() -> int {
+  region z {
+    let a = mk(6) in z;
+    write(1, &a, len a);
+    putchar(32);
+    put_int(len a);
+    putchar(10);
+  }
+  exit(0);
+}

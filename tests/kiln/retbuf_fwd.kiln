@@ -1,0 +1,24 @@
+## expect: ok2\n
+# Law 5 executed (Task 2 flipped this stub-refuse pin): the forward chain
+# main -> f -> mk. A -> buf call inside another -> buf fn's return rides the
+# SAME parked destination (phase 8's forward shape - the inner call gets the
+# destination as its last word), poisons nothing, and the value lands in the
+# outermost bind's zero-filled slot; neither return rewinds, so the block mk
+# bumped reaches main's region through both frames.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn f() -> buf {
+  return mk();                    # the forward: the destination rides along
+}
+
+fn main() -> int {
+  region r {
+    let z = f() in r;
+    write(1, &z, len z);          # ok
+    put_int(len z);               # 2
+    putchar(10);
+  }
+  exit(0);
+}

@@ -1073,9 +1073,11 @@ int parse_program(void) {
     if (nerr) return nerr;
     f->nlocals = sym_count(f->locals);        // 'let' lands in Task 2
     // Phase 8 Task 2: a -> Point fn gets ONE hidden slot above every local (the
-    // parked destination word, emit_fn's prologue read). Only struct-returning
-    // fns pay for it: Llocaln (nlocals) and every pre-existing frame stay exact.
-    f->frame = (4 * (f->nlocals + (f->ret == RETStruct ? 1 : 0)) + 7) & -8;
+    // parked destination word, emit_fn's prologue read). Phase 9 Task 2: so does
+    // a -> buf fn - the destination is the 12-byte header now, but the frame
+    // shape is the same one word. Only value-returning fns pay for it: Llocaln
+    // (nlocals) and every pre-existing frame stay exact (no old fn returns a Buf).
+    f->frame = (4 * (f->nlocals + ((f->ret == RETStruct || f->ret == RETBuf) ? 1 : 0)) + 7) & -8;
     if (!fnlist) fnlist = f; else tail->next = f;
     tail = f;
   }

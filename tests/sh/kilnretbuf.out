@@ -1,0 +1,5 @@
+T2DOS shell, type help
+/> kiln -o /tmp/sh/y.bin /tmp/sh/kilnretbuf.kiln
+/> /tmp/sh/y.bin
+REX... 6
+/> 

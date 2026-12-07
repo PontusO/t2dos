@@ -1,0 +1,50 @@
+## expect: kK302A10001000KkK1000K10001000\n
+# The all-header-surface pin (law 6, executed - Task 2 flipped this
+# stub-refuse pin): ONE returned Buf touched by every surface, values checked
+# at each step. The bound name is a literal-bound Buf's twin: its slot holds
+# the header address, so len, the index read and write, a growth push (the
+# block moves to DGROW), reserve (grown again, one bump), the syscall lend
+# through the header's bytes (the fit tail), a shared borrow, a clone and the
+# move into an owned parameter all read the returned value through the slot -
+# ZERO downstream changes.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn lentot(&b) -> int {            # a shared borrow re-lends the same bytes
+  write(1, &b, 1);
+  return len b;
+}
+
+fn shout(b buf) -> int {          # an owned parameter: the value moves in
+  return len b;
+}
+
+fn main() -> int {
+  region r {
+    let b = mk() in r;            # the in-form init binds the returned Buf
+    putchar(b[1]);                # index read: k
+    b[0] = 75;                    # index write: K
+    putchar(b[0]);                # K
+    let i = 0;
+    while (i < 300) {             # pushes GROW it: 256 -> 512, DGROW-borne
+      push b, 65;
+      i = i + 1;
+    }
+    put_int(len b);               # 302
+    putchar(b[299]);              # the grown list reads back: A
+    let c = reserve(&mut b, 1000);# reserve after the return: one bump, exact
+    put_int(c);                   # 1000
+    put_int(len b);               # the header agrees: 1000
+    write(1, &b, 2);              # the syscall lend (fit tail): Kk
+    let n = lentot(&b);           # the borrow lends it too: K
+    put_int(n);                   # 1000
+    let c2 = clone b in r;        # the copy: its own header, the same bytes
+    putchar(c2[0]);               # K
+    put_int(len c2);              # 1000
+    let m = shout(b);             # the move into an owned param (b's last use)
+    put_int(m);                   # 1000
+    putchar(10);
+  }
+  exit(0);
+}

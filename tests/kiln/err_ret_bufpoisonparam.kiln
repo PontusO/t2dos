@@ -1,0 +1,17 @@
+## error: use of 'b' after it was moved (moved at line 7)
+# Law 3's poison, owned-param side: a -> buf return moves what it hands over
+# whatever its origin, so `return b;` at an owned buf PARAM poisons it too
+# (the boundary binding entered the mv table live at the call) - the read
+# below the return is the use-after-move error and cites the RETURN's line.
+fn f(b buf) -> buf {
+  return b;
+  putchar(len b);
+}
+
+fn main() -> int {
+  region r {
+    let s = "x" in r;
+    let z = f(s) in r;
+  }
+  exit(0);
+}

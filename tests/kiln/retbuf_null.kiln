@@ -1,0 +1,26 @@
+## exit: 1
+## expect: 0\nkiln: index out of bounds: 0 (length 0)\n
+# The fallen-off path (the spec's pin, executed): the checker sees no control
+# flow, so a -> buf fn that returns on one branch may still fall off the end.
+# That path hands over the destination EXACTLY as the bind bumped it - and
+# emit_bump ZERO-FILLS - so the caller receives the honest null Buf
+# {len 0, cap 0, block 0}: len says 0 (the "0" below) and the first read
+# through block traps at once, the memory-safe answer phase 8 shipped for
+# zero-filled struct words. Executed rc: 1 (the trap tail's exit(1)), the
+# same shape the arr/oobbuf runtime-trap pins use (err_borrowlen_runtime's
+# precedent: ## exit + ## expect carry the trap, no runner marker needed).
+fn f() -> buf {
+  region r {
+    let g = "x" in r;
+    if (0) { return g; }        # never taken: the witness the checker sees,
+  }                             # the branch the runtime walks past
+}
+
+fn main() -> int {
+  let z = f();
+  put_int(len z);               # 0: the null Buf's len word
+  putchar(10);
+  putchar(z[0]);                # block is 0: the bounds check traps here
+  print("unreachable");
+  exit(0);
+}

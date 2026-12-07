@@ -107,7 +107,8 @@ int var_addr(int rd, struct Sym *s) {
   int extra;
   if (s->isstatic) return r9_addr(rd, s->off);                       // .Ldata slot
   extra = 0;                       // a -> Point fn took one hidden word more: the
-  if (s->isparam && ecurf && ecurf->ret == RETStruct) extra = 4;     // destination
+  if (s->isparam && ecurf          // destination; phase 9: so does a -> buf fn,
+      && (ecurf->ret == RETStruct || ecurf->ret == RETBuf)) extra = 4;
   if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + extra + 4 * (sym_count(ecurf->params) - 1 - s->off));
   return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
 }
@@ -239,25 +240,19 @@ int emit_place_size(struct Node *e) {
 // the stack after the bl, never from a register: bl is a clobber, the stack is
 // the truth. The frame slot then records the base exactly as emit_alloc's tail
 // does for a literal, so the let's name owns the block from this word on.
-// Task 1's EMIT STUB - the single choke point for the -> buf kind until Task 2
-// lands the no-rewind return. A returned Buf reaches codegen through exactly two
-// doors: the sret BIND (every legal call position routes here: the fresh let,
-// the in-form init) and the NRet of a RETBuf fn (named move, literal build,
-// forward). Both refuse HERE, with one message, before reading anything of the
-// node - so no RETBuf program can silently compile wrong. Task 2 replaces the
-// two guard calls with the real plumbing and flips the pinned cases.
-int emit_buf_stub(int ln) {
-  return kerr(ln, "internal: buf returns land in the next task");
-}
-
+// Phase 9 (law 6): the same door serves the returned Buf. A -> buf call bumps
+// the TWELVE header bytes instead of a struct (the bump ZERO-FILLS, which IS
+// the fallen-off story: a fn that returns on one branch hands the caller the
+// honest null Buf {0, 0, 0}) and the destination word - the header address -
+// lands in the let's slot, where every downstream Buf reader - fit tail, push,
+// index, len - already looks. No Buf surface reads anything else.
 int emit_sret_bind(struct Node *nd) {
   struct Fn *g;
   int n;
   g = sret_call(nd->a);
-  if (g->ret == RETBuf) return emit_buf_stub(nd->line);   // the bind door
   n = arg_count(nd->a->a);
   emit_args(nd->a->a);
-  emit_bump(g->retstruct->size);
+  emit_bump(g->ret == RETBuf ? 12 : g->retstruct->size);
   oput("\tpush\t{r0}\n");                     // the destination: [sp, #4*n]
   ols("\tbl\t%s\n", nd->a->s);
   oput("\tldr\tr0, [sp]\n");                  // reload the destination (r0 died
@@ -294,6 +289,79 @@ int emit_ret_value(struct Node *st) {
   }
   emit_unwind(0);                             // a return leaves every region; the
   ol1("\tb.w\tkL%d\n", fnlab);                // value is memory the caller owns
+  return 0;
+}
+
+// one return shape of a -> buf fn: the three doors check_ret_buf proved, all
+// ending in THE no-rewind return. The value is the twelve-byte header
+// {len, cap, block} the whole Buf surface reads through, and it travels into
+// the caller's zero-filled destination exactly as a struct's words do:
+//   named (law 3)  - the source's header address comes from its slot: the
+//                    same var_base walk reads a slot-holding KBuf local (the
+//                    slot holds the header address) and a KBufOwn param (the
+//                    pushed word IS the header address). mv_move poisoned it.
+//   literal (law 4)- build the standard fresh Buf (emit_alloc's machinery:
+//                    header + 256 block + the bytes) AT the return point -
+//                    the bump lands in the caller's region by the no-rewind
+//                    rule - and copy its header triple across.
+//   forward (law 5)- phase 8's forward shape: the parked destination rides
+//                    along as the inner call's last word (emit_call's arm).
+// The mechanism is what the tail does NOT do: emit_unwind is SKIPPED. DCUR is
+// one global word and the callee has been bumping in the CALLER's region all
+// along, so leaving the cursor where the fn left it is the whole "builds in
+// the caller's region" story: every bump the fn made (the returned Buf's
+// block, its temporaries, what its open regions left) stays claimed until the
+// CALLER's innermost region closes - the caller's close reclaims them, and
+// program end hands the pool back. Loops inside a -> buf fn still close their
+// own regions: fallthrough, region exits and break/continue keep their
+// unwinds - only this return skips one. A block that push/reserve relocated
+// to DGROW keeps leaking exactly like a clone's does today (law 7, unchanged).
+int emit_ret_buf(struct Node *st) {
+  struct Node *e;
+  int n;
+  int lok;
+  e = st->a;                                  // the check pass proved the shape
+  if (e->kind == NStr) {
+    emit_bump(12 + 256);                      // the standard fresh Buf: the
+    n = e->val;                               // let-literal's own words (check
+    imm(1, 256);                              // proved n <= 256), built HERE
+    oput("\tstr\tr1, [r0, #4]\n");
+    oput("\tadd\tr1, r0, #12\n");
+    oput("\tstr\tr1, [r0, #8]\n");
+    imm(1, n);
+    oput("\tstr\tr1, [r0]\n");                // len = the byte count
+    oput("\tpush\t{r0}\n");
+    str_addr(e->off);                         // the literal's bytes: a real
+    oput("\tmov\tr1, r0\n");                  // copy - .Ldata stays read-only
+    imm2(2, n);
+    oput("\tadds\tr2, r1, r2\n");
+    oput("\tldr\tr0, [sp]\n");
+    oput("\tadd\tr0, #12\n");
+    lok = labn;
+    labn = labn + 2;
+    ol1("kL%d:\n", lok);
+    oput("\tcmp\tr1, r2\n");
+    ol1("\tbhs.w\tkL%d\n", lok + 1);
+    oput("\tldrb\tr3, [r1]\n");
+    oput("\tstrb\tr3, [r0]\n");
+    oput("\tadd\tr1, #1\n");
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lok);
+    ol1("kL%d:\n", lok + 1);
+    oput("\tpop\t{r0}\n");                    // r0: the fresh header
+    emit_dest_slot(1);                        // r1: the caller's destination
+    emit_wcopy(12);                           // the header triple crosses
+  } else if (sret_call(e)) {
+    emit_call(e);                             // the forward: dest rides along
+  } else {
+    emit_dest_slot(0);                        // the named move: the destination
+    oput("\tpush\t{r0}\n");                   // goes under the source walk (the
+    if (!e->sym) return kerr(st->line, "no such name");
+    var_base(0, e->sym);                      // pstore r1 lesson - and three
+    oput("\tpop\t{r1}\n");                    // header words cross, never a
+    emit_wcopy(12);                           // copy of the data
+  }
+  ol1("\tb.w\tkL%d\n", fnlab);                // and NO emit_unwind: see above
   return 0;
 }
 
@@ -1026,14 +1094,16 @@ int emit_call(struct Node *c) {
     emit_len_check(c, n);
     return sys_call(builtin_num(c->s), n);
   }
-  if (fn_find(c->s) && fn_find(c->s)->ret == RETStruct) {   // a value call: the
-    emit_dest_slot(0);                    // destination joins the words as the
-    oput("\tpush\t{r0}\n");               // LAST one (the checker only lets a
-    ols("\tbl\t%s\n", c->s);              // value call stand at a bind site -
-    ol1("\tadd\tsp, #%d\n", 4 * (n + 1)); // handled on its own - a forward in a
-    return 0;                             // -> Point fn, or a literal's field
-  }                                       // word - and a forward passes the
-  ols("\tbl\t%s\n", c->s);                // parked word along unchanged)
+  if (fn_find(c->s) && (fn_find(c->s)->ret == RETStruct
+      || fn_find(c->s)->ret == RETBuf)) { // a value call (phase 9: the returned
+    emit_dest_slot(0);                    // Buf rides the same shape): the
+    oput("\tpush\t{r0}\n");               // destination joins the words as the
+    ols("\tbl\t%s\n", c->s);              // LAST one (the checker only lets a
+    ol1("\tadd\tsp, #%d\n", 4 * (n + 1)); // value call stand at a bind site -
+    return 0;                             // handled on its own - a forward in
+  }                                       // a value fn, or a literal's field
+  ols("\tbl\t%s\n", c->s);                // word - and a forward passes the
+                                          // parked word along unchanged)
   if (n) ol1("\tadd\tsp, #%d\n", 4 * n);
   return 0;
 }
@@ -1808,8 +1878,8 @@ int emit_stmt(struct Node *st) {
   if (!st) return 0;
   if (st->kind == NBlock) return emit_stmts(st);       // a spliced nested block
   if (st->kind == NRet) {
-    if (ecurf && ecurf->ret == RETBuf) return emit_buf_stub(st->line);  // the
-                                                        // return door (Task 1)
+    if (ecurf && ecurf->ret == RETBuf) return emit_ret_buf(st);   // the no-rewind
+                                                        // return (phase 9)
     if (ecurf && ecurf->ret == RETStruct) return emit_ret_value(st);   // the
     if (st->a) emit_expr(st->a); else imm(0, 0);       // value return: three
     emit_unwind(0);                                    // shapes, all of them
@@ -1860,7 +1930,7 @@ int emit_fn(struct Fn *f) {
   oput("\tmov\tr7, sp\n");
   imm2(1, f->frame);                                   // the locals, 8-aligned
   oput("\tsub.w\tsp, sp, r1\n");
-  if (f->ret == RETStruct) {              // park the caller's destination word
+  if (f->ret == RETStruct || f->ret == RETBuf) {   // park the caller's dest word
     oput("\taddw\tr0, r7, #8\n");         // (pushed last, right above the saved
     oput("\tldr\tr0, [r0]\n");            // r7): every return shape and the
     ol1("\tsubw\tr1, r7, #%d\n", 4 * (f->nlocals + 1));   // forward find it here

@@ -1,0 +1,23 @@
+## expect: kiln4\n
+# Review focus (a) executed: the factory's Buf is REGION-BORNE - the header
+# and block were bumped inside r, a region the return crosses WITHOUT
+# unwinding - and the bytes SURVIVE the callee's would-be unwind (the region
+# mark never gets to rewind under them). The bound name reads the value in
+# main's frame; retbuf_reuse pins the other half: it dies with the name when
+# the caller's region closes.
+fn factory() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;                     # the named move: header copy, no rewind
+  }
+}
+
+fn main() -> int {
+  region z {
+    let b = factory() in z;
+    write(1, &b, len b);          # the bytes live in z's region now
+    put_int(len b);               # 4
+    putchar(10);
+  }
+  exit(0);
+}

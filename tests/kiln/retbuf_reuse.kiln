@@ -1,0 +1,45 @@
+## expect: sdoneOK\n
+# The leak-model close-and-reuse pin (review focus b, executed). POOL is 1<<20
+# = 1048576. Every factory call claims 16 (the zero-filled bind destination)
+# + 272 (the literal's header + block) IN THE CALLER'S REGION and keeps them
+# until the caller's region closes - 400 turns leak 115200, exactly as the law
+# says (the "s" prints from the LAST iteration's value: they stay live while r
+# is open). churn()'s loop bumps 4096 per turn inside its OWN region - if a
+# region inside a -> buf fn failed to close on fallthrough, 300 turns would
+# need 1228800 bytes and OOM mid-churn; finishing proves the per-iteration
+# unwinds ride untouched. Then r closes: DCUR returns to the pool's start and
+# a 1040000-byte bump FITS - it would overflow (115488 + 1040000 > 1048576)
+# unless the close reclaimed every factory claim.
+fn mk() -> buf {
+  return "seed";
+}
+
+fn churn() -> buf {
+  let i = 0;
+  while (i < 300) {
+    region q {                        # the fn's own region closes every turn
+      let big = [byte; 4096] in q;
+      big[0] = 65;
+      i = i + 1;
+    }
+  }
+  return "done";
+}
+
+fn main() -> int {
+  region r {
+    let i = 0;
+    while (i < 400) {                 # the returned bumps belong to r
+      let b = mk();
+      if (i == 399) { putchar(b[0]); }   # s: the last one is live
+      i = i + 1;
+    }
+    let g = churn() in r;
+    write(1, &g, len g);              # done: the churned value rides through
+  }                                   # and r's close releases ALL of it
+  region w {
+    let big = [byte; 1040000] in w;   # fits only on a returned pool
+    print("OK\n");
+  }
+  exit(0);
+}

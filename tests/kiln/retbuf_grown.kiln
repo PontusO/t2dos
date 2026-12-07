@@ -1,0 +1,31 @@
+## expect: 301!A\n
+# GROWN-RETURN (the spec's pin, executed): the factory pushes past the
+# standard 256 BEFORE returning, so the block the header points at is
+# DGROW-borne - hung below the grow cursor, which no region rewind can ever
+# reach (the documented leak model: grown blocks outlive every region, like a
+# clone's, unchanged by this phase). The header the caller receives rides the
+# sret plumbing; its block word already names the grown block, and every read
+# through the returned name walks it.
+fn grown() -> buf {
+  region r {
+    let b = buf in r;
+    let i = 0;
+    while (i < 300) {             # 300 pushes: 256 -> 512, one DGROW grow
+      push b, 65;
+      i = i + 1;
+    }
+    push b, 33;
+    return b;                     # the grown header travels as written
+  }
+}
+
+fn main() -> int {
+  region z {
+    let g = grown() in z;
+    put_int(len g);               # 301
+    putchar(g[300]);              # the last push: !
+    putchar(g[0]);                # the first: A
+    putchar(10);
+  }
+  exit(0);
+}

@@ -1,0 +1,20 @@
+## expect: x1\n
+# Law 3's owned side executed (Task 2 flipped this stub-refuse pin): an owned
+# buf PARAM's word is the header address, so `return b;` copies its three
+# header words from the parameter word (var_base's load) into the caller's
+# destination - the value crosses the boundary without a copy, the caller's
+# moved name s is poisoned, and the bound name z reads the same block.
+fn f(b buf) -> buf {
+  return b;
+}
+
+fn main() -> int {
+  region r {
+    let s = "x" in r;
+    let z = f(s) in r;         # s moves into f, f's return moves it out
+    putchar(z[0]);             # the same block: x
+    put_int(len z);            # and its len: 1
+    putchar(10);
+  }
+  exit(0);
+}

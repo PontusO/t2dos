@@ -1,0 +1,2 @@
+kiln -o /tmp/sh/y.bin /tmp/sh/kilnretbuf.kiln
+/tmp/sh/y.bin
