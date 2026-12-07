@@ -1,0 +1,19 @@
+## error: return wants Q, this is R
+# The stamped adjudication still REFUSES, once: p.g is an R and the fn is -> Q.
+# Before the fix wave this shape answered the generic "cannot return this as Q"
+# because place_sdef read an unmarked tree; now the check has run, the terminal
+# is known, and the wants family speaks its own sentence.
+struct Q { int a; int b; }
+struct R { int c; int d; }
+struct P { int n; R g; }
+
+fn wrong() -> Q {
+  region r {
+    let p = P { 1, R { 2, 3 } } in r;
+    return p.g;
+  }
+}
+
+fn main() -> int {
+  exit(0);
+}

@@ -1110,8 +1110,6 @@ int check_expr1(struct Node *nd) {
     return lit_in_region(nd, nd);             // the NArrNew region rule
   }
   if (nd->kind == NDot) {                 // p.x, r.inner.x, and a[i].x: a field of a
-    if (sret_call(nd->a))                 // mk().x: the bind-first law (the model
-      return bind_first(nd->a);           // keeps no temporaries to select from)
     if (!nd->a || (nd->a->kind != NVar && nd->a->kind != NDot && nd->a->kind != NIndex))
       return kerr(nd->line, "cannot take a field of this");   // name, of another field
     if (nd->a->kind == NDot) {            // access, or of an element (the NIndex
@@ -1868,30 +1866,28 @@ static int check_ret_struct(struct Node *nd, struct Fn *f) {
     chk_arg = saved;
     return kerr(nd->line, "no array return - pass a Buf or a struct");
   }
+  i = check_expr(e);                  // the CHECK arms stamp what the
+  chk_arg = saved;                    // adjudication reads (the NDot arm's
+  if (i) return i;                    // field Sym is the one place_sdef
+                                      // follows), so the walk runs FIRST - the
+                                      // ret_value path below shows the intent
   d = 0;
   if (e->kind == NVar && e->sym) {
     if (e->sym->kind != KStruct && e->sym->kind != KStructB) {
-      chk_arg = saved;
       return ret_wrong(nd->line, f->retstruct);   // a scalar, a string, a Buf
     }
   } else if (e->kind == NDot || e->kind == NIndex) {
     d = place_sdef(e);                // the terminal's struct, read down the
     if (!d) {                         // path (p.g.f / a[i])
-      chk_arg = saved;
       return ret_wrong(nd->line, f->retstruct);   // a scalar or borrowed-scalar
     }                                                 // terminal
     if (d != f->retstruct) {
-      chk_arg = saved;
       sprintf(m, "return wants %s, this is %s", f->retstruct->name, d->name);
       return kerr(nd->line, m);
     }
   } else {
-    chk_arg = saved;
     return ret_wrong(nd->line, f->retstruct);     // arithmetic, a literal, a
   }                                               // call of another kind: law 2
-  i = check_expr(e);
-  chk_arg = saved;
-  if (i) return i;
   return ret_value(nd, f);            // the ownership law, and the poison
 }
 

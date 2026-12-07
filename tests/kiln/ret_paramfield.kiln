@@ -1,0 +1,24 @@
+## expect: OK\n
+# The field-place return from an OWNED parameter (the fix wave's C1, second
+# root): fn pick(P p) -> Q { return p.g; }. The check stamps the field Sym,
+# the adjudication reads the terminal's struct, and the ownership law moves p
+# into the caller's destination - the field's offset (4 here) rides the copy.
+# The caller consumes the returned Q and reads both fields; values distinguish
+# a right copy (5/6) from an offset-less one (9/5).
+struct Q { int a; int b; }
+struct P { int n; Q g; }
+
+fn pick(P p) -> Q {
+  return p.g;
+}
+
+fn main() -> int {
+  region z {
+    let p = P { 9, Q { 5, 6 } } in z;
+    let w = pick(p) in z;
+    if (w.a == 5) { putchar(79); }
+    if (w.b == 6) { putchar(75); }
+    putchar(10);
+  }
+  exit(0);
+}

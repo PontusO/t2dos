@@ -77,6 +77,12 @@ A struct-typed call (`-> Point` fn) materializes only in a **binding position**:
   argument (`f(mk())` - "bind the result first"), and a struct call in a literal
   word at the ROOT level is allowed, but nested inside another call's ARGUMENT
   list follows the previous refuse.
+  Task 2 fix wave CORRECTION: the two select shapes refuse at different passes,
+  mechanisms named honestly - the FIELD-select shape (`mk().x`) refuses at PARSE
+  (the call atom takes no postfix chain: "expected ';', got '.'"), while the
+  INDEX-select shape (`mk()[0]`) reaches check and refuses there with "bind the
+  result first". Both refused; the NDot check arm's sret_call guard was the dead
+  half of the old sentence and was deleted with it.
 - the binding must be FRESH: `let mk`'d names only. Rebinding an existing name
   from a struct call ("p = mk()" form) stays illegal as always.
 - a struct-typed call inside an `if`/`match` EXPRESSION is refused for now

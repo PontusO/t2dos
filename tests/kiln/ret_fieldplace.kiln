@@ -1,0 +1,30 @@
+## expect: OKOKO\n
+# The field-place return adjudicates AFTER the check stamps it (the fix wave's
+# C1): a -> Q fn answers `return p.g;` from a LOCAL P root. The NDot check arm
+# stamps the field's Sym; place_sdef follows THAT Sym, so the adjudication must
+# read it after check_expr ran. Q sits at byte offset 4 here, so the copy walks
+# from p + 4: drop the offset and a/b read the n word (9) and Q.a (3), not 3/4.
+# The literal round-trips (nested build in, field reads out) on both legs.
+struct Q { int a; int b; }
+struct P { int n; Q g; }
+
+fn fromlocal() -> Q {
+  region r {
+    let p = P { 9, Q { 3, 4 } } in r;
+    return p.g;
+  }
+}
+
+fn main() -> int {
+  region z {
+    let v = fromlocal() in z;
+    let p2 = P { 7, Q { 8, 9 } } in z;
+    if (v.a == 3) { putchar(79); }
+    if (v.b == 4) { putchar(75); }
+    if (p2.n == 7) { putchar(79); }
+    if (p2.g.a == 8) { putchar(75); }
+    if (p2.g.b == 9) { putchar(79); }
+    putchar(10);
+  }
+  exit(0);
+}
