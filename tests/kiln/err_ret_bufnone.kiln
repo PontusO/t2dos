@@ -1,0 +1,11 @@
+## error: this fn returns a Buf - return one
+# Law 2's whole-fn witness: a -> buf fn whose body walked clean but handed back
+# no Buf anywhere is reported at the fn line. The nerr == nb suppression keeps
+# this quiet when the body already spoke (see err_ret_bufscalar).
+fn f() -> buf {
+  let x = 1;
+}
+
+fn main() -> int {
+  exit(0);
+}

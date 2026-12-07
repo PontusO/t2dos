@@ -1,0 +1,16 @@
+## error: internal: buf returns land in the next task
+# CHECK-ACCEPT pin (law 3, owned side): returning an owned buf PARAM moves it -
+# the boundary binding enters the mv table live, so the return line poisons
+# exactly like a let-bound name. Checks clean; ends at Task 1's emit stub,
+# which Task 2 flips to an executed case.
+fn f(b buf) -> buf {
+  return b;
+}
+
+fn main() -> int {
+  region r {
+    let s = "x" in r;
+    let z = f(s);
+  }
+  exit(0);
+}

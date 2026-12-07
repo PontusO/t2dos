@@ -1,7 +1,13 @@
-## error: cannot return a Buf - Bufs are owned by their region
-# Buf is not a return type yet: the ownership phase owns them (law 1, law 5).
-fn f() -> buf { return 0; }
+## error: internal: buf returns land in the next task
+# The phase-9 flip of this phase-8 placeholder: -> buf PARSES (law 1) and the
+# literal return checks clean (law 4). The program now stops one step later -
+# at Task 1's emit stub, the honest placeholder for the no-rewind return.
+# Task 2 lands the mechanism and turns this case into an executed accept.
+fn f() -> buf {
+  return "hi";
+}
 
 fn main() -> int {
+  let b = f();
   exit(0);
 }

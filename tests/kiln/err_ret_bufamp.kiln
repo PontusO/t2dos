@@ -1,0 +1,10 @@
+## error: a borrow return wants a struct: -> &Point
+# Law 1: -> buf parses, but -> &buf keeps refusing - a borrow return wants a
+# struct, the same wording the bare & and the &int cases answer with.
+fn f() -> &buf {
+  return 0;
+}
+
+fn main() -> int {
+  exit(0);
+}

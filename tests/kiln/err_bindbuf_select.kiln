@@ -1,0 +1,11 @@
+## error: bind the result first
+# Law 6, select position: the index arm reads a value, it does not bind one, so
+# a -> buf call under an index is the binding law's refusal.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn main() -> int {
+  let n = mk()[0];
+  exit(n);
+}

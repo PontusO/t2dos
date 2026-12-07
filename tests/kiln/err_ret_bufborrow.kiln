@@ -1,0 +1,15 @@
+## error: cannot return a borrow as a Buf - return an owned name
+# Law 3: a &buf borrow parameter is not owned, so it cannot be returned as a
+# Buf - the callee does not own the block that would travel. Return an owned
+# name (a let-bound Buf or an owned buf param).
+fn f(&b) -> buf {
+  return b;
+}
+
+fn main() -> int {
+  region r {
+    let s = "" in r;
+    let z = f(&s);
+  }
+  exit(0);
+}

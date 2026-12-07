@@ -1,0 +1,11 @@
+## error: bind the result first
+# Law 6, argument position: the call materializes with no binding to catch it,
+# whatever the callee's contract would have made of the word.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn main() -> int {
+  write(1, mk(), 2);
+  exit(0);
+}

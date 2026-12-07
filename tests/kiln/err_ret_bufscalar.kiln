@@ -1,0 +1,11 @@
+## error: this fn returns a Buf - return a Buf name
+# Law 4's honest catch-all: a scalar (and, below it, a struct, an array or a
+# literal-that-is-not-a-string) at a -> buf return names no owned Buf.
+fn f() -> buf {
+  return 42;
+}
+
+fn main() -> int {
+  let b = f();
+  exit(0);
+}

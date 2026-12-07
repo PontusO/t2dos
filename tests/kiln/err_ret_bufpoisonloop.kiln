@@ -1,0 +1,19 @@
+## error: after it was moved
+# The loop rule rides the return's poison too: a Buf returned inside the body
+# is moved on the path that loops back, so the body's SECOND pass finds the
+# return line using the moved name, and the loop exit poisons for the return
+# after the loop. The struct poisonloop pin's ruling, read for -> buf.
+fn f(n) -> buf {
+  region r {
+    let b = "hi" in r;
+    while (n) {
+      return b;
+    }
+    return b;
+  }
+}
+
+fn main() -> int {
+  let z = f(1);
+  exit(0);
+}

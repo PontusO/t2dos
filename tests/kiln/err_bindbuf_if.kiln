@@ -1,0 +1,11 @@
+## error: bind the result first
+# Law 6, test positions: the if-test and the while-test read a value; they do
+# not bind one (the struct bind-first pair's law, read for -> buf).
+fn mk() -> buf {
+  return "ok";
+}
+
+fn main() -> int {
+  if (mk()) { putchar(88); }
+  exit(0);
+}

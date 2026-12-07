@@ -1,0 +1,14 @@
+## error: bind the result first
+# Law 6, rebinding position: assigning a -> buf call to an existing name is not
+# the fresh-binding position - the old value has no word saying what happened.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn main() -> int {
+  region r {
+    let b = "" in r;
+    b = mk();
+    exit(len b);
+  }
+}

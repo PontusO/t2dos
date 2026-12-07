@@ -1,0 +1,11 @@
+## error: bind the result first
+# Law 6, statement position: a -> buf call that binds nothing drops a Buf on
+# the floor - the struct family's refusal, verbatim.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn main() -> int {
+  mk();
+  exit(0);
+}

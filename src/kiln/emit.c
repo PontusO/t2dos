@@ -239,10 +239,22 @@ int emit_place_size(struct Node *e) {
 // the stack after the bl, never from a register: bl is a clobber, the stack is
 // the truth. The frame slot then records the base exactly as emit_alloc's tail
 // does for a literal, so the let's name owns the block from this word on.
+// Task 1's EMIT STUB - the single choke point for the -> buf kind until Task 2
+// lands the no-rewind return. A returned Buf reaches codegen through exactly two
+// doors: the sret BIND (every legal call position routes here: the fresh let,
+// the in-form init) and the NRet of a RETBuf fn (named move, literal build,
+// forward). Both refuse HERE, with one message, before reading anything of the
+// node - so no RETBuf program can silently compile wrong. Task 2 replaces the
+// two guard calls with the real plumbing and flips the pinned cases.
+int emit_buf_stub(int ln) {
+  return kerr(ln, "internal: buf returns land in the next task");
+}
+
 int emit_sret_bind(struct Node *nd) {
   struct Fn *g;
   int n;
   g = sret_call(nd->a);
+  if (g->ret == RETBuf) return emit_buf_stub(nd->line);   // the bind door
   n = arg_count(nd->a->a);
   emit_args(nd->a->a);
   emit_bump(g->retstruct->size);
@@ -1796,6 +1808,8 @@ int emit_stmt(struct Node *st) {
   if (!st) return 0;
   if (st->kind == NBlock) return emit_stmts(st);       // a spliced nested block
   if (st->kind == NRet) {
+    if (ecurf && ecurf->ret == RETBuf) return emit_buf_stub(st->line);  // the
+                                                        // return door (Task 1)
     if (ecurf && ecurf->ret == RETStruct) return emit_ret_value(st);   // the
     if (st->a) emit_expr(st->a); else imm(0, 0);       // value return: three
     emit_unwind(0);                                    // shapes, all of them

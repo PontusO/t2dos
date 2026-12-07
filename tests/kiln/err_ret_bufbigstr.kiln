@@ -1,0 +1,11 @@
+## error: a string of 257 bytes does not fit a Buf
+# Law 4's literal shape carries the let-literal's law and wording: the standard
+# fresh Buf is cap 256, so an over-long literal refuses with the fit message.
+fn f() -> buf {
+  return "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+}
+
+fn main() -> int {
+  let z = f();
+  exit(0);
+}

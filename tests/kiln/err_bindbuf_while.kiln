@@ -1,0 +1,10 @@
+## error: bind the result first
+# Law 6, the while-test: the same read-not-bind position as the if-test.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn main() -> int {
+  while (mk()) { putchar(88); }
+  exit(0);
+}

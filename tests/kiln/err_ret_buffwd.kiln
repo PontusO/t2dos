@@ -1,0 +1,17 @@
+## error: internal: buf returns land in the next task
+# CHECK-ACCEPT pin (law 5): the forward - a -> buf call inside another -> buf
+# fn's return rides the same destination and poisons nothing. The body checks
+# clean; the program stops at Task 1's emit stub. Task 2 flips this to an
+# executed case.
+fn mk() -> buf {
+  return "ok";
+}
+
+fn f() -> buf {
+  return mk();
+}
+
+fn main() -> int {
+  let z = f();
+  exit(0);
+}

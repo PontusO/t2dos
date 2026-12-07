@@ -1,0 +1,14 @@
+## error: cannot move 'log': static values do not move
+# Law 3: a buf static owns its program-lifetime block forever, so a second name
+# for it is exactly what poison cannot protect. The guard is explicit and
+# FIRST: mv_move no-ops silently for a name that was never mv_bind-ed.
+buf log;
+
+fn f() -> buf {
+  return log;
+}
+
+fn main() -> int {
+  let b = f();
+  exit(0);
+}

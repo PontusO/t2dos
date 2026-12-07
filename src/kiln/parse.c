@@ -890,12 +890,14 @@ struct Node *parse_block(int close) {
 }
 
 // ------------------------------------------------------------------ top level
-// the fn header's [ -> type ]: phase 8's law 1. The type is int, byte, a
-// declared struct, or & + a declared struct (the borrow return); bool, buf and
-// array spellings refuse with their honest reasons, and every unknown name -
-// '&' shown as written - names the fn and the type. The struct must already be
-// defined: the source-order law makes forward use a refuse here, not a second
-// pass. Omitting the arrow leaves RETUnit, today's default.
+// the fn header's [ -> type ]: phase 8's law 1, phase 9's law 1 widens it. The
+// type is int, byte, a declared struct, & + a declared struct (the borrow
+// return), or buf (the returned Buf - the lowercase type word is the canonical
+// spelling); bool and array spellings refuse with their honest reasons, and
+// every unknown name - '&' shown as written - names the fn and the type. The
+// struct must already be defined: the source-order law makes forward use a
+// refuse here, not a second pass. Omitting the arrow leaves RETUnit, today's
+// default.
 int parse_ret(struct Fn *f) {
   int m; int kind; struct SDef *d;
   char nm[NAMEMAX]; char cm[NAMEMAX + 80];
@@ -921,9 +923,15 @@ int parse_ret(struct Fn *f) {
   }
   strcpy(nm, name);                         // lex overwrites name: keep the word
   if (!strcmp(nm, "bool")) { perr("no bool return - return int 0/1"); return 1; }
-  if (!strcmp(nm, "buf")) {
-    perr("cannot return a Buf - Bufs are owned by their region");
-    return 1;
+  if (!strcmp(nm, "buf")) {                   // phase 9 law 1: the lowercase type
+    if (m) {                                  // word names the RETBuf kind; a
+      perr("a borrow return wants a struct: -> &Point");   // borrow return still
+      return 1;                               // wants a struct
+    }
+    lex();                                    // no retsdef: a Buf is the kind,
+    if (tok == TLBrack) { perr("no array return - pass a Buf or a struct"); return 1; }
+    f->ret = RETBuf;                          // not a struct that needs naming
+    return 0;
   }
   kind = 0; d = 0;
   if (!strcmp(nm, "int")) kind = RETInt;    // int reads as a word (kiln.h: TInt
@@ -1055,6 +1063,9 @@ int parse_program(void) {
     if (parse_ret(f)) return nerr;              // [ -> type ] checked, not skipped
     if (!strcmp(f->name, "main") && f->ret == RETStruct)   // main's word is the
       return perr("main cannot return a struct - it is the exit code");   // exit
+    if (!strcmp(f->name, "main") && f->ret == RETBuf)      // code; phase 9 law 1
+      return perr("main cannot return a Buf - it is the exit code");      // reads
+                                                          // the same law at -> buf
     if (tok != TLBrace) { perr_at(TLBrace); return nerr; }
     curfn = f;
     f->body = parse_block(0);

@@ -1,0 +1,6 @@
+## error: main cannot return a Buf - it is the exit code
+# Law 1's one exception read for -> buf: main's word is the exit code the shell
+# reads, so a returned Buf there is refused like a returned struct.
+fn main() -> buf {
+  return "";
+}

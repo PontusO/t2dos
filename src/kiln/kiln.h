@@ -165,11 +165,14 @@ struct SDef { char *name; struct Sym *fields; int nfields; int size; struct SDef
 // RETStruct's retsdef names the struct whose VALUE the call will deliver (the
 // sret mechanism is Task 2: the checker placeholder-refuses its returns);
 // RETBorrow's retsdef names the struct a returned &name must borrow.
+// RETBuf (phase 9 law 1) carries no retsdef: the fn builds a Buf in the
+// caller's region and hands the header over on the sret plumbing's words.
 #define RETUnit 0
 #define RETInt 1
 #define RETByte 2
 #define RETStruct 3
 #define RETBorrow 4
+#define RETBuf 5
 // off: an NStr's byte offset in the .Ldata image, or a static's slot offset (its
 // own field, so no int ever travels through a struct Node *). a, b, c: the children
 // by kind (see the AST note). tk/td: the check pass's kind/depth answers for an

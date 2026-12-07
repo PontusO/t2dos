@@ -16,6 +16,7 @@ struct Fn *chkfn;   // the function whose body is being checked (check_program s
                     // it per function): the NRet arm reads its declared return type
 int borret;         // the -> &T law's per-function witness: a return did hand back
                     // a borrow; check_program asks it when the body is done
+int bufret;         // the -> buf witness (phase 9 law 2), the same pattern
 int chk_litfresh;   // 1 while checking a FRESH struct-literal build (a let): the
                     // one context whose field words may be struct calls (the
                     // binding law's literal position: each call writes its own
@@ -305,22 +306,27 @@ int m_is_place_borrow(struct Node *a) {
   return place_bytes(a->a) != 0;
 }
 
-// the RETStruct fn a call node names, or 0 (phase 8 Task 2: the SUBJECT of the
-// binding law). Such a call materializes only where a binding can catch it —
+// the RETStruct or RETBuf fn a call node names, or 0 (phase 8 Task 2: the
+// SUBJECT of the binding law, phase 9 law 6 widening the family to the returned
+// Buf). Such a call materializes only where a binding can catch it —
 // every other position refuses with the law's own wording, which one helper
 // speaks so all the placement arms stay verbatim alike.
 struct Fn *sret_call(struct Node *nd) {
   struct Fn *f;
   if (!nd || nd->kind != NCall || builtin_num(nd->s) >= 0) return 0;
   f = fn_find(nd->s);
-  if (f && f->ret == RETStruct) return f;
+  if (f && (f->ret == RETStruct || f->ret == RETBuf)) return f;
   return 0;
 }
+// the value kind a bound sret call names: RETBuf gives a KBuf name (the literal-
+// bound Buf's check-side shape: len/index/push/borrow/clone/move all see KBuf),
+// RETStruct its struct.
+int sret_kind(struct Fn *g) { return g->ret == RETBuf ? KBuf : KStruct; }
 int bind_first(struct Node *nd) {
   return kerr(nd->line, "bind the result first");
 }
 static int check_ret_struct(struct Node *nd, struct Fn *f);   // below, after
-                                                              // the return-law
+static int check_ret_buf(struct Node *nd, struct Fn *f);      // the return-law
                                                               // helpers it calls
 
 // one call: a builtin's argument count comes from the table, a fn of this file's from
@@ -673,7 +679,7 @@ int expr_kind(struct Node *nd) {
   }
   if (nd->kind == NStructNew) return KStruct;
   if (nd->kind == NCall && sret_call(nd))      // a -> Point call is a VALUE (the
-    return KStruct;                            // binding law judges where it may
+    return sret_kind(sret_call(nd));           // binding law judges where it may
                                                // sit; every kind reader below sees
                                                // a struct, never a fake scalar)
   if (nd->kind == NIndex) {                     // an element of a struct array is a
@@ -1502,20 +1508,23 @@ int check_expr1(struct Node *nd) {
       g = sret_call(nd->a);                   // the binding law's own position —
       if (nd->a->s2) {                        // the call's value lands in this
         if (lit_in_region(nd, nd->a)) {       // fresh name's slot. Here 'in r' is
-          nd->sym->kind = KStruct;            // optional (a bare let binds the
-          nd->sym->size = g->retstruct->size; // call's value to this name; the
-          nd->sym->sdef = g->retstruct;       // literal path above is stricter —
-          return 1;                           // it REFUSES a bare struct literal).
-        }                                     // When it names one it must be the
-      }                                       // innermost open. A refusal stamps
-      if (check_expr(nd->a))                  // the name first (the literal path's
-        return 1;                             // law, Task 3): the region speaks
-      nd->sym->kind = KStruct;                // once and the follow-ups resolve
-      nd->sym->size = g->retstruct->size;     // silently. The call walks FIRST:
-      nd->sym->sdef = g->retstruct;           // its arguments and contracts speak
-      mv_bind(nd->sym->name, regchkn, nd->line);   // before the binding is stamped
-      return 0;                               // (stamped or refused)
-    }
+          nd->sym->kind = sret_kind(g);       // optional (a bare let binds the
+          if (g->retstruct)                   // call's value to this name; the
+            nd->sym->size = g->retstruct->size;   // literal path above is stricter —
+          nd->sym->sdef = g->retstruct;       // it REFUSES a bare struct literal).
+          return 1;                           // When it names one it must be the
+        }                                     // innermost open. A refusal stamps
+      }                                       // the name first (the literal path's
+      if (check_expr(nd->a))                  // law, Task 3): the region speaks
+        return 1;                             // once and the follow-ups resolve
+      nd->sym->kind = sret_kind(g);           // silently. The call walks FIRST:
+      if (g->retstruct)                       // its arguments and contracts speak
+        nd->sym->size = g->retstruct->size;   // before the binding is stamped
+      nd->sym->sdef = g->retstruct;           // (stamped or refused). Phase 9
+      mv_bind(nd->sym->name, regchkn, nd->line);   // law 6: a -> buf call binds this
+      return 0;                               // name a KBuf (the literal-bound
+    }                                         // Buf's check-side shape: len/index/
+                                              // push/borrow/clone/move all see it)
     check_expr(nd->a);
     if (nd->a && nd->a->kind == NClone) {     // let with a clone: the fresh name
       if (nd->a->a && nd->a->a->kind == NVar  // owns the copy: its kind is the
@@ -1746,6 +1755,9 @@ int check_expr1(struct Node *nd) {
     if (f->ret == RETStruct)                  // Task 2 (phase 8): the value
       return check_ret_struct(nd, f);         // return law, the family the
                                               // declared -> Point reads back.
+    if (f->ret == RETBuf)                     // phase 9: the returned Buf's law
+      return check_ret_buf(nd, f);            // (laws 3-5), the same family at
+                                              // the -> buf signature.
     if (f->ret == RETBorrow) {
       if (nd->a->kind != NBorrow)
         return kerr(nd->line, "this fn returns a borrow - return &name");
@@ -1942,6 +1954,66 @@ static int check_ret_struct(struct Node *nd, struct Fn *f) {
   return ret_value(nd, f);            // the ownership law, and the poison
 }
 
+// The whole return law for -> buf (phase 9 laws 3-5), the struct family read
+// for the Buf: four shapes answer, ONE mistake speaks once, and the ORDER is
+// the builder check's - an EXPLICIT isstatic guard first (a static Buf owns its
+// program-lifetime block forever and mv_move no-ops silently for a name never
+// mv_bind-ed, so the arm must name it), then the borrow, then the honest law-4
+// catch-all. A legal named return POISONS the source exactly as a move does
+// (mv_move, the return line as the mover, loop stickiness riding along): a Buf
+// never copies, so the return IS a move.
+static int check_ret_buf(struct Node *nd, struct Fn *f) {
+  char m[NAMEMAX + 64];
+  struct Node *e;
+  struct Sym *s;
+  struct Fn *g;
+  int saved;
+  int i;
+  e = nd->a;
+  saved = chk_arg;
+  chk_arg = 1;                        // a return is not an argument position: a
+  if (e->kind == NStr) {              // borrow may stand, and the walk's shape
+    chk_arg = saved;                  // laws read the return like the struct's
+    if (e->val > 256) {               // law 4's one literal shape: the standard
+      sprintf(m, "a string of %d bytes does not fit a Buf", e->val);   // fresh Buf
+      return kerr(nd->line, m);       // built at the return point (the let-
+    }                                 // literal's law and wording, cap 256)
+    bufret = 1;
+    return 0;
+  }
+  if (e->kind == NBorrow) {
+    chk_arg = saved;
+    return kerr(nd->line, "cannot return a borrow as a Buf - return an owned name");
+  }
+  g = sret_call(e);
+  if (g && g->ret == RETBuf) {        // law 5: the forward rides the same
+    i = check_expr(e);                // destination; nothing moves and nothing
+    chk_arg = saved;                  // poisons (the inner fn's own returns
+    if (i) return i;                  // already poisoned theirs)
+    bufret = 1;
+    return 0;
+  }
+  chk_arg = saved;
+  if (e->kind == NVar && e->sym && (e->sym->kind == KBuf || e->sym->kind == KBufOwn)) {
+    s = e->sym;                       // law 3: a LIVE owned Buf - a let-bound
+    if (s->isstatic) {                // KBuf or an owned param - moves here.
+      sprintf(m, "cannot move '%s': static values do not move", s->name);
+      return kerr(nd->line, m);       // the move family's wording, FIRST
+    }
+    if (is_ref_param(s))
+      return kerr(nd->line, "cannot return a borrow as a Buf - return an owned name");
+    if (region_open(nd, s)) return 1; // a name the region closed cannot travel
+    if (mv_use(nd, s)) return 1;      // a return after a move is the normal
+    mv_move(s, nd->line);             // use-after-move error, and a live name
+    bufret = 1;                       // moves HERE (the return line is the
+    return 0;                         // mover; the loop rule rides mv_move)
+  }
+  if (check_expr(e)) return 1;        // the walk still speaks for a bad name,
+  return kerr(nd->line, "this fn returns a Buf - return a Buf name");   // law 4's
+}                                     // honest catch-all: scalars, structs,
+                                      // arrays, literals-that-are-not-strings,
+                                      // a clone, a call of another kind
+
 // one walk, then the stash: every caller (and the contracts) may read the kinds the
 // moment this returns, so the fields are set on every path, errors included.
 // The position flag belongs to the caller's walk: an arm that clears it for
@@ -2017,14 +2089,17 @@ int check_program(void) {
     nb = nerr;                              // the fn law below reports only what
     chkfn = f;                              // the body's own walk left unspoken:
     borret = 0;                             // a program does not get reported
-    p = f->params;                          // twice (an unaddressed return from
-    while (p) {                             // a -> &T fn already said its piece,
+    bufret = 0;                             // twice (an unaddressed return from
+    p = f->params;                          // a -> &T fn already said its piece,
+    while (p) {                             // and a -> buf fn's witness is law 2)
       if (p->kind == KBufOwn || p->kind == KStruct) mv_bind(p->name, 0, 1);
       p = p->next;                          // boundary: an owned parameter joins
     }                                       // the callee's table live, at depth 0
     check_stmts(f->body);                   // a loop's re-entry skip is per-body (nb)
     if (f->ret == RETBorrow && !borret && nerr == nb)
       kerr(f->line, "this fn returns a borrow - return one");
+    if (f->ret == RETBuf && !bufret && nerr == nb)  // law 2's witness: a -> buf
+      kerr(f->line, "this fn returns a Buf - return one");   // fn that returned
     f = f->next;
   }
   return nerr;
