@@ -101,13 +101,19 @@ struct kind's placements.
   LAST stack item; then the `bl`. After the `bl` returns, the destination IS the
   result block - the binding's root word - and nothing is popped (the value sits
   on the caller's frame exactly like the literal pair does today).
-- **Callee entry.** The destination address is one word ABOVE the last argument.
-  The return sequence pops the arguments before `bx lr` (spec 1); the
-  destination is the next word, and the callee reads it (and must) BEFORE that
-  pop - at the callee's prologue it reads `[sp, #4*nargs]` and parks it in a
-  frame slot (a hidden local above `Llocaln`, like phase 7's temp area: the
-  hidden slot is allocated exactly when the fn has a struct return - `Llocaln`
-  stays byte-stable for every pre-existing program).
+- **Callee entry.** The destination address is one word ABOVE the last argument,
+  and the callee reads it (and must) FIRST - at the prologue, before anything
+  could take it - and parks it in a frame slot (a hidden local above `Llocaln`,
+  like phase 7's temp area: the hidden slot is allocated exactly when the fn
+  has a struct return - `Llocaln` stays byte-stable for every pre-existing
+  program). [CLOSE-OUT CORRECTION, measured at `051a4ea`: this bullet read the
+  wrong end of the ABI - it said the return sequence pops the arguments before
+  `bx lr` and the prologue reads `[sp, #4*nargs]`, inconsistent with the
+  CALLER-POP ABI spec 1 keeps. The built truth (emit.c, the RETStruct prologue
+  arms): the callee pops nothing but its own frame (`mov sp, r7` /
+  `pop {r7, pc}` is the whole tail; the CALLER reclaims the argument words);
+  the destination, pushed last, sits directly above the saved lr and is read
+  at `[r7, #8]` right after `push {r7, lr}` / `mov r7, sp` - before any pop.]
 - **`return name;`/`return <literal>;` at `-> T` struct.** Emit into the parked
   destination: literals reuse `emit_pstore`'s two-phase build with r1 pointed at
   the destination; a named return copies the source PLACE (root + offset,
@@ -130,9 +136,11 @@ struct kind's placements.
   take unchanged paths, `Llocaln` unchanged, the hidden destination slot exists
   only for struct-returning fns, and scalar calls keep every placement.
 - The hidden slot's offset is a compile-time constant per fn (arguments are
-  positional), so the pop-before-read rule is a fixed `ldr r0, [sp, #4*nargs]`
-  at the prologue; it never moves again (frame slots are compile-time constants,
-  spec 1).
+  positional), so the read-first rule is a fixed `addw r0, r7, #8` +
+  `ldr r0, [r0]` at the prologue (CLOSE-OUT CORRECTION: this read
+  `ldr r0, [sp, #4*nargs]`, the same caller-pop inconsistency - see the
+  Callee entry bullet); it never moves again (frame slots are compile-time
+  constants, spec 1).
 - The materialize copy reaches through places (root+offset), survives computed
   words clobbering r1 (reload discipline, phase 7's fix), and frees its temp
   area (sub sp) like every other sequence.
@@ -155,6 +163,13 @@ move - any retirement that moves one took a wider path than the spec allows):
     law is literal-only; say that.
  3. Dead `var_base` call before `emit_eaddr` (the value path computes the base
     twice; prove zero emitted bytes for the removal).
+    CLOSE-OUT CORRECTION - STAYED, NOT retired: dead on the NIndex-terminating
+    path but NOT byte-free - the `subw`/`ldr` pair it feeds lives INSIDE
+    `tests/kiln/golden/arrstruct_place.s` (measured at Task 3: skipping the
+    call moves that golden, and the reviewer's skip-mutant moved exactly its
+    4 lines). Removal moves a golden and the no-golden-move law outranks the
+    retirement - it joins the STAY list below, deferred to the golden-moving
+    era of a later phase.
  4. The `len (expr)` wording quirk.
  5. The `a[i][j]` store "no such name" misreport family: honest wording.
  6. The final review's trio: (a) `&a[i].t` at a syscall lend with a COMPUTED

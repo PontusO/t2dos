@@ -1075,3 +1075,81 @@ closes with this phase.
   `edit.bin`, `editk.bin`, `basic.bin` (the harness re-puts them every run);
   `--selfhost` left its `/src/*2.bin` artifacts, as always. The board's
   `/src/kiln` now carries the phase-7 source set (refreshed by the selfhost leg).
+
+## Current state (Phase 8 complete)
+
+Value through return: `-> T` checked at parse, structs return BY VALUE
+(caller-pushed destination word, callee parks it at the prologue from
+`[r7, #8]`, every return shape emits into it), borrow returns only under
+`-> &T`, and the deferred-minors roll-up retires what it can without moving
+a golden.
+
+- What landed (branch `kiln-8` cut from main `ab38532` — spec
+  `2026-12-06-kiln-phase8-value-returns-design.md` (`f108457`) + the
+  roll-up-list correction `92a50ec`, plan `ab38532`, ledger
+  `.superpowers/sdd/kiln-8/progress.md`; commits `a3f203a` (Task 1: the
+  return-type law at parse, borrow/escape rules) + `6cf4492` (Task 2: struct
+  return by value, bind-first law, poison at the return line) + `f17e6e6`
+  (Task 2 fix wave) + `2ea71e5` `754544e` `051a4ea` (Task 3: the roll-up in
+  three batches — wording, the `parse_block` close-gate, the review trio's
+  pins) + this close-out, all review clean):
+  - **builder check / correction trail**: the rollback-rebuilt spec's roll-up
+    list named items this codebase does not have (no `FNeg`/BNEL pair, no
+    `NModU`); `92a50ec` rebuilt it against the record — the binding list is
+    HANDOVER `0s`/`0r`'s deferred minors with retire/stay rulings. The Task 2
+    review's M2 then caught a grammar-vs-check mixup: a dead `mk().x` guard
+    in check where PARSE already refuses the field shape — `f17e6e6` deleted
+    the guard and corrected the spec sentence inline (parse-for-field,
+    check-for-index). Close-out folded the last two corrections: the
+    prologue formula (`[sp, #4*nargs]` contradicted the caller-pop ABI — the
+    built truth reads the destination at `[r7, #8]` right after
+    `push {r7, lr}`/`mov r7, sp`, the review's M3) and roll-up item 3's
+    "dead" `var_base`, which STAYED: the `subw`/`ldr` pair it feeds is inside
+    golden `arrstruct_place.s` (skip-mutant moved exactly those 4 lines), and
+    the no-golden-move law outranks the retirement.
+  - **the phantom-dispatch lesson** (control rule adopted): a toolless child
+    reported a complete fake success (fake sha, fake gates). Since then an
+    agent report is believed only after git + gate verification in the
+    worktree, and every dispatch carries a tool probe + honesty clause.
+  - **roll-up result**: items 1, 2, 4, 5, 6a-c, 7 retired with pins (suite
+    210 to 224: the return-shape/goldened families rode Tasks 1-2); the M1
+    cascade (refuse-path stamp hole — struct syms were stamped only on the
+    NLet SUCCESS path, so a refused non-innermost `let` poisoned follow-up
+    reads) was folded into the Task 3a wording batch: the refuse path now
+    stamps kind/size/sdef like the array shape. Item 3 STAYED (above); the
+    STAY list otherwise unchanged.
+- Gates at head `051a4ea` (2026-12-07, all green; the records commit sits on
+  top per the order ruling — every number measured at the true final code
+  head): `check_kiln.py --pc` ok 224; `check_sh.py --pc` ok 7;
+  `check_edit.py --pc` ok 14; `check_edit.py --kiln` ok 14 byte-equal;
+  `make check` rc 0; `check_ref.py` identical: 38, different: 0 (cc
+  untouched); `san_kiln.sh` 448 runs, hits: 0; `soup_kiln.py` 3000 cases
+  fresh seed 20261214, 0 hits 0 timeouts; `root/bin/kiln.bin` moved to
+  sha256 `5a81bee5` 181487 B; `root/bin/editk.bin` `227f09f8` 37865 B
+  UNCHANGED — the dogfood holds: the kiln port needs no struct return,
+  `edit.kiln` stayed unedited. Whole-phase goldens audit (`ab38532..HEAD`):
+  8 new `tests/kiln/golden` files (`retvalue` `retlit` `retbyte` `retunit`
+  `retelem` `retborrow` `ret_fieldplace` `ret_paramfield`), zero `M`,
+  `tests/edit/golden` EMPTY.
+- Board legs DONE at head, one at a time (owner go-ahead):
+  `check_toolchain.py --selfhost` SEVEN tools IDENTICAL INCLUDING kiln —
+  the board's own cc rebuilt kiln 181487 B in 18.3 s byte-identically (cc
+  230296 B 28.0 s, as 81668 B 10.8 s, ld 23777 B 2.8 s, ar 14603 B 2.1 s,
+  nm 9453 B 1.7 s, objdump 41538 B 4.4 s), and the board-built `cc2.bin`
+  passed test4..12/15 (10/10). `check_edit.py --board` FULL 16/16 GREEN on
+  the first sweep — no flake, no re-sweep. Bench incident on the first
+  attempt, recorded honestly: the board was running a FOREIGN vendor
+  WiFi/BLE demo (the kernel had been reflashed over); the agent correctly
+  STOPPED instead of flashing over unknown firmware; with the owner's
+  approval the T2DOS kernel went back (UF2, flash fs survived) and the legs
+  ran clean. Bench state left: telnetd 2323/sesame running, board ip
+  192.168.1.150, board `/bin` current (`edit.bin`/`editk.bin`/`basic.bin`
+  re-put by the harness), `--selfhost` left its `/src/*2.bin` artifacts as
+  always, `/src/kiln` now carries the phase-8 source set.
+- Deferred minors remaining: item 3 (the `var_base` pair) measured-STAY —
+  golden-moving era; the phase-7 STAY list unchanged (place-only-vs-whole-
+  name literal-length asymmetry, whole-name-under-length stat-M gap,
+  kind-11 doubling footgun, `sym_live`/`sym_find` duplication, refused
+  array-alias `let` silent-0 noise); plus: no return EXPRESSIONS beyond the
+  named/literal/forward shapes yet (`return f(x).i;`-style composites stay
+  out, arrays never travel).
