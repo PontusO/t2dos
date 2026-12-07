@@ -1,6 +1,8 @@
 ## error: clone wants
-# clone takes an OWNED compound name: a scalar says "a buf, struct or
-# array", a borrow parameter says "an owned value" - one message family.
+# clone takes an OWNED compound name: a scalar says "a buf, struct or array
+# name", a borrow parameter says "an owned value" - one message family since
+# Task 3, and the parse gate (a path, not a name) speaks the same sentence
+# as the scalar leg below (err_clonearg pins that gate).
 fn bad(&b) -> int {
   region q {
     let c = clone b in q;         # clone wants an owned value
@@ -11,7 +13,7 @@ fn bad(&b) -> int {
 fn main() -> int {
   region r {
     let n = 7;
-    let p = clone n in r;         # clone wants a buf, struct or array
+    let p = clone n in r;         # clone wants a buf, struct or array name
     exit(0);
   }
 }

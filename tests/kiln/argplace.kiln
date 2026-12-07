@@ -1,0 +1,31 @@
+## expect: 7 4\n
+# A place at a call-argument position is legal exactly where a borrow of it
+# is (Task 3's pin): &a[1].t stands at a fn's &Q parameter (sum) and at a
+# struct call's argument whose value binds first (mkp, Task 2's law - the
+# call's P lands in v's slot, read back below as 3+1). The place lends the
+# field's own bytes; the array stays the owner.
+struct Q { int x; int y; }
+struct P { Q t; int n; }
+
+fn sum(&Q q) -> int {
+  return q.x + q.y;
+}
+
+fn mkp(&Q q) -> P {
+  return P { Q { q.x, q.y }, 1 };
+}
+
+fn main() -> int {
+  region z {
+    let a = [P; 2] in z;
+    a[1].t.x = 3;
+    a[1].t.y = 4;
+    let s = sum(&a[1].t);
+    let v = mkp(&a[1].t) in z;
+    put_int(s);
+    putchar(32);
+    put_int(v.t.x + v.n);
+    putchar(10);
+  }
+  exit(0);
+}

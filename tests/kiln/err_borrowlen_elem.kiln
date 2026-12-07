@@ -1,0 +1,22 @@
+## exit: 1
+## expect: kiln: 12 bytes does not fit the 8 byte target\n
+# The too-big twin of borrowlen_elem, sized to the ROOT element's 12 bytes:
+# a borrow of a place path through an element lends the TERMINAL field, so
+# the computed count of 12 must answer with Q's 8-byte target - the tail is
+# not sized by P (12) and not by the array. Same law, same message shape as
+# err_borrowlen_runtime's &o.i, seen through a[i].t.
+struct Q { int x; int y; }
+struct P { Q t; int n; }
+fn main() -> int {
+  region r {
+    let a = [P; 2] in r;
+    a[1].t.x = 1;
+    a[1].t.y = 2;
+    let i = 0;
+    i = i + 1;
+    let n = 0;
+    n = n + 12;
+    write(1, &a[i].t, n);
+  }
+  exit(0);
+}

@@ -1,0 +1,20 @@
+## error: this name's region is closed: move the use inside it
+# The ride-along of retownparam (Task 3's pin): a borrow cannot outlive the
+# region either - once y is closed, g(&o) is refused by the region law before
+# codegen, so no borrow of a closed region's name can be minted to dangle.
+struct Point { int x; int y; }
+
+fn g(&Point q) -> int {
+  return q.x;
+}
+
+fn main() -> int {
+  let n = 0;
+  region r {
+    region y {
+      let o = Point { 3, 4 } in y;
+    }
+    n = g(&o);
+  }
+  exit(0);
+}

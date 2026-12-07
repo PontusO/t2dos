@@ -1,0 +1,13 @@
+## error: clone wants a buf, struct or array name
+# One honest wording for the whole clone family (Task 3): the parse gate used
+# to say "clone wants a name to copy" while the check pass said "clone wants
+# a buf, struct or array" - the same law in two voices. Both now speak this
+# sentence; a path (clone a[0]) is not a name, and a bare int name keeps the
+# check's use of the same words (err_clonekind).
+fn main() -> int {
+  region r {
+    let a = [int; 4] in r;
+    let c = clone a[0] in r;
+  }
+  exit(0);
+}

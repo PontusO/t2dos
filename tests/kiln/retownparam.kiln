@@ -1,0 +1,28 @@
+## expect: O\n
+# Task 3's pin for Task 1's closed hole (return &calleeOwned): an owned
+# struct parameter answers with the CALLER's own bytes - f hands the argument
+# block straight through - so returning &p of an owned param is not a dangling
+# borrow: id(&o) == f(o) prints O, the returned address is o's own block and
+# survives the call. (Reading a field back through the returned binding,
+# `let b = f(o); b.x`, has no surface - a scalar-bound borrow answers only at
+# a borrow parameter, same read shape as retborrow's pin.)
+struct Point { int x; int y; }
+
+fn f(p Point) -> &Point {
+  return &p;
+}
+
+fn id(&Point p) -> &Point {
+  return &p;
+}
+
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    let b = f(o);
+    if (a == b) { putchar(79); }
+    putchar(10);
+  }
+  exit(0);
+}

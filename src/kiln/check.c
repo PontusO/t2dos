@@ -1110,7 +1110,7 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NStructNew) { check_struct_lit(nd); return 0; }
   if (nd->kind == NClone) {                   // clone x in r: the only copy. The
     if (!nd->a || nd->a->kind != NVar)        // operand is a USE, never a move:
-      return kerr(nd->line, "clone wants a buf, struct or array");   // the source
+      return kerr(nd->line, "clone wants a buf, struct or array name");   // parse
     s = nd->a->sym;                           // keeps its bytes and stays live
     if (!s && late_static(nd->a->s, m)) return kerr(nd->line, m);
     if (!s) { sprintf(m, "no such name '%s'", nd->a->s); return kerr(nd->line, m); }
@@ -1118,7 +1118,7 @@ int check_expr1(struct Node *nd) {
     if (s->kind != KBuf && s->kind != KBufOwn && s->kind != KStruct
         && s->kind != KStructB && s->kind != KArrByte && s->kind != KArrInt
         && !is_arr_struct(s))                 // a struct array clones at its element
-      return kerr(nd->line, "clone wants a buf, struct or array");   // width (Task 3)
+      return kerr(nd->line, "clone wants a buf, struct or array name");   // width (Task 3)
     if (is_ref_param(s) || s->isstatic)       // a borrow lends the owner's view,
       return kerr(nd->line, "clone wants an owned value");   // a static never
     i = mv_find(s->name);                     // travels: neither is a source

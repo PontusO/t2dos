@@ -1,0 +1,21 @@
+## error: argument 1 of 'take': this is a struct, take a field of it
+# The other side of argplace (Task 3's pin): a[i] at an OWNED struct
+# parameter is a struct PLACE, not a value - there is nothing to move, and
+# the honest answer names the place's law, not a type puzzle. (Bind-first at
+# this exact position is err_bind_arg's pin; a borrow of the same place,
+# &a[i].t, is argplace.)
+struct Q { int x; int y; }
+struct P { Q t; int n; }
+
+fn take(P p) -> int {
+  return p.n;
+}
+
+fn main() -> int {
+  region z {
+    let a = [P; 2] in z;
+    let w = take(a[1]);
+    putchar(10);
+  }
+  exit(0);
+}

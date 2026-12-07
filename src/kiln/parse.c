@@ -522,10 +522,13 @@ struct Node *parse_primary(void) {
     if (!strcmp(nm, "clone")) {                   // clone is a prelude word: an
       nd = parse_primary();                       // owned compound name, copied
       if (!nd) return 0;                          // into the named region (the
-      if (nd->kind != NVar) { perr("clone wants a name to copy"); return 0; }   // check pass
-      nl = nnew(NClone);                                                            // judges what
-      nl->a = nd;                                                                   // it names)
-      if (expect(TIn)) return 0;
+      if (nd->kind != NVar) {                     // check pass judges what it
+        perr("clone wants a buf, struct or array name");   // names). Task 3: the
+        return 0;                               // parse gate speaks the check's
+      }                                         // law - one wording for the
+      nl = nnew(NClone);                          // whole clone family, and a
+      nl->a = nd;                                 // path (clone a[0]) is not a
+      if (expect(TIn)) return 0;                  // name
       if (tok != TId) { perr_at(TId); return 0; }
       nl->s = nsave(name);
       lex();
