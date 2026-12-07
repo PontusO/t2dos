@@ -850,9 +850,13 @@ struct Node *parse_stmt(void) {
 struct Node *parse_block(int close) {
   struct Node *head; struct Node *tail; struct Node *cell; struct Node *st; char *was;
   struct Sym *s; struct Sym *snap;
-  snap = 0; s = curfn->locals;                // the locals tail on entry: everything
-  while (s) { snap = s; s = s->next; }        // linked past it was bound in here
-  if (expect(TLBrace)) return 0;
+  snap = 0;                                   // the locals tail on entry: everything
+  if (close) {                                // linked past it was bound in here.
+    s = curfn->locals;                        // Only the closer reads it (below),
+    while (s) { snap = s; s = s->next; }      // so a function body (close FALSE,
+  }                                           // whose cells close with the fn) does
+                                              // not walk its whole locals list for
+  if (expect(TLBrace)) return 0;              // nothing: Task 3 retired the walk
   head = 0; tail = 0;
   while (tok != TRBrace && tok != TEOF) {
     was = srcp;                             // progress is the cursor moving, not the
