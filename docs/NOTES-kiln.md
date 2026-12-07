@@ -1153,3 +1153,98 @@ a golden.
   array-alias `let` silent-0 noise); plus: no return EXPRESSIONS beyond the
   named/literal/forward shapes yet (`return f(x).i;`-style composites stay
   out, arrays never travel).
+
+## Current state (Phase 9 complete)
+
+Returned regions: `-> buf` means the fn BUILDS a Buf in the CALLER's region -
+the refusal placeholder is lifted, the mechanism is one omitted `emit_unwind`,
+and the caller's region close is the reclaimer.
+
+- What landed (branch `kiln-9` cut from main `8d524a3` - spec
+  `2026-12-07-kiln-phase9-returned-regions-design.md` (`5a76947`, corrected
+  inline by the builder check in `8d524a3`: static buf heads DO exist -
+  explicit `isstatic` guard, canonical spelling the lowercase `-> buf`; plan
+  `8d524a3`; commits `a035ac0` (Task 1: the `-> buf` law - RETBuf parses,
+  named return moves and poisons, statics guarded explicitly, bind-first
+  widened, emit stubbed) + `7eeb452` (Task 2: the mechanism) + `0e6ab0c`
+  (close-out fixup: bless the four phase-8 accept cases that never got
+  goldens) + this close-out, both implementation tasks review clean):
+  - **the mechanism** (Task 2, per the spec's design): the bind site reuses
+    phase 8's sret plumbing with the key widened to `RETStruct || RETBuf` -
+    `emit_sret_bind` bumps `g->ret == RETBuf ? 12 : g->retstruct->size`
+    (`emit.c:255`), the destination rides as the last word and parks in the
+    hidden frame slot; every `-> buf` return copies the source header (three
+    words via the name's slot) into the parked destination, `mv_move` poisons
+    the source, and **`emit_unwind` is SKIPPED** at the return - that single
+    omission is the whole "allocate in the caller's region" story. The slot
+    always holds a header address, so every downstream Buf reader (fit tail,
+    push, index, len) needs ZERO changes; no new builtin, no new runtime word.
+  - **the three return shapes**: named (`return b;` - LIVE owned Buf only,
+    the return IS a move, source poisoned at the return line), literal
+    (`return "seed";` - the standard fresh header+block built at the return
+    point, landing in the caller's region by the no-rewind law), forward
+    (`return f();` in a `-> buf` fn - destination forwarded, nothing poisoned
+    twice). Bind-first family extended to `-> buf` calls: fresh `let`, the
+    `in`-form, and a `-> buf` fn's `return`; statement/select/argument/
+    rebind/if-while-test positions refuse ("bind the result first").
+  - **the no-rewind law and the MEASURED leak model**: a `-> buf` return
+    leaves `DCUR` where the fn left it - every bump the fn made stays claimed
+    until the CALLER's innermost region closes. Pinned executed by
+    `tests/kiln/retbuf_reuse.kiln` (PASS at this head): "Every factory call
+    claims 16 (the zero-filled bind destination) + 272 (the literal's header
+    + block) IN THE CALLER'S REGION" - 288 bytes per factory bind; 400 turns
+    leak 115200 (400 x 288); `churn()`'s `return "done"` adds one more bind
+    -> 115488; then `r` closes and DCUR returns to the pool start - proven by
+    a 1040000-byte bump FITTING (`115488 + 1040000 > 1048576` would overflow
+    unless the close reclaimed every claim): caller close reclaims to 0. The
+    `churn` loop also proves fallthrough unwinds ride untouched (300 turns x
+    4096 inside its own region would OOM at 1228800 if the fn's own regions
+    failed to close). A bind inside a loop still leaks per iteration, exactly
+    like a struct sret bind does today.
+  - **the fallen-off path**: a RETBuf fn that returns on one branch can fall
+    off the end; `emit_bump` zero-fills, so the caller receives the honest
+    null Buf {len 0, cap 0, block 0} - pinned by `retbuf_null`.
+  - **the statics guard**: the builder check refuted the draft's "statics are
+    out of the model" claim (`parse.c:166-171` gives a buf static a live
+    header + 1024-byte program-lifetime block, and `mv_move` no-ops silently
+    for names never `mv_bind`-ed), so a `buf` STATIC at `return` refuses via
+    an EXPLICIT `isstatic` guard with the family wording "cannot move 'S':
+    static values do not move".
+  - **blessed-goldens gap found and closed** (the close-out's catch, a
+    phase-8 lesson): the Task-3 goldens audit (`--bless` then `git status`)
+    showed FOUR untracked goldens - `argplace` `borrowlen_elem`
+    `err_borrowlen_elem` `retownparam`, phase-8 cases whose goldens were
+    never blessed: a case WITHOUT a golden silently does not pin, and
+    `check_kiln.py --pc` passes 247 over the gap unnoticed. **Lesson:
+    `--bless` must run over EVERY accept case at close-out, and the bless
+    audit (`git status` after `--bless`) is the gate that proves it.**
+    Controller fixup `0e6ab0c` blessed and committed them, recording in its
+    message that they are byte-identical from the `99fa504` build and the
+    head build. The audit at `0e6ab0c` is now EMPTY.
+- Gates at head `0e6ab0c` (2026-12-07, all green; the full set was measured
+  at `7eeb452` and re-confirmed here - the fixup moved no build input,
+  `make` answers `make: Nothing to be done for 'all'.`):
+  `check_kiln.py --pc` ok: 247 case(s); `check_sh.py --pc` ok: 8 cases (the
+  new `kilnretbuf` trio rode Task 2); `check_edit.py --pc` ok: 14 case(s);
+  `make check` rc 0; `check_ref.py` identical: 38, different: 0 (cc
+  untouched); `san_kiln.sh` san suite: 494 runs, hits: 0 (phase 8: 448);
+  `soup_kiln.py` 3000 cases fresh seed 20261215, 0 hits 0 timeouts;
+  goldens audit EMPTY (the 8 new `retbuf_*.s` rode Task 2, zero `M` across
+  the tracked set); `root/bin/kiln.bin` sha256 `c4ee49c1` 184971 B, and the
+  committed cc rebuilt it byte-identically (`cmp` clean) at the head;
+  `root/bin/editk.bin` `227f09f8` 37865 B UNCHANGED - the dogfood holds:
+  the kiln port needs no returned Buf, `edit.kiln` stayed unedited.
+- Board legs DONE at head, one at a time (standing go-ahead, port
+  `/dev/ttyACM2` free at both runs): `check_toolchain.py --selfhost` green,
+  kiln included - `kiln2.bin 184971 bytes, root/bin/kiln.bin 184971 bytes:
+  IDENTICAL`, final `ok: selfhost`, board-built `cc2.bin` passed the
+  test4..12/15 set; `check_edit.py --board` FULL 16/16 GREEN first sweep,
+  final `ok: 16 case(s)` on `board 192.168.1.150:2323`. Bench state left:
+  telnetd running, board `/bin` re-put by the harness, `--selfhost` left its
+  `/src/*2.bin` artifacts, `/src/kiln` carries the phase-9 source set.
+- What stayed OUT for phase 10: region-owning FIELDS (Bufs or arrays inside
+  structs - the move-only value-semantics surgery, `parse.c:367` still
+  refuses `buf` fields); `-> buf` on `main`; `-> &buf` borrows; returning
+  arrays; any DGROW/reclaim change; multi-value returns. Deferred minors
+  from phase 8 are UNCHANGED (item 3's `var_base` pair measured-STAY, the
+  phase-7 STAY list, no return EXPRESSIONS beyond the three shapes).
