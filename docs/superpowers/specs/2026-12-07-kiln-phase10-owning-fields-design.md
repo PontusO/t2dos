@@ -31,14 +31,19 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
    `def_owns(d)` answers "does this struct own a Buf", transitively through
    nested struct fields (a struct-array's element def included).
 2. **Filling the field at a literal.** A literal word at an owning field is
-   legal in exactly two shapes, only at a fresh materialization (the existing
-   `chk_litfresh` flag - fresh let-build, `-> T` literal return, whole-place
-   literal store):
+   legal in exactly two shapes (the builder-check corrected the draft's claim
+   that the whole-place store is an existing fresh position: `chk_litfresh`
+   is set ONLY at the fresh let-build and the `-> T` literal return):
    - a **`-> buf` call**: `P { n: 1, b: mk() }` - the phase-9 sret destination
-     story, per-field;
+     story, per-field - legal ONLY at the two `chk_litfresh` materializations
+     (fresh let, literal return): store positions have no call arm, by law
+     not by accident;
    - a **bare LIVE owned Buf name**: `P { n: 1, b: q }` - q MOVES into the
      struct (`mv_move(q)`, poison cites the literal line); q was one word, the
-     field takes that word.
+     field takes that word. The moved-name shape ALSO fills a whole-name
+     rebind or whole-place literal store (`s = P { n: 1, b: q };`) - the word
+     rides `emit_pstore_words` like any word field; the refilled old header
+     and block leak, the documented model.
    Anything else at an owning field - a scalar, a string literal, a borrow
    (`&q`), a struct name, a moved-from name - refuses once:
    `"this field owns a Buf - its word is a fresh call or a moved Buf name"`.
@@ -65,23 +70,33 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
    `"no clone of a struct that owns Bufs - move it"` (a word-copy would name
    one header from two live blocks, and poison does not cover clone); likewise
    `clone` of an array whose element type owns.
-5. **Statics and arrays-of-owning keep their walls.** A `static` whose def
-   owns refuses at parse: `"a struct with Buf fields cannot be static: statics
-   are program images"` (no image can name a region block). Array fields stay
-   parse-refused (arrays never move - `check.c:1087-1091` - so they cannot live
-   in a moveable value). Owning structs as ARRAY ELEMENTS are legal (elements
-   are places, used through law 3; never whole-copied except via the refused
-   clone).
+5. **Statics and arrays keep their walls.** A `static` whose def owns refuses
+   at parse: `"a struct with Buf fields cannot be static: statics are program
+   images"` (no image can name a region block; the `.Ldata` builder itself is
+   a generic zero-span and needs no change). Array fields stay parse-refused
+   (arrays never move - `check.c:1087-1091` - so they cannot live in a
+   moveable value). And an OWNING struct as an ARRAY ELEMENT refuses
+   (`P[10]` with `P` owning): the builder-check proved nothing can legally
+   fill an element - whole-element stores carry no call arm and field stores
+   carry no Buf arm - so the honest wording is
+   `"a struct that owns Bufs does not live in an array yet: nothing fills its
+   elements"`. Arrays of non-owning structs are untouched.
 6. **The fallen-off path must not hand out header address 0** (the phase-9
    zero-fill story breaks here: address 0 on the RP2350 is readable flash, so
    a zero-filled field word would answer `len` with a vector-table word and
-   blow the copy math - NOT a trap). So at the sret bind site of an OWNING
-   struct, after the size bump, the emitter seeds the destination: for every
-   owning field (transitively) it bumps a zero-filled 12-byte header and
-   stores its address into the field word. A fallen-off `-> P` then hands the
-   caller P with `p.b` = the honest null Buf `{0,0,0}` - len 0, index reads
-   trap, exactly phase 9's story, and a named return overwrites the seeded
-   word as usual. Non-owning structs keep the bare zero-fill (byte-identical).
+   blow the copy math - NOT a trap). And the bind site is NOT the only place
+   an owning def is born zero-filled (builder-check): the fresh struct-literal
+   bump, and a nested `-> G` call whose destination is a slot INSIDE the outer
+   block (`let v = P { g: mk2() };` with `G` owning and `mk2` falling off),
+   carry the same violation. So the emitter seeds - for every owning field
+   transitively, bump a zero-filled 12-byte header and store its address into
+   the field word - at EVERY zero-fill materialization of an owning def: the
+   sret bind destination, the fresh-literal bump, a whole-place literal store
+   into an owning place, and BEFORE the `bl` of every literal-nested sret
+   call arm (before, so a normal return overwrites the seed and a fallen-off
+   one leaves it). A fallen-off `-> P` then hands `p.b` = the honest null Buf
+   `{0,0,0}` - len 0, index reads trap, exactly phase 9's story. Only owning
+   defs pay; non-owning structs keep the bare zero-fill (byte-identical).
 
 ### Codegen (how the value travels)
 
@@ -106,16 +121,30 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
   write at a 4-byte slot), `RETStruct` keeps the write-into-slot arm.
 - **Field use**: every mutator/reader that today starts from `var_base(1,
   nd->sym)` (push, clear, reserve, index, len, the fit tail's dyn path) gains
-  the place form by substituting the existing `emit_src_addr` walk
-  (`emit.c:197-225`: root via `var_base`, then `ldr [r0, #off]` chain, no
-  final data load) - the result is the header address, which is exactly what
-  `var_base` returns for a name. Check side: the NVar-only keys on those arms
-  widen to an NDot place whose terminal Sym is `KBuf`; `mv_use`/`region_open`
-  keep reading the root.
+  the place form via a header-address helper: the `emit_src_addr` walk alone
+  is ONE LOAD SHORT for this job (the builder-check: for an NDot terminal it
+  deliberately omits the final load - it answers `&field`, and the header
+  ADDRESS is the field word's CONTENTS), so the helper is the walk PLUS the
+  final `ldr`, yielding exactly what `var_base` returns for a name. Handing
+  a field Sym to `var_addr`'s local fallback instead would silently read a
+  wrong frame slot (`emit.c:113`) - never do that. Parse side: `push`,
+  `clear`, `len`, `reserve` and the push-index forms resolve their operand
+  Sym AT PARSE and refuse to parse a place (`parse.c:495-525, 799-825`) -
+  the grammar widens to an NDot chain operand. Check side: the NVar-only
+  keys on those arms widen to an NDot place whose terminal Sym is `KBuf`
+  (and `expr_kind` must STAMP `KBuf` for an NDot over a KBuf field - today
+  it answers KScalar, so `let x = p.b;` compiles as a silent int leak of the
+  header word; the split-refusals and "one mistake speaks once" depend on
+  the stamp). `mv_use`/`region_open` keep reading the root.
 - **`&p.b` lend**: NBorrow's place law widens to "struct place or KBuf-field
-  place"; the emit path is the existing Buf lend (load header address, read
-  block word at `#8`, len word at `#0` for the fit tail's dyn path, which
-  widens from whole-KBuf-names to KBuf places in the same stroke).
+  place", and at a KBuf terminal the borrow LOADS the field word to lend the
+  HEADER address (the existing header/bytes keying walks the root's kind plus
+  a skipped load, `emit.c:900-919` - for a KBuf field that shape would lend
+  `&field` where the callee/syscall expects the header: wrong, not loud). The
+  fit tail's dyn-len path widens from whole-KBuf names to KBuf places in the
+  same stroke. A BARE `p.b` at a builtin's B/S contract position or a marked
+  argument (`emit_args`, `emit.c:1060-1063`) REFUSES - "a field lends through
+  a borrow: &p.b" - the marked-name machinery stays name-keyed.
 - **Bind-site seeding** (law 6): inside `emit_sret_bind`, when
   `retstruct && def_owns(retstruct)`, after the size bump walk the owning
   field offsets (transitive, nested included), `emit_bump(12)` per field and
@@ -147,11 +176,14 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
   executed through a field, values right at each step, through a MOVED-to name
   too); move law (whole-struct `let q = p;`, `q = p;`, owned-param, `-> P`
   named return + poison, and consumption of `q.b` after each - the field
-  rides); clone refusals (owning struct, array of owning structs) vs owning-
-  free struct clone still green; static refusal; array-of-owning element law
-  (index-place use green, whole-element literal store green); the FALLEN-OFF
-  seed pin: `-> P` that falls off hands `len p.b` == 0 and a trap on `p.b[0]`
-  (executed, honest rc); poison-through-field (`use of 'p' after it was moved`
+  rides); clone refusal (owning struct) vs owning-free struct clone still
+  green; static refusal; the array refusal (owning element refuses with its
+  wording, array of non-owning elements untouched); a bare `p.b` at a
+  contract/marked-arg position refuses ("a field lends through a borrow:
+  &p.b"); the FALLEN-OFF seed pin: `-> P` that falls off hands `len p.b` == 0
+  and a trap on `p.b[0]` (executed, honest rc), AND the nested seed pin
+  (`let v = P { g: mk2() };` with `mk2` falling off: `v.g.b` is the null Buf
+  too, executed); poison-through-field (`use of 'p' after it was moved`
   at `p.b` reads after `p` moved).
 - `tests/sh/check_sh.py`: end-to-end program (struct that owns a line Buf:
   factory fills it, shell prints field-wise, pushes grow it, syscall lends
