@@ -22,20 +22,28 @@ structs) stay phase 10; nothing about struct blocks changes here.
 
 ### The law (what compiles)
 
-1. **`-> Buf` parses** as a new return kind `RETBuf`. All other parse-side
-   return laws are unchanged (`-> &buf` keeps refusing - a borrow return wants
-   a struct; `main -> Buf` refuses like `main -> struct`: it is the exit code).
-2. **A `-> Buf` fn must actually return one** - the whole-fn witness law,
+1. **`-> buf` parses** (lowercase type word, the house spelling) as a new
+   return kind `RETBuf`. All other parse-side return laws are unchanged
+   (`-> &buf` keeps refusing - a borrow return wants a struct; `main -> buf`
+   refuses like `main -> struct`: it is the exit code).
+2. **A `-> buf` fn must actually return one** - the whole-fn witness law,
    same shape as `-> &T`'s ("this fn returns a Buf - return one"), reported
    only when the body walked clean (house pattern).
 3. **`return <buf-name>;`** - the name must resolve to a LIVE owned Buf
    (fn-local `let`-bound Buf, or an owned `buf` param - `KBufOwn`); borrows
    refuse ("cannot return a borrow as a Buf - return an owned name"); arrays
-   keep their own laws; a static refuses with the ownership wording (statics
-   hold Buf headers? - no: `buf` statics are out of the type model today; the
-   honest refuse says return a live Buf name). The source is POISONED on that
+   keep their own laws. A `buf` STATIC refuses (builder-check refuted the
+   draft's "statics are out of the model" claim: `parse.c:166-171` gives one
+   a live header and a 1024-byte program-lifetime block, and `mv_move` no-ops
+   silently for names never `mv_bind`-ed - so the arm needs an EXPLICIT
+   `isstatic` guard) with the existing family wording "cannot move 'S': static
+   values do not move": the static owns its block forever, a second name for
+   it is exactly what poison cannot protect. The source is POISONED on that
    path exactly as a move poisons (`mv_move`, return line as the mover, loop
    stickiness rides along): a Buf never copies, so the return IS a move.
+   Spelling note: the canonical token is the lowercase type word - `-> buf`
+   (capitalized `Buf` in prose names the type; examples below follow the
+   lowercase law).
 4. **`return <string-literal>;`** - `return "";` builds the standard fresh
    Buf (the `let b = "" in r;` machinery: bump header + 256 block, copy the
    literal's bytes) at the return point - the bump lands in the caller's
