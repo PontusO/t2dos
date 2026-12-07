@@ -34,14 +34,14 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
    legal in exactly two shapes (the builder-check corrected the draft's claim
    that the whole-place store is an existing fresh position: `chk_litfresh`
    is set ONLY at the fresh let-build and the `-> T` literal return):
-   - a **`-> buf` call**: `P { n: 1, b: mk() }` - the phase-9 sret destination
+   - a **`-> buf` call**: `P { 1, mk() }` (fields are positional) - the phase-9 sret destination
      story, per-field - legal ONLY at the two `chk_litfresh` materializations
      (fresh let, literal return): store positions have no call arm, by law
      not by accident;
-   - a **bare LIVE owned Buf name**: `P { n: 1, b: q }` - q MOVES into the
+   - a **bare LIVE owned Buf name**: `P { 1, q }` - q MOVES into the
      struct (`mv_move(q)`, poison cites the literal line); q was one word, the
      field takes that word. The moved-name shape ALSO fills a whole-name
-     rebind or whole-place literal store (`s = P { n: 1, b: q };`) - the word
+     rebind or whole-place literal store (`s = P { 1, q };`) - the word
      rides `emit_pstore_words` like any word field; the refilled old header
      and block leak, the documented model.
    Anything else at an owning field - a scalar, a string literal, a borrow
@@ -87,7 +87,7 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
    blow the copy math - NOT a trap). And the bind site is NOT the only place
    an owning def is born zero-filled (builder-check): the fresh struct-literal
    bump, and a nested `-> G` call whose destination is a slot INSIDE the outer
-   block (`let v = P { g: mk2() };` with `G` owning and `mk2` falling off),
+   block (`let v = P { mk2(), 1 };` for `P { G g; int n; }` with `G` owning and `mk2` falling off),
    carry the same violation. So the emitter seeds - for every owning field
    transitively, bump a zero-filled 12-byte header and store its address into
    the field word - at EVERY zero-fill materialization of an owning def: the
@@ -182,7 +182,7 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
   contract/marked-arg position refuses ("a field lends through a borrow:
   &p.b"); the FALLEN-OFF seed pin: `-> P` that falls off hands `len p.b` == 0
   and a trap on `p.b[0]` (executed, honest rc), AND the nested seed pin
-  (`let v = P { g: mk2() };` with `mk2` falling off: `v.g.b` is the null Buf
+  (`let v = P { mk2(), 1 };` with `mk2` falling off: `v.g.b` is the null Buf
   too, executed); poison-through-field (`use of 'p' after it was moved`
   at `p.b` reads after `p` moved).
 - `tests/sh/check_sh.py`: end-to-end program (struct that owns a line Buf:
