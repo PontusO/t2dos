@@ -336,8 +336,9 @@ int emit_sret_bind(struct Node *nd) {
 
 // Is this expression a buf place - a field holding a Buf, like p.b? Its word
 // is an address, its value is the bytes behind it, and moving one in or out
-// of it splits it out of its struct. Codegen for places lands with the split
-// lowerings; the checker has already proven such programs legal.
+// of it splits it out of its struct. The checker has proven such programs
+// legal; the split legs above (the bind, the argument, the return, the clone)
+// answer the place with emit_hdr_addr - the walk plus the final load.
 static int place_holds_value(struct Node *nd) {
   struct Sym *s;
   if (!nd || nd->kind != NDot || !nd->field || !nd->sym)
@@ -346,13 +347,6 @@ static int place_holds_value(struct Node *nd) {
   if (s->kind == KBuf || s->kind == KBufOwn)   // a field holding a whole value
     return 1;                                   // (a Buf, or a whole struct)
   return s->kind == KStruct && s->sdef && def_owns(s->sdef);
-}
-
-// The one internal message for every shape whose codegen waits for the split
-// lowerings: a program that passes the law and reaches it is well-formed and
-// simply not emittable yet.
-static void emit_splits_stub(int ln) {
-  kerr(ln, "internal: field splits land in the next task");
 }
 
 // one return shape of a -> Point fn (law 4's answer, three of them): a fresh
@@ -415,11 +409,15 @@ int emit_ret_buf(struct Node *st) {
   int lok;
   e = st->a;                                  // the check pass proved the shape
   if (place_holds_value(e)) {                      // return p.b; - the field's bytes
-    emit_splits_stub(st->line);                       // move out: a split return whose
-    ol1("\tb.w\tkL%d\n", fnlab);              // codegen lands with the split
-    return 0;                                 // lowerings (next task)
-  }
-  if (e->kind == NStr) {
+    if (!is_buf_place(e))                     // move out: the destination parks
+      return kerr(st->line,                   // under the place's walk (the pstore
+        "internal: only a Buf place returns its header");   // r1 lesson) and the twelve
+    emit_dest_slot(0);                        // header words cross into the
+    oput("\tpush\t{r0}\n");                   // caller's destination: the named
+    if (emit_hdr_addr(0, e)) return 1;        // move's own shape, with the slot
+    oput("\tpop\t{r1}\n");                    // load replaced by the walk plus
+    emit_wcopy(12);                           // final ldr. The caller-side bind/
+  } else if (e->kind == NStr) {               // seeding story is UNTOUCHED: the
     emit_bump(12 + 256);                      // the standard fresh Buf: the
     n = e->val;                               // let-literal's own words (check
     imm(1, 256);                              // proved n <= 256), built HERE
@@ -632,7 +630,7 @@ int emit_fstore(struct Node *nd) {
 // touches the destination yet, so a word that READS the place reads the old
 // words: the literal behaves as a value, exactly like the same literal at a let.
 int emit_pstore_words(struct Node *lit) {
-  struct Node *c; struct Sym *fs; struct SDef *d;
+  struct Node *c; struct Sym *fs; struct SDef *d; struct Fn *g; int n;
   d = def_find(lit->s);                       // its declaration (check proved the name)
   fs = d ? d->fields : 0;                     // walk the fields with the arguments
   c = lit->a;
@@ -641,14 +639,20 @@ int emit_pstore_words(struct Node *lit) {
       if (c->a && c->a->kind == NVar && c->a->sym) {
         var_base(0, c->a->sym);               // place store: only the MOVED
         oput("\tpush\t{r0}\n");               // name reaches here without a
-      } else if (c->a && sret_call(c->a)      // split: the fresh call's bytes
-                 && sret_call(c->a)->ret == RETBuf) {  // must be materialised into
-        emit_splits_stub(lit->line);          // the place's own words - that
-        oput("\tpush\t{r0}\n");               // codegen lands with the split
-      } else {                                // lowerings (next task). Every
-        return kerr(lit->line,                // other shape stays the checker's
+      } else if (c->a && (g = sret_call(c->a))   // name reaches here without a
+                 && g->ret == RETBuf) {       // split: the fresh call's bytes
+        n = arg_count(c->a->a);               // must be materialised into the
+        emit_args(c->a->a);                   // place's own words - the phase-9
+        emit_bump(12);                        // sret shape (emit_fields at a
+        oput("\tpush\t{r0}\n");               // fresh let, emit_sret_bind at a
+        ols("\tbl\t%s\n", c->a->s);            // bare let): args first, the
+        oput("\tldr\tr0, [sp]\n");             // zero-filled bump-12 destination
+        ol1("\tadd\tsp, #%d\n", 4 * (n + 1));  // LAST before the bl, and after
+        oput("\tpush\t{r0}\n");                // it the stack brings the header
+      } else {                                // address back - the field's word
+        return kerr(lit->line,                // rides the sequence in turn. The
           "internal: an owning field takes a fresh call or a moved Buf name");
-      }                                       // belt, and no third codes here
+      }                                       // checker's fill law is the belt.
     } else if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew)
       emit_pstore_words(c->a);                // nested field: its words, in order
     else {
@@ -843,72 +847,169 @@ int emit_clear(struct Node *nd) {
   return 0;
 }
 
+// The one-Buf deep-copy recipe: r1 holds the SOURCE's header address on entry;
+// r0 ends as a fresh header whose block hangs below DGROW exactly like a push
+// growth (checked against DCUR the other way, committed so no region rewind
+// can reach it): the clone's bytes outlive the regions its name does - one
+// more entry in the documented leak model, so the clone can grow past the
+// source's view and never touches it. src: the name clone's Sym, whose header
+// the recipe reloads through var_base after the bump - the phase-4 bytes the
+// goldens pin, instruction for instruction; 0 for a place or a deep-walk
+// field, which has no Sym to reload from, parks {r1} under the recipe's own
+// pushes and reads the header back through [sp, #8]. Only the final unwind
+// then differs (16 instead of 12) - names keep byte identity. The fresh
+// header/base ends in r0, so the let, the argument, the rebind and the
+// deep-walk field store all ride the existing store.
+static int emit_clone_buf(struct Sym *src) {
+  int lok;
+  if (!src) oput("\tpush\t{r1}\n");         // park the source header
+  oput("\tldr\tr0, [r1, #4]\n");        // cap: the clone copies the capacity,
+  oput("\tldr\tr3, [r1, #8]\n");        // so it can grow on its own
+  ol1("\taddw\tr1, r9, #%d\n", DGROW);  // r3 (the source block) rides the
+  oput("\tldr\tr1, [r1]\n");            // alloc untouched below
+  oput("\tsubs\tr1, r1, r0\n");         // the new block hangs below DGROW
+  ol1("\taddw\tr0, r9, #%d\n", DCUR);
+  oput("\tldr\tr0, [r0]\n");
+  oput("\tcmp\tr1, r0\n");              // the cursors meet only when full
+  lok = labn;
+  labn = labn + 4;                      // fit, loop top, loop done: three,
+  ol1("\tbhs.w\tkL%d\n", lok);          // reserved before the bump so its
+  ol1("\tb.w\tkL%d\n", get_oom());      // own labels cannot land on them
+  ol1("kL%d:\n", lok);
+  ol1("\taddw\tr0, r9, #%d\n", DGROW);
+  oput("\tstr\tr1, [r0]\n");            // commit the grow cursor
+  oput("\tpush\t{r1, r3}\n");           // the new block, the source block
+  emit_bump(12);                        // the fresh header
+  if (src) var_base(1, src);            // the source header again, the
+  else oput("\tldr\tr1, [sp, #8]\n");   // name's own door or the parked word
+  oput("\tldr\tr2, [r1]\n");            // the header {len, cap, block}
+  oput("\tstr\tr2, [r0]\n");
+  oput("\tldr\tr2, [r1, #4]\n");
+  oput("\tstr\tr2, [r0, #4]\n");
+  oput("\tldr\tr2, [sp]\n");
+  oput("\tstr\tr2, [r0, #8]\n");
+  oput("\tldr\tr2, [r0]\n");            // copy ceil(len) bytes by words:
+  oput("\tadd\tr2, #3\n");              // the round-up stays inside the
+  oput("\tbic.w\tr2, r2, #3\n");        // cap (a multiple of 4 >= len), so
+  oput("\tldr\tr1, [sp]\n");            // neither side reads or writes a
+  oput("\tadds\tr2, r1, r2\n");         // byte it does not own
+  oput("\tpush\t{r2}\n");
+  oput("\tldr\tr3, [sp, #8]\n");        // the source block: the bump filled
+  ol1("kL%d:\n", lok + 1);              // its block with r3 - read it back
+  oput("\tldr\tr2, [sp]\n");
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbhs.w\tkL%d\n", lok + 2);
+  oput("\tldr\tr2, [r3]\n");
+  oput("\tstr\tr2, [r1]\n");
+  oput("\tadd\tr3, #4\n");
+  oput("\tadd\tr1, #4\n");
+  ol1("\tb.w\tkL%d\n", lok + 1);
+  ol1("kL%d:\n", lok + 2);
+  if (src) oput("\tadd\tsp, #12\n");    // the limit, the block, the source:
+  else oput("\tadd\tsp, #16\n");        // plus the parked header (no Sym)
+  return 0;                             // r0 (the header) is the value
+}
+
+// The clone-deep field walk, recursing exactly like emit_seed_def: base
+// accumulates byte offsets from the BLOCK being cloned, and the two block
+// bases wait on the stack under every clobber - [sp] is the fresh
+// (destination) block, [sp, #4] the source's. The recipe clobbers r0-r3, so
+// each leaf reloads its addresses from the stack; the recipe's own pushes are
+// balanced, so the bases sit where they were after every field. A KBuf leaf
+// deep-copies through the recipe: the source header is its field word's
+// CONTENTS, and the copy's fresh header lands in the destination's field word
+// - a fresh header per field, so a push through the clone's field can never
+// reach the source's bytes. An owning nested struct recurses with this same
+// walk from its offset. Everything else is BYTES: scalars and non-owning
+// nested structs, which hold no Buf at all (def_owns is transitive, and
+// parse keeps arrays out of struct fields), so the word-copy can never
+// alias a header or a block. Label budget: labn is uncapped (builder-check
+// verified) and each field's recipe and bump take their own rows.
+static int emit_clone_walk(struct SDef *d, int base) {
+  struct Sym *fs;
+  int off;
+  int lok;
+  fs = d->fields;
+  off = base;
+  while (fs) {
+    if (fs->kind == KBuf) {
+      oput("\tldr\tr1, [sp, #4]\n");
+      if (off) ol1("\taddw\tr1, r1, #%d\n", off);
+      oput("\tldr\tr1, [r1]\n");                // the source header address
+      emit_clone_buf(0);                        // deep copy: r0 the fresh one
+      oput("\tldr\tr2, [sp]\n");
+      if (off) ol1("\tstr\tr0, [r2, #%d]\n", off);
+      else oput("\tstr\tr0, [r2]\n");
+    } else if (fs->kind == KStruct && fs->sdef && def_owns(fs->sdef)) {
+      if (emit_clone_walk(fs->sdef, off)) return 1;
+    } else {
+      oput("\tldr\tr1, [sp, #4]\n");            // a word copy, emit_wcopy's
+      if (off) ol1("\taddw\tr1, r1, #%d\n", off);   // shape between two stack
+      oput("\tldr\tr2, [sp]\n");                // addresses
+      if (off) ol1("\taddw\tr2, r2, #%d\n", off);
+      imm2(3, fs->size);
+      lok = labn;
+      labn = labn + 2;
+      ol1("kL%d:\n", lok);
+      oput("\tldr\tr0, [r1]\n");
+      oput("\tstr\tr0, [r2]\n");
+      oput("\tadd\tr1, #4\n");
+      oput("\tadd\tr2, #4\n");
+      oput("\tsubs\tr3, #4\n");
+      ol1("\tbne.w\tkL%d\n", lok);
+    }
+    off = off + fs->size;
+    fs = fs->next;
+  }
+  return 0;
+}
+
+// clone o in r; for an OWNING struct by name: a fresh block, then the walk -
+// the checker refused a dead field door first (the stale word still points at
+// the split destination's block: copying it would mint the alias clone must
+// never create). Seed FIRST - the bump's zeroes are header address 0, readable
+// flash - so every owning field carries a real null header before the walk
+// overwrites each seed with the deep copy's own; a field never sits unread at
+// flash address 0. The two bases stay pushed for the whole walk; the fresh
+// block is the value, as the plain struct clone's pop leaves it.
+static int emit_clone_struct(struct Node *nd) {
+  struct SDef *d;
+  d = nd->a->sym->sdef;
+  if (emit_src_addr(nd->a)) return 1;           // the source block base
+  oput("\tpush\t{r0}\n");                       // the source, under the walk
+  emit_bump(d->size);                           // the fresh block
+  oput("\tpush\t{r0}\n");                       // the destination, under it all
+  emit_seed_def(d, 0);                          // seed-first, at [sp]
+  if (emit_clone_walk(d, 0)) return 1;
+  oput("\tldr\tr0, [sp]\n");                    // the new base is the value
+  oput("\tadd\tsp, #8\n");
+  return 0;
+}
+
 // clone: the only copy. The fresh value bumps like any new one; a Buf's
-// header comes from the region's DCUR and its BLOCK from DGROW, exactly like
-// a push growth (checked against DCUR the other way, committed so no region
-// rewind can reach it): the clone's bytes outlive the regions its name does
-// - one more entry in the documented leak model, so the clone can grow past
-// the source's view and never touches it. The new base/header ends in r0, so
-// the let, the argument and the rebind positions all ride the existing store.
+// header comes from the region's DCUR and its BLOCK from DGROW (see the
+// helper above), and the new base/header ends in r0, so the let, the argument
+// and the rebind positions all ride the existing store.
 int emit_clone(struct Node *nd) {
   struct Sym *s;
   int sz; int lok;
-  if (place_holds_value(nd->a)) {                  // clone p.b in r; and clone p in
-    emit_splits_stub(nd->line);                       // r; (p a place) - a place's
-    return 0;                                 // bytes out and back: a split
-  }                                           // clone, codegen lands next task
+  if (place_holds_value(nd->a)) {                  // clone p.b in r; - a place's
+    if (nd->a->sym->kind != KBuf && nd->a->sym->kind != KBufOwn)
+      return kerr(nd->line,                        // bytes out and back: the
+        "clone wants a buf, struct or array name");   // helper on ONE field, the
+    if (emit_hdr_addr(1, nd->a)) return 1;         // source's door stays LIVE.
+    return emit_clone_buf(0);                      // The checker's NClone arm
+  }                                                // admits a buf PLACE only: a
   s = nd->a->sym;                         // (the check pass proved the operand)
-  if (s && s->kind == KStruct && s->sdef && def_owns(s->sdef)) {
-    emit_splits_stub(nd->line);                 // clone o in r; (an OWNING struct
-    return 0;                                   // by name or borrow): the deep
-  }                                             // copy lands with the lowerings
-                                                  // (next task). A plain struct
-                                                  // rides the word-copy below.
+  if (s && s->kind == KStruct && s->sdef && def_owns(s->sdef))
+    return emit_clone_struct(nd);           // clone o in r; (an OWNING struct
+                                            // by name): the deep copy - fresh
+                                            // block, fresh header + block per
+                                            // owning field, nested owning
+                                            // recursed, the rest word-copied
   if (s->kind == KBuf || s->kind == KBufOwn) {
     var_base(1, s);                       // r1 = the source header
-    oput("\tldr\tr0, [r1, #4]\n");        // cap: the clone copies the capacity,
-    oput("\tldr\tr3, [r1, #8]\n");        // so it can grow on its own
-    ol1("\taddw\tr1, r9, #%d\n", DGROW);  // r3 (the source block) rides the
-    oput("\tldr\tr1, [r1]\n");            // alloc untouched below
-    oput("\tsubs\tr1, r1, r0\n");         // the new block hangs below DGROW
-    ol1("\taddw\tr0, r9, #%d\n", DCUR);
-    oput("\tldr\tr0, [r0]\n");
-    oput("\tcmp\tr1, r0\n");              // the cursors meet only when full
-    lok = labn;
-    labn = labn + 4;                      // fit, loop top, loop done: three,
-    ol1("\tbhs.w\tkL%d\n", lok);          // reserved before the bump so its
-    ol1("\tb.w\tkL%d\n", get_oom());      // own labels cannot land on them
-    ol1("kL%d:\n", lok);
-    ol1("\taddw\tr0, r9, #%d\n", DGROW);
-    oput("\tstr\tr1, [r0]\n");            // commit the grow cursor
-    oput("\tpush\t{r1, r3}\n");           // the new block, the source block
-    emit_bump(12);                        // the fresh header: the let's slot
-    var_base(1, s);                       // and the borrow read it through
-    oput("\tldr\tr2, [r1]\n");            // the header {len, cap, block}
-    oput("\tstr\tr2, [r0]\n");
-    oput("\tldr\tr2, [r1, #4]\n");
-    oput("\tstr\tr2, [r0, #4]\n");
-    oput("\tldr\tr2, [sp]\n");
-    oput("\tstr\tr2, [r0, #8]\n");
-    oput("\tldr\tr2, [r0]\n");            // copy ceil(len) bytes by words:
-    oput("\tadd\tr2, #3\n");              // the round-up stays inside the
-    oput("\tbic.w\tr2, r2, #3\n");        // cap (a multiple of 4 >= len), so
-    oput("\tldr\tr1, [sp]\n");            // neither side reads or writes a
-    oput("\tadds\tr2, r1, r2\n");         // byte it does not own
-    oput("\tpush\t{r2}\n");
-    oput("\tldr\tr3, [sp, #8]\n");        // the source block: the bump filled
-    ol1("kL%d:\n", lok + 1);              // its block with r3 - read it back
-    oput("\tldr\tr2, [sp]\n");
-    oput("\tcmp\tr1, r2\n");
-    ol1("\tbhs.w\tkL%d\n", lok + 2);
-    oput("\tldr\tr2, [r3]\n");
-    oput("\tstr\tr2, [r1]\n");
-    oput("\tadd\tr3, #4\n");
-    oput("\tadd\tr1, #4\n");
-    ol1("\tb.w\tkL%d\n", lok + 1);
-    ol1("kL%d:\n", lok + 2);
-    oput("\tadd\tsp, #12\n");             // the limit, the block, the source:
-    return 0;                             // r0 (the header) is the value
+    return emit_clone_buf(s);             // the recipe, phase 4's own bytes
   }
   sz = s->size;                           // a struct: the whole block - an owned
   if (s->kind == KArrInt) sz = 4 * s->size;   // param (KStructB) never travels, so
@@ -949,9 +1050,19 @@ int emit_assign(struct Node *nd) {
   // address - it rides the plain field store below. p.g = <whole value>;
   // moves a whole struct's bytes INTO the field's storage: also a split.
   if ((nd->kind == NLet || nd->kind == NAssign) && !nd->b && place_holds_value(nd->a)) {
-    emit_splits_stub(nd->line);
-    return 0;
-  }
+    if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate
+    if (nd->a->sym->kind != KBuf && nd->a->sym->kind != KBufOwn)
+      return kerr(nd->line,                  // the checker keeps a whole nested
+        "internal: a whole place does not split like a Buf");   // struct place out of
+    emit_hdr_addr(0, nd->a);                 // here: the split arms only ever see
+    var_addr(1, nd->sym);                    // a KBuf terminal. The split value is
+    oput("\tstr\tr0, [r1]\n");               // ONE word: the field word's CONTENTS
+    return 0;                                // (the header address) land in z's
+  }                                          // slot, where every Buf reader finds
+                                             // a plain KBuf name. No new surface:
+                                             // z's len/index/push/reserve/clear/
+                                             // lend all read that slot exactly as
+                                             // a let-literal Buf's does.
   if (nd->b && nd->a && nd->a->kind == NStructNew
       && (nd->b->kind == NDot || nd->b->kind == NIndex))
     return emit_pstore(nd);                   // the whole-place store goes to the
@@ -1291,12 +1402,16 @@ int emit_args(struct Node *a) {
     }                                                  // and the path word at S
     else if (a->a && a->a->kind == NDot && a->a->field && a->a->sym
              && a->a->sym->kind == KBuf) {   // f(p.b) at a Buf field: the bare
-      emit_splits_stub(a->a->line);           // place MOVES its bytes out - a
-      oput("\tpush\t{r0}\n");                 // split argument whose
-    }                                         // materialising codegen lands
-                                              // with the split lowerings. The
-                                              // &p.b LEND is not a split: it
-                                              // rides the borrow paths above
+      if (emit_hdr_addr(0, a->a)) return 1;  // place MOVES its bytes out - the
+    }                                        // split argument passes the HEADER
+                                             // ADDRESS, the same word an `own(b)`
+                                             // of a name's NVar load answers (the
+                                             // callee's KBufOwn var_base reads its
+                                             // slot word as the header address,
+                                             // so len/index/push ride it whole).
+                                             // The &p.b LEND is not a split: it
+                                             // rides the borrow paths above. The
+                                             // common push below stores the word.
     else emit_expr(a->a);                               // without a mark: the value
     oput("\tpush\t{r0}\n");
     a = a->b;

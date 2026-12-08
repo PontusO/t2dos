@@ -1,0 +1,36 @@
+## expect: 2\nbb!bb!?4\n
+# THE SPLIT REBIND EXECUTED (phase 11 law 2): z = p.b; splits the place's
+# value into a LIVE name - the target's old block leaks per the documented
+# model and the slot takes the field word's CONTENTS. Everything downstream
+# reads the new header: the push, the lend, and the revival `q.b = z;` that
+# moves the value back through the revived door (z dies there, law 8's move
+# wording). The region law mirrors `z = q;` - target, statement and the
+# place's ROOT share one region - unchanged since Task 1.
+struct P { int n; buf b; }
+
+fn mk1() -> buf {
+  return "a";
+}
+
+fn mk2() -> buf {
+  return "bb";
+}
+
+fn main() -> int {
+  region r {
+    let q = P { 2, mk2() } in r;
+    let z = mk1() in r;          # a live Buf whose block the rebind leaks
+    z = q.b;                     # the split rebind: z takes q.b's header
+    put_int(len z);              # 2 - the old "a" is gone
+    putchar(10);
+    push z, 33;                  # bb!
+    write(1, &z, len z);         # bb! - the lend runs on the taken header
+    q.b = z;                     # revival by rebind: the door lives again,
+                                 # z is moved and dies (law 8's own poison)
+    push q.b, 63;                # bb!? - the revived door pushes
+    write(1, &q.b, len q.b);     # bb!?
+    put_int(len q.b);            # 4
+    putchar(10);
+  }
+  exit(0);
+}

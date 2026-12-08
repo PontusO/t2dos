@@ -1,0 +1,39 @@
+## expect: 1 2 1\nx12\nx\n2 3\nZ=\n
+# `clone o in r;` for an OWNING struct, EXECUTED (phase 11 law 6): the deep
+# copy lands a fresh block with a FRESH HEADER per owning field (and a fresh
+# block behind it), nested owning structs recursed, scalars word-copied.
+# Before phase 11 the checker itself refused this shape; Task 1 admitted it
+# and stubbed the emission - here it runs. Mutating the clone's nested field
+# leaves the source's nested length and bytes untouched; a clone of a clone
+# stays independent of both ancestors.
+struct Inner { int k; buf b; }
+struct Outer { int n; Inner g; }
+
+fn mk() -> buf {
+  return "x";
+}
+
+fn main() -> int {
+  region r {
+    let o = Outer { 1, Inner { 2, mk() } } in r;
+    let c = clone o in r;        # the deep copy: fresh block + fresh headers
+    put_int(c.n); putchar(32);   # 1 - the scalar word-copied
+    put_int(c.g.k); putchar(32); # 2 - the nested struct's scalar too
+    put_int(len c.g.b);          # 1 - the nested field arrived whole
+    putchar(10);
+    putchar(c.g.b[0]);           # x
+    push c.g.b, 88;              # the CLONE's field grows...
+    put_int(len o.g.b);          # 1 - the source's nested length untouched
+    put_int(len c.g.b);          # 2 - the clone's own header moved
+    putchar(10);
+    c.g.b[0] = 90;               # Z THROUGH the clone's nested door
+    putchar(o.g.b[0]);           # x - the source's byte is intact
+    putchar(10);
+    let m = clone c in r;        # a clone of a clone: fresh again
+    push m.g.b, 61;
+    put_int(len c.g.b); putchar(32); put_int(len m.g.b); putchar(10);  # 2 3
+    putchar(c.g.b[0]); putchar(m.g.b[2]);    # Z = - three independent blocks
+    putchar(10);
+  }
+  exit(0);
+}

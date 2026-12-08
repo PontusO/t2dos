@@ -1,0 +1,83 @@
+## error: capcarry.kiln:80: too many owned values in one function to track moves
+# THE MOVE-TABLE CAP CITES THE MOVE (phase 11 Task 2, mv_carry line): the
+# carry of a whole-struct move binds the destination name through mv_bind,
+# and a bind at the 64-entry cap must report the MOVING statement, not
+# kiln:0 - a program this big blames the wrong line when the carry loses
+# it. The table is filled to exactly 64 entries; the final whole-struct
+# move is the 65th bind, so this one line numbers the error.
+struct S { buf b; }
+
+fn lit() -> buf {
+  return "x";
+}
+
+fn main() -> int {
+  region r {
+    let x = S { lit() } in r;      # entry 1
+    let a = x.b;                   # a: entry 2, the dead door x.b: entry 3
+    let q = lit() in r;            # entry 4
+    x.b = q;                       # the door revives; x travels whole again
+    let v0 = lit() in r;
+    let v1 = lit() in r;
+    let v2 = lit() in r;
+    let v3 = lit() in r;
+    let v4 = lit() in r;
+    let v5 = lit() in r;
+    let v6 = lit() in r;
+    let v7 = lit() in r;
+    let v8 = lit() in r;
+    let v9 = lit() in r;
+    let v10 = lit() in r;
+    let v11 = lit() in r;
+    let v12 = lit() in r;
+    let v13 = lit() in r;
+    let v14 = lit() in r;
+    let v15 = lit() in r;
+    let v16 = lit() in r;
+    let v17 = lit() in r;
+    let v18 = lit() in r;
+    let v19 = lit() in r;
+    let v20 = lit() in r;
+    let v21 = lit() in r;
+    let v22 = lit() in r;
+    let v23 = lit() in r;
+    let v24 = lit() in r;
+    let v25 = lit() in r;
+    let v26 = lit() in r;
+    let v27 = lit() in r;
+    let v28 = lit() in r;
+    let v29 = lit() in r;
+    let v30 = lit() in r;
+    let v31 = lit() in r;
+    let v32 = lit() in r;
+    let v33 = lit() in r;
+    let v34 = lit() in r;
+    let v35 = lit() in r;
+    let v36 = lit() in r;
+    let v37 = lit() in r;
+    let v38 = lit() in r;
+    let v39 = lit() in r;
+    let v40 = lit() in r;
+    let v41 = lit() in r;
+    let v42 = lit() in r;
+    let v43 = lit() in r;
+    let v44 = lit() in r;
+    let v45 = lit() in r;
+    let v46 = lit() in r;
+    let v47 = lit() in r;
+    let v48 = lit() in r;
+    let v49 = lit() in r;
+    let v50 = lit() in r;
+    let v51 = lit() in r;
+    let v52 = lit() in r;
+    let v53 = lit() in r;
+    let v54 = lit() in r;
+    let v55 = lit() in r;
+    let v56 = lit() in r;
+    let v57 = lit() in r;
+    let v58 = lit() in r;
+    let v59 = lit() in r;
+    let w = x;                     # the 65th bind: the carry cites THIS line
+  }
+  exit(0);
+}

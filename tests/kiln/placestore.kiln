@@ -1,0 +1,30 @@
+## expect: 3\n5\nhello.\n
+# THE WHOLE-PLACE LITERAL STORE EXECUTED (phase 11 law 5, the THIRD fresh-call
+# position): a literal at a place store materializes a completely new block on
+# the stack whose field slots are the `freshb()` call's own destinations - the
+# same safety story as the fresh let and the literal return. The old stub
+# pinned this program's compile; here the store RUNS: the place answers the
+# new scalar, the revived depth-2 door splits cleanly, and the split name
+# works every door (index read, push past 256 stays out - a lend instead).
+struct G { int k; buf b; }
+struct Q { int n; G g; }
+
+fn freshb() -> buf {
+  return "hello";
+}
+
+fn main() -> int {
+  region r {
+    let q = Q { 1, G { 2, freshb() } } in r;
+    q.g = G { 3, freshb() };             # the fresh-call pstore arm
+    put_int(q.g.k);                      # 3 - the new block landed
+    putchar(10);
+    let z = q.g.b;                       # split-bind the revived depth-2 path
+    put_int(len z);                      # 5
+    putchar(10);
+    push z, 46;                          # the split name grows: hello.
+    write(1, &z, len z);                 # hello. - the lend runs on the header
+    putchar(10);
+  }
+  exit(0);
+}

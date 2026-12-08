@@ -1,4 +1,5 @@
 struct P { int n; buf b; }
+struct Q { int m; P p; }
 
 fn mkp(int v) -> P {
   region r {
@@ -8,6 +9,15 @@ fn mkp(int v) -> P {
     while (len b < v) { push b, 46; }
     return P { v, b };
   }
+}
+
+fn takep(p P) -> int {
+  return len p.b;                # the revived struct travels whole
+}
+
+fn lent(&Q r) -> &buf {          # phase 11 law 7: a borrowed field back out
+  write(1, &r.p.b, len r.p.b);
+  return &r.p.b;
 }
 
 fn main() -> int {
@@ -23,6 +33,38 @@ fn main() -> int {
     write(1, &p.b, len p.b);
     putchar(10);
     put_int(len p.b);
+    putchar(10);
+    let a0 = buf in z;           # "PA..." built IN z: the split legs below
+    push a0, 80;                 # own every byte they read back
+    push a0, 65;
+    push a0, 46;
+    push a0, 46;
+    push a0, 46;
+    let g0 = P { 7, a0 } in z;   # the moved name fills the owning field
+    let s = g0.b;                # the split: s owns the header, the door dies
+    write(1, &s, len s);         # the whole surface runs through the split
+    putchar(10);
+    let w = buf in z;            # "PA" for the revival
+    push w, 80;
+    push w, 65;
+    g0.b = w;                    # revival IN PLACE: g0.b owns "PA", w dies
+    let tr = takep(g0);          # every door travels again (g0 moves here)
+    put_int(tr);                 # 2 - the revived field travelled with it
+    putchar(32);
+    put_int(len s);              # 5 - s still owns the grown bytes
+    putchar(10);
+    let q0 = buf in z;           # "PA." for the deep clone
+    push q0, 80;
+    push q0, 65;
+    push q0, 46;
+    let q = Q { 4, P { 3, q0 } } in z;
+    let c = clone q in z;        # clone-deep: fresh headers, fresh blocks
+    push c.p.b, 42;              # the clone's field grows on its own
+    put_int(len q.p.b);          # 3 - the source's nested length is intact
+    putchar(32);
+    put_int(len c.p.b);          # 4 - the clone's own header moved
+    putchar(10);
+    lent(&q);                    # -> &buf: the lend prints through the field
     putchar(10);
   }
   exit(0);

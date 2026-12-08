@@ -1,0 +1,36 @@
+## expect: hhH!!3\n
+# own(p.b) EXECUTED (phase 11 law 2): a BARE Buf field at an owned
+# parameter is the emit_args place branch - the header ADDRESS rides the
+# argument word, exactly the word an `own(b)` of a name's NVar load answers.
+# The callee owns the field outright: len, index read, index write and push
+# all run through the parameter. The caller's door is DEAD with the move -
+# err_splitarg_dead pins the refusal, since a live use could not compile
+# beside this one.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "hi!";
+}
+
+fn eat(q buf) -> int {           # the owned parameter: the field moved in
+  let c = len q;                 # 3 - the header travelled whole
+  putchar(q[0]);                 # h
+  q[1] = 72;                     # H - the callee owns the bytes
+  push q, 33;                    # hH!! - "hi!" was three bytes already
+  write(1, &q, len q);           # hH!!
+  return c;
+}
+
+fn pass(p P) -> int {
+  return eat(p.b);               # the split argument: one hdr walk, one push
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let w = pass(p);             # the door poisons citing THIS line
+    put_int(w);                  # 3
+    putchar(10);
+  }
+  exit(0);
+}

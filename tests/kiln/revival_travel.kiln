@@ -1,29 +1,49 @@
-## error: internal: field splits land in the next task
-## once: internal: field splits land in the next task
-# The revival leg of law 4, check-side: the split kills the door, the re-owning
-# store 'p.b = q;' (a moved Buf name - law 8's own_field_want shape) REVIVES
-# it in place, and after that every door travels again: 'p' moves into take
-# with no travel refusal. The whole program is law-clean - the only message
-# is the emit stub on the split statement (the revival store itself already
-# lowers to a word store and needs no stub). Executed values land with the
-# split lowerings.
+## expect: yx\ny1\n3 y\n
+# The revival leg EXECUTED (phase 11 law 3, Task 2): the split kills the
+# door; the re-owning store `p.b = q;` (a moved Buf name) REVIVES it IN
+# PLACE, and after that every door works again - split, index read, and the
+# whole struct TRAVELLING into a call with no travel refusal. BOTH poisoned
+# states are right at once: s still owns the ORIGINAL header ("x"), the
+# revived door owns the fresh one ("yy"), and the fills tell the blocks
+# apart. The final leg re-splits the revived door, revives a SECOND time,
+# and moves the whole struct - the second split's value survives the move.
 struct P { int n; buf b; }
 
-fn freshb() -> buf {
+fn mkx() -> buf {
   return "x";
 }
 
+fn mky() -> buf {
+  return "yy";
+}
+
+fn mkz() -> buf {
+  return "zzz";
+}
+
 fn take(p P) -> int {
-  return len p.b;
+  return len p.b;                  # the field travels: the door is alive
 }
 
 fn main() -> int {
   region r {
-    let p = P { 1, freshb() } in r;
-    let s = p.b;
-    let q = freshb();
-    p.b = q;
-    let n = take(p);
+    let p = P { 1, mkx() } in r;
+    let s = p.b;                   # s owns "x"; the door dies
+    let q = mky();
+    p.b = q;                       # revival IN PLACE: p.b owns "yy", q dies
+    putchar(p.b[0]);               # y - the revived door answers
+    putchar(s[0]);                 # x - s still owns the ORIGINAL header
+    putchar(10);
+    let z2 = p.b;                  # the revived word splits cleanly again
+    putchar(z2[0]);                # y
+    put_int(len s);                # 1 - both poisoned states are right
+    putchar(10);
+    let q2 = mkz();
+    p.b = q2;                      # revival #2: the door lives, z2 keeps "yy"
+    let n = take(p);               # every door travels now (p dies HERE)
+    put_int(n); putchar(32);       # 3 - the field travelled with the struct
+    putchar(z2[0]);                # y - the second split survives the move
+    putchar(10);
   }
   exit(0);
 }

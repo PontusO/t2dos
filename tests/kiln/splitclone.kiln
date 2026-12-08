@@ -1,0 +1,43 @@
+## expect: 2 2\naabb\n3 2\nZa\n302\naL\n302\n302L\n303 303\n
+# `clone p.b in r;` EXECUTED (phase 11 law 5): the one-field deep copy via
+# the recipe helper - the source's DOOR STAYS LIVE (a clone is a USE), both
+# doors work afterwards, and mutating the clone leaves the source's bytes
+# untouched. The second half is the grown source (DGROW-borne, 300 bytes):
+# the clone answers the grown length and content, then grows on its own -
+# the source's header word (len 302) and its last byte never move.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "ab";
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let c = clone p.b in r;      # both doors live after: the copy is fresh
+    put_int(len c); putchar(32); put_int(len p.b); putchar(10);  # 2 2 LIVE
+    putchar(c[0]); putchar(p.b[0]);         # a a
+    push c, 98;                             # clone: a b b
+    putchar(c[1]); putchar(p.b[1]);         # b b
+    putchar(10);
+    put_int(len c); putchar(32); put_int(len p.b); putchar(10);  # 3 2 grew
+    c[0] = 90;                     # Z: mutate THROUGH the clone
+    putchar(c[0]); putchar(p.b[0]);         # Z a - source bytes intact
+    putchar(10);
+    let i = 0;
+    while (i < 300) { push p.b, 76; i = i + 1; }   # grow the SOURCE (L-fill)
+    put_int(len p.b);              # 302
+    putchar(10);
+    let d = clone p.b in r;        # a DGROW-borne source clones whole
+    putchar(d[0]); putchar(d[300]);         # a L - content and length
+    putchar(10);
+    put_int(len p.b);              # 302 - the source header untouched
+    putchar(10);
+    push d, 61;                    # the clone grows on its own again
+    put_int(len p.b); putchar(p.b[300]);    # 302L - source still intact
+    putchar(10);
+    push p.b, 63;                  # and the live source door still pushes
+    put_int(len p.b); putchar(32); put_int(len d); putchar(10);  # 303 303
+  }
+  exit(0);
+}

@@ -1,0 +1,35 @@
+## expect: 2\nyyO!\n3\n
+# `return p.b;` EXECUTED (phase 11 law 2): the field's header crosses into
+# the caller's zero-filled destination - the named return's own shape with
+# the slot load replaced by the place's walk plus final ldr. The caller's
+# bind/seeding story is the phase-9 one UNTOUCHED: `let w = give(p) in r;`
+# catches it as a plain KBuf name and EVERY door runs (index read/write,
+# push, lend). p travelled WHOLE to get here, so the caller's root is the
+# moved one - err_splitret_poison pins its citation - and the fall-through
+# null story and the seeding sites are unchanged (goldens ZERO M).
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "yo";
+}
+
+fn give(p P) -> buf {            # the split return: header address from the
+  return p.b;                    # place, twelve words into the destination
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let w = give(p) in r;        # the phase-9 bind of the returned Buf
+    put_int(len w);              # 2
+    putchar(10);
+    putchar(w[0]);               # y
+    w[1] = 79;                   # O
+    push w, 33;                  # yO!
+    write(1, &w, len w);         # yO!
+    putchar(10);
+    put_int(len w);              # 3
+    putchar(10);
+  }
+  exit(0);
+}

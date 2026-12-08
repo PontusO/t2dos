@@ -1,0 +1,37 @@
+## expect: 2\nhH\nhH!\n3\n3\nhH!?\n
+# DEPTH-2 SPLIT EXECUTED (phase 11 law 2): `let z = o.g.b;` - the header
+# walk walks TWO stamped field offsets onto the root's base, one final load,
+# and the value is a plain KBuf name again. The whole surface runs through
+# it; the revival `o.g.b = z;` stores the header back at the depth-2 field
+# word and the DOOR answers (push, lend) with the same values.
+struct G { int k; buf b; }
+struct O { int n; G g; }
+
+fn mk() -> buf {
+  return "hi";
+}
+
+fn main() -> int {
+  region r {
+    let o = O { 1, G { 2, mk() } } in r;
+    let z = o.g.b;                 # two offsets, one load
+    put_int(len z);                # 2
+    putchar(10);
+    putchar(z[0]);                 # h
+    z[1] = 72;                     # H
+    putchar(z[1]);
+    putchar(10);
+    push z, 33;                    # hH!
+    write(1, &z, len z);           # hH!
+    putchar(10);
+    put_int(len z);                # 3
+    putchar(10);
+    o.g.b = z;                     # depth-2 revival
+    put_int(len o.g.b);            # 3 - the door answers the header
+    putchar(10);
+    push o.g.b, 63;                # hH!?
+    write(1, &o.g.b, len o.g.b);   # hH!?
+    putchar(10);
+  }
+  exit(0);
+}

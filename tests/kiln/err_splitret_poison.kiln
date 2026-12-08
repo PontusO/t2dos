@@ -1,0 +1,23 @@
+## error: use of 'p' after it was moved (moved at line 19)
+## once: after it was moved
+# The caller-side poison beside `return p.b;`: the split return lives behind
+# a WHOLE-struct move into the callee, so the root speaks with the phase-10
+# wording citing the CALL line (the root-at-a-field-door rule, unchanged).
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "yo";
+}
+
+fn give(p P) -> buf {
+  return p.b;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let w = give(p) in r;        # the whole struct moved HERE
+    put_int(len p.b);            # the root mourns the move
+  }
+  exit(0);
+}

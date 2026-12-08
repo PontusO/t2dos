@@ -1,0 +1,29 @@
+## error: use of 'p.b' after it was moved (moved at line 19)
+## once: after it was moved
+# The caller-side half of own(p.b) (law 2 + law 6): the split argument MOVES
+# the field, so the door poisons citing the CALL line and the root cannot
+# travel the field again. One mistake, one message: the poison speaks before
+# the return reads it. (The root-wording case - `f(p)` while a door is dead -
+# is err_travel_param's, unchanged.)
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "hi";
+}
+
+fn eat(q buf) -> int {
+  return len q;
+}
+
+fn pass(p P) -> int {
+  let w = eat(p.b);              # the split argument poisons the door HERE
+  return len p.b;                # ... and the door speaks here
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let w = pass(p);
+  }
+  exit(0);
+}

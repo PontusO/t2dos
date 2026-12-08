@@ -374,8 +374,11 @@ int mv_dead_field(char *place, char *key, int *ln) {
 // state, line and dep and all - while the source entry stays MOVED as a
 // PERMANENT TOMBSTONE (its door really is dead; L1 forbids the rename).
 // Without the carry, `let z = p.b; let w = p; let y = w.b;` would read w.b
-// fresh-live from absence and double-own the header z already holds.
-int mv_carry(char *src, char *dst) {
+// fresh-live from absence and double-own the header z already holds. `ln` is
+// the MOVING statement's line: the carried entry's own line rides from the
+// source row below, but a full table speaks through mv_bind_place's kerr(ln),
+// and a carry that overflows must cite the move, not kiln:0.
+int mv_carry(char *src, char *dst, int ln) {
   char k[2 * NAMEMAX + 16];
   int i;
   int j;
@@ -392,7 +395,7 @@ int mv_carry(char *src, char *dst) {
     if (mv_prefixed(mvname[i], src) && mvstate[i] == MOVED) {
       strcpy(k, dst);
       sprintf(k + strlen(k), "%s", mvname[i] + strlen(src));   // "o.g.b" rides
-      j = mv_bind_place(k, mvdep[i], 0);    // `let v = o;` as "v.g.b": the tail
+      j = mv_bind_place(k, mvdep[i], ln);     // `let v = o;` as "v.g.b": the tail
       if (j >= 0) {                         // root's spelling, unchanged
         mvstate[j] = MOVED;                 // bind-then-move: bind is the one
         mvline[j] = mvline[i];              // writer that may create, and the
@@ -1970,7 +1973,7 @@ int check_expr1(struct Node *nd) {
         mv_move(src, nd->line);                   // in the region the target
         mv_bind(s->name, regchkn, nd->line);                // was bound in
         if (src->kind == KStruct)               // Law 4: the rebind-move carries
-          mv_carry(src->name, s->name);         // the dead doors too - and the
+          mv_carry(src->name, s->name, nd->line);   // the dead doors too - and the
         return 0;                               // destination's own doors revive
       }
       if (is_arr_name(nd->a)) return 0;     // an array source: the NVar arm spoke
@@ -2170,9 +2173,10 @@ int check_expr1(struct Node *nd) {
           return kerr(nd->line, m);
         }
         mv_move(s, nd->a->line);           // the let node's line lands late (the
-        mv_bind(nd->sym->name, regchkn, nd->line);   // ';' is read before it is built): the
+        mv_bind(nd->sym->name, regchkn, nd->a->line);   // ';' is read before it is
+                                           // built): the MOVING line, cap msg incl.
         if (s->kind == KStruct)            // Law 4 (CRITICAL): a whole-struct
-          mv_carry(nd->a->s, nd->sym->name);   // move CARRIES its dead field doors
+          mv_carry(nd->a->s, nd->sym->name, nd->a->line);   // move CARRIES its dead field doors
         nd->sym->kind = s->kind;           // (copy-bind + tombstone, L1). The
         nd->sym->size = s->size;           // new name owns: its slot gets the
         nd->sym->sdef = s->sdef;           // same block, so it answers with the

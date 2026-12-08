@@ -1,0 +1,69 @@
+## expect: 7 300 9 2 11 22\nOK\n300 301 A N a\nA\n2 A B\n400\n3 C\n48 48 400 z\n11\n
+# THE ALIAS-FREEDOM ATTACK on the deep clone (phase 11 laws 5/6): a struct
+# with TWO Buf fields, a nested OWNING struct, and a nested NON-owning one
+# clones deep; then every mutation runs THROUGH THE CLONE - index store,
+# push, push past capacity (the clone's field grows on its own DGROW block),
+# and reserve (one-step relocation) - while the source's BYTES, LENGTHS and
+# blocks stay untouched, with distinguishable fills (source A-case letters,
+# clone lowercase) on a DGROW-BORNE source. Fresh headers are shown by the
+# lengths: pushing a clone field never moves the source's. The word-copied
+# non-owning field is a real copy, not an alias (o.t.h moves, p.t.h does
+# not). The final leg proves the DGROW bookkeeping: a fresh buf allocating
+# AFTER the clone's reserve fills whole, and the clone's reserved block
+# keeps its byte - no overlap anywhere in the model.
+struct G { int k; buf b; }
+struct H { int h; int j; }
+struct Q { int n; buf x; buf y; G g; H t; }
+
+fn lettered(int n) -> buf {
+  region r {
+    let b = buf in r;
+    let i = 0;
+    while (i < n) { push b, 65 + (i % 26); i = i + 1; }
+    return b;
+  }
+}
+
+fn main() -> int {
+  region r {
+    let p = Q { 7, lettered(300), lettered(3), G { 9, lettered(2) },
+                H { 11, 22 } } in r;     # p.x is GROWN (300 > 256): DGROW-borne
+    let o = clone p in r;
+    put_int(o.n); putchar(32); put_int(len o.x); putchar(32);   # 7 300
+    put_int(o.g.k); putchar(32); put_int(len o.g.b); putchar(32); # 9 2
+    put_int(o.t.h); putchar(32); put_int(o.t.j); putchar(10);   # 11 22
+    if (o.x[0] == p.x[0]) { if (o.x[299] == p.x[299]) {
+      if (o.y[2] == p.y[2]) { if (o.g.b[1] == p.g.b[1]) {
+        putchar(79); putchar(75);          # OK - the copy answers the fills
+      } } } }
+    putchar(10);
+    o.x[0] = 97;                    # a: index-store THROUGH the clone
+    push o.x, 42;                   # * : the clone grows on its own
+    put_int(len p.x); putchar(32); put_int(len o.x); putchar(32);  # 300 301
+    putchar(p.x[0]); putchar(32); putchar(p.x[299]); putchar(32);  # A N
+    putchar(o.x[0]);                # a - only the clone's byte moved
+    putchar(10);
+    o.y[0] = 122;                   # z through the SECOND Buf field
+    putchar(p.y[0]);                # A - the source's first byte is whole
+    putchar(10);
+    let i = 0;
+    while (i < 300) { push o.g.b, 97 + (i % 26); i = i + 1; }  # nested field
+    put_int(len p.g.b); putchar(32); putchar(p.g.b[0]); putchar(32); # 2 A B
+    putchar(p.g.b[1]);
+    putchar(10);
+    let rest = reserve(o.y, 400);   # relocation THROUGH the clone's field
+    put_int(rest);                  # 400
+    putchar(10);
+    put_int(len p.y); putchar(32); putchar(p.y[2]); putchar(10);  # 3 C
+    let nb = buf in r;              # a NEW allocation after that reserve
+    let j = 0;
+    while (j < 400) { push nb, 48; j = j + 1; }
+    put_int(nb[0]); putchar(32); put_int(nb[399]); putchar(32);   # 48 48
+    put_int(len nb); putchar(32); putchar(o.y[0]);                # 400 z
+    putchar(10);
+    o.t.h = 99;                     # the word-copied field is a copy
+    put_int(p.t.h);                 # 11 - the source's int stayed
+    putchar(10);
+  }
+  exit(0);
+}

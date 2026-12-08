@@ -1,0 +1,27 @@
+## error: use of 'p.b' after it was moved (moved at line 20)
+## once: after it was moved
+# The join's EARLIEST-LINE half of the branch stress: both arms split the
+# door and neither revives, so p.b is MOVED at the join - and the citation
+# names the earliest split inside an arm (line 20), not the join (line 24),
+# not the later arm (line 22). The snapshot carries each arm's move line
+# through the join; a merge that cited the wrong line reads well but blames
+# the wrong statement, so the line number is the pin.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "go";
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let x = 1;
+    if (x < 2) {
+      let s = p.b;                   # the earliest split: line 20
+    } else {
+      let t = p.b;                   # the later arm: line 22
+    }
+    put_int(len p.b);                # MOVED at the join, cited to 20
+  }
+  exit(0);
+}

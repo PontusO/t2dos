@@ -1,0 +1,36 @@
+## expect: heyhey\n
+# `-> &buf` EXECUTED (phase 11 law 7): the borrow-return of a field rides
+# the GENERIC borrow path - zero new emit (the NBorrow arm already loads a
+# KBuf field word; the escape law keeps a callee-owned root out). A borrow
+# PARAM lends its field out (`lent(&g)`), an OWNING struct param takes the
+# argument's MOVE in and lends its field out (`held(h)`). Both callees print
+# through the field header, so the whole mechanism runs; the returned header
+# itself reaches no caller-side door - what a caller may DO with it is the
+# deferred B-contract law (err_bufamp_contract pins the refusal), exactly as
+# phase 9's `-> &T` waits for the same later ruling.
+struct G { int k; buf b; }
+
+fn freshb() -> buf {
+  return "hey";
+}
+
+fn lent(&G p) -> &buf {              # a borrow param lending its field
+  write(1, &p.b, len p.b);           # the field word is a real header
+  return &p.b;
+}
+
+fn held(q G) -> &buf {               # an owning param: the argument MOVES in
+  write(1, &q.b, len q.b);
+  return &q.b;
+}
+
+fn main() -> int {
+  region r {
+    let g = G { 1, freshb() } in r;
+    lent(&g);                        # hey - borrow-param field, executed
+    let h = G { 2, freshb() } in r;
+    held(h);                         # hey - the owned-param call (h moves in)
+    putchar(10);
+  }
+  exit(0);
+}

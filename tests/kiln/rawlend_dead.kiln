@@ -1,20 +1,22 @@
-## error: internal: field splits land in the next task
-## once: internal: field splits land in the next task
-# Law 6's raw-lend leg, check-side: write(1, &p, n) lends BYTES, not owner-
-# ship, so a struct with a DEAD field door stays legal at a raw syscall - no
-# travel message here (the guards key on fn contracts, not builtins). The
-# only message is the emit stub on the split that poisoned the door.
+## expect: O\n
+# Law 6's raw-lend leg EXECUTED (phase 11 Task 2): write(fd, &p, n) lends
+# BYTES, not ownership, so a struct with a DEAD field door stays legal at a
+# raw syscall - no travel message (the guards key on fn contracts, not
+# builtins). The split now compiles (Task 2), the lend runs, and rc answers
+# the requested count: P is two words, so 'O' prints exactly when the
+# syscall ran whole. The struct's raw bytes go to fd 2 to keep stdout clean.
 struct P { int n; buf b; }
 
-fn freshb() -> buf {
+fn mk() -> buf {
   return "hello";
 }
 
 fn main() -> int {
   region r {
-    let p = P { 1, freshb() } in r;
-    let s = p.b;
-    write(1, &p, 8);
+    let p = P { 1, mk() } in r;
+    let s = p.b;                   # the door dies - the STRUCT still lends
+    let w = write(2, &p, 8);       # raw bytes: legal with a dead door
+    if (w == 8) { putchar(79); putchar(10); }
   }
   exit(0);
 }

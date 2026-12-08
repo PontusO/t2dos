@@ -1,0 +1,46 @@
+## expect: 2\nkK\nkK\n302\nk.\n500\n0\n0\n
+# THE SPLIT BIND EXECUTED (phase 11 Task 2, law 2): let z = p.b; lowers to
+# the place's header address in z's slot, and z is then a PLAIN KBuf name -
+# every door of the existing Buf surface runs through it here with values
+# checked at each step: len, index read and write, the syscall lend with
+# `len z` as the count, the push ladder grown past 256 (the block rides the
+# DGROW series), reserve, clear, and the revival store p.b = z; (the field
+# takes the header back and answers through the DOOR again). The old stub
+# pinned this program's compile; the accept side pins the emission instead.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "ki";
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let z = p.b;                 # the split: one load and one slot store
+    put_int(len z);              # 2
+    putchar(10);
+    putchar(z[0]);               # k
+    z[1] = 75;                   # index WRITE through the split
+    putchar(z[1]);               # K
+    putchar(10);
+    write(1, &z, len z);         # kK - &z lends, `len z` counts
+    putchar(10);
+    let i = 0;
+    while (i < 300) { push z, 46; i = i + 1; }   # grown: past 256 the block
+    put_int(len z);              # 302            moves down from DGROW
+    putchar(10);
+    putchar(z[0]);               # k - the bytes rode the grow
+    putchar(z[299]);             # .
+    putchar(10);
+    reserve(z, 500);             # one-step relocation of the grown block
+    put_int(len z);              # 500 - reserve grows to EXACTLY n (its law)
+    putchar(10);
+    clear z;
+    put_int(len z);              # 0
+    putchar(10);
+    p.b = z;                     # the revival: field store of a moved NAME
+    put_int(len p.b);            # 0 - the revived door answers the header
+    putchar(10);
+  }
+  exit(0);
+}

@@ -1,0 +1,31 @@
+## expect: 2\n
+# THE BRANCH MERGE CARRIES REVIVAL (phase 11 Task 2 branch stress): the then
+# arm splits the door p.b and revives it IN PLACE with a moved name; the else
+# arm never touches it. At the join the door is LIVE on both paths, so the
+# post-if split COMPILES, and the printed length proves the runtime state is
+# the revived header. A merge that let an arm-local poison leak past the join
+# (or dropped the revive) turns this whole executed case into a compile error
+# - loud by construction.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "go";
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    let z = mk();
+    let x = 1;
+    if (x < 2) {
+      let s = p.b;                   # the split lives inside one arm
+      p.b = z;                       # and its revival: z moves in and dies
+    } else {
+      put_int(p.n);                  # the other arm: plain use, no split
+    }
+    let y = p.b;                     # LIVE at the join: the merge accepted
+    put_int(len y);                  # 2 - the revived header answers
+    putchar(10);
+  }
+  exit(0);
+}

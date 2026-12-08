@@ -1,0 +1,36 @@
+## expect: 12\n2\nhi!\n
+# THE SPLIT-AND-REVIVE IDIOM IN A LOOP BODY EXECUTED (phase 11 law 3, Task 2):
+# every pass binds p fresh at the body top, splits the door, and revives it
+# with a moved name (the direct `p.b = mk()` store stays refused - law 5's
+# no-call arm). The values after the loop prove the last pass survived the
+# join: the name rebinds, splits again, and the split name works its doors.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "hi";
+}
+
+fn main() -> int {
+  region r {
+    let total = 0;
+    let i = 0;
+    while (i < 3) {
+      let p = P { 1, mk() } in r;    # a fresh binding on every pass
+      let s = p.b;                   # the split: s takes the header
+      total = total + len s;         # 2 per pass
+      p.b = s;                       # revival IN PLACE: s moves back and dies
+      total = total + len p.b;       # 2 more - the revived door answers
+      i = i + 1;
+    }
+    put_int(total);                  # 12: six reads of two bytes
+    putchar(10);
+    let p = P { 5, mk() } in r;      # the name rebinds after the loop
+    let f = p.b;                     # the idiom runs after the loop too
+    put_int(len f);                  # 2
+    putchar(10);
+    push f, 33;
+    write(1, &f, len f);             # hi!
+    putchar(10);
+  }
+  exit(0);
+}
