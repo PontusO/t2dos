@@ -89,22 +89,27 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
    bump, and a nested `-> G` call whose destination is a slot INSIDE the outer
    block (`let v = P { mk2(), 1 };` for `P { G g; int n; }` with `G` owning and `mk2` falling off),
    carry the same violation. So the emitter seeds - for every owning field
-   transitively, bump a zero-filled 12-byte header and store its address into
-   the field word - at EVERY zero-fill materialization of an owning def: the
-   sret bind destination, the fresh-literal bump, a whole-place literal store
-   into an owning place, and BEFORE the `bl` of every literal-nested sret
-   call arm (before, so a normal return overwrites the seed and a fallen-off
-   one leaves it). A fallen-off `-> P` then hands `p.b` = the honest null Buf
+   transitively, bump a zero-filled 12-byte header (which claims 16: the pool
+   bumps on an 8-byte quantum) and store its address into the field word - at
+   EVERY zero-fill materialization of an owning def: the sret bind
+   destination, the fresh-literal bump at BOTH of its emit sites (the bind
+   path's `emit_alloc` bump and the separate `NStructNew` bump a struct
+   literal rides at a call-argument position - the close-out review's fifth
+   site), a whole-place literal store into an owning place, and BEFORE the
+   `bl` of every literal-nested sret call arm (before, so a normal return
+   overwrites the seed and a fallen-off one leaves it). A fallen-off `-> P` then hands `p.b` = the honest null Buf
    `{0,0,0}` - len 0, index reads trap, exactly phase 9's story. Only owning
    defs pay; non-owning structs keep the bare zero-fill (byte-identical).
 
 ### Codegen (how the value travels)
 
 - **Literal materialization** (`emit_fields` / `emit_pstore_words`): an owning
-  field word comes from - call shape: `emit_bump(12)` destination, run
-  `emit_args`+`bl` (the phase-9 sret call with the dest as last word), store
-  the destination address at `[base, #off]` (the destination IS the header:
-  same shape as `emit_sret_bind`, `emit.c:243-262`); moved-name shape: one
+  field word comes from - call shape (order corrected by the builder check:
+  `emit_args` clobbers r0, so the args run BEFORE the destination bump): run
+  `emit_args`, then `emit_bump(12)` for the destination, push it and `bl` (the
+  phase-9 sret call with the dest as last word), reload the destination from
+  `[sp]` and store its address at `[base, #off]` (the destination IS the
+  header: same order and shape as `emit_sret_bind`, `emit.c:243-262`); moved-name shape: one
   load + one store (the name's slot word is the header address). The two-phase
   push-then-pop discipline holds: the bump/`bl` clobber r0-r3 but never the
   stack, which is the whole point of pushing first (phase-8 lesson, quoted at
@@ -152,6 +157,15 @@ deferred; nothing about DGROW, the runtime words, or the kernel changes.
 - **Nothing new in the runtime**: no new builtin, word, or entry. DCUR/DGROW
   stay the only two runtime words; the leak model is phase 9's (headers and
   blocks belong to the materializing region; grown blocks hang off DGROW).
+  For an OWNING factory the model, measured by the executed pin
+  `tests/kiln/ownleak.kiln`: **312 bytes per `let p = mkp()` bind** in the
+  caller's region = 8 (bind destination) + 16 (the seed bump: 12 requested on
+  the 8-byte quantum) + 16 (the fresh call's field-header bump) + 272 (the
+  `-> buf` literal return's header 16 + block 256, phase 9's number); 400
+  turns leak exactly 124800 and **the region close reclaims it in full** -
+  proven by a 1040000-byte bump fitting afterwards (124800 + 1040000 >
+  1048576 without the reclaim) and by the line being linear (100 turns leave
+  1017376).
 
 ### What the existing paths must keep doing
 

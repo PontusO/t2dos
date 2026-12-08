@@ -1248,3 +1248,122 @@ and the caller's region close is the reclaimer.
   arrays; any DGROW/reclaim change; multi-value returns. Deferred minors
   from phase 8 are UNCHANGED (item 3's `var_base` pair measured-STAY, the
   phase-7 STAY list, no return EXPRESSIONS beyond the three shapes).
+
+## Current state (Phase 10 complete)
+
+Owning fields: a `buf` STRUCT FIELD is one word - the header address - the
+struct moves and the field rides; the field is filled only by fresh `-> buf`
+calls and moved Buf names, and every zero-fill birth of an owning def seeds a
+null header so a fallen-off factory never hands out flash address 0.
+
+- What landed (branch `kiln-10` cut from main `9e6e788` - spec
+  `2026-12-07-kiln-phase10-owning-fields-design.md` `dbcb8c8`, corrected
+  inline by the builder check in `0898a76` and amended again by this
+  close-out (the call shape's args-BEFORE-bump order, the fifth seeding
+  site, the measured 312 B model); plan `0898a76` amended by the builder
+  check rulings in `10246ec`; commits `5ca4285` (Task 1: the law) +
+  `2dec8a5` (Task 2: the mechanism) + this close-out, both implementation
+  tasks review clean):
+  - **the mechanism**: `buf` parses as a field type - the field Sym is `KBuf`
+    size 4 (`parse.c:400`, the header-address word; struct offsets are bytes,
+    `off += 4`), and `def_owns(d)` answers "this struct owns a Buf"
+    transitively (nested struct fields included). Every place use - `len`,
+    index r+w, `push`, `reserve`, `clear`, `&p.b`, the fit tail's dyn path -
+    reaches the header through ONE helper, `emit_hdr_addr(rd, place)`
+    (`emit.c:249`): the `emit_src_addr`-style walk (var_base root, summed
+    stamped offsets) PLUS the final `ldr` - the walk alone answers `&field`,
+    one load short. NEVER hand a field Sym to `var_addr` (silently reads a
+    wrong frame slot). `emit_bump` clobbers r0-r3 but never the stack, so
+    every seed store reloads the dest from `[sp]`. NBorrow's place arm
+    mirrors the name path's `!e->off` gate exactly (bytes at B/M, header
+    when off); a bare `p.b` at a contract/marked-arg position refuses ("a
+    field lends through a borrow: &p.b") and `expr_kind` STAMPS `KBuf` on an
+    NDot-over-KBuf read, which is what makes `let x = p.b;` refuse instead of
+    leaking the header as an int (the bare-read door stays a permanent-law
+    refusal).
+  - **the seeding sites** (law 6 - every zero-fill materialization of an
+    owning def seeds a bumped zero-filled header and stores its address into
+    the field word; only owning defs pay, byte-identical elsewhere): (a) the
+    sret bind destination, BEFORE the `bl` (`emit.c:326`); (b) the fresh
+    struct-literal bump in `emit_alloc` (`emit.c:527`); (c) a whole-place
+    literal store into an owning place, before the pop loop (`emit.c:672`,
+    defensive - the literal overwrites the field words anyway, and the seed
+    headers LEAK 16 B per store: 12 requested on the 8-byte pool quantum -
+    the Task 2 notes' "12B" slip, corrected here against the executed
+    `ownleak` arithmetic); (d) a literal-nested sret call arm, seeded BEFORE
+    the `bl` so a normal return overwrites and a fallen-off one leaves the
+    seed (`emit.c:495`); and (e) the review's FIFTH site: the separate
+    `NStructNew` bump a struct literal rides at a CALL-ARGUMENT position
+    (`emit.c:1071`, law 6 (b)'s second emit site - the `let` path routes
+    through `emit_alloc`, a call argument does not).
+  - **the law** (summary): filling an owning field is a fresh `-> buf` call
+    ONLY at the two `chk_litfresh` materializations (fresh let, `-> T`
+    literal return - the checker now keys the arm on `sret_call()->ret`, and
+    its emit twin branches on `g->ret`: RETBuf stores the destination
+    ADDRESS, never a 12-byte write at a 4-byte slot), or a MOVED live Buf
+    name, which additionally fills whole-name rebinds and whole-place
+    literal stores. THE STRUCT MOVES, NOT THE FIELD: `let z = p.b;`, `p.b`
+    as an owned-param argument, `return p.b;` and `clone p.b` all refuse with
+    one family wording; whole-struct moves/returns are phase 8's machinery
+    UNCHANGED (poison keeps the header unique). A `-> P` named/literal return
+    needs no `emit_unwind` change: the pins' factories bump their Bufs before
+    any region they open, and the caller's dest plus pre-bl seeds live below
+    the callee's first region mark.
+  - **the MEASURED leak model** (executed pin `tests/kiln/ownleak.kiln`,
+    PASS in this close-out's `ok: 278 case(s)`): every `let p = mkp()` claims
+    **312 B in the caller's region = 8 (bind dest) + 16 (seed bump, 12 on the
+    8-byte quantum) + 16 (fresh-call field-header bump inside `mkp`) + 272
+    (`mk`'s `-> buf` literal return: header 16 + block 256)**; 400 turns
+    leak exactly 124800 - with `r` open the largest `[byte; S]` that fits is
+    923776 = 1048576 - 124800 (a byte more OOMs; 100 turns leave 1017376,
+    linear) - and `r`'s close RECLAIMS IT ALL (a 1040000-byte bump fits in
+    the next region). Trap rcs, executed: fallen-off field index read ->
+    `kiln: index out of bounds: 0 (length 0)` rc 1 (`ownfall`); poison and
+    closed-region refusals rc 1 at compile (`ownpoison`). The `&p.b` fit
+    trap (Task 2's probe, `9 bytes does not fit the 4 byte target` rc 1) is
+    not itself pinned, but its wording is `check.c:493`'s and the 4-byte
+    target path is pinned by `ooblen` (`kiln: 100 bytes does not fit the 4
+    byte target`).
+  - **the walls**: arrays of owning structs refuse at the element-def site
+    ("a struct that owns Bufs does not live in an array yet: nothing fills
+    its elements" - whole-element stores carry no call arm) and a KBuf place
+    chain never crosses an index (`emit_hdr_addr` refuses `NIndex` under it
+    as an internal bug); owning statics refuse at parse ("statics are
+    program images"); `clone` of an owning struct or owning element type
+    refuses ("no clone of a struct that owns Bufs - move it").
+- Gates at head `2dec8a5` (2026-12-08, all green, measured at the true final
+  head): `check_kiln.py --pc` ok: 278 case(s) (phase 9: 247 - Task 1's
+  refuse pins + Task 2's rewrites and new `own*` consumption pins);
+  `check_sh.py --pc` ok: 9 cases (the `kilnown` end-to-end rode Task 2);
+  `check_edit.py --pc` ok: 14 case(s); `make check` rc 0; `check_ref.py`
+  identical: 38, different: 0 (cc untouched); `san_kiln.sh` san suite: 556
+  runs, hits: 0 (2 x 278; phase 9: 494); `soup_kiln.py` 3000 cases fresh
+  seed 20261216, 0 hits 0 timeouts; goldens audit EMPTY (`--bless` then
+  `git status --short -- tests/kiln/golden` silent) AND parity both
+  directions: 114 accepts <-> 114 goldens, no accept without a golden, no
+  orphan golden (phase 9: 105 - the 9 new `own*.s` rode Task 2, additions
+  only: `9 files changed, 10847 insertions(+)`, zero tracked `M`);
+  `root/bin/kiln.bin` moved to sha256 `c63008de` 195955 B and the committed
+  cc rebuilt it byte-identically (`cmp` clean) at the head;
+  `root/bin/editk.bin` `227f09f8` 37865 B UNCHANGED - the dogfood holds, the
+  port needs no owning fields, `edit.kiln` stayed unedited.
+- Board legs DONE at head, one at a time (standing go-ahead, `/dev/ttyACM2`
+  free, by-id rule): `check_toolchain.py --selfhost` SEVEN tools IDENTICAL
+  including kiln - `kiln2.bin 195955 bytes, root/bin/kiln.bin 195955 bytes:
+  IDENTICAL`, final `ok: selfhost`, board-built `cc2.bin` passed
+  test4..12/15; `check_edit.py --board` after a messy start (honest bench
+  tail in HANDOVER `0v.`) 16/16 GREEN from a clean console, final
+  `ok: 16 case(s)`.
+- Deferred for phase 11: field-splitting moves (`let z = p.b;`, `own(p.b)`)
+  - if ever, needs a place-keyed mv table (the table roots are names);
+  clone-deep of owning structs; arrays-as-fields and arrays of owning
+  structs (nothing fills an element yet); `-> &buf` borrows; plus the Task
+  1 review's len/push OPERAND-WORDING minor - `len`'s parse gate still
+  says "len wants a string literal or a name" (`parse.c:531`) although a
+  place parses since Task 2, and `push`'s operand gate is a bare
+  `perr_at(TId)` (`parse.c:835`): wording should name a place honestly
+  (harmless today, no behavior pinned); plus the board harness gap from
+  this close-out's bench tail (no `board_reclaim` on the BoardWait
+  exception path). Phase 9's deferred list and the phase-8/7 STAY lists
+  ride unchanged.
+
