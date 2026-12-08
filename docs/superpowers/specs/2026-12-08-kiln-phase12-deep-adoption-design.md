@@ -41,25 +41,55 @@ kernel, runtime words: untouched; this is emit-only.
 2. **Deep adoption.** A `-> T` return whose emit performs its unwind
    (i.e. a region is open at the return - the exact condition under which
    `emit_unwind(0)` is not a no-op) first walks the DESTINATION struct's
-   owning fields: for each non-null field header, commit a fresh header +
-   block to the rewind-proof zone (the DGROW ladder's shape: decrement
-   DGROW, fit-test against DCUR), copy the header triple and the bytes,
-   and store the fresh header address into the destination's field word.
+   owning fields. Per field, ONE DGROW commit of `12 + cap` bytes (fit
+   test `DGROW - need >= DCUR`, the bump's own arithmetic - equality fits;
+   the fresh header contiguous with its block, header first), then the
+   header triple and `ceil(len)` words of bytes are copied in, and the
+   fresh header address is stored into the destination's field word.
+   CAP-SIZED allocation is mandatory: a len-sized block wearing the
+   source's cap lets the next direct `push` (unchecked while len < cap)
+   write past the committed block.
+   - A SEEDED-EMPTY field is skipped, judged on the HEADER, not the word:
+     the builder-check proved a destination field word is never raw 0
+     (`emit_sret_bind` seeds real `{0,0,0}` header addresses before the
+     bl), so the skip predicate is header `len == 0 && cap == 0` - an
+     untouched seed whose header lives in the CALLER's region and stays
+     live exactly as long as the destination's own words. Anything else
+     copies - crucially INCLUDING `clear p.b; return p;` under a region
+     (len 0, cap > 0: the header still names a live block, and skipping
+     it on len alone would re-open the hole in a brand-new shape).
+   - NO "already committed" optimization: a runtime `word >= DGROW` test
+     is UNSOUND (fresh DCUR bumps fit while `new DCUR <= DGROW`, so live
+     region words can sit at addresses a later commit drops DGROW below).
+     When the leg fires, every non-seeded field commits - even if inner
+     already adopted it (see law 3: a documented double-commit, never a
+     wrong word).
    Nested owning structs recurse (their bytes ride the destination copy;
    their fields deep-adopt the same way); non-owning nested data is plain
-   value bytes and travels untouched. A NULL (seeded) field word stays 0 -
-   the null-header convention (len-0 readable) is preserved, never copied
-   through. The source words die with the rewind as before; the caller's
-   struct is the SOLE owner of the fresh blocks - deep adoption aliases
-   nothing (the same alias-free argument as clone-deep).
+   value bytes and travels untouched. The source words die with the
+   rewind as before; the caller's struct is the SOLE owner of the fresh
+   blocks - deep adoption aliases nothing (the same alias-free argument
+   as clone-deep).
 3. **When nothing fires (byte identity).** Returns with no region open
    (`emit_unwind` no-op) emit EXACTLY today's code - the top-level shape is
    the zero-cost escape and stays byte-identical. So do fns whose returned
    def does not own (`def_owns` false), `-> buf` returns (the no-rewind
    mechanism already transfers the header word into whatever region the
-   caller binds - correct ownership today), forward returns (`return
-   inner();` - inner performs its own adoption at inner's return), and
-   every borrow return (the escape law already confines them).
+   caller binds - correct ownership today), and every borrow return (the
+   escape law already confines them). FORWARD RETURNS FIRE THE LEG TOO
+   (builder-check: the draft's exemption was FALSE, reproduced at runtime)
+   - inner's adoption decision is inner's OWN lexical region: `fn mkm() ->
+   P { return P { 1, fb() }; }` (top level, never adopts) called from
+   inside the caller's region leaks the stale words straight through, and
+   the checker composes the pair with no region condition. The hook sits
+   where all three arms (named copy, literal build, forward) merge, before
+   the shared `emit_unwind(0)`, so `regn > 0` fires there too; when inner
+   already adopted, the field commits a SECOND time - correct (the first
+   copy's words are copied like any source), one extra header+block in
+   that shape only, the unsound alternative being the runtime skip above.
+   Fire-test ORDER is `def_owns` first, THEN `regn > 0` - stated because
+   non-owning `-> T` returns under regions exist in the corpus (retvalue
+   family) and must stay byte-identical, never merely value-identical.
 4. **The checker says nothing new.** Ownership, poison, the travel guard
    (law 4c) and the liveness family are UNCHANGED: the bug was never an
    ownership error - the doors were live and now they are truthful. No new
@@ -74,17 +104,26 @@ kernel, runtime words: untouched; this is emit-only.
 
 ### Codegen (how it lands)
 
-- Hook: `emit_ret_value` (check-side `ret_value` unchanged), after the
-  destination copy is complete and BEFORE `emit_unwind(0)` - at that moment
-  the destination's field words still point into live callee memory. The
-  walk reads destination field words (the destination lives in the CALLER's
-  frame slot region and survives).
-- Recipe: reuse the phase-11 clone machinery - `emit_clone`'s factored Buf
-  recipe (source-header-address, destination) is exactly one field's
-  deep-copy; the walk shape is clone-deep's field recursion. Per-field DGROW
-  fit test, label budget per field (`labn` uncapped), seed-first discipline
-  never violated (the leg only REWITES destination words after fresh
-  copies).
+- Hook: `emit_ret_value` (check-side `ret_value` unchanged), at the point
+  the three arms merge, after every destination word is final and BEFORE
+  the shared `emit_unwind(0)` - at that moment the destination's field
+  words still point into live callee memory. The destination was bumped by
+  the CALLER before the `bl`, below the callee's region mark, so neither
+  the unwind nor anything else touches it; nothing after the hook writes
+  destination words (verified: the epilogue only pops). The predicate is
+  SHARED with the unwind, not duplicated: a tiny `unwind_pending(to)`
+  helper (`to < regn`) used by `emit_unwind` and the fire-test - one
+  predicate, two users, byte identity by construction.
+- Recipe: the COMMITTED-HEADER SHAPE IS NEW ASSEMBLY (builder-check: the
+  draft's "reuse the clone recipe" was FALSE - `emit_clone_buf` bumps its
+  header from DCUR, which is right for clone and fatal here; push-growth
+  and `reserve` commit blocks only). One field's deep-copy: single DGROW
+  commit of `12 + cap` (one fit test), header triple in, `ceil(len)` words
+  via clone's word-copy pattern, destination word rewritten. The WALK is
+  the reusable part: clone-deep's field recursion + offsets, destination
+  slot reload. Label budget per field (`labn` uncapped); seed-first
+  discipline never violated (the leg only REWITES destination words after
+  fresh copies). Budget this as write-and-review NEW assembly, not wiring.
 - Register discipline: everything clobbered is parked on the stack across
   any `bl` (the phase-11 discipline; read the -S before qemu).
 - The fire-condition is the SAME predicate `emit_unwind(0)` uses to decide
@@ -95,10 +134,17 @@ kernel, runtime words: untouched; this is emit-only.
 ### What the existing paths must keep doing
 
 - **Byte identity where the leg does not fire**: all goldens of programs
-  without an owning `-> T` return under a region are UNTOUCHED, and the
-  moving set of the others is MEASURED, enumerated in the task commits, and
-  capped: a golden outside "fns returning a `def_owns` struct with a region
-  open at the return point" that moves = wider-than-spec = STOP.
+  without an owning `-> T` return under a region are UNTOUCHED. The moving
+  set is MEASURED by the builder-check (ownretlit, ownnamed, owngrown,
+  ownfall; kilnown is output-only, no golden) and CAPPED: a golden outside
+  "fns returning a `def_owns` struct with a region open at the return
+  point" that moves = wider-than-spec = STOP. Measured NOT to move despite
+  looking like shapes: ownsurface, ownborrow, ownleak, ownrebind (their
+  `-> P` returns are all at fn TOP LEVEL - and ownleak's pinned pool math
+  actually REQUIRES top-level fields to stay region-claimed); retvalue,
+  retlit, retelem, ret_fieldplace, ret_paramfield, argplace, kilnrun
+  (non-owning defs - safe only because the fire-test checks `def_owns`
+  first).
 - `editk.bin` stays `227f09f8` (recon measured: `edit.kiln` contains no
   `-> Struct` return at all - the dogfood is not at risk and must not
   change).
@@ -131,6 +177,18 @@ kernel, runtime words: untouched; this is emit-only.
   travel guard - pin that interaction).
 - Zero-cost pin: the top-level (no region) shape stays byte-identical
   (its golden is in the UNMOVED set).
+- Forward-return pin (the builder-check's program, now expecting truth):
+  top-level literal-returning `-> P` called from under a region prints the
+  RIGHT bytes after churn - the leg's forward arm is load-bearing; plus a
+  double-commit shape (inner ALSO nested-region: both adopt) - values
+  right, documented double leak.
+- Seeded-empty pin: returning a literal with an UNFILLED... seeded owning
+  field under a region: the caller reads len 0 (seed header survives,
+  skipped) and can PUSH into that field successfully (it grows through the
+  ladder onto committed ground) - pinning the law-2 skip choice.
+- `clear p.b; return p;` under a region, then push through the adopted
+  field: values right - the `len == 0 && cap == 0` skip must NOT fire on a
+  cleared field (the builder-check's new-shape warning, pinned).
 - Loop-adoption pin: adopt across passes, values right each pass, pool
   healthy after (leak-model evidence, measured, into NOTES).
 - Goldens: moving set exactly as above (measured, listed per commit);
