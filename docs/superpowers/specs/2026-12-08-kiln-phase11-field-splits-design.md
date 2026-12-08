@@ -7,9 +7,13 @@ refused, because the mv table keyed whole names only. Phase 11 lifts the wall
 the right way: **the table keys places too**. The key is a string - `"p.b"`,
 `"o.g.b"` - in the SAME 64-entry table (`mv_find` is `strcmp` over
 `mvname[]`, `check.c:101-106`; identifiers cannot contain `.`, so the two
-namespaces cannot collide; every consumer - snapshot, stash/pop, the branch
-join, the loop exit rule, the shadow walk - is INDEX-keyed and a place entry
-rides it with zero edits). With the table place-keyed, the four split
+namespaces cannot collide; the index-keyed consumers - the loop exit rule
+and the shadow walk - ride it, but the builder-check proved with concrete
+unsound programs that the BRANCH machinery must LEARN keys: the stash
+snapshots the name and dep columns beside state and line, `mv_pop` truncates
+`mvn` to the arm level, and the join merges arm-appended entries BY NAME
+(law 4b - "zero edits" was the draft's overreach). With the table
+place-keyed, the four split
 refusals flip to accepts (`let z = p.b;`, `z = p.b;`, `own(p.b)`,
 `return p.b;`), the field store becomes a revival (`p.b = q;` with a live
 name), `clone p.b` deep-copies one Buf, clone-deep lands for owning structs
@@ -40,7 +44,11 @@ Nothing about the runtime words, DGROW, or the kernel changes.
 2. **Split moves are moves.** `let z = p.b;` stamps z `KBuf`, binds z
    (`mv_bind(z, regchkn, line)` - z's poison is an ordinary root entry,
    fully independent of p), and poisons `"p.b"` citing the let. `z = p.b;`
-   (rebind) rides `rebind_region` + the same poison + revive of z.
+   (rebind) rides `rebind_region` with the place's ROOT as the src entry -
+   the law mirrors the name rebind `z = p;` EXACTLY (a field's block belongs
+   to the root's region: `in r { z = p.b; }` with p bound outside r refuses,
+   same as splitting a param's field inside a region) - plus the poison and
+   the revive of z.
    `own(p.b)` at an owned parameter moves it in (the 643-646 shape: use +
    move + poison). `return p.b;` in a `-> buf` fn poisons and returns the
    header word (the phase-9 RETBuf machinery unchanged; a static root is
@@ -56,25 +64,78 @@ Nothing about the runtime words, DGROW, or the kernel changes.
    life; there is no other way short of law 4.
 4. **A whole-struct move carries the dead field entries; a rebind-to-fresh
    revives them.** Absence of an entry means LIVE, so only DEAD fields are
-   in the table, and the law is small:
-   - `let w = p;` / `w = p;` (whole-struct moves): after moving the root,
-     every entry whose key starts `"p."` is RE-KEYED under the destination
-     (`"p.b"` -> `"w.b"`), state and line and dep carried. Without this the
-     destination's fields read as fresh-live and law 2 can split a header
-     `z` already owns - a double owner, CRITICAL if missed. A move to an
-     owned parameter or a named return poisons the root and leaves the
-     entries (the moved root's doors are unreachable - the root check fires
-     first - and each callee gets its own table).
-   - `p = P { ... };` (rebind to a fresh literal): every entry keyed `"p."`
-     is DROPPED - the new block is born whole (`chk_litfresh` fills or seeds
-     every owning field), so all fields are live again.
-   - nested chains ride the same prefix rule (`"o.g.b"` re-keys under
+   in the table. The mechanism carries one hard rule the builder-check
+   forced: **`mvname[]` is immutable once inserted** - no entry is renamed
+   or removed. (Renaming is unsound: `mv_pop` restores state and line by
+   INDEX and never saved names, so a re-key inside a branch arm would
+   permanently rewrite the outer key - after a conditional `let w = p;`,
+   `mv_find("p.b")` misses, reads LIVE from absence, and `let z2 = p.b;`
+   silently double-owns z's header.) So:
+   - `let w = p;` / `w = p;` (whole-struct moves): the destination's dead
+     fields are CARRIED BY COPY-BIND - for every `"p."`-prefixed entry that
+     is MOVED, bind the destination's key (`"w.b"`) MOVED carrying state,
+     line and dep; the source entry stays MOVED as a permanent TOMBSTONE
+     (its door really is dead). Before carrying, every `"w."`-prefixed
+     entry is REVIVED in place - the destination's old block leaked per the
+     documented model and its doors are moot. Without the carry,
+     `let z = p.b; let w = p; let y = w.b;` double-owns one header -
+     CRITICAL.
+   - `p = P { ... };` (rebind to a fresh literal) and `p.g = G { ... };`
+     (whole-PLACE literal store - emit already seeds there): every entry
+     prefixed with the materialized place (`"p."` / `"p.g."`) is REVIVED in
+     place - NEVER deleted (table compaction would misalign the still-live
+     snapshot/join rows, which pair by index). The new block is born whole,
+     all doors live.
+   - nested chains ride the same prefix rules (`"o.g.b"` carries under
      `let v = o;` as `"v.g.b"`).
+   - tombstones are one-way: a program that splits and moves often
+     approaches the shared 64-cap; the honest "too many owned values" error
+     stands.
+4b. **The branch machinery learns keys** (builder-check: `mv_pop` does NOT
+   truncate `mvn`, so an entry BORN in the then arm poisoned the else arm,
+   and the join reads stale flat rows for appended indices). Laws:
+   - `mv_stash` snapshots the NAME and DEP columns for the row beside state
+     and line (new flat `mvnsnap`/`mvdsnap` rows, the established 16x64
+     pattern); `mv_pop` restores them and TRUNCATES `mvn` to the arm level,
+     so the else arm never sees an entry the then arm bore.
+   - The join merges arm-appended entries BY NAME (a walk over the stashed
+     appended row): a key found on both sides joins MOVED-on-ANY with the
+     earliest line; a key from one side only joins with that side's state
+     (a name bound AND moved in one arm must stay dead after the if -
+     today's name behavior, no regression); merged entries are re-appended
+     once. Entries below the arm level keep the index-join UNCHANGED (names
+     immutable, so index alignment is always valid).
+   - The loop second-walk already drops shadow-appended entries with `mvn`
+     and needs nothing new. Splits and revivals INSIDE while bodies (the
+     drain-a-field idiom) must work, and the branch shapes must not regress
+     names.
+4c. **A struct with a dead field door does not travel.** A whole-struct
+   move or borrow - owned-parameter argument, named `-> T` return, `&p` /
+   `&mut p` borrow argument, borrow return - REFUSES while any prefixed
+   MOVED entry exists: "'p' cannot travel: field 'p.b' was moved (line N)"
+   (liveness family, `place_name`). The builder-check proved the hole:
+   struct values pass the SHARED block word and the callee's table is fresh
+   - `let z = p.b; f(p);` would let the callee's absent-thus-LIVE "p.b"
+   split the header z owns, and `&mut` params can even push through the
+   stale word. The scan is ONE helper, shared with law 6's clone refusal.
+   Raw-byte syscall lends of `&p` STAY legal: the field word crosses as
+   bytes, and no ownership operation (push/len/index/clone/move) is
+   possible through raw bytes - a number leak the lend law already
+   permits.
 5. **Clone of a field deep-copies one Buf.** `clone p.b in r;` (it parses
    today - phase 10 widened the operand path) requires the field LIVE, uses
    the existing Buf recipe with the place's header address as the source,
    and leaves the field live (clone is a USE, never a move - `check.c:1245`
-   stands). Binding the result rides the let/rebind clone arms.
+   stands). The BINDING arms are keyed strictly on `NVar` and bind NOTHING
+   for a place operand (builder-check: `let y = clone p.b in r;` would
+   silently leave y unstamped - a silent hole, not an error), so the let arm
+   (~1731), the rebind arm (~1528) and the clone-at-owned-param arm (~649)
+   all WIDEN to the place operand, mirroring the name law exactly (stamp
+   KBuf, `mv_bind`, the same `lit_in_region`/rebind law). `own(clone p.b in
+   r);` ACCEPTS - the fresh deep copy moves in, the source stays live, no
+   alias minted - and so does `own(clone p in r);` under clone-deep. The
+   dead-field scan (law 6) runs at EVERY clone path through the one helper
+   of law 4c.
 6. **Clone-deep: owning structs clone.** `clone p in r;` where p's def owns
    is now ACCEPTED (the phase-10 refusal `no clone of a struct that owns
    Bufs - move it` retires): the clone bumps a fresh block and, for every
@@ -135,8 +196,9 @@ Nothing about the runtime words, DGROW, or the kernel changes.
 
 - **Splits need almost no new emit**: z after a split is a plain KBuf name.
   `let z = p.b;` / `z = p.b;` = `emit_hdr_addr` (the walk + final `ldr`,
-  `emit.c:249`) into z's slot. `own(p.b)` passes the header address (the
-  place form the borrow path already emits). `return p.b;` = the phase-9
+  `emit.c:249`) into z's slot. `own(p.b)` passes the header address - not
+  free: a BARE `NDot`-KBuf in `emit_expr` is the internal belt
+  (`emit.c:1084`), so this leg is an `emit_args` place branch. `return p.b;` = the phase-9
   `emit_ret_buf` with the header address from the place instead of the slot.
   `p.b = q;` = one load + one field store (`emit_fstore` shape at the
   header-address word).
@@ -154,15 +216,17 @@ Nothing about the runtime words, DGROW, or the kernel changes.
 ### What the existing paths must keep doing
 
 - Every pre-phase program emits byte-identically: place entries exist only
-  for programs that split, re-key only for moves of structs with dead
+  for programs that split, carries fire only for moves of structs with dead
   fields, and clone-deep is a new arm - goldens do NOT move (a pin that
   forces a move = wider-than-spec: STOP).
 - The phase-10 pins that STAY refusals keep their exact wording and
   once-ness: lend law (`&p.b` is the lend spelling at B/S contracts),
   `p.b = mk();`, owning statics, arrays-of-owning, the root-poison-at-field
   door (`use of 'p' after it was moved` cites the ROOT's line).
-- The `## once:` harness, the branch join law, the loop second-walk, and
-  `rebind_region` are unchanged machinery the new keys merely ride.
+- The `## once:` harness, the loop second-walk, and `rebind_region` are
+  unchanged machinery the new keys ride; the BRANCH stash/pop/join gains
+  the name/dep columns and the appended-entry merge (law 4b) and must keep
+  every pre-existing name case green.
 - `check_ref` 38/0; frozen surfaces (kernel, cc, edit.c, prelude) untouched;
   `editk.bin` stays `227f09f8` (no invented use).
 
@@ -177,11 +241,28 @@ Nothing about the runtime words, DGROW, or the kernel changes.
     isstatic-guard note);
   - the CARRY LAW pins (the CRITICAL family): `let z = p.b; let w = p;
     let y = w.b;` REFUSES (w.b is dead - it rode from p) citing z's split
-    line, executed; then `p.b = q;`-style revival re-keys correctly under
-    `w`; `let v = o; let u = v.g.b;` after `let t = o.g.b;` refuses; rebind-
-    to-literal revives (`p = P { 1, mk() };` then `let z2 = p.b;` ACCEPTS);
-    second-walk hygiene: a split + move INSIDE a while-body does not leak a
-    re-key to the outer state (executed, values right after the loop);
+    line, executed; revival under `w` works (`w.b = q;` revives, `let y =
+    w.b;` then refuses citing the carry); `let v = o; let u = v.g.b;` after
+    `let t = o.g.b;` refuses; rebind-to-literal revives (`p = P { 1, mk() };`
+    then `let z2 = p.b;` ACCEPTS), and so does the whole-place literal store
+    (`p.g = G { 1, mk() };` revives `"p.g.b"`); a destination that already
+    split its own field revives first (`let u = w.b; let w2 = w; let y =
+    w2.b;` behaves per law 4);
+  - the BRANCH pins (law 4b), the builder-check's programs executed:
+    `if c { let s = p.b; } else { push p.b, 1; }` is CLEAN on the else path
+    (no phantom poison) while the post-if `let z2 = p.b;` REFUSES (dead on
+    ANY arm); the name no-regression pin `if c { let s = clone b in r;
+    own(s); } own(s);` REFUSES; both-arms-split merges with the EARLIEST
+    line; nested ifs, and an if inside a while, keep every row aligned
+    (executed values after each construct);
+  - the BOUNDARY pins (law 4c): `let z = p.b; f(p);` REFUSES naming 'p.b';
+    `&mut p` at a fn and a named `return p;` refuse the same way; after
+    revival (`p.b = q;`) every door travels again (executed); the raw
+    `write(1, &p, n)` lend of a struct with a dead door STAYS legal
+    (executed - bytes, not ownership);
+  - the LOOP pins: split-drain inside a while body (the idiom), re-bound at
+    body top each pass, outer state unchanged after the loop (executed
+    values);
   - poison naming: field poison says `'p.b'`; root move at a field door
     still says `'p'` citing the root line (the phase-10 pin retargeted ONLY
     if wording moved - prefer unchanged);
@@ -216,11 +297,11 @@ Nothing about the runtime words, DGROW, or the kernel changes.
 - Arrays-as-fields (law 8, argued); field-keyed poison for anything but
   KBuf terminals.
 - Splitting through borrows in new positions (`&p.b` at a contract stays
-  the only bare-field lend); split-clone at owned params beyond the existing
-  clone-at-param law.
+  the only bare-field lend).
 - Table capacity growth (64 shared, the honest "too many owned values"
-  error stands; a 3-buf-field struct triples entries - if a dogfood case
-  needs more, that is a later phase's call, not a silent bump).
+  error stands; tombstones are never reclaimed and a 3-Buf-field struct
+  triples its entries - if a dogfood case needs more, that is a later
+  phase's call, not a silent bump).
 - `check_telnetd.py`'s count-and-continue exposure (it reboots near the end
   of its own sweep; noted, not fixed).
 - Any runtime/DGROW/kernel change.
