@@ -472,21 +472,47 @@ def wait_prompt(c, timeout):
         return c.r.buf, False
 
 
-def board_reclaim(name):
+def board_reclaim(name, strict=True, timeout=10.0, over=None):
     """a TIMEOUT leg leaves the editor RUNNING and holding the console (spike 3):
     a fresh login still answers (telnetd precedes the console), TWO blind ^X end
     the editor - the second answers a dirty buffer's "press again to quit" and is
     a no-op at a clean prompt - and the prompt arriving on that session is what
-    proves the console free before the next case stages."""
-    c = tdsession.Client(tip, BOARD_PORT, board_fail)
+    proves the console free before the next case stages.
+
+    strict=True (the default, the TIMEOUT path) raises if the prompt never comes.
+    strict=False never raises and returns None on success or the reclaim's own
+    message on failure: the error path in board_case must report the ORIGINAL
+    failure and only append this. timeout is the patience for the prompt.
+    over=<board.Board> sends the same blind ^X^X + \\r over that OPEN serial
+    session instead of a fresh telnet one: board_main's pre-sweep reset must run
+    BEFORE staging, where a ghost swallows even the put/run commands, and a
+    serial session needs neither login nor a known ip for that."""
+    err = []
+    if over is not None:
+        over.s.reset_input_buffer()
+        over._write(b'\x18\x18\r')
+        got = over._read(timeout, 0.3, until_prompt=True)
+        if not board.PROMPT_RE.match(got.replace(b'\r', b'\n').split(b'\n')[-1].decode('latin-1')):
+            msg = 'reclaim %s serial prompt: no prompt in %ds (%r)' % (name, timeout, got[-120:])
+            if strict:
+                board_fail(msg)
+            return msg
+        return None
     try:
-        c.login('reclaim ' + name)
-        c.send(b'\x18\x18\r')         # the \r re-prints the prompt when the console was
+        c = tdsession.Client(tip, BOARD_PORT, board_fail if strict else err.append)
+        try:
+            c.login('reclaim ' + name)
+            c.send(b'\x18\x18\r')     # the \r re-prints the prompt when the console was
                                       # free after all (a false timeout: ^X echoes as
                                       # nothing and no prompt would ever come unprompted)
-        c.r.wait(MARKER, 10.0, name='reclaim ' + name + ' prompt')
-    finally:
-        c.close()
+            c.r.wait(MARKER, timeout, name='reclaim ' + name + ' prompt')
+        finally:
+            c.close()
+    except (BoardWait, OSError) as e:  # strict: exactly the old raising behaviour;
+        if strict:                     # non-strict: a message for the caller to
+            raise                      # append, never one that masks the original
+        return '%s' % e
+    return err[0] if err else None
 
 
 def ensure_telnetd():
@@ -620,6 +646,25 @@ def run_board(binary, case):
 
 
 def board_case(case):
+    """the choke point every leg failure flows through (phase 10): a BoardWait
+    mid-run left the editor RUNNING and holding the SHARED console - reclaim ran
+    on the TIMEOUT path only, and the ghost then ate three sweeps. Reclaim
+    best-effort before the error propagates: the leg still fails, with its
+    ORIGINAL message (a reclaim failure is appended, never substituted), but no
+    failure path leaves a ghost for the next sweep or the next tool."""
+    try:
+        return board_legs(case)
+    except Exception as e:
+        note = board_reclaim(case.name, strict=False)
+        print('console %s after %s: %s'
+              % ('reclaimed' if note is None else 'reclaim FAILED', case.name,
+                 'clean prompt' if note is None else note))
+        if note:
+            e.args = (str(e) + ' (console reclaim failed: %s)' % note,) + e.args[1:]
+        raise
+
+
+def board_legs(case):
     """both legs on fresh state; the gate: goldens (every case that has any, both
     legs) AND C-vs-Kiln equality - folded streams always, rc and posts too.
     board-only cases have no golden: equality is all of it. (ok, first failure)"""
@@ -681,6 +726,14 @@ def board_main(cases):
     except board.BoardError as e:
         print('board.py: %s' % e)
         return 1
+    # best-effort pre-sweep console reset (phase 10): a ghost editor left by a
+    # crashed sweep or another tool holds the shared console and swallows even
+    # the staging puts below. Same blind ^X^X reclaim, serial, short patience;
+    # a foreign program on the console is the user's business - one honest
+    # line and continue, never a failure, never a loop, never a kill.
+    note = board_reclaim('pre-sweep', strict=False, timeout=3.0, over=brd)
+    if note:
+        print('pre-sweep: %s, leaving it alone' % note)
     for name in ('edit.bin', 'editk.bin', 'basic.bin'):
         brd.put(os.path.join(ROOT, 'root', 'bin', name), '/bin/' + name)
     tip = None
