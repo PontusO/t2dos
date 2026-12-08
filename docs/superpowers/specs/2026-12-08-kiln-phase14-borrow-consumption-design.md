@@ -43,11 +43,21 @@ column; emit changes are one load removed and one slot shape added.
    arithmetic and `int` positions refuse it with the EXISTING sentences
    ("arithmetic wants scalars" ...), storing it into an `int` struct
    field or an array stops laundering the address into an `int`
-   (measured today: `p.x = idp(&o)` compiles and runs), and the two
-   accept pins that exist ONLY to watch addresses as ints (`retborrow`,
-   `retownparam`) are REWRITTEN to read through the borrow instead -
-   `retownparam`'s own comment ("Reading a field back through the
-   returned binding ... has no surface") predicts this phase.
+   (measured today: `p.x = idp(&o)` compiles and runs), and the accept
+   pins that exist ONLY to watch addresses as ints (`retborrow`,
+   `retownparam` AND `retelem` - [builder-check L1, accepted: the THIRD
+   pin, `retelem.kiln:38-39`, compares two `-> &T` binds with `!=` and
+   the stamp moves its verdict too, measured in a full 340-case sweep]
+   ) are REWRITTEN to read through the borrow instead - `retownparam`'s
+   own comment ("Reading a field back through the returned binding ...
+   has no surface") predicts this phase. **The stamp alone does NOT
+   close builtin `i` positions** - [builder-check L2, ruling: CLOSE
+   this phase]: `putchar(idp(&o))` still launders the address as an int
+   (measured: ACCEPT before and after the stamp), because the builtin-`i`
+   rule (:723) fires on `is_compound_value` (:1026-1029) and never reads
+   the kind (a USER-fn scalar param does refuse, measured). The closure
+   is a clause there (a borrow-call result is a compound value) plus an
+   executed refuse pin; corpus-free, no other verdict moves.
 2. **Binding gives a tethered name.** `let c = lent(&g);` binds `c` as a
    live read-only `buf` (or struct) name. Its tether set is EVERY
    `&`/`&mut` argument of that call (all of them: a callee with several
@@ -59,9 +69,18 @@ column; emit changes are one load removed and one slot shape added.
    provably a static; statics never move - check.c already says so).
 3. **The tether is the lifetime.** At every typed USE of `c`, each
    tether must still be alive: not MOVED, not REBOUND (identity re-read:
-   the tether names the referent's mv row AND its bind-site line, so a
-   popped-and-reborn same-name neighbour cannot impersonate it), and its
-   region still open. Any tether dead => `c` dead, refuse with the
+   the tether stores the referent's (NAME, row, BIND-LINE) triple and
+   resolves it at use - [builder-check L5, accepted: the bind-line
+   column DOES NOT EXIST today (`mvline` is the MOVE line, forced 0 for
+   live rows; `Sym.line` is KConst-only), and Sym slots are reused after
+   pop, so a stored `Sym *` is unsound; the triple rides the 16x64
+   snapshot pattern as NEW columns] so a popped-and-reborn same-name
+   neighbour cannot impersonate it), and its region still open.
+   [builder-check Q3, ruling: the TETHER is the lifetime, not the
+   binding's own birth region] a borrow name bound inside a region and
+   used after it with every tether alive ACCEPTS - `isborrow` joins the
+   `isparam || isstatic` exemption at :1050 - and is pinned both ways
+   (accept with live tethers, refuse when one closed). Any tether dead => `c` dead, refuse with the
    liveness family ("borrow ... " + naming `c` AND the dead tether -
    wording in the family of "use of 'x' after it was moved"). This
    kills the recon's reproduced danglings: read-after-the-referent-was
@@ -93,11 +112,20 @@ column; emit changes are one load removed and one slot shape added.
    sentence family borrow PARAMS already speak), reassigning the name
    `c = anything` (new sentence, short, borrow-flavoured: a bound borrow
    keeps its target), and any WRITE through it - `push c, 65`, `c[0] =
-   65` - refused in the family of "push wants a &mut borrow: this
+   65`, and the pseudo-builtin `M` family ([builder-check Q4, ruling:
+   the `isborrow` guard EXTENDS to the M marks - `m_is_copy_target`
+   accepts any `KBuf` name, so `reserve(c, n)` would rewrite the
+   referent's header/cap THROUGH a shared lend; the guard covers M
+   targets and the movable-Buf marks, and `&c`-at-M rides the same
+   refusal] - refused in the family of "push wants a &mut borrow: this
    parameter is &" (a returned borrow is a SHARED lend: the signature
    exports no mutability, so writing back could violate a lender's `&`;
    the writable flavour needs `-> &mut` returns - OUT OF SCOPE, deferred
-   with the reason).
+   with the reason). [builder-check L4, accepted] the B/M NAME slots
+   skip `mv_use` today (check.c:1525 `!chk_arg`) - a MOVED name already
+   compiles at a `write` there (measured) - so the tether/liveness check
+   needs its own call in the contract loop's B/S mark arms, not just
+   `mv_use`.
 6. **The direct-result B/S slot (the `bedefea`-visible door).**
    `write(1, lent(&g), 3)` - a `-> &` call result standing at a B/S
    contract position - ACCEPTS: it is a one-shot lend, no name exists to
@@ -105,6 +133,14 @@ column; emit changes are one load removed and one slot shape added.
    for the bytes is reachable from the header by today's own B-name
    shape. This FLIPS `err_bufamp_contract` from refuse to accept - the
    pin that has carried the deferral's visibility since phase 10.
+   [builder-check L3, accepted] it is NOT free after the stamp: the B
+   rule (:622-623) admits `KBuf` only through `NVar` and the S rule
+   (:610) only `NStr`/`NVar KBuf` (measured: the stamp alone leaves the
+   refusal), so the accept is an EXPLICIT new accept+mark in the
+   contract loop plus the `emit_args` arm - and check arm, emit arm and
+   the word fix are ATOMIC: pre-fix an unmarked push carried bytes (the
+   old block word), post-fix the same unmarked push would write the
+   header's bytes.
    Every other direct-result door keeps its current refusal (a call
    result is not itself a binding; read `let c = ...` first).
 7. **The prerequisite word fix.** A `-> &buf` return must travel the
@@ -135,13 +171,17 @@ column; emit changes are one load removed and one slot shape added.
   are syntactically right there: `NCall -> args -> NBorrow -> sym` -
   bind-site IS call-site, which is exactly the information phase 12
   proved unreachable mid-flow - the phase-12 difference is stated here
-  for the record); one parallel tether column + `mvnsnap`/`mvdsnap`
-  ride-along (board BSS: ~4 KiB estimated by the recon - record the
-  real number at close-out); the use-site liveness walk; the join rule;
+  for the record); the tether columns (name/row/bind-line + a borrow
+  flag) ride the 16x64 flat snapshot pattern as NEW columns beside
+  `mvnsnap`/`mvdsnap` [builder-check L5: the realistic board BSS delta
+  is ~3-4x the recon's 4 KiB estimate - precedent: phase 11's 8 KiB
+  snapshot family was accepted; there is no size assert, the empirical
+  gate is `--selfhost`; record the real number at close-out]; the
+  use-site liveness walk; the join rule;
   the write/move refusals. No checker VERDICT moves except: the
   `err_bufamp_contract` flip, the `int`-laundering closures (store into
   int field / int positions - all toward refuse, none pinned as
-  accepts), and the two accept pins rewritten per law 1.
+  accepts), and the three accept pins rewritten per law 1.
 - Rows: each bound borrow takes one mv row (measured idiom peak is 6 of
   64 - comfortable); tether lists are capped small (a fn's borrow args
   fit any sane cap; if a cap fires it cites the binding line honestly -
@@ -149,10 +189,11 @@ column; emit changes are one load removed and one slot shape added.
 
 ### What must keep working (byte identity and the moving set)
 
-- Moving set, MEASURED against the recon at this head: goldens of
-  `bufamplend` (word fix), `retborrow` + `retownparam` (rewritten
-  pins), `err_bufamp_contract` (flips to an accept pin), plus every
-  new pin's golden (A). `kilnown.kiln` stays git-diff EMPTY and
+- Moving set, MEASURED against the recon and the builder-check at this
+  head: goldens of `bufamplend` (word fix - measured to be the ONLY
+  golden the word fix alone moves), `retborrow` + `retownparam` +
+  `retelem` (rewritten pins), `err_bufamp_contract` (flips to an
+  accept pin), plus every new pin's golden (A). `kilnown.kiln` stays git-diff EMPTY and
   `kilnown.out` byte-identical (the return leg re-emits, the output
   cannot change). Every OTHER golden cmp-identical: any other `M`, any
   `kilnown.out` byte, any refuse-wording drift outside the new
