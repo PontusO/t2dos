@@ -1667,10 +1667,28 @@ verdict changed; the checker still says nothing new.
   b2a ONE-ARM LENIENCY; (5) NEW from the fix wave, **phase-13 candidate
   #1**: a PRE-EXISTING SILENT MISCOMPILE - a struct literal with >= 2
   buf fields filled BY NAME (`T { 7, x, y }`) gives the FIRST buf field
-  the LATER field's header; minimal repro
-  `/tmp/opencode/sdd-kiln-12/probes/min4.kiln` re-run at this close-out
-  on head AND on a kiln rebuilt from base `e8cfbe7`: IDENTICAL wrong
-  output on both (`7\n1\nZ\nkiln: index out of bounds: 2 (length 1)`
-  rc 1, expected `7\n3\nA\nC\n1\nZ`) - no region, no leg, no phase-12
-  surface involved (deferred by controller ruling, untouched); (6) the
+  the LATER field's header; minimal repro (from the Task 1 review,
+  re-run at this close-out on head AND on a kiln rebuilt from base
+  `e8cfbe7`: IDENTICAL wrong output on both - no region, no leg, no
+  phase-12 surface involved, deferred by controller ruling, untouched):
+
+  ```
+  struct T { int k; buf a; buf z; }
+  fn main() -> int {
+    region r {
+      let x = "ABC" in r;
+      let y = "Z" in r;
+      let t = T { 7, x, y } in r;
+      put_int(len t.a); putchar(10);   # prints 1, expected 3
+      putchar(t.a[0]); putchar(10);    # prints Z, expected A
+    }
+    exit(0);
+  }
+  ```
+
+  runs `1\nZ` rc 0 - `t.a` wears `y`'s header (len 1, bytes "Z"):
+  the FIRST buf field silently receives a LATER field's header (the
+  full reviewer repro adds `t.a[2]`, which then traps `kiln: index out
+  of bounds: 2 (length 1)` rc 1). Phase-13 recon should start at
+  `emit_fields`' literal-fill ordering; (6) the
   phase-8/9 lists and the phase-7 STAY list ride unchanged.
