@@ -379,7 +379,13 @@ static int emit_adopt_field(int off) {
   ol1("\tbne.w\tkL%d\n", lok);
   ol1("\tb.w\tkL%d\n", lok + 1);        // len 0 and cap 0: the seed header stays
   ol1("kL%d:\n", lok);                  // where it is - it outlives the unwind
-  oput("\taddw\tr0, r3, #12\n");         // need = 12 + cap
+  oput("\tadds\tr0, r3, #3\n");         // rounded need = 12 + ceil4(cap): the
+  oput("\tbic.w\tr0, r0, #3\n");        // block is cap ROUNDED TO A WORD - a
+  oput("\taddw\tr0, r0, #12\n");        // cap % 4 != 0 block (reserve makes
+                                       // len == cap == n exactly) would let
+                                       // the ceil(len) word-copy's padding
+                                       // spill onto the previous commit's
+                                       // first byte: a neighbouring header
   ol1("\taddw\tr2, r9, #%d\n", DGROW);
   oput("\tldr\tr2, [r2]\n");
   oput("\tsubs\tr2, r2, r0\n");         // the commit hangs below the grow cursor
@@ -399,9 +405,9 @@ static int emit_adopt_field(int off) {
   oput("\tstr\tr0, [r2, #8]\n");
   oput("\tpush\t{r2}\n");               // the fresh header across the copy
   oput("\tldr\tr0, [r1]\n");            // ceil(len) WORDS: the round-up stays
-  oput("\tadd\tr0, #3\n");              // inside the cap (a multiple of 4 >=
-  oput("\tbic.w\tr0, r0, #3\n");        // len), so neither side touches a byte
-  oput("\tldr\tr3, [r1, #8]\n");        // it does not own
+  oput("\tadd\tr0, #3\n");              // inside the block (ceil4(cap) >=
+  oput("\tbic.w\tr0, r0, #3\n");        // ceil4(len) >= len), so neither side
+  oput("\tldr\tr3, [r1, #8]\n");        // touches a byte it does not own
   oput("\taddw\tr1, r2, #12\n");         // the fresh block
   oput("\tadds\tr2, r1, r0\n");         // end of the copy
   ol1("kL%d:\n", lok + 3);
@@ -968,7 +974,13 @@ static int emit_clone_buf(struct Sym *src) {
   int lok;
   if (!src) oput("\tpush\t{r1}\n");         // park the source header
   oput("\tldr\tr0, [r1, #4]\n");        // cap: the clone copies the capacity,
-  oput("\tldr\tr3, [r1, #8]\n");        // so it can grow on its own
+  oput("\tadd\tr0, #3\n");              // ALLOCATES it rounded to a word: a
+  oput("\tbic.w\tr0, r0, #3\n");        // reserve-made cap % 4 != 0 block
+  oput("\tldr\tr3, [r1, #8]\n");        // would let the ceil(len) word-copy's
+                                        // padding spill up onto the previous
+                                        // commit's first byte (phase 12 fix
+                                        // wave: pinned by clonespill); r3 (the
+                                        // source block) rides the alloc below
   ol1("\taddw\tr1, r9, #%d\n", DGROW);  // r3 (the source block) rides the
   oput("\tldr\tr1, [r1]\n");            // alloc untouched below
   oput("\tsubs\tr1, r1, r0\n");         // the new block hangs below DGROW
@@ -994,9 +1006,9 @@ static int emit_clone_buf(struct Sym *src) {
   oput("\tstr\tr2, [r0, #8]\n");
   oput("\tldr\tr2, [r0]\n");            // copy ceil(len) bytes by words:
   oput("\tadd\tr2, #3\n");              // the round-up stays inside the
-  oput("\tbic.w\tr2, r2, #3\n");        // cap (a multiple of 4 >= len), so
-  oput("\tldr\tr1, [sp]\n");            // neither side reads or writes a
-  oput("\tadds\tr2, r1, r2\n");         // byte it does not own
+  oput("\tbic.w\tr2, r2, #3\n");        // rounded block (ceil4(cap) >=
+  oput("\tldr\tr1, [sp]\n");            // ceil4(len)), so neither side reads
+  oput("\tadds\tr2, r1, r2\n");         // or writes a byte it does not own
   oput("\tpush\t{r2}\n");
   oput("\tldr\tr3, [sp, #8]\n");        // the source block: the bump filled
   ol1("kL%d:\n", lok + 1);              // its block with r3 - read it back

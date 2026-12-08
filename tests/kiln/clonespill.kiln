@@ -1,0 +1,39 @@
+## expect: 5\nH\n3\n
+# The cap-rounding pin for the PRE-EXISTING clone recipe (the fix-wave ruling
+# covers both sites): clone-deep over a struct whose second buf field has a
+# reserve-made cap of 3. On the BASE compiler (e8cfbe7, measured) the clone
+# of that field committed exactly 3 bytes and its ceil(3)=4-byte word copy
+# spilled one byte up onto the previous clone commit - the neighbouring
+# field's byte 0 (d.big[0] printed BLANK on both base and defb413). The
+# clone's alloc now rounds to ceil4(cap): the padding stays inside the
+# committed block, every value right.
+struct T { int k; buf big; buf three; }
+
+fn mkb() -> buf {
+  region r {
+    let g = "HELLO" in r;                    # len 5, cap 256
+    return g;
+  }
+}
+
+fn mk3() -> buf {
+  region r {
+    let g = buf in r;
+    let n = reserve(&mut g, 3);              # len == cap == 3 EXACTLY
+    return g;
+  }
+}
+
+fn main() -> int {
+  region z {
+    let t = T { 4, mkb(), mk3() } in z;
+    let d = clone t in z;                    # clone-deep: big, then three
+    put_int(len d.big);                      # 5
+    putchar(10);
+    putchar(d.big[0]);                       # H: the neighbour survived
+    putchar(10);
+    put_int(len d.three);                    # 3
+    putchar(10);
+  }
+  exit(0);
+}

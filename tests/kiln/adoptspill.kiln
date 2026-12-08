@@ -1,0 +1,62 @@
+## expect: 5\n3\n4\nH\n5\n3\n4\nH\n
+# The cap-rounding pin for the adoption leg (fix-wave Critical): a cap-256
+# field and a RESERVE-3 field (`reserve(&mut g, 3)` - len == cap == 3, cap NOT
+# a word multiple) adopt side by side. The copy rounds its count to whole
+# words, so an UNROUNDED cap-3 block let ceil(3)=4 bytes spill one byte UP -
+# onto the neighbouring fresh commit's first byte, which is the previous
+# field's header LEN byte (the neighbour read len 0 and trapped; reproduced
+# at defb413). The commit now allocates ceil4(cap), the padding stays home,
+# and after churn the neighbour's len and cells survive truthfully. The
+# second half is the top-level control (no leg): stays clean, and stays so.
+struct T { int k; buf big; buf three; }
+
+fn mkb() -> buf {
+  region r {
+    let g = "HELLO" in r;                    # len 5, cap 256
+    return g;
+  }
+}
+
+fn mk3() -> buf {
+  region r {
+    let g = buf in r;
+    let n = reserve(&mut g, 3);              # len == cap == 3 EXACTLY
+    return g;
+  }
+}
+
+fn spill2() -> T {
+  region r {
+    return T { 4, mkb(), mk3() };            # leg: big commits, then three
+  }
+}
+
+fn passtop() -> T {
+  return T { 4, mkb(), mk3() };              # top level: no leg, no copy
+}
+
+fn main() -> int {
+  region z {
+    let t = spill2() in z;                   # the leg shape
+    let junk = "MUDMUD" in z;
+    put_int(len t.big);                      # 5: the neighbour header is home
+    putchar(10);
+    put_int(len t.three);                    # 3
+    putchar(10);
+    put_int(t.k);                            # 4
+    putchar(10);
+    putchar(t.big[0]);                       # H: and indexable again
+    putchar(10);
+    let u = passtop() in z;                  # the top-level control
+    let junk2 = "MUDMUD" in z;
+    put_int(len u.big);                      # 5
+    putchar(10);
+    put_int(len u.three);                    # 3
+    putchar(10);
+    put_int(u.k);                            # 4
+    putchar(10);
+    putchar(u.big[0]);                       # H
+    putchar(10);
+  }
+  exit(0);
+}

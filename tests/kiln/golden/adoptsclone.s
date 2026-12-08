@@ -653,7 +653,9 @@ kL40:
 	bne.w	kL42
 	b.w	kL43
 kL42:
-	addw	r0, r3, #12
+	adds	r0, r3, #3
+	bic.w	r0, r0, #3
+	addw	r0, r0, #12
 	addw	r2, r9, #4
 	ldr	r2, [r2]
 	subs	r2, r2, r0
@@ -993,6 +995,8 @@ kL69:
 	ldr	r1, [r1]
 	push	{r1}
 	ldr	r0, [r1, #4]
+	add	r0, #3
+	bic.w	r0, r0, #3
 	ldr	r3, [r1, #8]
 	addw	r1, r9, #4
 	ldr	r1, [r1]

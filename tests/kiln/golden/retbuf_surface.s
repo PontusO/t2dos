@@ -1007,6 +1007,8 @@ kL59:
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	ldr	r0, [r1, #4]
+	add	r0, #3
+	bic.w	r0, r0, #3
 	ldr	r3, [r1, #8]
 	addw	r1, r9, #4
 	ldr	r1, [r1]
