@@ -1,0 +1,18 @@
+## error: region is closed
+# R3 (the controller's ruling): the region exemption for bound borrows needs
+# a NON-EMPTY tether set. f takes o BY VALUE - it lends nothing, tethers
+# nothing - so b keeps the ordinary own-birth-region rule: bound in r2, read
+# after r2 answers with the region sentence, not a tether sentence.
+struct Point { int x; int y; }
+fn f(p Point) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    region r2 {
+      let o = Point { 3, 4 } in r2;
+      let b = f(o);
+      putchar(48 + b.x);
+    }
+    putchar(48 + b.x);
+  }
+  exit(0);
+}

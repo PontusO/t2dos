@@ -1,0 +1,15 @@
+## error: same thing on every path
+# Law 4: a borrow row gets NO one-arm leniency. The else path never binds a,
+# so the join kills the row and the use after the if cites the branch - the
+# arm that skipped the binding may not be read through.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let c = 1;
+    let o = Point { 3, 4 } in r;
+    if (c) { let a = id(&o); } else { putchar(64); }
+    putchar(48 + a.x);
+  }
+  exit(0);
+}

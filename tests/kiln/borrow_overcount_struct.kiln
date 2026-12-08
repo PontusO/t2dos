@@ -1,0 +1,19 @@
+## expect: kiln: 1000000 bytes does not fit the 8 byte target\n
+## exit: 1
+# R1's struct flavour: a direct -> &T result at B with a count lends the
+# struct's own bytes, and the STATIC bound is retstruct's size (8 for this
+# Point) - the compile-time fit family's trap, the closest recipe to the
+# &place arm of emit_len_check.
+struct Point { int x; int y; }
+
+fn id(&Point p) -> &Point {
+  return &p;
+}
+
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    write(1, id(&o), 1000000);         # traps: 1000000 > 8
+  }
+  exit(0);
+}

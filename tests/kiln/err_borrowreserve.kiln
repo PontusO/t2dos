@@ -1,0 +1,15 @@
+## error: M wants a &mut borrow: a returned borrow is read-only
+# reserve at M rewrites the very header the borrow names (len, cap, block) -
+# the contract loop's M NAME arm meets the same door as the push family,
+# through the argument sentence.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn held(q G) -> &buf { return &q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = held(h);
+    let n = reserve(cb, 32);
+  }
+  exit(0);
+}

@@ -1,0 +1,16 @@
+## error: was rebound
+# The tether identity is (name, row, bind-line), resolved at USE - never a
+# stored pointer, because slots are reused. Re-owning o on line 7 rebinds the
+# tether's name to a fresh row, and the read of a says so: rebound, with the
+# rebinding's line.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    o = Point { 9, 9 } in r;
+    putchar(48 + a.x);
+  }
+  exit(0);
+}

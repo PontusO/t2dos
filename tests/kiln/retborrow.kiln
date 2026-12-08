@@ -1,8 +1,10 @@
 ## expect: OK\n
 # -> &T means what it says (law 3): return &param is legal exactly because
-# the parameter outlives the call, and so does a borrow of a global. The
-# binding law for what a caller may DO with the value is Task 2's; here the
-# two returned addresses read back as ints pin that the path executes.
+# the parameter outlives the call, and so does a borrow of a global. Phase 14
+# closed the named door into a READ-ONLY name tethered to its call's lends:
+# the int compares of the returned addresses are gone (the stamp made them
+# "arithmetic wants scalars") - the pin now reads FIELDS THROUGH the bindings.
+# a and b lend the same o, c lends the static G: every read is a live tether.
 struct Point { int x; int y; }
 
 Point G;
@@ -21,8 +23,8 @@ fn main() -> int {
     let a = id(&o);
     let b = id(&o);
     let c = glob();
-    if (a == b) { putchar(79); }
-    if (a != c) { putchar(75); }
+    if (a.x + b.x == 6) { putchar(79); }
+    if (c.x == 0 && a.y == 4) { putchar(75); }
     putchar(10);
   }
   exit(0);

@@ -1,0 +1,14 @@
+## error: M contract wants &mut
+# &a at a syscall's M position, where a is a bound borrow: the plain M
+# contract sentence (existing wording) refuses the read-only target - the
+# kernel may write through an M borrow, and a returned borrow is not &mut.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    let n = read(0, &a, 4);
+  }
+  exit(0);
+}

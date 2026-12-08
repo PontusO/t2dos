@@ -1528,8 +1528,15 @@ int emit_args(struct Node *a) {
     }                                                  // and the path word at S
     else if (a->val && a->a && a->a->kind == NCall) {  // check's phase-14 law 6 mark:
       if (emit_expr(a->a)) return 1;                   // a direct -> & result at a B/S
-      if (fn_find(a->a->s) && !fn_find(a->a->s)->retstruct)  // slot: the call's word is
-        oput("\tldr\tr0, [r0, #8]\n");                 // the returned header (buf) or
+      if (a->val == 1 && fn_find(a->a->s) &&           // slot: the call's word is
+          !fn_find(a->a->s)->retstruct)                // the returned header (buf) or
+                                                       // base (struct). R1: mark 2 keeps
+                                                       // the RAW header in the slot so
+                                                       // the fit tail can bound the
+                                                       // count by the lend's live len
+                                                       // (and fix the word back to the
+                                                       // bytes after the check passes)
+        oput("\tldr\tr0, [r0, #8]\n");                 // the buf takes
     }                                                  // base (struct) - the buf takes
                                                        // the same bytes load the B-name
                                                        // shape makes, the struct base
@@ -2129,6 +2136,7 @@ int get_dyfit(void) {
 int emit_len_check(struct Node *c, int nargs) {
   int i; int ch; int lok; int lim; int dyn;
   struct Node *arg; struct Node *b; struct Node *p; struct Sym *s; struct Node *dpl;
+  struct Fn *g;
   i = 0;
   arg = c->a;
   while (arg) {
@@ -2177,14 +2185,30 @@ int emit_len_check(struct Node *c, int nargs) {
         s = b->sym;                          // a live Buf name at a B position
         dyn = 1;                             // (check's mark): its live len bounds
       }                                      // the count, exactly like &b's header
+      if (b && b->kind == NCall && (g = borrow_call(b)) && g->retstruct) {
+        lim = g->retstruct->size;            // phase 14 R1: the struct flavour of a
+      }                                      // direct -> & result lends the struct's
+                                             // own bytes - a compile-time bound, the
+                                             // same one the escape law carries
+      if (b && b->kind == NCall && (g = borrow_call(b)) && !g->retstruct) {
+        dyn = 2;                             // the buf flavour beside a count (check's
+      }                                      // mark 2, and this tail only exists when
+                                             // a count rides the stack): the SLOT holds
+                                             // the returned header; its live len bounds
+                                             // the count, and after the check the
+                                             // header's byte word replaces the header
+                                             // in the slot - the callee sees exactly
+                                             // what mark 1 pushed
       if (lim >= 0 || dyn) {
         ol1("\tldr\tr0, [sp, #%d]\n", 4 * (nargs - 2 - i));
         lok = labn;
         labn = labn + 1;
         if (dyn) {
-          if (dpl) {                              // &p.b: the header comes from
-            if (emit_hdr_addr(1, dpl)) return 1;  // the field word (the walk plus
-          } else var_base(1, s);                  // its final load); a name keeps
+          if (dyn == 2) {                        // R1: the header IS the slot word
+            ol1("\tldr\tr1, [sp, #%d]\n", 4 * (nargs - 1 - i));
+          } else if (dpl) {                      // &p.b: the header comes from
+            if (emit_hdr_addr(1, dpl)) return 1; // the field word (the walk plus
+          } else var_base(1, s);                 // its final load); a name keeps
           oput("\tldr\tr2, [r1]\n");           // the live len is what the syscall may touch
           oput("\tcmp\tr0, r2\n");
           ol1("\tbls.w\tkL%d\n", lok);
@@ -2196,6 +2220,11 @@ int emit_len_check(struct Node *c, int nargs) {
           ol1("\tb.w\tkL%d\n", get_fit(lim));
         }
         ol1("kL%d:\n", lok);
+        if (dyn == 2) {                          // passed: the slot answers with the
+          ol1("\tldr\tr1, [sp, #%d]\n", 4 * (nargs - 1 - i));   // bytes the callee
+          oput("\tldr\tr1, [r1, #8]\n");                       // reads, the same word
+          ol1("\tstr\tr1, [sp, #%d]\n", 4 * (nargs - 1 - i));  // mark 1 pushes
+        }
       }
     }
     i = i + 1;

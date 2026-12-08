@@ -294,10 +294,19 @@ kL21:
 	push	{r0}
 	bl	lent
 	add	sp, #4
-	ldr	r0, [r0, #8]
 	push	{r0}
 	movw	r0, #3
 	push	{r0}
+	ldr	r0, [sp, #0]
+	ldr	r1, [sp, #4]
+	ldr	r2, [r1]
+	cmp	r0, r2
+	bls.w	kL22
+	b.w	kL23
+kL22:
+	ldr	r1, [sp, #4]
+	ldr	r1, [r1, #8]
+	str	r1, [sp, #4]
 	mov	r2, sp
 	push	{r4}
 	mov	r4, sp
@@ -355,6 +364,42 @@ kL21:
 kL11:
 	mov	sp, r7
 	pop	{r7, pc}
+kL23:
+	push	{r0}
+	addw	r0, r9, #71
+	push	{r0}
+	add	r0, sp, #4
+	ldr	r0, [r0]
+	push	{r0}
+	mov	r0, r2
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #3
+	movs	r0, #72
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #12
+	pop	{r0}
+	movw	r0, #1
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
 kL13:
 	movw	r0, #2
 	push	{r0}

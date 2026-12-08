@@ -1,0 +1,14 @@
+## error: cannot move 'a'
+# let d = a; is a MOVE of a (the alias law): the is_ref_param widening lets
+# the EXISTING move sentence speak for borrow names - no rewording, one
+# voice for "&-names do not move" (law 5).
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    let d = a;
+  }
+  exit(0);
+}

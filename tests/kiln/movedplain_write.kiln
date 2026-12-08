@@ -1,0 +1,22 @@
+## expect: A\n
+# THE ASYMMETRY, ON RECORD (the brief's pin): the contract loop's B NAME arm
+# never run the use-check for a plain name - a MOVED plain name at write
+# still compiles (the pre-existing hole, deferred list: eat(b) moved b, and
+# the B read is not mv_use'd). Phase 14's extra check fires for BORROW rows
+# only: the same program with a bound borrow name refuses (the tether walks
+# at borrow_deadmove and friends). The bytes themselves stay readable here,
+# so the hole's output is the moved Buf's own content.
+fn eat(q buf) -> int {
+  return len q;
+}
+
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    eat(b);                            # b MOVES into the parameter
+    write(1, b, 1);                    # compiles: the plain-name hole stays
+    putchar(10);
+  }
+  exit(0);
+}

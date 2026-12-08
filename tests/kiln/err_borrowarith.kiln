@@ -1,0 +1,14 @@
+## error: arithmetic wants scalars
+# The kind stamp (law 1): a bound borrow answers typed USES as its struct -
+# arithmetic was the blast radius's biggest sentence, and it speaks here
+# where the old int-of-address shape arithmed.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    let z = a + 1;
+  }
+  exit(0);
+}

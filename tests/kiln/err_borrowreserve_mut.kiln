@@ -1,0 +1,15 @@
+## error: cannot mint &mut from a &
+# The &mut sigil form of the same attempt: the mint door (phase 11's
+# sentence) fires on a borrow-flagged name before the contract loop speaks -
+# two doors, one law: &mut stays with the owner.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn held(q G) -> &buf { return &q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = held(h);
+    let n = reserve(&mut cb, 32);
+  }
+  exit(0);
+}

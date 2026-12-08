@@ -153,9 +153,15 @@ kL7:
 	str	r0, [r1]
 	subw	r0, r7, #12
 	ldr	r0, [r0]
+	ldr	r0, [r0, #0]
 	push	{r0}
 	subw	r0, r7, #16
 	ldr	r0, [r0]
+	ldr	r0, [r0, #0]
+	pop	{r1}
+	adds	r0, r1, r0
+	push	{r0}
+	movw	r0, #6
 	pop	{r1}
 	cmp	r1, r0
 	ite	eq
@@ -178,18 +184,38 @@ kL7:
 	pop	{r4}
 	add	sp, #4
 kL8:
-	subw	r0, r7, #12
-	ldr	r0, [r0]
-	push	{r0}
 	subw	r0, r7, #20
 	ldr	r0, [r0]
+	ldr	r0, [r0, #0]
+	push	{r0}
+	movw	r0, #0
 	pop	{r1}
 	cmp	r1, r0
+	ite	eq
+	moveq	r0, #1
+	movne	r0, #0
+	cmp	r0, #0
+	bne.w	kL9
+	movs	r0, #0
+	b.w	kL10
+kL9:
+	subw	r0, r7, #12
+	ldr	r0, [r0]
+	ldr	r0, [r0, #4]
+	push	{r0}
+	movw	r0, #4
+	pop	{r1}
+	cmp	r1, r0
+	ite	eq
+	moveq	r0, #1
+	movne	r0, #0
+	cmp	r0, #0
 	ite	ne
 	movne	r0, #1
 	moveq	r0, #0
+kL10:
 	cmp	r0, #0
-	beq.w	kL9
+	beq.w	kL11
 	movw	r0, #75
 	push	{r0}
 	mov	r2, sp
@@ -204,7 +230,7 @@ kL8:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL9:
+kL11:
 	movw	r0, #10
 	push	{r0}
 	mov	r2, sp

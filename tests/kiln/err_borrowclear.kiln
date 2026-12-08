@@ -1,0 +1,15 @@
+## error: clear wants a &mut borrow: a returned borrow is read-only
+# The clear sibling of the push door: clear rewrites the header it is given,
+# and a returned borrow's header belongs to its call's lends, not to the
+# name reading it.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn held(q G) -> &buf { return &q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = held(h);
+    clear cb;
+  }
+  exit(0);
+}

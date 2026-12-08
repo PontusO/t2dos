@@ -1,0 +1,14 @@
+## error: a bound borrow keeps its target
+# The ONE new short sentence of law 5: c = ... would silently retarget the
+# name while its tether (and every read through it) still names the lend -
+# a bound borrow is a NAME, not a cell.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    a = 5;
+  }
+  exit(0);
+}

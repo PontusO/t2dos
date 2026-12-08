@@ -4,6 +4,10 @@
 # the index all clobber registers - only the stack carries the destination
 # across them, which is what this case pins). Two fresh bindings also take
 # two distinct blocks, and the value survives its own region closing.
+# Phase 14: the bindings of id(&p)/id(&q) are read-only NAMES tethered to
+# p and q - the third test reads THROUGH ap (ap.y is q's neighbour's value,
+# 2, while aq.y is 3: the distinct blocks show through the fields, which the
+# old `ap != aq` int compare of addresses could only say one level removed).
 struct P { int x; int y; }
 
 fn idx() -> int {
@@ -38,7 +42,7 @@ fn main() -> int {
     let aq = id(&q);
     if (e.x == 5) { putchar(79); }
     if (e.y == 7) { putchar(75); }
-    if (ap != aq) { putchar(79); }
+    if (ap.y == 2 && aq.y == 3) { putchar(79); }
     if (p.x == 1) { putchar(75); }
     if (q.y == 3) { putchar(79); }
     putchar(10);

@@ -1,0 +1,14 @@
+## error: bind the result first
+# A borrow call at ASSIGNMENT position materializes nothing into the cell -
+# the bind-first law (the sret pair's sentence, extended to borrow_call):
+# the one-shot block must be named at birth or thrown away.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    a = id(&o);
+  }
+  exit(0);
+}

@@ -1,0 +1,13 @@
+## error: wants a scalar
+# A builtin i position (law 1's stamp again): is_compound_value covers a
+# borrow call directly, so putchar(lent(&g)) meets the existing scalar
+# sentence instead of streaming a header word as a byte count.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    putchar(id(&o));
+  }
+  exit(0);
+}

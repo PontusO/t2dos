@@ -1,0 +1,14 @@
+## error: this is a Point
+# R2: the S position READS BYTES as a string, and a -> &T result's bytes are
+# a struct - the S accept is the buf flavour only. arg_word names the
+# struct honestly (the R2 amendment: "this is a G" was measured as "a
+# scalar" before it).
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let e = stat(id(&o), &mut o);
+  }
+  exit(0);
+}

@@ -85,6 +85,18 @@ int mvdsnap[1024];       // and DEP columns snapshot beside state and line, so
 int mvnlev[16];          // mv_pop restores the entry state COMPLETELY and then
                          // truncates mvn to the arm level: an entry the then
                          // arm BORE must not poison the else arm
+// phase 14: the borrow columns ride the SAME 16x64 snapshot machinery (the
+// L5 ruling: no Sym pointer is ever stored - a tether is a name + the row +
+// the bind-line it was taken at, all re-resolved at USE, because rows and
+// Sym slots are both reused while heap is not).
+int mvcbl[64];           // line of the row's CURRENT bind (law 2: a tether
+                         // whose target bound again is a dead tether)
+int mvbflag[64];         // 1: this row is a bound borrow name (the named door)
+char *mvbteth[64];       // struct Bth * : what the borrow's call lent (law 1),
+                         // an immutable amalloc'd list prepended at bind
+int mvbsnap[1024];
+char *mvbtsnap[1024];
+int mvclsnap[1024];
 int mvsave[64];        // the then arm's end state, waiting for the join
 int mvlsave[64];       // ... and its move lines, so the join cites the arm
 int mvbody[64];        // the loop body's walk moved this name (the loop rule)
@@ -99,14 +111,152 @@ int mv_secondwalk;     // 1 during a loop's one bounded re-entry walk: that
                        // of the state (saved below, restored after), so a
                        // body-top re-own revives during it while code after
                        // the loop never sees the walk's bookkeeping
-int mvssav[5 * 64];    // the shadow save: mvstate, mvline, mvesc, mvdep,
-int mvsnav;            // mvbody (64 each, in that order) and mvn
+int mvssav[8 * 64];    // the shadow save: mvstate, mvline, mvesc, mvdep,
+int mvsnav;            // mvbody, mvcbl, mvbteth, mvbflag (64 each, in that
+                       // order) and mvn
 
 int mv_find(char *nm) {
   int i;
   i = 0;
   while (i < mvn) { if (!strcmp(mvname[i], nm)) return i; i = i + 1; }
   return -1;
+}
+
+// ---- phase 14: the tether on a bound borrow name (the named door) ----------
+// The let-bound name of a `-> &` call carries what its call lent, as a list
+// of {name, row, bind-line} triples RESOLVED AT USE, never a Sym pointer:
+// Sym slots and mv rows are both reused, the heap list is not (L5). The list
+// rides the move machinery exactly like the other columns - snapshot on the
+// branch rows, stash for the join, shadow save in the loop's re-entry walk -
+// and the name is dead the moment any tether is: the target moved (law 1),
+// rebound (law 2) or left its region (law 3, the tether being the lifetime).
+// A tether to something with no row (a static, or the {static} marker of a
+// by-value-only or zero-param call) never dies by a move; R3 keeps such a
+// name under the ORDINARY region rule (an empty marker set is no tether).
+struct Bth { char *nm; int row; int cbl; struct Bth *next; };
+
+struct Bth *bth_new(char *nm, int row, int cbl, struct Bth *next) {
+  struct Bth *b;
+  b = (struct Bth *)amalloc(sizeof(struct Bth));
+  b->nm = nm;
+  b->row = row;
+  b->cbl = cbl;
+  b->next = next;
+  return b;
+}
+
+// the row of a live bound-borrow NAME (not a callee parameter: an owned
+// parameter owns its copy under its own law, and a & parameter was never a
+// let binding - neither has a borrow row).
+int mv_borrowed_name(char *nm) {
+  int i;
+  i = mv_find(nm);
+  return i >= 0 && mvbflag[i];
+}
+
+int mv_borrowed(struct Sym *s) {
+  return s && mv_borrowed_name(s->name);
+}
+
+// the tether set of a name, or 0: gone when the row is no longer a live
+// bound borrow (a rebind clears the flag; a join kill keeps it, law 4).
+struct Bth *mv_tether_set(char *nm) {
+  int i;
+  i = mv_find(nm);
+  if (i < 0 || !mvbflag[i]) return 0;
+  return (struct Bth *)mvbteth[i];
+}
+
+// a tether lives while its target does: the same row (not truncated away),
+// never moved, bound at the same let, and its own region still open. The
+// {static} marker (row -1) lives forever: the callee borrowed nothing.
+int bth_alive(struct Bth *t) {
+  int j;
+  j = mv_find(t->nm);
+  if (t->row < 0) return j < 0;          // the marker: dead only if the name
+                                         // itself vanished from the table
+  if (j < 0) return 0;                   // the row is gone: a rebound target
+  if (mvstate[j] == MOVED) return 0;
+  if (j != t->row) return 0;
+  if (t->cbl >= 0 && mvcbl[j] != t->cbl) return 0;
+  if (mvdep[j] > regchkn) return 0;      // the lend's region has closed
+  return 1;
+}
+
+// the first dead tether speaks (into the caller's m): a move, a region exit
+// or a rebound - law 1's "read-only name tethered to its call's lends".
+int mv_teth_dead(char *nm, int ln, char *m) {
+  struct Bth *t;
+  int j;
+  j = mv_find(nm);
+  if (j < 0 || !mvbflag[j]) return 0;
+  t = (struct Bth *)mvbteth[j];
+  while (t) {
+    if (!bth_alive(t)) {
+      j = mv_find(t->nm);
+      if (j >= 0 && mvstate[j] == MOVED) {
+        sprintf(m, "borrow '%s' is dead: '%s' was moved (moved at line %d)",
+                nm, t->nm, mvline[j]);
+        return 1;
+      }
+      if (j >= 0 && mvdep[j] > regchkn) {
+        sprintf(m, "borrow '%s' is dead: '%s' left its region (line %d)",
+                nm, t->nm, ln);
+        return 1;
+      }
+      sprintf(m, "borrow '%s' is dead: '%s' was rebound (line %d)",
+              nm, t->nm, (j >= 0) ? mvcbl[j] : 0);
+      return 1;
+    }
+    t = t->next;
+  }
+  return 0;
+}
+
+// equal tether sets (law 4's join): the same targets, same order, all still
+// alive. Equality (not death) is what lets both arms' reads ride through.
+int mv_tth_same(struct Bth *a, struct Bth *b) {
+  while (a && b) {
+    if (!bth_alive(a) || !bth_alive(b)) return 0;
+    if (a->row != b->row || a->cbl != b->cbl) return 0;
+    if (strcmp(a->nm, b->nm)) return 0;
+    a = a->next;
+    b = b->next;
+  }
+  return !a && !b;
+}
+
+// the tether capture at the bind (law 1): every &/&mut argument of THIS call
+// tethers the new name, by its root spelling (&a[i] tethers "a": the element
+// shares the array's block and the array never moves); by-value arguments
+// lend nothing and get no entry; a zero-parameter callee borrows nothing, so
+// the name rides one {static} marker and lives as long as the program does.
+int mv_tether_capture(struct Node *call, struct Fn *g, int row) {
+  struct Node *arg;
+  struct Node *t;
+  char *nm;
+  int j;
+  if (row < 0) return 0;
+  if (sym_count(g->params) == 0) {
+    mvbteth[row] = (char *)bth_new("{static}", -1, -1, 0);
+    return 0;
+  }
+  arg = call->a;
+  while (arg) {
+    if (arg->a && arg->a->kind == NBorrow) {
+      nm = arg->a->s;                     // the bare &name: the name itself
+      if (arg->a->a) {                    // &place: the ROOT's spelling rides
+        t = arg->a->a;
+        while (t && t->kind != NVar) t = t->a;
+        if (t) nm = t->s;
+      }
+      j = mv_find(nm);
+      mvbteth[row] = (char *)bth_new(nm, j, (j >= 0) ? mvcbl[j] : -1,
+                                     (struct Bth *)mvbteth[row]);
+    }
+    arg = arg->b;
+  }
+  return 0;
 }
 
 // a fresh owned binding, or a re-owning that revives a moved name (the old
@@ -126,6 +276,9 @@ int mv_bind(char *nm, int dep, int ln) {
   mvstate[i] = LIVE;
   mvline[i] = 0;                       // a fresh owner: the next move cites itself
   mvdep[i] = dep;
+  mvcbl[i] = ln;                       // phase 14: identity of THIS binding (a
+  mvbflag[i] = 0;                      // tether cites the bind it was taken at);
+  mvbteth[i] = 0;                      // every rebind is a fresh owned binding
   if (chk_top && !chk_ifn) mvbody[i] = 0;   // a re-own at the loop body's top
   return i;                                // statement level revives the name
 }                                          // on every pass (the loop rule)
@@ -148,18 +301,33 @@ int mv_reset(struct Sym *s) {
     mvstate[i] = LIVE;
     mvline[i] = 0;
     mvdep[i] = regchkn;
+    mvcbl[i] = -1;                     // rebind law: a tether bound at another
+    mvbflag[i] = 0;                    // let is now dead, and a borrow name
+    mvbteth[i] = 0;                    // rebound as a scalar is no borrow row
     if (chk_top && !chk_ifn) { mvbody[i] = 0; mvesc[i] = 0; }
   }
   return 0;
 }
 
 // reading a moved name is the use-after-move error, at every use site; a name
-// with no entry (a borrow, a static, an array) answers silently.
+// with no entry (a borrow, a static, an array) answers silently. A BORROW row
+// (phase 14) reads while its tethers live: a MOVED borrow row died at a join
+// (only a join moves a borrow: the move doors refuse it), and a dead tether
+// is law 1's "read-only name tethered to its call's lends" speaking.
 int mv_use(struct Node *nd, struct Sym *s) {
   char m[NAMEMAX + 128];
   int i;
   if (!s) return 0;
   i = mv_find(s->name);
+  if (i >= 0 && mvbflag[i]) {
+    if (mvstate[i] == MOVED) {
+      sprintf(m, "borrow '%s' must borrow the same thing on every path"
+                 " (branch at line %d)", s->name, mvline[i]);
+      return kerr(nd->line, m);
+    }
+    if (mv_teth_dead(s->name, nd->line, m)) return kerr(nd->line, m);
+    return 0;
+  }
   if (i < 0 || mvstate[i] == LIVE) return 0;
   sprintf(m, "use of '%s' after it was moved (moved at line %d)", s->name, mvline[i]);
   return kerr(nd->line, m);
@@ -195,6 +363,9 @@ int mv_push(int ln) {
     mvlsnap[b + i] = mvline[i];        // through the arms and the join
     mvnsnap[b + i] = mvname[i];        // and so do the keys and the region
     mvdsnap[b + i] = mvdep[i];         // deps (law 4b: the pop is complete)
+    mvbsnap[b + i] = mvbflag[i];       // phase 14: and the borrow columns - a
+    mvbtsnap[b + i] = mvbteth[i];      // tethered name that crosses a branch
+    mvclsnap[b + i] = mvcbl[i];        // restores COMPLETELY for the else arm
     i = i + 1;
   }
   mvnlev[mvsp] = mvn;
@@ -210,6 +381,9 @@ int mv_push(int ln) {
 // remembers where the then arm's table ended.
 char *mvnsave[64];
 int mvdsave[64];
+int mvbsave[64];       // phase 14: the borrow columns stash beside them, so
+char *mvbtsave[64];    // a tethered name survives the arms' bookkeeping exactly
+int mvclsave[64];      // like the keys and the deps do
 int mvnstashed;
 // the join's merged arm-borne rows, re-appended once by name (law 4b):
 // flat rows beside the stash, the same single-slot pattern as mvsave
@@ -217,6 +391,11 @@ char *mvjname[64];
 int mvjst[64];
 int mvjln[64];
 int mvjdep[64];
+int mvjb[64];          // ... and the borrow rows ride the merge too (law 4:
+char *mvjbt[64];       // join by tether EQUALITY, kill otherwise)
+int mvjcl[64];
+int mvjmt[64];         // did the other arm's stash bear this key? (the
+                       // one-arm borrow kill below reads it)
 int mv_stash(void) {
   int i;
   i = 0;
@@ -225,11 +404,17 @@ int mv_stash(void) {
     mvlsave[i] = 0;                    // arms alone): no stale stack in the
     mvnsave[i] = 0;
     mvdsave[i] = 0;
+    mvbsave[i] = 0;
+    mvbtsave[i] = 0;
+    mvclsave[i] = 0;
     if (i < mvn) {
       mvsave[i] = mvstate[i];
       mvlsave[i] = mvline[i];
       mvnsave[i] = mvname[i];
       mvdsave[i] = mvdep[i];
+      mvbsave[i] = mvbflag[i];
+      mvbtsave[i] = mvbteth[i];
+      mvclsave[i] = mvcbl[i];
     }
     i = i + 1;
   }
@@ -252,6 +437,9 @@ int mv_pop(void) {
     mvline[i] = mvlsnap[b + i];
     mvname[i] = mvnsnap[b + i];        // the keys snap back too (names are
     mvdep[i] = mvdsnap[b + i];         // immutable, so this only re-fits the
+    mvbflag[i] = mvbsnap[b + i];       // phase 14: the borrow columns and the
+    mvbteth[i] = mvbtsnap[b + i];      // bind line ride the same row (a tether
+    mvcbl[i] = mvclsnap[b + i];        // compares and dies AT use, per L5)
     if (mvstate[i] == LIVE) mvline[i] = 0;
     i = i + 1;
   }
@@ -289,6 +477,9 @@ int mv_bind_place(char *key, int dep, int ln) {
   mvstate[i] = LIVE;                   // a bind IS the revival: in place
   mvline[i] = 0;
   mvdep[i] = dep;
+  mvcbl[i] = ln;                       // phase 14: a place key is never a
+  mvbflag[i] = 0;                      // borrow row - and a row reused under
+  mvbteth[i] = 0;                      // a new key carries no stale borrow
   if (chk_top && !chk_ifn) mvbody[i] = 0;   // mv_bind's loop rule, same law
   return i;
 }
@@ -473,6 +664,11 @@ int arg_word(char *out, struct Node *a2) {
     if (s) return sym_word(out, s);
   }
   if (a2 && (a2->kind == NVar || a2->kind == NBorrow) && a2->sym) return sym_word(out, a2->sym);
+  if (a2 && a2->kind == NCall && borrow_call(a2) && borrow_call(a2)->retstruct) {
+    sprintf(out, "a %s", borrow_call(a2)->retstruct->name);   // phase 14 R2: the
+    return 0;                                    // -> &T result answers with its
+  }                                              // struct (the S refusal names it
+                                                 // honestly: "this is a G")
   if (a2 && is_buf_place(a2)) {                 // a place that holds a whole
     d = place_sdef(a2);                         // value answers with its type;
     if (d) { sprintf(out, "a %s", d->name); return 0; }   // a Buf field's word
@@ -495,8 +691,11 @@ int place_bytes(struct Node *nd);               // and the borrow arms share
 // the write with its own cap, so no borrow form is wanted (or needed).
 int m_is_copy_target(struct Node *a, char *nm) {
   if (builtin_num(nm) < 200) return 0;
-  return a && a->kind == NVar && a->tk == KBuf;
-}
+  if (a && a->kind == NVar && a->s && mv_borrowed_name(a->s))
+    return 0;                // phase 14 law 5: a bound borrow is READ-ONLY -
+  return a && a->kind == NVar && a->tk == KBuf;    // the copy target pays for the
+}                                                // write with its block, a borrow
+                                                 // has none to pay with
 
 // an array at a real syscall's M position: the fit rule (below) judges what it
 // lends. stat is element-agnostic - its stat_t lands in an [int; N] just like a
@@ -565,6 +764,8 @@ static int check_ret_buf(struct Node *nd, struct Fn *f);      // the return-law
 // The arguments are checked first: their kinds are what the contracts read.
 int check_call(struct Node *nd) {
   struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
+  int mbor;                              // 1: an M door already spoke about a
+                                         // bound borrow name (phase 14 law 5)
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
   struct SDef *d;
   char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim; int slf;
@@ -606,6 +807,26 @@ int check_call(struct Node *nd) {
     arg = nd->a;
     while (arg) {
       c = builtin_contract(nd->s, i);
+      mbor = 0;                          // phase 14 laws 3+5: a bound borrow
+      if (arg->a && arg->a->kind == NVar && arg->a->sym
+          && mv_borrowed(arg->a->sym)) { // NAME at a contract position is a
+        if (c == 'M') {                  // USE the chk_arg walk skipped - the
+          sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "
+                     "borrow is read-only", i + 1, nd->s);   // M door: the name
+          kerr(nd->line, m);             // never writes (copy family, read,
+          arg->val = 1;                  // reserve alike), and the mark keeps
+          mbor = 1;                      // the generic M arms from stacking a
+        } else if (c == 'B' || c == 'S') {   // second message. B/S: the TETHER
+          if (mv_teth_dead(arg->a->s, nd->line, w1)) kerr(nd->line, w1);   // toll -
+        }                                // a dead tether refuses here (law 3's
+      } else if (c == 'M' && arg->a      // measured hole: the contract loop is
+          && mv_place_root(arg->a) && is_buf_place(arg->a)   // the use-check for a
+          && mv_borrowed_name(mv_place_root(arg->a))) {      // DIRECT argument name.
+        sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // The hole for PLAIN
+                   "borrow is read-only", i + 1, nd->s);     // names stays as recorded
+        kerr(nd->line, m);               // (deferred list): only borrow rows
+        mbor = 1;                        // speak here. reserve(p.b, n) meets
+      }                                  // the same door through the place
       // the S position READS bytes: the accepted pair is the literal/Buf-name
       // lend family - a literal gives its .Ldata bytes, a name its block word at
       // call time ([hdr, #8]), the same shape an exec table slot bakes. A Buf
@@ -615,18 +836,24 @@ int check_call(struct Node *nd) {
       if (c == 'S' && arg->a && arg->a->kind == NVar && arg->a->tk == KBuf)
         arg->val = 1;                    // the mark emit_args materialises: the
                                          // block pointer, not the header
-      if (c == 'S' && arg->a && borrow_call(arg->a))
-        arg->val = 1;                    // phase 14 law 6: a direct -> & result
-                                         // stands at S: one shot, the escape law
-                                         // covers the referent, and emit_args
-                                         // reads the bytes off the call's word
+      if (c == 'S' && arg->a && borrow_call(arg->a) && !borrow_call(arg->a)->retstruct)
+        arg->val = 1;                    // phase 14 law 6, R2: the S ACCEPT is the
+                                         // BUF flavour only - S reads BYTES, and a
+                                         // -> &T result's bytes are a struct, not
+                                         // a string (measured: stat() through a
+                                         // borrowed G read a garbage path). One
+                                         // shot still, the escape law covers the
+                                         // referent, emit_args reads the word
       if ((c == 'S' || c == 'B') && is_buf_place(arg->a)) {
         place_name(w1p, arg->a);              // a bare p.b at a contract position
         sprintf(m, "a field lends through a borrow: &%s", w1p);   // lends nothing
         kerr(nd->line, m);                    // sound (phase 10): the marked-name
       } else if (c == 'S' && arg->a && arg->a->kind != NStr &&
           !(arg->a->kind == NVar && arg->a->tk == KBuf) &&
-          !borrow_call(arg->a)) {
+          !(borrow_call(arg->a) && !borrow_call(arg->a)->retstruct)) {
+                                         // (R2: the STRUCT flavour is no longer
+                                         // excluded here - it meets this honest
+                                         // sentence, arg_word naming its struct)
         arg_word(w1, arg->a);
         sprintf(m, "argument %d of '%s': S contract wants a string or a Buf, "
                    "this is %s", i + 1, nd->s, w1);
@@ -638,13 +865,20 @@ int check_call(struct Node *nd) {
                                          // print passes its own & parameter; the
                                          // mutation of read's M keeps its sigil)
       if (c == 'B' && arg->a && borrow_call(arg->a))
-        arg->val = 1;                    // phase 14 law 6 (the door the ex-
+        arg->val = (arg->b && !borrow_call(arg->a)->retstruct) ? 2 : 1;
+                                         // phase 14 law 6 (the door the ex-
                                          // err_bufamp_contract pin carried since
                                          // phase 10): a direct -> & result stands
                                          // at B - a one-shot lend, so accept and
                                          // mark; the emit_args arm and the word
                                          // fix (law 7) are this accept's other
-                                         // halves: together they print the BYTES
+                                         // halves: together they print the BYTES.
+                                         // R1: a COUNT beside a BUF result marks
+                                         // 2 - the slot keeps the HEADER so the
+                                         // fit tail can bound the count by the
+                                         // live len (the door must not be the
+                                         // only unguarded bytes-reader); every
+                                         // other marked call keeps the plain 1
       if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
           arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)
           && !is_buf_place(arg->a) && !borrow_call(arg->a)) {  // (the Buf field
@@ -676,7 +910,7 @@ int check_call(struct Node *nd) {
                                      // untouched. Other builtins' M positions and
                                      // the exec/arg slots stay name-keyed: a bare
                                      // p.b lends nothing anywhere else.
-      if (c == 'M' && arg->a) {
+      if (c == 'M' && arg->a && !mbor) {
         if (builtin_num(nd->s) >= 200) {
           if (!arg->val) {           // for a pseudo-builtin the marked name above is
             sprintf(m, "argument %d of '%s': the M contract wants a live Buf name"
@@ -983,6 +1217,15 @@ int expr_kind(struct Node *nd) {
     return sret_kind(sret_call(nd));           // binding law judges where it may
                                                // sit; every kind reader below sees
                                                // a struct, never a fake scalar)
+  if (nd->kind == NCall && borrow_call(nd))    // phase 14 law 1 (the kind stamp):
+    return borrow_call(nd)->retstruct ? KStruct : KBuf;   // a -> & result names a
+                                               // READ-ONLY value of the borrowed
+                                               // type - the scalar doors (arithmetic,
+                                               // the if test, wants-a-scalar, the
+                                               // int stores, return as int) all
+                                               // speak their EXISTING sentences
+                                               // through this stamp (measured blast
+                                               // radius, re-verified by the pins)
   if (nd->kind == NIndex) {                     // an element of a struct array is a
     p = nd->a;                                  // place OF that struct (Semantics 6):
     while (p && p->kind == NIndex) p = p->a;    // the arm proved the array (a chain
@@ -1053,6 +1296,15 @@ int ret_compound(int ln, int tk, int ret) {
 // the owned-parameter paths are the compound positions a value can fit.
 int is_compound_value(struct Node *nd) {
   if (!nd) return 0;
+  if (nd->kind == NCall && borrow_call(nd)) return 1;   // phase 14 L2: the stamped
+                                                        // -> & result is a compound
+                                                        // value at a builtin i too
+                                                        // (the rule reads THIS, not
+                                                        // the kind - without the
+                                                        // clause the post-stamp i
+                                                        // positions would launder
+                                                        // the word); sret and len
+                                                        // positions answer as before
   return is_compound_name(nd) || nd->kind == NStructNew || nd->kind == NClone;
 }
 
@@ -1066,16 +1318,29 @@ int is_arr_name(struct Node *nd) {
   return s->kind == KArrByte || s->kind == KArrInt || is_arr_struct(s);
 }
 
-// a parameter that borrows (kind KBuf or KStructB, set by the parser for & and &mut)
+// a parameter that borrows (kind KBuf or KStructB, set by the parser for & and &mut),
+// or a name the borrowing law holds (phase 14): a bound borrow name may not
+// move, clone, re-lend its slot or split its target - the same walls a &
+// parameter lives behind, so it answers is_ref_param too. (Name-keyed via the
+// mv row rather than a Sym bit per the L5 ruling: rows are re-resolved, Sym
+// slots are reused; the flag says the CURRENT binding is a borrow.)
 int is_ref_param(struct Sym *s) {
-  return s && s->isparam && (s->kind == KBuf || s->kind == KStructB);
+  if (s && s->isparam && (s->kind == KBuf || s->kind == KStructB)) return 1;
+  return mv_borrowed(s);
 }
 
 // a compound name lives in a region: it is usable only while that region is open.
 // Past the closing brace its arena is released, so reading or lending it there is
 // use-after-free - the depth rule that makes "escape is nesting depth" true.
+// A bound borrow name with a NON-EMPTY tether set is exempt (phase 14 R3):
+// its lifetime IS the tether - the target's own region rule and the tether
+// walk speak for it (a borrow of a static or a &-parameter lives beyond any
+// region). A borrow name with no tether - the {static} marker of a by-value
+// callee is not a tether - keeps the ordinary rule: it was born in a region
+// and dies with it.
 int region_open(struct Node *nd, struct Sym *s) {
   if (!s || s->isparam || s->isstatic) return 0;
+  if (mv_tether_set(s->name)) return 0;
   if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt && s->kind != KStruct
       && !is_arr_struct(s))                 // a struct array lives in a region like
     return 0;                               // any other array (is_arr_struct: a KConst
@@ -1403,14 +1668,28 @@ int chk_if(struct Node *nd) {
       moved = 1;                       // is the skip path: the entry state
       if (!ln || mvline[i] < ln) ln = mvline[i];
     }
-    if (moved) {
-      mvstate[i] = MOVED;
-      mvline[i] = ln;                  // the first mover cites itself: the
-    } else {                           // smaller of the two arms' lines
-      mvstate[i] = LIVE;
-      mvline[i] = 0;
+    if (mvbflag[i] || mvbsave[i]) {    // phase 14 law 4: a borrow row gets NO
+      if (mvbflag[i] && mvbsave[i]     // one-arm leniency and joins by tether
+          && mv_tth_same((struct Bth *)mvbteth[i],     // EQUALITY (the other
+                         (struct Bth *)mvbtsave[i])) { // arm may not have
+        mvstate[i] = LIVE;             // rebound it, or it borrowed another
+        mvline[i] = 0;                 // thing): the branch itself is the
+      } else {                         // killer, and the use cites its line
+        mvstate[i] = MOVED;
+        mvline[i] = nd->line;
+      }
+      mvbflag[i] = 1;                  // the row keeps answering with the
+      i = i + 1;                       // borrow wording either way
+    } else {
+      if (moved) {
+        mvstate[i] = MOVED;
+        mvline[i] = ln;                // the first mover cites itself: the
+      } else {                         // smaller of the two arms' lines
+        mvstate[i] = LIVE;
+        mvline[i] = 0;
+      }
+      i = i + 1;
     }
-    i = i + 1;
   }
   // Law 4b, the arm-borne entries: merged BY NAME over the stashed rows.
   // A key found on both sides joins MOVED-on-ANY with the earliest line; a
@@ -1429,7 +1708,13 @@ int chk_if(struct Node *nd) {
       mvjst[jn] = mvstate[i];
       mvjln[jn] = mvline[i];
       mvjdep[jn] = mvdep[i];
-      jn = jn + 1;
+      mvjb[jn] = mvbflag[i];           // phase 14: the borrow rows ride the
+      mvjbt[jn] = mvbteth[i];          // merge rows too. The kill for a borrow
+      mvjcl[jn] = mvcbl[i];            // borne by ONE arm alone rides the
+      mvjmt[jn] = 0;                   // sweep after the merge below (rows
+      jn = jn + 1;                     // found on BOTH sides get their
+                                       // equality first - law 4 is equality,
+                                       // not death)
       i = i + 1;
     }
   }
@@ -1438,7 +1723,22 @@ int chk_if(struct Node *nd) {
     while (i < mvnstashed) {
       j = 0;
       while (j < jn && strcmp(mvjname[j], mvnsave[i])) j = j + 1;
-      if (j < jn) {                    // both sides: MOVED-on-ANY, earliest
+      if (j < jn && (mvbsave[i] || mvjb[j])) {  // phase 14 law 4: a borrow key
+        if (mvbsave[i] && mvjb[j]      // on both sides lives only by tether
+            && !mvsave[i] && !mvjst[j] // equality (a nested join's kill rides
+            && mv_tth_same((struct Bth *)mvbtsave[i],   // the MOVED side, as
+                           (struct Bth *)mvjbt[j])) {   // mv_move never touches
+          mvjst[j] = LIVE;             // a borrow row - and the use after
+          mvjln[j] = 0;                // the if reads through equal tethers
+        } else {
+          mvjst[j] = MOVED;
+          mvjln[j] = nd->line;
+        }
+        mvjmt[j] = 1;                  // the key stands on BOTH arms: the
+        mvjb[j] = 1;                   // one-arm sweep below must spare it
+        mvjbt[j] = mvbtsave[i];
+        mvjcl[j] = mvclsave[i];
+      } else if (j < jn) {             // both sides: MOVED-on-ANY, earliest
         if (mvsave[i] || mvjst[j]) {   // line among the movers; LIVE only
           if (mvsave[i] && mvjst[j]) { // when neither side moved
             if (mvlsave[i] && mvjln[j])
@@ -1453,13 +1753,31 @@ int chk_if(struct Node *nd) {
         }
       } else if (jn < 64) {            // the then side alone: its state and
         mvjname[jn] = mvnsave[i];      // its line, and its dep (the region
-        mvjst[jn] = mvsave[i];         // it was bound in)
-        mvjln[jn] = mvlsave[i];
+        mvjst[jn] = mvsave[i];         // it was bound in) - a borrow borne
+        mvjln[jn] = mvlsave[i];        // by one arm alone joins dead
         mvjdep[jn] = mvdsave[i];
+        mvjb[jn] = mvbsave[i];
+        mvjbt[jn] = mvbtsave[i];
+        mvjcl[jn] = mvclsave[i];
+        mvjmt[jn] = 0;
+        if (mvbsave[i]) {
+          mvjst[jn] = MOVED;
+          mvjln[jn] = nd->line;
+        }
         jn = jn + 1;
       } else over = 1;
       i = i + 1;
     }
+  }
+  if (!te) {                           // phase 14 law 4: an else arm-borne
+    i = 0;                             // borrow the then arm never bound is
+    while (i < jn) {                   // dead at the join - the other path
+      if (mvjb[i] && !mvjmt[i] && !mvjst[i]) {   // skipped the binding, and a
+        mvjst[i] = MOVED;              // borrow gets no one-arm leniency. A
+        mvjln[i] = nd->line;           // nested join's kill already rides the
+      }                                // MOVED side and keeps its own line;
+      i = i + 1;                       // an EXITING then arm (te) reaches no
+    }                                  // join, so its arm-borne rows live on
   }
   mvn = lev;                           // re-append the merged set once (the
   i = 0;                               // keys are the same arena strings:
@@ -1469,6 +1787,9 @@ int chk_if(struct Node *nd) {
       mvstate[mvn] = mvjst[i];
       mvline[mvn] = mvjln[i];
       mvdep[mvn] = mvjdep[i];
+      mvbflag[mvn] = mvjb[i];
+      mvbteth[mvn] = mvjbt[i];
+      mvcbl[mvn] = mvjcl[i];
       if (mvstate[mvn] == LIVE) mvline[mvn] = 0;
       mvn = mvn + 1;
     }
@@ -1670,6 +1991,9 @@ int check_expr1(struct Node *nd) {
       if (check_expr(nd->a)) return 1;        // the NDot arm ran the ROOT's region
       if (!is_buf_place(nd->a))               // and use rules; past it, the
         return kerr(nd->line, "push wants a buf");   // terminal is the only Buf
+      if (mv_borrowed(nd->sym))          // phase 14 law 5: push through a field
+        return kerr(nd->line,            // of a returned borrow is still a
+          "push wants a &mut borrow: a returned borrow is read-only");   // WRITE
       if (nd->sym->kind == KStructB && nd->sym->isparam && !nd->sym->ismut)
         return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
       chk_arg = 0;                            // (the immutability law reads the
@@ -1683,7 +2007,10 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "push wants a buf");
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;
-    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)
+    if (mv_borrowed(nd->sym))              // phase 14 law 5: a bound borrow is
+      return kerr(nd->line,                // READ-ONLY, exactly like a & param -
+        "push wants a &mut borrow: a returned borrow is read-only");   // the push
+    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)   // family's
       return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
     // an OWNED buf parameter (KBufOwn) is not a read-only borrow: it pushes
     chk_arg = 0;
@@ -1697,6 +2024,9 @@ int check_expr1(struct Node *nd) {
       if (check_expr(nd->a)) return 1;        // same rules as the push arm: the
       if (!is_buf_place(nd->a))               // root's region and use ran in the
         return kerr(nd->line, "clear wants a buf");   // NDot arm, the terminal is
+      if (mv_borrowed(nd->sym))          // phase 14 law 5 (the clear place form)
+        return kerr(nd->line,
+          "clear wants a &mut borrow: a returned borrow is read-only");
       if (nd->sym->kind == KStructB && nd->sym->isparam && !nd->sym->ismut)
         return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
       return 0;                               // what the statement mutates
@@ -1707,15 +2037,23 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "clear wants a buf");
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;
-    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)
+    if (mv_borrowed(nd->sym))              // phase 14 law 5 (the clear arm):
+      return kerr(nd->line,                // the bound borrow's bytes are not
+        "clear wants a &mut borrow: a returned borrow is read-only");   // the
+    if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)   // name's
       return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
     return 0;
   }
   if (nd->kind == NAssign) {
-    if (!nd->b && sret_call(nd->a))               // p = mk(): rebinding an existing
-      return bind_first(nd->a);               // name from a struct call stays
+    if (!nd->b && (sret_call(nd->a) || borrow_call(nd->a)))
+      return bind_first(nd->a);               // p = mk(): rebinding an existing
+                                              // name from a struct call stays
                                               // illegal (the binding law: only a
-                                              // fresh let catches a value). A PLACE
+                                              // fresh let catches a value) - and
+                                              // phase 14's named door reads the
+                                              // same law: a borrow's TETHER is
+                                              // captured at its bind, so only a
+                                              // let may name one. A PLACE
                                               // store keeps walking: an owning field
                                               // names its own law (p.b = mk(); is
                                               // own_field_want's case, chk_litfresh
@@ -1740,6 +2078,9 @@ int check_expr1(struct Node *nd) {
           && nd->b->a->kind == NDot) {          // p.b[i] = v (phase 10): the base
         if (check_expr(nd->b->a)) return 1;     // is a place, and only a KBuf one
         if (is_buf_place(nd->b->a)) {           // indexes a byte. The NDot arm ran
+          if (mv_borrowed(s))                   // phase 14 law 5: a bound borrow
+            return kerr(nd->line,               // lends READ-ONLY bytes - the store
+              "cannot store through a returned borrow: it is read-only");   // family
           if (s->kind == KStructB && s->isparam && !s->ismut)  // the root's rules
             return kerr(nd->line,               // on the walk; a & parameter is
               "cannot store through a &: this parameter is not &mut");
@@ -1767,6 +2108,9 @@ int check_expr1(struct Node *nd) {
         }                                     // (a[i].x, a[i].t.x, ...)
         if (region_open(nd, s)) return 1;     // the region and move rules read
         if (mv_use(nd, s)) return 1;          // the root, as they always have
+        if (mv_borrowed(s))                   // phase 14 law 5: no store through
+          return kerr(nd->line,               // a returned borrow, field or byte
+            "cannot store through a returned borrow: it is read-only");   // alike
         if (s->kind == KStructB && s->isparam && !s->ismut)
           return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
         d = s->sdef;
@@ -1834,6 +2178,9 @@ int check_expr1(struct Node *nd) {
         return kerr(nd->line, "cannot index this");
       if (region_open(nd, s)) return 1;
       if (mv_use(nd, s)) return 1;
+      if (mv_borrowed(s))                     // phase 14 law 5: the bound borrow
+        return kerr(nd->line,                 // indexes READ-only too
+          "cannot store through a returned borrow: it is read-only");
       if (s->kind == KBuf && s->isparam && !s->ismut)  // a & parameter is read-only
         return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
       chk_arg = 0;
@@ -1868,9 +2215,13 @@ int check_expr1(struct Node *nd) {
       sprintf(m, "'%s' is a const: it cannot be assigned to", nd->s);   // name: read on
       return kerr(nd->line, m);                 // as a use it would fold to a literal
     }
-    if (is_ref_param(s)) {                  // a borrowed name cannot re-lend the
-      sprintf(m, "borrow '%s' cannot be assigned to", nd->s);   // slot it borrows
-      return kerr(nd->line, m);
+    if (mv_borrowed(s)) {                   // phase 14 law 5: the bound borrow
+      sprintf(m, "cannot reassign '%s': a bound borrow keeps its target", nd->s);
+      return kerr(nd->line, m);             // name keeps its referent (one short
+    }                                       // borrow-flavoured sentence, ahead
+    if (is_ref_param(s)) {                  // of the & parameter's own wording)
+      sprintf(m, "borrow '%s' cannot be assigned to", nd->s);   // a borrowed name cannot re-lend the
+      return kerr(nd->line, m);             // slot it borrows
     }
     if (s->kind == KBuf || s->kind == KBufOwn || s->kind == KStruct
         || s->kind == KArrByte || s->kind == KArrInt
@@ -2136,6 +2487,29 @@ int check_expr1(struct Node *nd) {
       return 0;                               // name a KBuf (the literal-bound
     }                                         // Buf's check-side shape: len/index/
                                               // push/borrow/clone/move all see it)
+    if (borrow_call(nd->a)) {                 // let c = lent(&g); / let c = lent(&g)
+      g = borrow_call(nd->a);                 // in r; : the NAMED door (phase 14
+      if (nd->a->s2) {                        // law 1) - the sret bind's shape,
+        if (lit_in_region(nd, nd->a)) {       // mirrored: 'in' optional, and the
+          nd->sym->kind = g->retstruct ? KStruct : KBuf;   // innermost-open law
+          if (g->retstruct)                   // when named. A refusal stamps the
+            nd->sym->size = g->retstruct->size;   // name first (the literal
+          nd->sym->sdef = g->retstruct;       // path's law): the region speaks
+          return 1;                           // once, follow-ups resolve
+        }                                     // silently.
+      }
+      if (check_expr(nd->a))
+        return 1;                             // arguments and contracts first
+      nd->sym->kind = g->retstruct ? KStruct : KBuf;
+      if (g->retstruct) {
+        nd->sym->size = g->retstruct->size;
+        nd->sym->sdef = g->retstruct;
+      }
+      i = mv_bind(nd->sym->name, regchkn, nd->line);   // a row comes free with the
+      if (i >= 0) mvbflag[i] = 1;             // binding; the flag says it is a
+      mv_tether_capture(nd->a, g, i);         // BORROW row until a rebind clears it
+      return 0;
+    }
     check_expr(nd->a);
     if (is_buf_place(nd->a)) {              // let z = p.b (phase 11 law 2): the
       place_name(pk, nd->a);                // SPLIT. The walk's hook judged the
@@ -2347,12 +2721,15 @@ int check_expr1(struct Node *nd) {
     }
     if (re && nerr == nb) {
       i = 0;
-      while (i < 64) {                  // the shadow save: five arrays, flat
+      while (i < 64) {                  // the shadow save: eight arrays, flat
         mvssav[i] = mvstate[i];
         mvssav[64 + i] = mvline[i];
         mvssav[128 + i] = mvesc[i];
         mvssav[192 + i] = mvdep[i];
         mvssav[256 + i] = mvbody[i];
+        mvssav[320 + i] = mvcbl[i];
+        mvssav[384 + i] = (int)mvbteth[i];
+        mvssav[448 + i] = mvbflag[i];
         i = i + 1;
       }
       mvsnav = mvn;
@@ -2368,6 +2745,9 @@ int check_expr1(struct Node *nd) {
         mvesc[i] = mvssav[128 + i];
         mvdep[i] = mvssav[192 + i];     // (they would be duplicates anyway)
         mvbody[i] = mvssav[256 + i];
+        mvcbl[i] = mvssav[320 + i];
+        mvbteth[i] = (char *)mvssav[384 + i];
+        mvbflag[i] = mvssav[448 + i];
         i = i + 1;
       }
       mvn = mvsnav;

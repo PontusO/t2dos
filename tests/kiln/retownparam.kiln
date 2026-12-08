@@ -2,26 +2,24 @@
 # Task 3's pin for Task 1's closed hole (return &calleeOwned): an owned
 # struct parameter answers with the CALLER's own bytes - f hands the argument
 # block straight through - so returning &p of an owned param is not a dangling
-# borrow: id(&o) == f(o) prints O, the returned address is o's own block and
-# survives the call. (Reading a field back through the returned binding,
-# `let b = f(o); b.x`, has no surface - a scalar-bound borrow answers only at
-# a borrow parameter, same read shape as retborrow's pin.)
+# borrow. Phase 14 rewrites the read: f(o) MOVES o, and a bound borrow name
+# reads through to those bytes - `b.x` is o's own block, the pin now proves
+# the identity by VALUE, not by comparing addresses. Law interaction pinned
+# here by sequence: a read of b rides o's block after the move, but an EARLIER
+# lend `let a = id(&o);` would be dead after line 22 (its tether moved - the
+# b12 law, pinned through borrow_deadmove.kiln). A by-value-only callee tethers
+# nothing, so b keeps the ordinary region rule (R3): it is read inside r.
 struct Point { int x; int y; }
 
 fn f(p Point) -> &Point {
   return &p;
 }
 
-fn id(&Point p) -> &Point {
-  return &p;
-}
-
 fn main() -> int {
   region r {
     let o = Point { 3, 4 } in r;
-    let a = id(&o);
     let b = f(o);
-    if (a == b) { putchar(79); }
+    if (b.x == 3 && b.y == 4) { putchar(79); }
     putchar(10);
   }
   exit(0);

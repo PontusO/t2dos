@@ -1,0 +1,18 @@
+## error: was moved
+# The b12 law, dogfooded: a bound borrow is dead the moment its tether is
+# (law 1's tether = lifetime). id(&o) tethers a to o; the very next statement
+# MOVES o into f - and the read of a.x answers with the tether's own story,
+# naming o and the line that moved it. retownparam's comment cites this pin
+# for the same sequence it sequences around.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn f(p Point) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    let b = f(o);
+    putchar(48 + a.x);
+  }
+  exit(0);
+}

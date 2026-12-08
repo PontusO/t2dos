@@ -1,0 +1,26 @@
+## expect: hey3\n
+# The named door, BUF flavour (law 1's kind stamp at work): held(h) returns
+# &q.b, and the bound name cb is stamped a KBuf - so the whole pre-existing
+# Buf-name family speaks for it: the B position reads its BYTES and its live
+# len bounds the count (the dyn tail), and len reads the header word. h
+# moved INTO the call; the one-shot bytes live on through the name.
+struct G { int k; buf b; }
+
+fn freshb() -> buf {
+  return "hey";
+}
+
+fn held(q G) -> &buf {                 # an owning param: the argument MOVES in
+  return &q.b;
+}
+
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = held(h);                  # the named borrow: a KBuf name
+    write(1, cb, 3);                   # hey - the bytes through the name
+    put_int(len cb);                   # 3 - the live len through the name
+    putchar(10);
+  }
+  exit(0);
+}

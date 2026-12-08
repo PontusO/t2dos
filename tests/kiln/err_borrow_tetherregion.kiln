@@ -1,0 +1,17 @@
+## error: left its region
+# The tether walks the region law too (b04): x is bound in the inner region
+# and dies with it, so a's tether is dead outside r2 even though the use
+# stays inside r. The read after the region cites the region's birth line.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    region r2 {
+      let x = Point { 1, 2 } in r2;
+      let a = id(&x);
+      putchar(48 + a.x);
+    }
+    putchar(48 + a.x);
+  }
+  exit(0);
+}

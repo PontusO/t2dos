@@ -1,0 +1,25 @@
+## expect: kiln: 1000000 bytes does not fit the 3 byte target\n
+## exit: 1
+# R1 (measured before this task: at f45d4fb this exact program STREAMED
+# 1000000 bytes and exited 0 - the direct -> &buf result at B was the only
+# unguarded bytes-reader). Law 7's mark now keeps the HEADER in the slot
+# when a count rides beside it, the fit tail bounds the count by the lend's
+# LIVE len, and the slot answers with the bytes only after the check - the
+# same trap family a Buf name's dyn tail gives.
+struct G { int k; buf b; }
+
+fn freshb() -> buf {
+  return "hey";
+}
+
+fn lent(&G p) -> &buf {
+  return &p.b;
+}
+
+fn main() -> int {
+  region r {
+    let g = G { 1, freshb() } in r;
+    write(1, lent(&g), 1000000);       # traps at run time, printing the fit
+  }
+  exit(0);
+}

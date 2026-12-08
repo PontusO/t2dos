@@ -1,0 +1,14 @@
+## error: clone wants an owned value
+# clone a copies a's bytes into a fresh block - a returned borrow is not a
+# value to copy, and the clone door's own sentence answers (the read-only
+# name may not escape its tether as an owned copy).
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    let d = clone a in r;
+  }
+  exit(0);
+}

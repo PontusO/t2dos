@@ -1,0 +1,15 @@
+## error: push wants a &mut borrow: a returned borrow is read-only
+# A WRITE door (law 5): cb names the header of a returned borrow - writing
+# through it would write through a one-shot lend. The name form of the push
+# family speaks first; the &mut sigil form meets the mint door (below).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn held(q G) -> &buf { return &q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = held(h);
+    push cb, 66;
+  }
+  exit(0);
+}

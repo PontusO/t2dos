@@ -1,0 +1,18 @@
+## error: cannot store through a returned borrow
+# The store family (the isparam && !ismut guards widened with the borrow
+# flag): a field store through a bound borrow name rides the same read-only
+# law as the & parameter's, and answers with the store family's sentence.
+struct Point { int x; int y; }
+
+fn id(&Point p) -> &Point {
+  return &p;
+}
+
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let a = id(&o);
+    a.x = 7;
+  }
+  exit(0);
+}

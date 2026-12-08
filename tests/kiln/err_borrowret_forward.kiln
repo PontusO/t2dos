@@ -1,0 +1,17 @@
+## error: cannot return a borrow
+# return &c; of a bound borrow stays refused by the ESCAPE law's existing
+# sentence (no new wording) - but phase 14's kind stamp makes the attempt
+# reach the check level instead of emitting, so the door is pinned here.
+struct Point { int x; int y; }
+fn id(&Point p) -> &Point { return &p; }
+fn fwd(&Point p) -> &Point {
+  let c = id(&p);
+  return &c;
+}
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    let z = fwd(&o);
+  }
+  exit(0);
+}

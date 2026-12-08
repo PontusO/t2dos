@@ -507,59 +507,20 @@ kL27:
 kL28:
 	subw	r0, r7, #20
 	ldr	r0, [r0]
+	ldr	r0, [r0, #4]
 	push	{r0}
-	subw	r0, r7, #24
-	ldr	r0, [r0]
-	pop	{r1}
-	cmp	r1, r0
-	ite	ne
-	movne	r0, #1
-	moveq	r0, #0
-	cmp	r0, #0
-	beq.w	kL29
-	movw	r0, #79
-	push	{r0}
-	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
-	movs	r1, #1
-	movs	r0, #16
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
-	add	sp, #4
-kL29:
-	subw	r0, r7, #12
-	ldr	r0, [r0]
-	ldr	r0, [r0, #0]
-	push	{r0}
-	movw	r0, #1
+	movw	r0, #2
 	pop	{r1}
 	cmp	r1, r0
 	ite	eq
 	moveq	r0, #1
 	movne	r0, #0
 	cmp	r0, #0
-	beq.w	kL30
-	movw	r0, #75
-	push	{r0}
-	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
-	movs	r1, #1
-	movs	r0, #16
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
-	add	sp, #4
-kL30:
-	subw	r0, r7, #16
+	bne.w	kL29
+	movs	r0, #0
+	b.w	kL30
+kL29:
+	subw	r0, r7, #24
 	ldr	r0, [r0]
 	ldr	r0, [r0, #4]
 	push	{r0}
@@ -569,6 +530,11 @@ kL30:
 	ite	eq
 	moveq	r0, #1
 	movne	r0, #0
+	cmp	r0, #0
+	ite	ne
+	movne	r0, #1
+	moveq	r0, #0
+kL30:
 	cmp	r0, #0
 	beq.w	kL31
 	movw	r0, #79
@@ -586,6 +552,60 @@ kL30:
 	pop	{r4}
 	add	sp, #4
 kL31:
+	subw	r0, r7, #12
+	ldr	r0, [r0]
+	ldr	r0, [r0, #0]
+	push	{r0}
+	movw	r0, #1
+	pop	{r1}
+	cmp	r1, r0
+	ite	eq
+	moveq	r0, #1
+	movne	r0, #0
+	cmp	r0, #0
+	beq.w	kL32
+	movw	r0, #75
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #16
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL32:
+	subw	r0, r7, #16
+	ldr	r0, [r0]
+	ldr	r0, [r0, #4]
+	push	{r0}
+	movw	r0, #3
+	pop	{r1}
+	cmp	r1, r0
+	ite	eq
+	moveq	r0, #1
+	movne	r0, #0
+	cmp	r0, #0
+	beq.w	kL33
+	movw	r0, #79
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #16
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL33:
 	movw	r0, #10
 	push	{r0}
 	mov	r2, sp

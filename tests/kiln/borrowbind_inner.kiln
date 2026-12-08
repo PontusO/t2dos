@@ -1,0 +1,31 @@
+## expect: 30\n
+# R3 with the region exemption on LIVE tethers: a and s are born in the INNER
+# region, and both outlive it legally - a because its tether o lives in r
+# (still open), s because a zero-parameter callee tethers {static} (glob
+# lends G, and the global never closes). The reads after r2 prints 3 (a.x,
+# o's own bytes) and 0 (s.x, the static G).
+struct Point { int x; int y; }
+
+Point G;
+
+fn id(&Point p) -> &Point {
+  return &p;
+}
+
+fn glob() -> &Point {
+  return &G;
+}
+
+fn main() -> int {
+  region r {
+    let o = Point { 3, 4 } in r;
+    region r2 {
+      let a = id(&o);
+      let s = glob();
+    }
+    putchar(48 + a.x);                 # 3: a's tether o is alive
+    putchar(48 + s.x);                 # 0: the {static} tether never closes
+    putchar(10);
+  }
+  exit(0);
+}
