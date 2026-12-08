@@ -1522,3 +1522,155 @@ does not travel, `clone p in r;` deep-copies every owning field, and
   arm-born name is the open half; (6) phase-8/9's deferred lists and the
   phase-7 STAY list ride unchanged.
 
+
+## Current state (Phase 12 complete)
+
+Deep adoption: a `-> T` return that executes with a region open takes its
+fields with it - each owning field of the returned value is copied into a
+rewind-proof DGROW-committed header + block BEFORE the return's unwind,
+and the destination's field words are rewritten to the fresh headers. No
+verdict changed; the checker still says nothing new.
+
+- What landed (branch `kiln-12` cut from main `e8cfbe7` - the design
+  `403d764` and the plan+amended-spec `e8cfbe7` sit on MAIN ahead of the
+  cut, so the merge is a fast-forward; commits `defb413` (Task 1: the
+  mechanism + the pins) + `7ee0526` (the Task 1 fix wave) + this
+  close-out; the Task 1 review found ONE Critical, closed by the fix
+  wave; records ride ONE commit on top, every number measured at this
+  head):
+  - **the mechanism** (`defb413`, emit-only): the leg sits in
+    `emit_ret_value` at the three-arm merge, after every destination word
+    is final and BEFORE the shared `emit_unwind(0)`; the fire-test checks
+    `def_owns(ecurf->retstruct)` FIRST, then `unwind_pending(0)` (order
+    pinned so the non-owning region-return goldens stay byte-identical),
+    and ALL THREE arms fire - named, literal and FORWARD (the draft's
+    forward exemption was FALSE: top-level `fn mkm() -> P { return P {
+    1, fb() }; }` called from under the caller's region leaked the stale
+    words straight through - the builder-check's program ran `9\nM\n1`
+    pre-fix, `2\nA\n1` after, now pinned as `adoptfwd`). THE COMMITTED
+    SHAPE IS NEW ASSEMBLY (`emit_adopt_field`, emit.c): per non-seeded
+    owning field ONE DGROW commit of `12 + ceil(cap/4)*4` (fit test
+    `subs r2, r2, r0` + `bhs` - `DGROW - need >= DCUR`, the bump's own
+    arithmetic, equality fits; OOM via the shared `b.w`), header
+    contiguous and FIRST before its word-rounded cap block in committed
+    ground (`str` into the grow cursor - no rewind ever reaches below
+    DGROW), the header triple copied, `ceil(len)` WORDS via the clone
+    word-copy pattern, then the destination's field word REWRITTEN to the
+    fresh header. The seeded-empty skip is judged on the HEADER (`len ==
+    0 && cap == 0` - `cmp r2, #0 / bne / cmp r3, #0 / bne`): a
+    destination word is never raw 0 (the sret bind seeds real header
+    addresses), and a len-only skip would re-open the hole through
+    `clear p.b; return p;` - pinned by `adoptclear`. NO `word >= DGROW`
+    runtime skip anywhere (unsound); the fire predicate is SHARED with
+    the unwind (`unwind_pending(to)` = `to < regn`, one predicate, two
+    users - byte identity by construction). Nested owning structs recurse
+    with byte offsets; non-owning bytes ride the plain copy. The leg
+    contains NO `bl`: the destination base parks at `[sp]` for the whole
+    walk, the fresh header parks via `push {r2}` only across the
+    word-copy loop.
+  - **the class table is now FIXED** - every recon program executes with
+    truth AFTER churn: p1 garbage-len + p3 fresh-literal zero-trap
+    (`adoptchurn`), p2 fill-from-`-> buf`-name (`adoptfill`), p9 silent
+    alias through `push` (`adoptalias`), p5 nested (`adoptsdeep`), p7a
+    split-of-adopted-field (`adoptssplit`), p7b clone-deep OOM
+    (`adoptsclone`), p10 whole-struct move (`adoptmove`), k3
+    relay/revival (`adoptrelay`, and the caller split-before-call still
+    refuses via the travel guard - `adoptguard`, the phase-11 wording
+    unchanged). Plus the builder-check pins: `adoptfwd` (forward arm +
+    the inner+outer DOUBLE-COMMIT shape - both adopt, values right),
+    `adoptseed` (seeded-empty skip fires and the caller PUSHES into the
+    seeded field onto committed ground), `adoptclear`, `adopttop` (the
+    zero-cost top-level escape - golden cmp-IDENTICAL to the pre-phase
+    compiler's emission, re-measured in the fix wave), `adoptloop` (the
+    leak pin). **Why no static law exists (the recon's evidence, so
+    nobody re-derives it)**: word provenance is not in the table - a
+    SPLIT of a param's field and a region-BUILT name present identical
+    mv-table state (dep is bind-region, not block-floor); a revival
+    `q.b = z;` recolors a param's door with a dying word; and ownfall's
+    `if (0) { return p; }` is statically-bad/runtime-clean. k2-vs-p3 and
+    k3 stand as the counterexamples for anyone revisiting a refusal.
+    The phase-11 block's **pre1 stale-adoption hole entry is hereby
+    CLOSED** - deep adoption is exactly its cure, executed on those
+    shapes.
+  - **the review wave** (Critical, closed in `7ee0526`): a reserve-made
+    cap is EXACT (`reserve(&mut g, 3)` -> len == cap == 3), so a
+    `cap % 4 != 0` field's ceil(len) word-copy spilled its padding onto
+    the PREVIOUS commit's first byte - in a multi-field shape, the
+    neighbour's fresh header LEN byte. Fix: one mask at the commit
+    (`adds r0, r3, #3` / `bic.w r0, r0, #3` / `addw r0, r0, #12`) at the
+    adoption leg AND the same flaw in `emit_clone_buf`, which PRE-EXISTED
+    (reproduced identically on a compiler rebuilt from base `e8cfbe7`);
+    pinned by `adoptspill` (leg + top-level control) and `clonespill`
+    (clone shape). Moving set: Task 1 moved EXACTLY the four builder
+    goldens (`ownretlit ownnamed owngrown ownfall`); the fix wave added 6
+    clone-recipe movers (`clone clonealias deepclone splitclone
+    retbuf_surface shapes` - a bug fix reaching every clone of a
+    cap % 4 != 0 buf, `arrstruct_clone` cmp-IDENT) and the 12 `adopt*`
+    legs gained the two rounding instructions; every kill-list golden
+    (`ownsurface ownborrow ownrebind retvalue retlit retelem
+    ret_fieldplace ret_paramfield argplace ownfresh kilnrun`) stayed
+    cmp-identical.
+  - **the leak-model delta, MEASURED at this head** (pool-threshold
+    bisection on the `adoptloop` shape, cap-256 field, 8-byte
+    granularity): minimal fitting pool 6112 B at 20 passes, 9032 B at 30
+    -> (9032 - 6112) / 10 = **292 bytes per pass**; a second independent
+    bisection 15456 B at 52, 18088 B at 61 -> (18088 - 15456) / 9 =
+    292.4 B/pass (agree within 0.15%): `12 + 256 = 268` committed to
+    DGROW per adopted field per pass plus 24 B/pass of bind-destination +
+    seed region bumps the loop's region never reclaims until it closes.
+    The double-commit shape (inner nested-region AND outer) pays one
+    EXTRA header + word-rounded block per field per adoption - the
+    documented alternative being the unsound runtime skip.
+- **What the checker deliberately CANNOT know**: which live word is
+  stale - k2-vs-p3 (identical table state) and k3 (`q.b = z; return q;`
+  recolors a param's door) above. This phase adds NO refusal and no new
+  error message; a stale-but-live door no longer exists to worry about
+  because adoption re-homes it, and phase 11's travel guard stays
+  complementary (a DEAD door still grounds the struct).
+- Gates at head `7ee0526` (2026-12-08, all green): `make` + `make host`
+  clean; `check_kiln.py --pc` `ok: 323 case(s)` (307 before the phase,
+  +14 Task 1 pins +2 fix-wave pins); `check_sh.py --pc` `ok: 9 cases`
+  with `kilnown.kiln` AND `kilnown.out` git-diff EMPTY vs `e8cfbe7`
+  (`git diff e8cfbe7 -- tests/sh/kilnown.kiln tests/sh/kilnown.out |
+  wc -c` -> 0 - the leg is semantically invisible to correct programs);
+  `check_edit.py --pc` `ok: 14 case(s)`; `make check` rc 0;
+  `check_ref.py` `identical: 38, ... different: 0`; `san_kiln.sh`
+  `san suite: 646 runs, hits: 0` (2 x 323); soup `soup: 3000 cases, seed
+  20261218, 0 hits, 0 timeouts`; goldens 128 -> 143, bless audit EMPTY
+  (`git status --short -- tests/kiln/golden` after `--bless`: 0 lines)
+  and accept<->golden parity BOTH directions (accept cases 143 = goldens
+  on disk 143 = tracked 143, none missing, none orphaned);
+  `root/bin/kiln.bin` moved to sha256 `8601bba1...` 224019 B
+  (`c99773ae` 221495 B -> `7cd6f094` 223883 B -> `8601bba1` 224019 B -
+  the compiler GREW, expected and recorded), rebuilt byte-identically by
+  the committed cc (`cmp` clean); `root/bin/editk.bin` `227f09f8...`
+  37865 B UNCHANGED - `edit.kiln` contains no `-> Struct` return and no
+  clone statement (grep counts at this head: 0 and 0), so neither site
+  is reachable from the port. Board legs DONE at head, one at a time
+  (standing go-ahead, `/dev/ttyACM2` free at both runs, by-id rule):
+  `check_toolchain.py --selfhost` - THE KEY LEG: the board's cc rebuilt
+  the GROWN compiler byte-identically (`kiln2.bin 224019 bytes,
+  root/bin/kiln.bin 224019 bytes: IDENTICAL`, 29.9 s), SEVEN tools
+  IDENTICAL, board-built `cc2.bin` passed test4..12/15, final
+  `ok: selfhost`; `check_edit.py --board` FULL 16/16 GREEN first sweep,
+  final `ok: 16 case(s)` on `board 192.168.1.150:2323` - neither leg
+  printed a reclaim or no-prompt line.
+- **Walls unchanged**: arrays-as-fields, owning statics, arrays of
+  owning defs and `p.b = mk();` keep their refusals; borrows stay
+  confined by the escape law (no adoption for `-> &T`/`-> &buf`), `->
+  buf` keeps its no-rewind transfer; no copy elision or provenance-based
+  skip of the leg (always copy when it fires).
+- **Deferred for a later phase**: (1) the returned-borrow CONSUMPTION law
+  (`&buf` and `&T` together, spec ruling `bedefea`) rides from phase 11;
+  (2) table capacity economy (measured comfortable, waits for a dogfood
+  case); (3) `check_telnetd.py`'s count-and-continue exposure; (4) the
+  b2a ONE-ARM LENIENCY; (5) NEW from the fix wave, **phase-13 candidate
+  #1**: a PRE-EXISTING SILENT MISCOMPILE - a struct literal with >= 2
+  buf fields filled BY NAME (`T { 7, x, y }`) gives the FIRST buf field
+  the LATER field's header; minimal repro
+  `/tmp/opencode/sdd-kiln-12/probes/min4.kiln` re-run at this close-out
+  on head AND on a kiln rebuilt from base `e8cfbe7`: IDENTICAL wrong
+  output on both (`7\n1\nZ\nkiln: index out of bounds: 2 (length 1)`
+  rc 1, expected `7\n3\nA\nC\n1\nZ`) - no region, no leg, no phase-12
+  surface involved (deferred by controller ruling, untouched); (6) the
+  phase-8/9 lists and the phase-7 STAY list ride unchanged.

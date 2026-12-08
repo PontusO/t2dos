@@ -41,14 +41,22 @@ kernel, runtime words: untouched; this is emit-only.
 2. **Deep adoption.** A `-> T` return whose emit performs its unwind
    (i.e. a region is open at the return - the exact condition under which
    `emit_unwind(0)` is not a no-op) first walks the DESTINATION struct's
-   owning fields. Per field, ONE DGROW commit of `12 + cap` bytes (fit
-   test `DGROW - need >= DCUR`, the bump's own arithmetic - equality fits;
-   the fresh header contiguous with its block, header first), then the
-   header triple and `ceil(len)` words of bytes are copied in, and the
-   fresh header address is stored into the destination's field word.
-   CAP-SIZED allocation is mandatory: a len-sized block wearing the
-   source's cap lets the next direct `push` (unchecked while len < cap)
-   write past the committed block.
+   owning fields. Per field, ONE DGROW commit of `12 + cap` bytes
+   (CLOSE-OUT MARK: shipped as `12 + ceil(cap/4)*4` - the raw `12 + cap`
+   was the Task 1 review's CRITICAL: `reserve(&mut g, 3)` lands
+   len == cap == 3 EXACTLY, so the `ceil(len)` word-copy's padding wrote
+   past a raw cap-sized block onto the PREVIOUS commit's first byte, a
+   neighbouring fresh header's len; the identical flaw pre-existed in the
+   clone recipe - proven on a compiler rebuilt from base `e8cfbe7` - and
+   the fix wave rounded BOTH sites, pinned by `adoptspill`/`clonespill`)
+   (fit test `DGROW - need >= DCUR`, the bump's own arithmetic - equality
+   fits; the fresh header contiguous with its block, header first), then
+   the header triple and `ceil(len)` words of bytes are copied in, and
+   the fresh header address is stored into the destination's field word.
+   CAP-SIZED allocation is mandatory (cap rounded UP to a word per the
+   close-out mark - strictly more than cap, so the law stands): a
+   len-sized block wearing the source's cap lets the next direct `push`
+   (unchecked while len < cap) write past the committed block.
    - A SEEDED-EMPTY field is skipped, judged on the HEADER, not the word:
      the builder-check proved a destination field word is never raw 0
      (`emit_sret_bind` seeds real `{0,0,0}` header addresses before the
@@ -98,7 +106,15 @@ kernel, runtime words: untouched; this is emit-only.
    + one block per owning field to the DGROW zone, which no rewind ever
    reclaims - the exact entry clone-deep already documents. A loop that
    adopts a 300-byte-field struct per pass consumes 300+12 bytes per pass
-   until `pool()` re-anchors; this is the same documented model, pinned by
+   until `pool()` re-anchors (CLOSE-OUT MEASUREMENT at head `7ee0526`,
+   pool-threshold bisection on the executed `adoptloop` shape with a
+   cap-256 field: minimal fitting pool 6112 B at 20 passes and 9032 B at
+   30 -> (9032 - 6112) / 10 = 292 B/pass; an independent second pair 15456
+   B at 52 and 18088 B at 61 -> (18088 - 15456) / 9 = 292.4 B/pass; so the
+   loop pays `12 + cap` = 268 committed to DGROW per adopted field per
+   pass PLUS 24 B/pass of bind-destination + seed region bumps the loop's
+   own region never reclaims until it closes - the 300+12 figure is the
+   committed half only); this is the same documented model, pinned by
    an executed loop-adoption pin (values right every pass, pool healthy
    after).
 
@@ -118,7 +134,9 @@ kernel, runtime words: untouched; this is emit-only.
   draft's "reuse the clone recipe" was FALSE - `emit_clone_buf` bumps its
   header from DCUR, which is right for clone and fatal here; push-growth
   and `reserve` commit blocks only). One field's deep-copy: single DGROW
-  commit of `12 + cap` (one fit test), header triple in, `ceil(len)` words
+  commit of `12 + cap` (CLOSE-OUT MARK: shipped word-rounded,
+  `12 + ceil(cap/4)*4` - see the law-2 mark) (one fit test), header
+  triple in, `ceil(len)` words
   via clone's word-copy pattern, destination word rewritten. The WALK is
   the reusable part: clone-deep's field recursion + offsets, destination
   slot reload. Label budget per field (`labn` uncapped); seed-first
@@ -134,7 +152,14 @@ kernel, runtime words: untouched; this is emit-only.
 ### What the existing paths must keep doing
 
 - **Byte identity where the leg does not fire**: all goldens of programs
-  without an owning `-> T` return under a region are UNTOUCHED. The moving
+  without an owning `-> T` return under a region are UNTOUCHED (CLOSE-OUT
+  MARK: true for the LEG - the moving set is exactly ownretlit/ownnamed/
+  owngrown/ownfall - but the fix wave additionally moved SIX base goldens
+  (`clone` `clonealias` `deepclone` `splitclone` `retbuf_surface`
+  `shapes`): the same cap-rounding flaw PRE-EXISTED in `emit_clone_buf`,
+  reproduced identically on a compiler rebuilt from base `e8cfbe7`, and
+  the reviewer ruled BOTH sites fixed - those six are a bug fix reaching
+  every clone of a cap % 4 != 0 buf, not leg fallout). The moving
   set is MEASURED by the builder-check (ownretlit, ownnamed, owngrown,
   ownfall; kilnown is output-only, no golden) and CAPPED: a golden outside
   "fns returning a `def_owns` struct with a region open at the return
