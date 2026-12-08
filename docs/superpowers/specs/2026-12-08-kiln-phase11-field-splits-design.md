@@ -173,7 +173,13 @@ Nothing about the runtime words, DGROW, or the kernel changes.
    place for `-> &T`). Emit rides the generic borrow path - the NBorrow arm
    already loads a KBuf field word. A returned `&buf` lets the caller push
    through a field it does not own: the same grant `&p.b` already gives at a
-   call, no new law. Fix the known wording bug on the way: `return &p.b;`
+   call, no new law. DEFERRAL (Task 1 review): what a CALLER may DO with a
+   returned borrow - the consumption/binding law for `-> &buf` results - is
+   NOT part of this phase: it is the same open hole as phase 9's `-> &T`
+   (a B/S contract refuses a returned borrow), and the two kinds want ONE
+   law in a later phase. Today a returned borrow is honest at the escape
+   law, the identity law and as a raw lend argument; pins record the
+   refusal so the deferral is visible. Fix the known wording bug on the way: `return &p.b;`
    in a `-> &P` fn must not print `wants a P, this is a P` (place_sdef
    answers 0 for a KBuf terminal and the fallback names the ROOT).
 8. **Walls that stay, argued.** Arrays-as-fields stay parse-refused (an
