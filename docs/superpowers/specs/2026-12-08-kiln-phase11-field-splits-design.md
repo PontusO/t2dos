@@ -85,7 +85,14 @@ Nothing about the runtime words, DGROW, or the kernel changes.
      prefixed with the materialized place (`"p."` / `"p.g."`) is REVIVED in
      place - NEVER deleted (table compaction would misalign the still-live
      snapshot/join rows, which pair by index). The new block is born whole,
-     all doors live.
+     all doors live. A whole-PLACE literal store is the THIRD fresh-call
+     position (controller ruling at Task 1): a literal there materializes a
+     COMPLETELY new block on the stack whose field slots are the call's own
+     destinations - the same safety story as the fresh let and the literal
+     return - so `p.g = G { 1, mk() };` fills, while a bare rebind
+     (`q = mk();`) and a DIRECT field store (`p.b = mk();`) stay refused.
+     The phase-10 sentence "store positions have no call arm" narrows to
+     exactly that: direct field stores and bare-name rebinds.
    - nested chains ride the same prefix rules (`"o.g.b"` carries under
      `let v = o;` as `"v.g.b"`).
    - tombstones are one-way: a program that splits and moves often
