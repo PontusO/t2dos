@@ -1261,8 +1261,8 @@ null header so a fallen-off factory never hands out flash address 0.
   inline by the builder check in `0898a76` and amended again by this
   close-out (the call shape's args-BEFORE-bump order, the fifth seeding
   site, the measured 312 B model); plan `0898a76` amended by the builder
-  check rulings in `10246ec`; commits `5ca4285` (Task 1: the law) +
-  `2dec8a5` (Task 2: the mechanism) + this close-out, both implementation
+  check rulings in `10246ec`; commits `859a367` (Task 1: the law, rebased from `5ca4285`) +
+  `511ab52` (Task 2: the mechanism, rebased from `2dec8a5`) + this close-out, both implementation
   tasks review clean):
   - **the mechanism**: `buf` parses as a field type - the field Sym is `KBuf`
     size 4 (`parse.c:400`, the header-address word; struct offsets are bytes,
@@ -1331,7 +1331,7 @@ null header so a fallen-off factory never hands out flash address 0.
     as an internal bug); owning statics refuse at parse ("statics are
     program images"); `clone` of an owning struct or owning element type
     refuses ("no clone of a struct that owns Bufs - move it").
-- Gates at head `2dec8a5` (2026-12-08, all green, measured at the true final
+- Gates at head `511ab52` (rebased from `2dec8a5`) (2026-12-08, all green, measured at the true final
   head): `check_kiln.py --pc` ok: 278 case(s) (phase 9: 247 - Task 1's
   refuse pins + Task 2's rewrites and new `own*` consumption pins);
   `check_sh.py --pc` ok: 9 cases (the `kilnown` end-to-end rode Task 2);
