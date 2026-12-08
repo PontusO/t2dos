@@ -603,14 +603,16 @@ int emit_fields(struct Node *lit, int base) {
         ol1("\tldr\tr1, [sp, #%d]\n", 4 * (n + 1));  // bl the stack, not a
         ol1("\tstr\tr0, [r1, #%d]\n", off);   // register, brings the destination
         ol1("\tadd\tsp, #%d\n", 4 * (n + 1)); // back: the field word takes its
-        off = off + 4;                        // ADDRESS, so the destination
-      } else {                                // doubles as the header exactly
-        return kerr(lit->line,                // as emit_sret_bind's does. The
+      } else {                                // ADDRESS, so the destination
+        return kerr(lit->line,                // doubles as the header exactly
           "internal: an owning field takes a fresh call or a moved Buf name");
-      }                                       // checker's own fill law, and
+      }                                       // as emit_sret_bind's does. The
+      off = off + 4;                          // checker's own fill law, and
       c = c->b;                               // emit is the belt: no third
-      if (fs) fs = fs->next;                  // shape codes here
-      continue;
+      if (fs) fs = fs->next;                  // shape codes here. The advance
+      continue;                               // is hoisted over BOTH arms: the
+                                              // word rode the block either way;
+                                              // the NEXT field has its own
     }
     if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew) {
       oput("\tldr\tr0, [sp]\n");              // a nested field: the base from under

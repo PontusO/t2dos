@@ -1,0 +1,24 @@
+## expect: 7\n3\n8\n1\n9\nA\nZ\n
+# PHASE 13 LAW 1: A SCALAR AFTER A NAME FILL IS JUST A FIELD (probe c6).
+# Pre-fix the stuck word made the int m stack onto a's header and the len
+# read dereferenced the value 8 as an address - host SIGSEGV, rc 139 (that
+# pre-fix binary runs ONLY under qemu, never on a board). Post-fix this is a
+# plain program printing its values.
+struct T { int k; buf a; int m; buf z; int n; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    let t = T { 7, x, 8, y, 9 } in r;
+    let junk = "CHURN" in r;
+    put_int(t.k); putchar(10);
+    put_int(len t.a); putchar(10);
+    put_int(t.m); putchar(10);
+    put_int(len t.z); putchar(10);
+    put_int(t.n); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

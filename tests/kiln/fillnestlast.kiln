@@ -1,0 +1,22 @@
+## expect: 1\n3\n1\nA\nZ\n
+# PHASE 13 LAW 5 KILL-LIST: NESTED LITERAL, NAME-LAST INNER (probe c8a). The
+# inner I fills its one buf field last, the outer's name is last too: every
+# fill was already right, and the hoisted advance past a literal's final
+# field changes no store - asm byte-identical pre/post.
+struct I { int i; buf b; }
+struct O { int k; I n; buf z; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    let o = O { 7, I { 1, x }, y } in r;
+    let junk = "CHURN" in r;
+    put_int(o.n.i); putchar(10);
+    put_int(len o.n.b); putchar(10);
+    put_int(len o.z); putchar(10);
+    if (len o.n.b > 0) { putchar(o.n.b[0]); putchar(10); }
+    if (len o.z > 0) { putchar(o.z[0]); putchar(10); }
+  }
+  exit(0);
+}

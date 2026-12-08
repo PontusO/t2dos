@@ -1,0 +1,23 @@
+## expect: 3\n1\nA\nZ\n
+# PHASE 13 LAW 1: THE WHOLE-NAME REBIND (probe c10a). t = T { 7, x, y } in r
+# routes through emit_alloc, so the let-build bug bit the rebind too: the
+# revived fields read `1 0 Z`. The hoisted advance heals this user by
+# construction, and the revived rows are faithful.
+struct T { int k; buf a; buf z; }
+
+fn main() -> int {
+  region r {
+    let s = "SEED" in r;
+    let u = "XY" in r;
+    let t = T { 1, s, u } in r;
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    t = T { 7, x, y } in r;
+    let junk = "CHURN" in r;
+    put_int(len t.a); putchar(10);
+    put_int(len t.z); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

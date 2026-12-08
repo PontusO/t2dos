@@ -1,0 +1,19 @@
+## expect: 3\nA\n
+# PHASE 13 LAW 5 KILL-LIST: THE FIELD STORE t.a = x; (emit_fstore, correct
+# and untouched). The seed literal's name is last (immune), then the field
+# store revives the door with a moved name; the value reads right after
+# churn, pre/post identical.
+struct T { int k; buf a; }
+
+fn main() -> int {
+  region r {
+    let s = "SEED" in r;
+    let t = T { 7, s } in r;
+    let x = "ABC" in r;
+    t.a = x;
+    let junk = "CHURN" in r;
+    put_int(len t.a); putchar(10);
+    putchar(t.a[0]); putchar(10);
+  }
+  exit(0);
+}

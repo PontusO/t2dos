@@ -1,0 +1,24 @@
+## expect: 1\n2\n3\n1\nA\nZ\n
+# PHASE 13: THE OUTER TWO NAMES AFTER A PLAIN NESTED LITERAL (probe e4). The
+# inner I { 1, 2 } is all scalars (the KStruct arm always paid its advance);
+# the bug lived in the OUTER literal, where x was stuck and y stacked on it -
+# pre-fix this printed 1 2 1 0 Z, silently. Truth: both bufs keep their own
+# words behind the nested struct.
+struct I { int i; int j; }
+struct O { int k; I n; buf a; buf z; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    let o = O { 7, I { 1, 2 }, x, y } in r;
+    let junk = "CHURN" in r;
+    put_int(o.n.i); putchar(10);
+    put_int(o.n.j); putchar(10);
+    put_int(len o.a); putchar(10);
+    put_int(len o.z); putchar(10);
+    if (len o.a > 0) { putchar(o.a[0]); putchar(10); }
+    if (len o.z > 0) { putchar(o.z[0]); putchar(10); }
+  }
+  exit(0);
+}

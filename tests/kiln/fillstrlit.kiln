@@ -1,0 +1,14 @@
+## error: fillstrlit.kiln:10: this field owns a Buf - its word is a fresh call or a moved Buf name
+# PHASE 13 REFUSE PIN (probe c12): a string literal fills no owning field.
+# The refusal speaks ONCE PER FIELD - with two buf fields this line reports
+# the same wording twice (an honest checker nit, left as is: no check.c
+# change this phase), so NO ## once: pin here.
+struct T { int k; buf a; buf z; }
+
+fn main() -> int {
+  region r {
+    let t = T { 7, "ABC", "Z" } in r;
+    put_int(len t.a); putchar(10);
+  }
+  exit(0);
+}

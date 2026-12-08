@@ -1,0 +1,23 @@
+## expect: 3\n1\n2\nA\nZ\nQ\n
+# PHASE 13 LAW 1: THREE NAMES, LAST WINS NO MORE (probe c3). Pre-fix the
+# stuck word made all three stores hit one slot - the last name ruled, the
+# others kept the seed-null header - and the program printed `2 0 0 Q`. The
+# three fields now store at three DISTINCT offsets (#4, #8, #12).
+struct T { int k; buf a; buf y; buf z; }
+
+fn main() -> int {
+  region r {
+    let p = "ABC" in r;
+    let q = "Z" in r;
+    let w = "QQ" in r;
+    let t = T { 7, p, q, w } in r;
+    let junk = "CHURN" in r;
+    put_int(len t.a); putchar(10);
+    put_int(len t.y); putchar(10);
+    put_int(len t.z); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.y > 0) { putchar(t.y[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

@@ -1,0 +1,28 @@
+## expect: 3\n1\nA\nZ\n
+# PHASE 13 LAW 1 x PHASE 12: A LITERAL RETURN UNDER A REGION, READ AFTER
+# CHURN (probe c10b + the adoption-leg interaction). The adoption leg runs
+# AFTER the destination words are final, so pre-fix it deep-adopted the WRONG
+# blocks into committed ground, SILENTLY (rc 0). Post-fix it adopts the right
+# ones by composition - and the caller's churn (a fresh bump reusing the
+# rewound bytes) cannot touch the committed values: every read is after it.
+struct T { int k; buf a; buf z; }
+
+fn mk() -> T {
+  region r {
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    return T { 7, x, y };
+  }
+}
+
+fn main() -> int {
+  region r2 {
+    let t = mk() in r2;
+    let junk = "CHURN" in r2;
+    put_int(len t.a); putchar(10);
+    put_int(len t.z); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

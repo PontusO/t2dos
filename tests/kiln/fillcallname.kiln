@@ -1,0 +1,22 @@
+## expect: 3\n1\nA\nZ\n
+# PHASE 13 LAW 5 KILL-LIST: CALL THEN NAME (probe c5b). The call advanced
+# off, the name came last: correct today, asm byte-identical pre/post - and
+# still no double-advance after the hoist.
+struct T { int k; buf a; buf z; }
+
+fn g1() -> buf {
+  region r { let g = "ABC" in r; return g; }
+}
+
+fn main() -> int {
+  region r {
+    let y = "Z" in r;
+    let t = T { 7, g1(), y } in r;
+    let junk = "CHURN" in r;
+    put_int(len t.a); putchar(10);
+    put_int(len t.z); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

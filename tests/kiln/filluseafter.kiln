@@ -1,0 +1,15 @@
+## error: filluseafter.kiln:12: use of 'x' after it was moved (moved at line 11)
+# PHASE 13 REFUSE PIN (probe c11a): a by-name fill MOVES. The use after the
+# fill was refused pre-fix with exactly this wording (poison citing the
+# literal's line) and must keep it verbatim post-fix.
+struct T { int k; buf a; buf z; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    let t = T { 7, x, y } in r;
+    put_int(len x); putchar(10);
+  }
+  exit(0);
+}

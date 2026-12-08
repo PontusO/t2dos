@@ -1,0 +1,18 @@
+## error: filltwice.kiln:11: this field owns a Buf - its word is a fresh call or a moved Buf name
+# PHASE 13 REFUSE PIN (probe c7): the same name twice. The first x MOVES and
+# its name is poisoned, so the second x is neither a fresh call nor a moved
+# Buf name - the checker already refused with the move law's wording, and the
+# emit fix changes no verdict and no wording (check.c untouched).
+struct T { int k; buf a; buf z; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let t = T { 7, x, x } in r;
+    put_int(len t.a); putchar(10);
+    put_int(len t.z); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

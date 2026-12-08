@@ -1,0 +1,26 @@
+## expect: 7\n3\n1\nA\nZ\n
+# PHASE 13 LAW 5 KILL-LIST: THE WHOLE-PLACE STORE (probe c13). q.p = P2 { 7,
+# x, y } rides emit_pstore_words - offset-free, correct, and untouched by the
+# hoist. The values print the same pre/post; the only asm delta is the nested
+# let-build literal (its name s was not last - the pstore masked it), proving
+# the pstore path itself moved nothing.
+struct P2 { int n; buf a; buf z; }
+struct W2 { P2 p; int m; }
+
+fn main() -> int {
+  region r {
+    let s = "SEED" in r;
+    let u = "XY" in r;
+    let q = W2 { P2 { 1, s, u }, 2 } in r;
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    q.p = P2 { 7, x, y };
+    let junk = "CHURN" in r;
+    put_int(q.p.n); putchar(10);
+    put_int(len q.p.a); putchar(10);
+    put_int(len q.p.z); putchar(10);
+    if (len q.p.a > 0) { putchar(q.p.a[0]); putchar(10); }
+    if (len q.p.z > 0) { putchar(q.p.z[0]); putchar(10); }
+  }
+  exit(0);
+}

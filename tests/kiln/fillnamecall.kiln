@@ -1,0 +1,23 @@
+## expect: 3\n1\nA\nZ\n
+# PHASE 13 LAW 1: NAME THEN CALL (probe c5a). Pre-fix the call's destination
+# was the SAME stuck word as the name's store - the call silently overwrote
+# it (`1 0 Z`). Both arms now advance: the name keeps its slot, the call
+# takes the next one.
+struct T { int k; buf a; buf z; }
+
+fn g2() -> buf {
+  region r { let g = "Z" in r; return g; }
+}
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let t = T { 7, x, g2() } in r;
+    let junk = "CHURN" in r;
+    put_int(len t.a); putchar(10);
+    put_int(len t.z); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

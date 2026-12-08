@@ -1,0 +1,22 @@
+## expect: 7\n3\n1\nA\nZ\n
+# PHASE 13 LAW 1: THE TWO-NAME FILL PRINTS TRUTH (probe c2). The moved-NAME
+# arm of emit_fields used to store and continue PAST the offset increment, so
+# field z stacked onto field a's word and a wore z's header: `7 1 0 Z`. With
+# the advance hoisted to the whole KBuf branch every field has its own word;
+# every value here is read after a churn allocation.
+struct T { int k; buf a; buf z; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    let t = T { 7, x, y } in r;
+    let junk = "CHURN" in r;
+    put_int(t.k); putchar(10);
+    put_int(len t.a); putchar(10);
+    put_int(len t.z); putchar(10);
+    if (len t.a > 0) { putchar(t.a[0]); putchar(10); }
+    if (len t.z > 0) { putchar(t.z[0]); putchar(10); }
+  }
+  exit(0);
+}

@@ -1,0 +1,18 @@
+## expect: 7\n3\nA\n
+# PHASE 13 LAW 5 KILL-LIST: THE SINGLE NAME (probe c1). One name filling the
+# last field was right today - the stuck word had no later field to break -
+# and its asm is cmp-identical pre/post the hoist. Correct today, pinned to
+# stay correct.
+struct T { int k; buf a; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let t = T { 7, x } in r;
+    let junk = "CHURN" in r;
+    put_int(t.k); putchar(10);
+    put_int(len t.a); putchar(10);
+    putchar(t.a[0]); putchar(10);
+  }
+  exit(0);
+}

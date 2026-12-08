@@ -1,0 +1,24 @@
+## expect: 3\n1\n2\nA\nZ\nQ\n
+# PHASE 13 LAW 1: THE PER-LITERAL PROPERTY (probe c8b). Each struct literal
+# keeps its own running offset; the inner I's two names used to stick on
+# their own word while the outer z stored right - `1 0 2 Z Q`. Now each
+# literal's fields get their own words at every level.
+struct I { int i; buf p; buf q; }
+struct O { int k; I n; buf z; }
+
+fn main() -> int {
+  region r {
+    let x = "ABC" in r;
+    let y = "Z" in r;
+    let w = "QQ" in r;
+    let o = O { 7, I { 1, x, y }, w } in r;
+    let junk = "CHURN" in r;
+    put_int(len o.n.p); putchar(10);
+    put_int(len o.n.q); putchar(10);
+    put_int(len o.z); putchar(10);
+    if (len o.n.p > 0) { putchar(o.n.p[0]); putchar(10); }
+    if (len o.n.q > 0) { putchar(o.n.q[0]); putchar(10); }
+    if (len o.z > 0) { putchar(o.z[0]); putchar(10); }
+  }
+  exit(0);
+}
