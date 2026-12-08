@@ -1,0 +1,25 @@
+## error: M wants a &mut borrow: a returned borrow is read-only
+# Review-fix F3, the &-at-M door (the review's w4b): the NBorrow root joins
+# the M-target guard beside the bare-name and &place roots. The write proof:
+# before the fix `reserve(&cb, 10)` RAN and grew the REFERENT's own len to 10
+# through the shared lend (out=[3::hey] - the lender's header rewritten by
+# somebody holding only a read-only name). The refused call sits between the
+# two length reads that would have shown it, so the refusal is the whole
+# difference: nothing here can run.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn lentb(&G p) -> &buf { return &p.b; }
+fn sump(&G q) -> int { return len q.b; }
+fn main() -> int {
+  region r {
+    let g = G { 1, freshb() } in r;
+    let cb = lentb(&g);
+    putchar(48 + len cb);              # 3
+    reserve(&cb, 10);                  # refused: the referent keeps len 3
+    putchar(48 + len cb);
+    putchar(48 + sump(&g));            # the referent's OWN len is untouched
+    write(1, cb, 3);
+    putchar(10);
+  }
+  exit(0);
+}

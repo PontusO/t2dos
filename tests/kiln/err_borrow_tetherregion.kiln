@@ -1,7 +1,8 @@
 ## error: left its region
 # The tether walks the region law too (b04): x is bound in the inner region
 # and dies with it, so a's tether is dead outside r2 even though the use
-# stays inside r. The read after the region cites the region's birth line.
+# stays inside r. The message's (line N) cites the USE - the read that
+# speaks is the line the law charges (Task 2 review MINOR, settled).
 struct Point { int x; int y; }
 fn id(&Point p) -> &Point { return &p; }
 fn main() -> int {

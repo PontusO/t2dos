@@ -1,0 +1,26 @@
+## error: same thing on every path
+# Law 4's kill, ABSOLUTE (Task 2 review fix F4): both arms bind a = id(&o) -
+# the SAME tether on both paths - and the join STILL kills the borrow. The
+# equal-tether accept this program used to compile through stood on the join
+# SLOT mechanism, measured broken for ANY bound name (a plain sret join reads
+# a slot only the else arm writes and SIGSEGVs on the then path - at the
+# parent commit too). Same-tether survival is deferred with join-slot
+# unification; until then borrows simply do not cross a branch. Never run:
+# the compile refuse is the pin.
+struct Point { int x; int y; }
+
+fn id(&Point p) -> &Point {
+  return &p;
+}
+
+fn main() -> int {
+  region r {
+    let c = 1;
+    c = c - 1;                         # 0 at run time: the else arm takes it
+    let o = Point { 3, 4 } in r;
+    if (c) { let a = id(&o); } else { let a = id(&o); }
+    putchar(48 + a.x);                 # a died at the join
+    putchar(10);
+  }
+  exit(0);
+}

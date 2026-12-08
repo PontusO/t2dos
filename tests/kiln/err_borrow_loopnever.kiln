@@ -1,0 +1,20 @@
+## error: bound in a loop body
+# Review-fix F5, the never-runs edge (the review's d18): when the condition
+# fails at entry the binding line never executed - the name was never BORN,
+# and a never-born name is never readable. This is the same law as the loop
+# exit (a while body is a one-arm edge), pinned separately because the
+# never-run pass is the shape that SEGFAULTed (rc=139) before the fix.
+struct P2 { int a; int c; }
+fn lentp2(&P2 p) -> &P2 { return &p; }
+fn main() -> int {
+  region r {
+    let pt = P2 { 3, 4 } in r;
+    let n = 5;
+    while (n < 2) {                    # never executes
+      let aa = lentp2(&pt);
+    }
+    putchar(48 + aa.a);                # aa was never bound at run time
+    putchar(10);
+  }
+  exit(0);
+}

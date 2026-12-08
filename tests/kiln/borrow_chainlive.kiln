@@ -1,0 +1,17 @@
+## expect: 3\n
+# The no-overfix side of review-fix F2: a chain of two bound borrows with
+# every link alive - bb tethers aa, aa tethers pt, pt lives in r - walks
+# transitively and reads the truth. Liveness being transitive is a death
+# law, not a ban: the chain reads while its root lives.
+struct Point { int x; int y; }
+fn idp(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let pt = Point { 3, 4 } in r;
+    let aa = idp(&pt);
+    let bb = idp(&aa);                 # bb -> aa -> pt, all alive
+    putchar(48 + bb.x);                # 3 through the chain
+    putchar(10);
+  }
+  exit(0);
+}

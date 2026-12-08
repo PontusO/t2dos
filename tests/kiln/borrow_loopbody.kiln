@@ -1,0 +1,21 @@
+## expect: 35\n
+# The no-overfix side of review-fix F5: a borrow bound BEFORE the loop and
+# read INSIDE it stays legal - use at deeper nesting than the bind is not the
+# forbidden direction (the loop-edge law kills outer uses of inner births,
+# not inner uses of outer births). The referent lives in r, the read is the
+# truth on every pass.
+struct P2 { int a; int c; }
+fn lentp2(&P2 p) -> &P2 { return &p; }
+fn main() -> int {
+  region r {
+    let pt = P2 { 3, 4 } in r;
+    let aa = lentp2(&pt);              # born outside, before the loop
+    let n = 0;
+    while (n < 3) {
+      putchar(48 + aa.a + n);          # passes at n=0 and n=2: 3 then 5
+      n = n + 2;
+    }
+    putchar(10);
+  }
+  exit(0);
+}

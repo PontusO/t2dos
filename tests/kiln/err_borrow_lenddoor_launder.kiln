@@ -1,0 +1,22 @@
+## error: left its region
+# Review-fix F1, the lend-door channel (the review's d14): the resurrected
+# borrow walks the lend door too - sump(&aa, &aa) lends aa onward through a
+# tether whose region closed. The gate rides the same identity walk, so the
+# door refuses where the plain read does (measured before the fix: out=[7],
+# 7 summed from the freed frame).
+struct Point { int x; int y; }
+fn idp(&Point p) -> &Point { return &p; }
+fn sump(&Point p, &Point q) -> int { return p.x + q.y; }
+fn main() -> int {
+  region r {
+    region r2 {
+      let pt = Point { 3, 4 } in r2;
+      let aa = idp(&pt);
+    }
+    region r3 {
+      putchar(48 + sump(&aa, &aa));    # the lend door speaks too
+    }
+    putchar(10);
+  }
+  exit(0);
+}

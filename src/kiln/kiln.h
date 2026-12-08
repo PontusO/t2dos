@@ -133,6 +133,9 @@ enum { NInt = 1, NStr, NVar, NAssign, NCall, NBin, NUn, NLet, NIf, NWhile,
 #define POOL (1 << 20)
 
 struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth;
+             int rgen;                  // review-fix F1: the IDENTITY of the
+                                        // region this name was born in (the
+                                        // open-region generation; 0: none)
              int size;                  // an array's element count (bounds checks)
              int span;                  // a static: the bytes its .Ldata area takes
              int used;                  // a static: a marked body named it (emit.c's

@@ -1,0 +1,20 @@
+## error: bound in a loop body
+# Review-fix F5 (the review's d17): a borrow BORN inside a loop body is not
+# born for the outer nesting - every pass rebinds it and the exit leaves no
+# live name. pt lives; aa does not. Measured before the fix: it compiled and
+# printed out=[3] off whatever the last pass left in the slot.
+struct P2 { int a; int c; }
+fn lentp2(&P2 p) -> &P2 { return &p; }
+fn main() -> int {
+  region r {
+    let pt = P2 { 3, 4 } in r;
+    let n = 0;
+    while (n < 2) {
+      let aa = lentp2(&pt);            # born fresh on every pass
+      n = n + 1;
+    }
+    putchar(48 + aa.a);                # used outside: refuses
+    putchar(10);
+  }
+  exit(0);
+}

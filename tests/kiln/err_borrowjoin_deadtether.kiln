@@ -1,0 +1,21 @@
+## error: same thing on every path
+# Review-fix F4, the join of a dead tether: both arms bind a = idp(&pt)
+# inside r2, and pt dies with r2 - so even a surviving join would hold a
+# dead tether below. The merge kill is absolute and speaks FIRST (the branch
+# sentence); the tether's region death stands behind it. Before the fix the
+# equal-tether join lived here and only the region channel answered; the
+# order is now the join's, wherever the tether stands.
+struct Point { int x; int y; }
+fn idp(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    let c = 0;
+    region r2 {
+      let pt = Point { 3, 4 } in r2;
+      if (c) { let a = idp(&pt); } else { let a = idp(&pt); }
+    }
+    putchar(48 + a.x);                 # dead at the join, dead by r2 - the
+    putchar(10);                       # join cites the branch first
+  }
+  exit(0);
+}

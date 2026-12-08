@@ -1,0 +1,22 @@
+## error: left its region
+# Review-fix F1 (the review's d16): SIBLING regions open at the same depth -
+# the depth compare passed a dead tether through rb. rb binds its own pp;
+# that says nothing about pt, whose identity (region generation) died with
+# ra. Measured before the fix: out=[99], pp's own bytes read through aa.
+struct Point { int x; int y; }
+fn idp(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    region ra {
+      let pt = Point { 3, 4 } in ra;
+      let aa = idp(&pt);
+    }
+    region rb {
+      let pp = Point { 9, 9 } in rb;   # different name, same depth
+      putchar(48 + aa.x);              # ra closed: the sibling is not it
+      putchar(48 + pp.x);
+    }
+    putchar(10);
+  }
+  exit(0);
+}

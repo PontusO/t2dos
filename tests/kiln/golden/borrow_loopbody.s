@@ -1,8 +1,8 @@
 	.syntax unified
 	.thumb
 	.text
-	.global	id
-id:
+	.global	lentp2
+lentp2:
 	push	{r7, lr}
 	mov	r7, sp
 	movw	r1, #0
@@ -18,7 +18,7 @@ kL0:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #24
+	movw	r1, #16
 	movt	r1, #0
 	sub.w	sp, sp, r1
 	movw	r0, #0
@@ -84,21 +84,6 @@ kL1:
 	ldr	r0, [r0]
 	subw	r1, r7, #4
 	str	r0, [r1]
-	subw	r0, r7, #8
-	push	{r0}
-	movw	r0, #1
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #8
-	push	{r0}
-	subw	r0, r7, #8
-	ldr	r0, [r0]
-	push	{r0}
-	movw	r0, #1
-	pop	{r1}
-	subs	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
 	addw	r0, r9, #0
 	ldr	r0, [r0]
 	movw	r1, #8
@@ -129,38 +114,44 @@ kL6:
 	ldr	r1, [sp]
 	str	r0, [r1, #4]
 	pop	{r0}
-	subw	r1, r7, #12
+	subw	r1, r7, #8
 	str	r0, [r1]
+	subw	r0, r7, #12
+	push	{r0}
 	subw	r0, r7, #8
 	ldr	r0, [r0]
-	cmp	r0, #0
-	beq.w	kL7
+	push	{r0}
+	bl	lentp2
+	add	sp, #4
+	pop	{r1}
+	str	r0, [r1]
 	subw	r0, r7, #16
 	push	{r0}
-	subw	r0, r7, #12
-	ldr	r0, [r0]
-	push	{r0}
-	bl	id
-	add	sp, #4
+	movw	r0, #0
 	pop	{r1}
 	str	r0, [r1]
-	b.w	kL8
 kL7:
-	subw	r0, r7, #20
-	push	{r0}
-	subw	r0, r7, #12
+	subw	r0, r7, #16
 	ldr	r0, [r0]
 	push	{r0}
-	bl	id
-	add	sp, #4
+	movw	r0, #3
 	pop	{r1}
-	str	r0, [r1]
-kL8:
+	cmp	r1, r0
+	ite	lt
+	movlt	r0, #1
+	movge	r0, #0
+	cmp	r0, #0
+	beq.w	kL8
 	movw	r0, #48
 	push	{r0}
-	subw	r0, r7, #20
+	subw	r0, r7, #12
 	ldr	r0, [r0]
 	ldr	r0, [r0, #0]
+	pop	{r1}
+	adds	r0, r1, r0
+	push	{r0}
+	subw	r0, r7, #16
+	ldr	r0, [r0]
 	pop	{r1}
 	adds	r0, r1, r0
 	push	{r0}
@@ -176,6 +167,18 @@ kL8:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
+	subw	r0, r7, #16
+	push	{r0}
+	subw	r0, r7, #16
+	ldr	r0, [r0]
+	push	{r0}
+	movw	r0, #2
+	pop	{r1}
+	adds	r0, r1, r0
+	pop	{r1}
+	str	r0, [r1]
+	b.w	kL7
+kL8:
 	movw	r0, #10
 	push	{r0}
 	mov	r2, sp

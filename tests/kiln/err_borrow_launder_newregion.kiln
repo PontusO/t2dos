@@ -1,0 +1,22 @@
+## error: left its region
+# Review-fix F1 (the review's d10c): the tether's region channel compares
+# region IDENTITY, not depth. aa is tethered to pt, which dies with r2; the
+# use wrapped in a FRESH region r3 opened at r2's old depth no longer
+# launders the dead tether (measured before the fix: it compiled and printed
+# out=[33] from the freed frame). The cite is the USE line.
+struct Point { int x; int y; }
+fn idp(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  region r {
+    region r2 {
+      let pt = Point { 3, 4 } in r2;
+      let aa = idp(&pt);
+      putchar(48 + aa.x);
+    }
+    region r3 {
+      putchar(48 + aa.x);              # a fresh region is not a rebirth
+    }
+    putchar(10);
+  }
+  exit(0);
+}
