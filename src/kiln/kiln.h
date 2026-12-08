@@ -290,6 +290,10 @@ int emit_assign(struct Node *nd);
 int emit_call(struct Node *c);
 int emit_args(struct Node *a);
 int emit_region(struct Node *nd);
+int unwind_pending(int to);           // phase 12: is a region open at the return?
+                                      // the ONE predicate emit_unwind and the
+                                      // deep-adoption leg share (never a second,
+                                      // slightly different test)
 int var_base(int rd, struct Sym *s);
 int emit_bounds(int ln, int n);       // trap when r0 (an index) is not below n
 int str_addr(int off);

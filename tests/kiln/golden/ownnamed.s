@@ -646,6 +646,60 @@ kL44:
 	add	r1, #4
 	subs	r2, #4
 	bne.w	kL44
+	subw	r0, r7, #16
+	ldr	r0, [r0]
+	push	{r0}
+	ldr	r1, [sp]
+	addw	r1, r1, #4
+	ldr	r1, [r1]
+	ldr	r2, [r1]
+	ldr	r3, [r1, #4]
+	cmp	r2, #0
+	bne.w	kL45
+	cmp	r3, #0
+	bne.w	kL45
+	b.w	kL46
+kL45:
+	addw	r0, r3, #12
+	addw	r2, r9, #4
+	ldr	r2, [r2]
+	subs	r2, r2, r0
+	addw	r0, r9, #0
+	ldr	r0, [r0]
+	cmp	r2, r0
+	bhs.w	kL47
+	b.w	kL27
+kL47:
+	addw	r0, r9, #4
+	str	r2, [r0]
+	ldr	r0, [r1]
+	str	r0, [r2]
+	ldr	r0, [r1, #4]
+	str	r0, [r2, #4]
+	addw	r0, r2, #12
+	str	r0, [r2, #8]
+	push	{r2}
+	ldr	r0, [r1]
+	add	r0, #3
+	bic.w	r0, r0, #3
+	ldr	r3, [r1, #8]
+	addw	r1, r2, #12
+	adds	r2, r1, r0
+kL48:
+	cmp	r1, r2
+	bhs.w	kL49
+	ldr	r0, [r3]
+	str	r0, [r1]
+	add	r3, #4
+	add	r1, #4
+	b.w	kL48
+kL49:
+	pop	{r2}
+	ldr	r1, [sp]
+	addw	r1, r1, #4
+	str	r2, [r1]
+kL46:
+	add	sp, #4
 	subw	r1, r7, #4
 	ldr	r1, [r1]
 	addw	r2, r9, #0
@@ -714,20 +768,20 @@ freshb:
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
-	bls.w	kL46
-	b.w	kL47
-kL46:
+	bls.w	kL51
+	b.w	kL52
+kL51:
 	addw	r3, r9, #0
 	str	r2, [r3]
 	mov	r1, r0
 	movw	r3, #0
-kL48:
+kL53:
 	cmp	r1, r2
-	bhs.w	kL49
+	bhs.w	kL54
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL48
-kL49:
+	b.w	kL53
+kL54:
 	movw	r1, #256
 	str	r1, [r0, #4]
 	add	r1, r0, #12
@@ -741,15 +795,15 @@ kL49:
 	adds	r2, r1, r2
 	ldr	r0, [sp]
 	add	r0, #12
-kL50:
+kL55:
 	cmp	r1, r2
-	bhs.w	kL51
+	bhs.w	kL56
 	ldrb	r3, [r1]
 	strb	r3, [r0]
 	add	r1, #1
 	add	r0, #1
-	b.w	kL50
-kL51:
+	b.w	kL55
+kL56:
 	pop	{r0}
 	subw	r1, r7, #8
 	str	r0, [r1]
@@ -761,22 +815,22 @@ kL51:
 	pop	{r1}
 	movw	r2, #12
 	movt	r2, #0
-kL52:
+kL57:
 	ldr	r3, [r0]
 	str	r3, [r1]
 	add	r0, #4
 	add	r1, #4
 	subs	r2, #4
-	bne.w	kL52
-	b.w	kL45
+	bne.w	kL57
+	b.w	kL50
 	subw	r1, r7, #4
 	ldr	r1, [r1]
 	addw	r2, r9, #0
 	str	r1, [r2]
-kL45:
+kL50:
 	mov	sp, r7
 	pop	{r7, pc}
-kL47:
+kL52:
 	movw	r0, #2
 	push	{r0}
 	addw	r0, r9, #1044
@@ -834,20 +888,20 @@ mkp:
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
-	bls.w	kL54
-	b.w	kL55
-kL54:
+	bls.w	kL59
+	b.w	kL60
+kL59:
 	addw	r3, r9, #0
 	str	r2, [r3]
 	mov	r1, r0
 	movw	r3, #0
-kL56:
+kL61:
 	cmp	r1, r2
-	bhs.w	kL57
+	bhs.w	kL62
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL56
-kL57:
+	b.w	kL61
+kL62:
 	push	{r0}
 	bl	freshb
 	ldr	r0, [sp]
@@ -855,11 +909,11 @@ kL57:
 	str	r0, [r1, #4]
 	add	sp, #4
 	pop	{r0}
-	b.w	kL53
-kL53:
+	b.w	kL58
+kL58:
 	mov	sp, r7
 	pop	{r7, pc}
-kL55:
+kL60:
 	movw	r0, #2
 	push	{r0}
 	addw	r0, r9, #1044
@@ -917,7 +971,7 @@ main:
 	adds	r0, r0, #7
 	bic.w	r0, r0, #7
 	cmp	r0, #0
-	bne.w	kL58
+	bne.w	kL63
 	movw	r0, #2
 	push	{r0}
 	addw	r0, r9, #1044
@@ -950,7 +1004,7 @@ main:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL58:
+kL63:
 	addw	r1, r9, #0
 	str	r0, [r1]
 	movw	r1, #0
@@ -975,20 +1029,20 @@ kL58:
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
-	bls.w	kL60
-	b.w	kL61
-kL60:
+	bls.w	kL65
+	b.w	kL66
+kL65:
 	addw	r3, r9, #0
 	str	r2, [r3]
 	mov	r1, r0
 	movw	r3, #0
-kL62:
+kL67:
 	cmp	r1, r2
-	bhs.w	kL63
+	bhs.w	kL68
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL62
-kL63:
+	b.w	kL67
+kL68:
 	push	{r0}
 	addw	r0, r9, #0
 	ldr	r0, [r0]
@@ -998,20 +1052,20 @@ kL63:
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
-	bls.w	kL64
-	b.w	kL61
-kL64:
+	bls.w	kL69
+	b.w	kL66
+kL69:
 	addw	r3, r9, #0
 	str	r2, [r3]
 	mov	r1, r0
 	movw	r3, #0
-kL65:
+kL70:
 	cmp	r1, r2
-	bhs.w	kL66
+	bhs.w	kL71
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL65
-kL66:
+	b.w	kL70
+kL71:
 	ldr	r1, [sp]
 	str	r0, [r1, #4]
 	bl	factory
@@ -1048,9 +1102,9 @@ kL66:
 	ldr	r1, [r1]
 	ldr	r2, [r1]
 	cmp	r0, r2
-	blo.w	kL67
-	b.w	kL68
-kL67:
+	blo.w	kL72
+	b.w	kL73
+kL72:
 	ldr	r3, [r1, #8]
 	adds	r0, r0, r3
 	ldrb	r0, [r0]
@@ -1089,20 +1143,20 @@ kL67:
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
-	bls.w	kL69
-	b.w	kL61
-kL69:
+	bls.w	kL74
+	b.w	kL66
+kL74:
 	addw	r3, r9, #0
 	str	r2, [r3]
 	mov	r1, r0
 	movw	r3, #0
-kL70:
+kL75:
 	cmp	r1, r2
-	bhs.w	kL71
+	bhs.w	kL76
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL70
-kL71:
+	b.w	kL75
+kL76:
 	push	{r0}
 	addw	r0, r9, #0
 	ldr	r0, [r0]
@@ -1112,20 +1166,20 @@ kL71:
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
-	bls.w	kL72
-	b.w	kL61
-kL72:
+	bls.w	kL77
+	b.w	kL66
+kL77:
 	addw	r3, r9, #0
 	str	r2, [r3]
 	mov	r1, r0
 	movw	r3, #0
-kL73:
+kL78:
 	cmp	r1, r2
-	bhs.w	kL74
+	bhs.w	kL79
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL73
-kL74:
+	b.w	kL78
+kL79:
 	ldr	r1, [sp]
 	str	r0, [r1, #4]
 	bl	mkp
@@ -1162,9 +1216,9 @@ kL74:
 	ldr	r1, [r1]
 	ldr	r2, [r1]
 	cmp	r0, r2
-	blo.w	kL75
-	b.w	kL68
-kL75:
+	blo.w	kL80
+	b.w	kL73
+kL80:
 	ldr	r3, [r1, #8]
 	adds	r0, r0, r3
 	ldrb	r0, [r0]
@@ -1213,10 +1267,10 @@ kL75:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL59:
+kL64:
 	mov	sp, r7
 	pop	{r7, pc}
-kL68:
+kL73:
 	push	{r0}
 	addw	r0, r9, #1064
 	push	{r0}
@@ -1252,7 +1306,7 @@ kL68:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL61:
+kL66:
 	movw	r0, #2
 	push	{r0}
 	addw	r0, r9, #1044

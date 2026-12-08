@@ -1,0 +1,35 @@
+## expect: 0\n1\nA\n3\n
+# The builder-check's new-shape warning, pinned (phase 12 law 2): a field
+# CLEARED inside the callee region (`clear p.b; return p;`) is len 0 but ALIVE
+# - the header still names a live block behind a zero length - and the skip is
+# judged on the header pair len == 0 && cap == 0, never on len alone. A
+# len-only skip would leave the destination on the callee's rewound header and
+# re-open the hole in this brand-new shape; the commit fires and the churn
+# cannot touch it.
+struct P { int n; buf b; }
+
+fn clearret() -> P {
+  region r {
+    let b = "kiln" in r;
+    let p = P { 3, b } in r;
+    clear p.b;                     # len := 0; cap 256 and the block stay live
+    return p;                      # the named arm under a region: MUST commit
+  }
+}
+
+fn main() -> int {
+  region z {
+    let q = clearret() in z;
+    let junk = "MUDMUDMUD" in z;   # churn before every read
+    put_int(len q.b);        # 0: the cleared length rode the header
+    putchar(10);
+    push q.b, 65;                  # push through the adopted cleared field:
+    put_int(len q.b);        # 1   # len < cap fits onto the committed block
+    putchar(10);
+    putchar(q.b[0]);         # A: index 0 on the committed block, not a stale K
+    putchar(10);
+    put_int(q.n);            # 3
+    putchar(10);
+  }
+  exit(0);
+}

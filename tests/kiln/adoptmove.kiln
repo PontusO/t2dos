@@ -1,0 +1,41 @@
+## expect: 2\n2\ni\n
+# Recon class p10, executed with churn (phase 12): a WHOLE-STRUCT MOVE of an
+# adopted struct - the adopted struct travels as an argument (takep), and an
+# adopted struct is relayed through a named return under ANOTHER region
+# (keep): the leg re-homes the committed doors through a committed copy (the
+# documented double commit - the first copy's words are copied like any
+# source). Values right after the churn, in every shape.
+struct P { int n; buf b; }
+
+fn mk() -> P {
+  region r {
+    let b = "Hi" in r;
+    return P { 2, b };
+  }
+}
+
+fn takep(p P) -> int {                # the whole adopted struct travels
+  return len p.b;
+}
+
+fn keep(p P) -> P {
+  region r {
+    return p;                          # the named arm, under a region: adopt
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mk() in z;
+    put_int(takep(p));           # 2: travelled whole
+    putchar(10);
+    let t = mk() in z;
+    let q = keep(t) in z;              # relayed under keep's region
+    let junk = "MUDMUDMUD" in z;       # churn before every read
+    put_int(len q.b);            # 2
+    putchar(10);
+    putchar(q.b[1]);             # i
+    putchar(10);
+  }
+  exit(0);
+}

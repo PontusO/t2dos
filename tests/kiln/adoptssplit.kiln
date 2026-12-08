@@ -1,0 +1,35 @@
+## expect: PA...\n5\n6\n!\n
+# Recon class p7a, executed with churn (phase 12): SPLIT the adopted field
+# (let s = p.b) after the return, churn, and run the whole surface through the
+# split door - write, len, push. The split copies the (committed) header word,
+# so the split name owns the committed block: the churn writes nothing it can
+# see, and growth through the split stays on committed ground.
+struct P { int n; buf b; }
+
+fn mk() -> P {
+  region r {
+    let b = buf in r;
+    push b, 80;                # P
+    push b, 65;                # A
+    push b, 46; push b, 46; push b, 46;
+    return P { 7, b };
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mk() in z;
+    let s = p.b;                    # the split: s owns the committed header
+    let junk = "MUDMUDMUD" in z;    # churn between the split and every read
+    write(1, &s, len s);            # "PA..." printed through the split door
+    putchar(10);
+    put_int(len s);            # 5
+    putchar(10);
+    push s, 33;                      # growth through the split
+    put_int(len s);            # 6
+    putchar(10);
+    putchar(s[5]);             # !
+    putchar(10);
+  }
+  exit(0);
+}

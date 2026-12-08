@@ -1,0 +1,34 @@
+## expect: 6\nM\n3\n!\nP\n
+# Recon class p9, the silent alias, executed (phase 12): without adoption the
+# returned field word names the rewound bytes the caller's churn string then
+# owns - a push through the field would write INTO the churn buffer. Deep
+# adoption re-homes the field first, so the push lands on the committed block
+# and the churn buffer stays whole: both sides read their own bytes after the
+# churn and the push.
+struct P { int n; buf b; }
+
+fn mk() -> P {
+  region r {
+    let b = "PA" in r;
+    return P { 1, b };
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mk() in z;
+    let junk = "MUDMUD" in z;       # churn: the stale block was THESE bytes
+    push p.b, 33;                   # must hit the fresh committed block
+    put_int(len junk);         # 6: the churn buffer is untouched
+    putchar(10);
+    putchar(junk[0]);          # M
+    putchar(10);
+    put_int(len p.b);          # 3
+    putchar(10);
+    putchar(p.b[2]);           # !: the pushed byte, on the committed block
+    putchar(10);
+    putchar(p.b[0]);           # P: and the adopted bytes are intact
+    putchar(10);
+  }
+  exit(0);
+}

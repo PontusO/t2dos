@@ -1,0 +1,37 @@
+## expect: 4\nk\n4\n
+# The zero-cost escape, pinned (phase 12: "byte identity where the leg does
+# not fire"): all three arms of a `-> P` return at fn TOP LEVEL - literal
+# (mk2), named (relay) - execute with no region open, so unwind_pending(0) is
+# false and the leg emits NOTHING: this program's assembly is instruction-for-
+# instruction what the pre-phase-12 compiler emitted (measured: cmp against a
+# build/host/kiln rebuilt from the e8cfbe7 sources).
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn mk2() -> P {
+  return P { 3, freshb() };        # top-level literal return: zero cost
+}
+
+fn relay(p P) -> P {
+  return p;                        # top-level named return: zero cost
+}
+
+fn main() -> int {
+  region r {
+    let p = mk2() in r;
+    put_int(len p.b);          # 4
+    putchar(10);
+    putchar(p.b[0]);           # k
+    putchar(10);
+    let q = relay(p) in r;
+    put_int(len q.b);          # 4
+    putchar(10);
+  }
+  exit(0);
+}

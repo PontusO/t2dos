@@ -1,0 +1,40 @@
+## expect: 0\n0\n1\nA\n
+# The seeded-empty skip, pinned (phase 12 law 2): the FORWARD leg fires over a
+# destination whose owning field is still the BIND's seed - header len 0 AND
+# cap 0, bumped by the CALLER's own sret bind, live exactly as long as the
+# destination. The skip judges the HEADER and leaves it (committing a {0,0,0}
+# header would only waste ground). After churn the caller reads len 0 through
+# the surviving seed and PUSHES into the field: the ladder commits the growth,
+# the byte reads back at index 0.
+struct P { int n; buf b; }
+
+fn fallp() -> P {                  # law 6's fallen-off callee: the destination
+  region r {                       # keeps its bind seeds (ownfall's story)
+    let g = "x" in r;
+    let p = P { 1, g } in r;
+    if (0) { return p; }
+  }
+}
+
+fn fwd() -> P {
+  region r {
+    return fallp();                # the forward arm under a region: the leg
+  }                                # fires onto a SEEDED destination
+}
+
+fn main() -> int {
+  region z {
+    let q = fwd() in z;
+    let junk = "MUDMUDMUD" in z;   # churn before every read
+    put_int(len q.b);        # 0: the seed header survived the skip
+    putchar(10);
+    put_int(q.n);            # 0: zero-filled as ever
+    putchar(10);
+    push q.b, 65;                  # push through the seeded field: the ladder
+    put_int(len q.b);        # 1   # grows onto committed ground
+    putchar(10);
+    putchar(q.b[0]);         # A
+    putchar(10);
+  }
+  exit(0);
+}

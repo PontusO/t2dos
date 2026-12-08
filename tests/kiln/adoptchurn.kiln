@@ -1,0 +1,48 @@
+## expect: 2\nP\n1\nQ\n5\n
+# Deep adoption, the churn proof (phase 12, recon classes p1 and p3): a NAMED
+# and a LITERAL `-> P` return from inside a callee region deep-adopt - each
+# owning field is committed (header + cap block in DGROW) before the return's
+# unwind - so the caller's churn (a fresh bump that reuses and refills the very
+# rewound bytes the stale words used to name) cannot touch the values. Under
+# the old emission this printed the churn bytes (the reproduced hole); every
+# value here is read AFTER churn.
+struct P { int n; buf b; }
+
+fn mkp(int v) -> P {
+  region r {
+    let b = buf in r;
+    push b, 80;                # P
+    push b, 65;                # A
+    return P { v, b };         # the literal arm, under a region
+  }
+}
+
+fn mkn(int v) -> P {
+  region r {
+    let b = buf in r;
+    push b, 81;                # Q
+    let p = P { v, b } in r;
+    return p;                  # the named arm, under a region
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mkp(5) in z;
+    let q = mkn(6) in z;
+    let junk = "MUDMUDMUDMUD" in z;   # churn: bump over the rewound regions
+    let junk2 = buf in z;             # churn through a header too
+    push junk2, 90;
+    put_int(len p.b);          # 2: the committed field outlived the rewind
+    putchar(10);
+    putchar(p.b[0]);           # P
+    putchar(10);
+    put_int(len q.b);          # 1
+    putchar(10);
+    putchar(q.b[0]);           # Q
+    putchar(10);
+    put_int(p.n);              # 5: the scalar word rode the plain copy
+    putchar(10);
+  }
+  exit(0);
+}

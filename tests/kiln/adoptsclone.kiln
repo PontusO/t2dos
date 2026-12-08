@@ -1,0 +1,32 @@
+## expect: 3 4\nP\n
+# Recon class p7b, executed with churn (phase 12): CLONE-DEEP over an adopted
+# struct (nested P inside Q). Before the leg the field word was a stale word
+# the churn had refilled - the clone read a garbage cap and died out of memory
+# (one of the recon's reproductions). With deep adoption the walk clones from
+# the committed header: fresh headers, fresh blocks, both sides right.
+struct P { int n; buf b; }
+struct Q { int m; P p; }
+
+fn mkq() -> Q {
+  region r {
+    let b = buf in r;
+    push b, 80; push b, 65; push b, 46;   # "PA."
+    return Q { 4, P { 3, b } };
+  }
+}
+
+fn main() -> int {
+  region z {
+    let q = mkq() in z;              # the nested field adopted on the return
+    let junk = "MUDMUDMUD" in z;     # churn: the old shape OOMed the clone here
+    let c = clone q in z;            # clone-deep over the adopted header
+    push c.p.b, 42;                  # the clone grows on its own
+    put_int(len q.p.b);              # 3: the source's nested length intact
+    putchar(32);
+    put_int(len c.p.b);              # 4: the clone's own header moved
+    putchar(10);
+    putchar(c.p.b[0]);               # P
+    putchar(10);
+  }
+  exit(0);
+}

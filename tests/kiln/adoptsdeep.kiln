@@ -1,0 +1,33 @@
+## expect: 1\nP\n2\nA\n
+# Recon class p5, executed with churn (phase 12): a NESTED owning struct
+# (P { n; G { b } }) returns from under a region. The nested struct's BYTES
+# ride the destination copy; its buf field's door adopts through the walk's
+# recursion with the field's byte offset. After churn, reads and even a
+# growth push through the nested adopted door answer truthfully.
+struct G { buf b; }
+struct P { int n; G g; }
+
+fn mkdeep() -> P {
+  region r {
+    let b = buf in r;
+    push b, 80;                # P
+    return P { 8, G { b } };   # the nested literal builds inline, the door dies
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mkdeep() in z;
+    let junk = "MUDMUDMUD" in z;    # churn before every read
+    put_int(len p.g.b);        # 1
+    putchar(10);
+    putchar(p.g.b[0]);         # P
+    putchar(10);
+    push p.g.b, 65;            # growth through the nested adopted door
+    put_int(len p.g.b);        # 2
+    putchar(10);
+    putchar(p.g.b[1]);         # A
+    putchar(10);
+  }
+  exit(0);
+}

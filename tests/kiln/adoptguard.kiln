@@ -1,0 +1,28 @@
+## error: 'p' cannot travel: field 'p.b' was moved
+## once: cannot travel
+# The travel guard stays exactly as phase 11 wrote it (phase 12 adds NO law):
+# the k3 relay shape under a region is the leg's host, and a caller that
+# SPLIT the field before the call still refuses to move the holed struct -
+# same wording, same line citation, verdict unchanged. (The relay that never
+# split is accepted and its values are pinned by adoptrelay.)
+struct P { int n; buf b; }
+
+fn relay(p P) -> P {
+  region r {
+    let z = "rev" in r;
+    p.b = z;
+    return p;
+  }
+}
+
+fn main() -> int {
+  region z {
+    let a = buf in z;
+    push a, 88;
+    let p = P { 4, a } in z;
+    let s = p.b;                   # the split: p's door dies
+    put_int(len s);                # the split name itself stays live
+    let q = relay(p) in z;         # ... and p no longer travels: refused here
+    exit(0);
+  }
+}

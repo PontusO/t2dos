@@ -349,6 +349,104 @@ static int place_holds_value(struct Node *nd) {
   return s->kind == KStruct && s->sdef && def_owns(s->sdef);
 }
 
+// phase 12 (deep adoption): one owning field's committed deep copy. The
+// destination block waits at [sp] for the whole walk; r1 already holds the
+// field's header address, which still names LIVE callee memory (the leg runs
+// before the return's unwind). The seeded-empty skip reads the HEADER: len 0
+// AND cap 0 is an untouched seed - its header rides the caller's own bumps
+// (the sret bind seeded it before the bl) and stays live exactly as long as
+// the destination's own words. len 0 alone never skips: a cleared field
+// (clear p.b; return p;) still names a live block behind a zero length. The
+// commit is the new shape: ONE DGROW commit of 12 + cap, header contiguous
+// with its CAP-sized block (a len-sized block wearing the source's cap lets
+// the next unchecked push write past the committed ground - CRITICAL), then
+// the header triple and ceil(len) WORDS ride the clone's word-copy pattern,
+// and the destination's field word is rewritten to the fresh header. No bl
+// lives in this recipe; the fresh header is parked on the stack only across
+// the copy loop, which consumes the registers it sat in.
+static int emit_adopt_field(int off) {
+  int lok;
+  lok = labn;
+  labn = labn + 5;                      // commit, end, fit, copy loop, copied
+  oput("\tldr\tr1, [sp]\n");
+  if (off) ol1("\taddw\tr1, r1, #%d\n", off);
+  oput("\tldr\tr1, [r1]\n");            // r1: the field word, a live header
+  oput("\tldr\tr2, [r1]\n");            // len
+  oput("\tldr\tr3, [r1, #4]\n");        // cap
+  oput("\tcmp\tr2, #0\n");
+  ol1("\tbne.w\tkL%d\n", lok);
+  oput("\tcmp\tr3, #0\n");
+  ol1("\tbne.w\tkL%d\n", lok);
+  ol1("\tb.w\tkL%d\n", lok + 1);        // len 0 and cap 0: the seed header stays
+  ol1("kL%d:\n", lok);                  // where it is - it outlives the unwind
+  oput("\taddw\tr0, r3, #12\n");         // need = 12 + cap
+  ol1("\taddw\tr2, r9, #%d\n", DGROW);
+  oput("\tldr\tr2, [r2]\n");
+  oput("\tsubs\tr2, r2, r0\n");         // the commit hangs below the grow cursor
+  ol1("\taddw\tr0, r9, #%d\n", DCUR);
+  oput("\tldr\tr0, [r0]\n");
+  oput("\tcmp\tr2, r0\n");
+  ol1("\tbhs.w\tkL%d\n", lok + 2);      // DGROW - need >= DCUR: the bump's own
+  ol1("\tb.w\tkL%d\n", get_oom());      // fit test, equality fits
+  ol1("kL%d:\n", lok + 2);
+  ol1("\taddw\tr0, r9, #%d\n", DGROW);
+  oput("\tstr\tr2, [r0]\n");            // commit: no rewind ever reaches here
+  oput("\tldr\tr0, [r1]\n");            // the header triple: header first and
+  oput("\tstr\tr0, [r2]\n");            // contiguous with its block - the fresh
+  oput("\tldr\tr0, [r1, #4]\n");        // header is r2, its block r2 + 12
+  oput("\tstr\tr0, [r2, #4]\n");
+  oput("\taddw\tr0, r2, #12\n");
+  oput("\tstr\tr0, [r2, #8]\n");
+  oput("\tpush\t{r2}\n");               // the fresh header across the copy
+  oput("\tldr\tr0, [r1]\n");            // ceil(len) WORDS: the round-up stays
+  oput("\tadd\tr0, #3\n");              // inside the cap (a multiple of 4 >=
+  oput("\tbic.w\tr0, r0, #3\n");        // len), so neither side touches a byte
+  oput("\tldr\tr3, [r1, #8]\n");        // it does not own
+  oput("\taddw\tr1, r2, #12\n");         // the fresh block
+  oput("\tadds\tr2, r1, r0\n");         // end of the copy
+  ol1("kL%d:\n", lok + 3);
+  oput("\tcmp\tr1, r2\n");
+  ol1("\tbhs.w\tkL%d\n", lok + 4);
+  oput("\tldr\tr0, [r3]\n");
+  oput("\tstr\tr0, [r1]\n");
+  oput("\tadd\tr3, #4\n");
+  oput("\tadd\tr1, #4\n");
+  ol1("\tb.w\tkL%d\n", lok + 3);
+  ol1("kL%d:\n", lok + 4);
+  oput("\tpop\t{r2}\n");                // the fresh header back
+  oput("\tldr\tr1, [sp]\n");            // rewrite the destination's field word:
+  if (off) ol1("\taddw\tr1, r1, #%d\n", off);   // the caller's door now names
+  oput("\tstr\tr2, [r1]\n");            // the committed header
+  ol1("kL%d:\n", lok + 1);
+  return 0;
+}
+
+// The deep-adoption walk: recurse exactly like emit_seed_def and emit_clone_walk
+// (base accumulates byte offsets from the destination BLOCK), but IN PLACE -
+// the destination's own words are the source, final after the arms and still
+// naming live callee memory until the very next line rewinds it. A KBuf field
+// commits through the recipe above; a nested OWNING struct recurses from its
+// offset (its bytes rode the arm's plain copy, its doors adopt here); anything
+// else is value bytes already home in the destination. NO runtime "already
+// committed" test: word >= DGROW is unsound (fresh bumps fit at addresses a
+// later commit drops DGROW below), so a field inner already adopted commits a
+// SECOND time - correct, one documented extra header+block in that shape.
+static int emit_adopt_walk(struct SDef *d, int base) {
+  struct Sym *fs;
+  int off;
+  fs = d->fields;
+  off = base;
+  while (fs) {
+    if (fs->kind == KBuf) emit_adopt_field(off);
+    else if (fs->kind == KStruct && fs->sdef && def_owns(fs->sdef)) {
+      if (emit_adopt_walk(fs->sdef, off)) return 1;
+    }
+    off = off + fs->size;
+    fs = fs->next;
+  }
+  return 0;
+}
+
 // one return shape of a -> Point fn (law 4's answer, three of them): a fresh
 // literal BUILDS its words into the caller's block (no bump here: the caller
 // already took the space - the phase-4a lesson, no cursor moves at a return);
@@ -374,10 +472,16 @@ int emit_ret_value(struct Node *st) {
     oput("\tpop\t{r1}\n");                    // call rebases everything but the
     emit_wcopy(sz);                           // stack
   }
-  emit_unwind(0);                             // a return leaves every region; the
-  ol1("\tb.w\tkL%d\n", fnlab);                // value is memory the caller owns
-  return 0;
-}
+  if (def_owns(ecurf->retstruct) && unwind_pending(0)) {
+    emit_dest_slot(0);                  // phase 12, the deep-adoption leg: the
+    oput("\tpush\t{r0}\n");             // three arms' merge, every destination
+    if (emit_adopt_walk(ecurf->retstruct, 0)) return 1;   // word final. def_owns
+    oput("\tadd\tsp, #4\n");            // first (non-owning returns stay
+  }                                     // byte-identical), then the SAME
+  emit_unwind(0);                       // predicate the unwind is about to
+  ol1("\tb.w\tkL%d\n", fnlab);          // apply: no unwind, no copy. The
+  return 0;                             // words below still name live callee
+}                                       // memory; the next line rewinds it.
 
 // one return shape of a -> buf fn: the three doors check_ret_buf proved, all
 // ending in THE no-rewind return. The value is the twelve-byte header
@@ -2091,8 +2195,12 @@ int emit_bounds(int ln, int n) {
   return 0;
 }
 
+int unwind_pending(int to) {                 // the fire-test of the leg below and this
+  return to < regn;                          // unwind are ONE question, asked once
+}
+
 int emit_unwind(int to) {
-  if (to >= regn) return 0;                  // r1/r2 only: a return's value lives in r0
+  if (!unwind_pending(to)) return 0;         // r1/r2 only: a return's value lives in r0
   ol1("\tsubw\tr1, r7, #%d\n", 4 * (regst[to] + 1));
   oput("\tldr\tr1, [r1]\n");                 // the outermost closed region's mark:
   ol1("\taddw\tr2, r9, #%d\n", DCUR);        // restoring it releases every region

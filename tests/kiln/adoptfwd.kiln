@@ -1,0 +1,60 @@
+## expect: 2\nA\n1\n2\nB\n2\n
+# The FORWARD arm is load-bearing (builder-check, phase 12): mkm is a TOP-
+# LEVEL literal-returning `-> P` - its own return never adopts (the zero-cost
+# shape) - and is called from fwd's open region, so fwd's forward arm is the
+# ONLY adoption; without the leg this program prints the churn bytes (9/M,
+# the reproduced hole). outer/inner pin the double-commit shape: inner adopts
+# under its own region AND outer's forward leg commits the same field again -
+# correct (the first copy's words are copied like any source), one documented
+# extra header+block, values right after churn.
+struct P { int n; buf b; }
+
+fn fb() -> buf {
+  region r {
+    let g = "AB" in r;
+    return g;
+  }
+}
+
+fn mkm() -> P {
+  return P { 1, fb() };              # top level: never adopts on its own
+}
+
+fn fwd() -> P {
+  region r {
+    return mkm();                    # the forward arm, under a region
+  }
+}
+
+fn inner() -> P {
+  region r {
+    return P { 2, fb() };            # inner adopts under its own region
+  }
+}
+
+fn outer() -> P {
+  region r {
+    return inner();                  # ... and the forward leg commits again
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = fwd() in z;
+    let q = outer() in z;
+    let junk = "MUDMUDMUD" in z;     # churn before every read
+    put_int(len p.b);          # 2 (was 9: the churn string's length)
+    putchar(10);
+    putchar(p.b[0]);           # A (was M)
+    putchar(10);
+    put_int(p.n);              # 1
+    putchar(10);
+    put_int(len q.b);          # 2: the double-committed field is right
+    putchar(10);
+    putchar(q.b[1]);           # B
+    putchar(10);
+    put_int(q.n);              # 2
+    putchar(10);
+  }
+  exit(0);
+}

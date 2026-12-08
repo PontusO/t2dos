@@ -1,0 +1,32 @@
+## expect: 4\nk\n
+# Recon class p2, executed with churn (phase 12): a `-> buf` CALL fills the
+# literal's owning field at the return (chk_litfresh) UNDER a region - the
+# field's header is bumped right there, in the dying region. The leg adopts
+# it: after the churn refills the rewound bytes, the caller still reads the
+# filled Buf through the committed header.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn mkf() -> P {
+  region r {
+    return P { 3, freshb() };  # the field header is bumped inside r
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mkf() in z;
+    let junk = "MUDMUDMUD" in z;    # churn before every read
+    put_int(len p.b);          # 4
+    putchar(10);
+    putchar(p.b[0]);           # k
+    putchar(10);
+  }
+  exit(0);
+}

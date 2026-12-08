@@ -1,0 +1,44 @@
+## expect: 3AC0\n3AC1\n3AC2\n3AC3\n3AC4\n300\nZ\n
+# The documented leak model, pinned as behavior (phase 12 law 5): a LOOP that
+# adopts per pass commits one header + one CAP-sized block per owning field to
+# the DGROW zone every pass - the exact entry clone-deep documents, consumed
+# until pool() re-anchors. The pin: values right on EVERY pass (read after the
+# next pass's churn-like bumps) and the pool healthy after the loop - a fresh
+# region buffer and a growth past 256 (a real DGROW commit) still work. The
+# committed bytes/pass are MEASURED at the task report (pool-size threshold
+# method on a same-shape program).
+struct P { int n; buf b; }
+
+fn mkp(int v) -> P {
+  region r {
+    let b = buf in r;
+    push b, 65; push b, 66; push b, 67;   # len 3, cap 256: 12+256 committed/pass
+    return P { v, b };
+  }
+}
+
+fn main() -> int {
+  let i = 0;
+  region z {
+    while (i < 5) {
+      let p = mkp(i) in z;         # adopted every pass
+      put_int(len p.b);            # 3 on every pass
+      putchar(p.b[0]);             # A
+      putchar(p.b[2]);             # C
+      put_int(p.n);                # 0, 1, 2, 3, 4
+      putchar(10);
+      i = i + 1;
+    }
+    let big = buf in z;            # pool healthy after the loop: a fresh buf
+    let j = 0;
+    while (j < 300) {              # ... and a real growth commit still fits
+      push big, 90;
+      j = j + 1;
+    }
+    put_int(len big);              # 300
+    putchar(10);
+    putchar(big[299]);             # Z
+    putchar(10);
+  }
+  exit(0);
+}

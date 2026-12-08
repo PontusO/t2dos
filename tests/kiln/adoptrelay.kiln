@@ -1,0 +1,34 @@
+## expect: 3\nr\n4\n
+# The recon's k3 relay, executed with churn (phase 12): a PARAMETER's owning
+# field is revived (`p.b = z;`) inside a callee region and the struct is
+# returned by name. The revived door is a live region word - the leg adopts it
+# with the rest, so after the caller's churn the revived bytes, the length and
+# the scalar word are all right. (The caller cannot observe the copied-away
+# block: p moved into the call; the split-before-call interaction is pinned
+# by adoptguard.)
+struct P { int n; buf b; }
+
+fn relay(p P) -> P {
+  region r {
+    let z = "rev" in r;
+    p.b = z;                   # revival: the door is a word from r
+    return p;                  # the named arm, under a region
+  }
+}
+
+fn main() -> int {
+  region z {
+    let a = buf in z;
+    push a, 88;                # X: the door that gets copied away
+    let p = P { 4, a } in z;
+    let q = relay(p) in z;
+    let junk = "CHURNCHURN" in z;     # churn before every read
+    put_int(len q.b);          # 3: the revived Buf outlived the rewind
+    putchar(10);
+    putchar(q.b[0]);           # r
+    putchar(10);
+    put_int(q.n);              # 4
+    putchar(10);
+  }
+  exit(0);
+}
