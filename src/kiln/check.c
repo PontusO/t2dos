@@ -203,8 +203,12 @@ int bth_region_open(struct Bth *t) {
 // readable), and - review-fix F2 - TRANSITIVELY: a tether that is itself a
 // bound borrow lives only while its OWN tethers do (m3 laundered b04 one
 // hop per borrow: the tether row never moves, but what IT borrowed did).
-// The walk is finite and cycle-free: a tether's target is exactly a row
-// that was live at the capture - rows and tethers are born after theirs.
+// The walk is UNCONDITIONALLY finite and cycle-free: a tether's target is
+// a row that was BORN BEFORE the tether's own bind (rows and tethers are
+// born after theirs), and the capture skips the one shape that broke that
+// order - the self-link, a tether resolving to the row being bound (`let aa
+// = idp(&aa);`, error path only, mv_tether_capture) - so no link ever points
+// a row back at its own list and every chain strictly descends in birth.
 int bth_alive(struct Bth *t) {
   struct Bth *u;
   int j;
@@ -301,6 +305,15 @@ int mv_borrow_gate(char *nm, int ln, char *m) {
 // shares the array's block and the array never moves); by-value arguments
 // lend nothing and get no entry; a zero-parameter callee borrows nothing, so
 // the name rides one {static} marker and lives as long as the program does.
+// A tether that resolves to the row being bound is NOT recorded: `let aa =
+// idp(&aa);` resolves &aa to the row the bind itself has just opened (the
+// name error has already spoken and the walk carries on), and a link to the
+// row's own tether list would send law 2's transitive walk around it
+// forever - the checker core-dumped where it owes an exit 1. Legal cycles
+// cannot reach here at all, because parsing blocks a name's second binding
+// in one function ("redefinition of a name in this function"), so skipping
+// the self-link touches the error path only: the name stays a borrow row
+// with nothing tethered, and the refusal that is already out is the answer.
 int mv_tether_capture(struct Node *call, struct Fn *g, int row) {
   struct Node *arg;
   struct Node *t;
@@ -321,11 +334,13 @@ int mv_tether_capture(struct Node *call, struct Fn *g, int row) {
         if (t) nm = t->s;
       }
       j = mv_find(nm);
-      mvbteth[row] = (char *)bth_new(nm, j, (j >= 0) ? mvcbl[j] : -1,
-                                     (j >= 0) ? mvrgen[j] : 0,   // F1: the
-                                     (struct Bth *)mvbteth[row]);  // target's
-    }                                    // region identity rides the capture;
-    arg = arg->b;                        // the use compares it, open-stacked
+      if (j != row) {                    // the self-link skip (see above)
+        mvbteth[row] = (char *)bth_new(nm, j, (j >= 0) ? mvcbl[j] : -1,
+                                       (j >= 0) ? mvrgen[j] : 0,   // F1: the
+                                       (struct Bth *)mvbteth[row]);  // target's
+      }                                // region identity rides the capture;
+    }                                  // the use compares it, open-stacked
+    arg = arg->b;
   }
   return 0;
 }

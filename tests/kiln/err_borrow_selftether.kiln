@@ -1,0 +1,20 @@
+## error: no such name
+## exit: 1
+# Guard round (the scoped re-review's one MINOR, controller-re-measured):
+# the self-name binding `let aa = idp(&aa);`. mv_tether_capture resolved
+# &aa to the row the bind itself had just opened, and law 2's transitive
+# walk then circled that self-link forever: the head of 8c61c5c printed
+# "no such name 'aa'" and SIGSEGVed (rc=139) where it owes a clean exit 1
+# (the parent of the fix round, faab79a, exited 1 - the walk there never
+# recursed). The capture now skips a tether resolving to the row being
+# bound; legal cycles cannot exist anyway (the parser blocks a name's
+# second binding: "redefinition of a name in this function"), so the
+# guard touches the error path only. ## exit: 1 asserts the CLEAN refusal
+# - a crash (a signal rc) fails this case even though it is nonzero.
+struct Point { int x; int y; }
+fn idp(&Point p) -> &Point { return &p; }
+fn main() -> int {
+  let aa = idp(&aa);                   # &aa resolves to the row being bound
+  putchar(48 + aa.x);                  # the use walks the tether set
+  exit(0);
+}

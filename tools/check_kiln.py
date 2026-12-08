@@ -9,6 +9,9 @@ must happen; everything after them is the program:
   ## exit: N         the exit code it must end with. Default: 0.
   ## error: TEXT     a substring expected in kiln's stderr: the case must fail to
                      compile (kiln exits nonzero, writes no .bin) and nothing runs.
+                     With an explicit ## exit too, that value is the EXACT exit
+                     code the failed compile must end with - a clean refusal is
+                     1, so a crashing checker (a signal rc) fails the case.
   ## once: TEXT      a substring that must appear EXACTLY ONCE in that stderr (the
                      "one mistake speaks once" pins: with ## error it also counts
                      the reported wording; alone it still demands a failed compile).
@@ -69,6 +72,10 @@ class Case:
         self.rel = os.path.relpath(path, ROOT)
         self.expect = b''
         self.exit = 0
+        self.exit_set = False             # ## exit given at all: on an error
+                                          # case it pins the EXACT compile
+                                          # exit (a refusal is 1, a crash
+                                          # is a negative signal rc)
         self.error = None
         self.once = None                    # ## once: a substring that must count 1
         self.args = []                      # ## args: split on spaces, appended to
@@ -87,6 +94,7 @@ class Case:
                 self.expect = unescape(val)
             elif key == 'exit':
                 self.exit = int(val.strip(), 0)
+                self.exit_set = True
             elif key == 'args':
                 self.args = val.split()
             elif key == 'mkdir':
@@ -162,6 +170,11 @@ def check_error_case(case):
     r = compile_case(case, binp)
     if r.returncode == 0:
         return bad('compile', case, 'a nonzero exit, stderr with %r' % case.error, 'exit 0')
+    if case.exit_set and r.returncode != case.exit:
+        # an explicit ## exit on an error case pins the refusal's EXACT exit:
+        # a clean checker answer is 1; a crash is a negative (signal) rc -
+        # the case must fail where the checker core-dumps (guard round)
+        return bad('compile exit', case, 'exit %d' % case.exit, 'exit %d' % r.returncode)
     if os.path.exists(binp):
         return bad('output of a failed compile', case, 'no %s' % os.path.relpath(binp, ROOT),
                    'it was written')
@@ -177,6 +190,8 @@ def check_error_case(case):
     r2 = compile_case(case, sp, asm=True)
     if r2.returncode == 0:
         return bad('-S', case, 'a nonzero exit, stderr with %r' % case.error, 'exit 0')
+    if case.exit_set and r2.returncode != case.exit:
+        return bad('-S exit', case, 'exit %d' % case.exit, 'exit %d' % r2.returncode)
     if os.path.exists(sp):
         return bad('-S output of a failed compile', case, 'no %s' % os.path.relpath(sp, ROOT),
                    'it was written')
