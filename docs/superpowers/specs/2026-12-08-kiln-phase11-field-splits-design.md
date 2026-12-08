@@ -97,14 +97,30 @@ Nothing about the runtime words, DGROW, or the kernel changes.
      `let v = o;` as `"v.g.b"`).
    - tombstones are one-way: a program that splits and moves often
      approaches the shared 64-cap; the honest "too many owned values" error
-     stands.
+     stands. CLOSE-OUT MEASUREMENT (instrumented kiln copy, `mvn`
+     high-water per fn, run over every pin): the prelude occupies 0 rows;
+     the split/revival idiom peaks at 3 rows with 1 tombstone (`splitlet`,
+     `splitdepth2`, `splitrebind`, `placestore`, `rawlend_dead`, `moves`:
+     `peak=3 tomb=1`); clone-deep adds LIVE rows and no tombstones
+     (`deepclone`/`splitclone` `peak=3 tomb=0`); the deepest accept pin is
+     `revival_travel` `peak=6 tomb=3` - 58 rows below the cap. The cap
+     pins fill the table EXACTLY: `capcarry` runs `final=64 peak=64
+     tomb=2 live=62` and its 65th bind - a whole-struct carry - cites the
+     MOVING statement (`capcarry.kiln:80: too many owned values in one
+     function to track moves`, never `kiln:0`); `err_toomany` runs 64 live
+     rows and the plain 65th let speaks at `:71`. No accept program of
+     this suite got near the cap; capacity stays a later phase's call.
 4b. **The branch machinery learns keys** (builder-check: `mv_pop` does NOT
    truncate `mvn`, so an entry BORN in the then arm poisoned the else arm,
    and the join reads stale flat rows for appended indices). Laws:
    - `mv_stash` snapshots the NAME and DEP columns for the row beside state
      and line (new flat `mvnsnap`/`mvdsnap` rows, the established 16x64
      pattern); `mv_pop` restores them and TRUNCATES `mvn` to the arm level,
-     so the else arm never sees an entry the then arm bore.
+     so the else arm never sees an entry the then arm bore. CLOSE-OUT
+     MEASUREMENT: the two new columns are `char *mvnsnap[1024]` +
+     `int mvdsnap[1024]` (`check.c`) - 8192 B of checker BSS on the board
+     build (4 B x 1024 x 2), riding inside the 32 KiB budget the toolchain
+     selfhost check proves every phase.
    - The join merges arm-appended entries BY NAME (a walk over the stashed
      appended row): a key found on both sides joins MOVED-on-ANY with the
      earliest line; a key from one side only joins with that side's state

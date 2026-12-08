@@ -1367,3 +1367,158 @@ null header so a fallen-off factory never hands out flash address 0.
   exception path). Phase 9's deferred list and the phase-8/7 STAY lists
   ride unchanged.
 
+## Current state (Phase 11 complete)
+
+Field splits: the move table keys PLACES, so a struct's fields become doors
+the root no longer owns - `let z = p.b;` splits, `p.b = q;` revives, a
+whole-struct move CARRIES its dead field entries, a struct with a dead door
+does not travel, `clone p in r;` deep-copies every owning field, and
+`-> &buf` lends a field's header out.
+
+- What landed (branch `kiln-11` cut from main `e43b971`; spec
+  `2026-12-08-kiln-phase11-field-splits-design.md` `bedefea` and plan
+  `6703ccc` sit on MAIN ahead of the cut - the branch was REBASED onto
+  main at this close-out for the fast-forward, relanding `7d86440`->`5f3a628`
+  (harness warm-up), `5918d33`->`1c41dce` (Task 1: the law) and
+  `914950e`->`b3d771d` (Task 2: the mechanism), both implementation tasks
+  review clean (zero Criticals/Minors); the rebase diff is docs-only -
+  `git diff --stat 914950e b3d771d` answers `2 files changed, 359
+  insertions(+)`, both docs, binaries re-verified byte-identical after):
+  - **the mechanism**: place keys (`"p.b"`, `"o.g.b"`) share the ONE
+    64-entry move table - `mvname[]` is arena-saved (`nsave`) and
+    IMMUTABLE once inserted (a rename is unsound: `mv_pop` restores by
+    INDEX and never saved names). A whole-struct move CARRIES dead fields
+    by COPY-BIND + TOMBSTONE: every `"p."`-prefixed MOVED row is re-bound
+    under the destination's key MOVED (state, line, dep), the source row
+    stays as a permanent tombstone; rebind-to-literal and whole-place
+    literal stores REVIVE every prefixed row in place - never delete
+    (the snapshot/join rows pair by index). The branch rows learned keys:
+    `mv_stash` snapshots the NAME and DEP columns beside state and line
+    (new flat `mvnsnap[1024]`/`mvdsnap[1024]` - 8 KiB of checker BSS on
+    the board build, 4 B x 1024 x 2 columns), `mv_pop` TRUNCATES `mvn` to
+    the arm level, and the join re-appends arm-borne entries merged BY
+    NAME, MOVED-on-ANY with the earliest line. The TRAVEL GUARD: a struct
+    with any prefixed MOVED row refuses every travel door - owned-param
+    argument, named `-> T` return, `&p`/`&mut p`, borrow return - "'p'
+    cannot travel: field 'p.b' was moved (line N)"; raw-byte `write(1,
+    &p, n)` lends stay legal (bytes, not ownership - pinned).
+  - **the law** (summary): the four split refusals flipped to accepts
+    (`let z = p.b;`, `z = p.b;`, `own(p.b)`, `return p.b;`); the field
+    store `p.b = q;` moves q in and REVIVES the door (revival in place,
+    never compaction); `p.b = mk();` and the bare rebind `q = mk();`
+    STAY refused while a whole-PLACE literal store `p.g = G { 1, mk() };`
+    is the third fresh-call position (spec ruling `2b35d1c`); clone of a
+    field deep-copies one Buf and clone-deep walks `def_owns` fields
+    (fresh header + fresh DGROW block + bytes per owning field, nested
+    owning structs recursive, non-owning nested word-copied; a DEAD field
+    door kills the clone - its word still points at the split
+    destination's block and a byte-copy would mint the alias clone must
+    never create); `-> &buf` parses as a RETBorrow with a Buf flavour and
+    rides the generic borrow emit (the b2a-era escape/identity laws
+    unchanged); the deferred operand wording landed ("len wants a string,
+    a buf or a buf field", "push wants a buf name or a buf field").
+  - **MEASURED, this close-out** (all at head `b3d771d`): suite 278 ->
+    307 (`ok: 307 case(s)`), sh 9 (`ok: 9 cases`), edit-pc 14; goldens
+    114 -> 128 tracked (114 at `7d86440`, 14 new in Task 2, zero M on the
+    pre-existing set), bless audit EMPTY and accept<->golden parity both
+    directions clean: `accept cases: 128, compiling: 128, goldens on
+    disk: 128 / parity failures: 0`; `san_kiln.sh` `san suite: 614 runs,
+    hits: 0` (2 x 307); soup `soup: 3000 cases, seed 20261217, 0 hits, 0
+    timeouts`; `check_ref.py` `identical: 38, ... different: 0`;
+    `root/bin/kiln.bin` sha256 `c99773ae...` 221495 B, rebuilt
+    byte-identically by the committed cc (`cmp` clean), and the BOARD's
+    cc rebuilt it identically too (`kiln2.bin 221495 bytes, root/bin/kiln.bin
+    221495 bytes: IDENTICAL`); `root/bin/editk.bin` `227f09f8...` 37865 B
+    SURVIVED THE WHOLE PHASE byte-identical - the port needs no splits,
+    `edit.kiln` stayed unedited.
+  - **tombstone capacity economy, MEASURED** (instrumented kiln copy -
+    `mvn_peak` tracked at every insert site, run per pin; derivation kept
+    at `/tmp/opencode/sdd-kiln-11/kiln-probe/check.c` while this session
+    lives): the prelude occupies 0 rows; a depth-1 split + revival idiom
+    peaks at 3 rows with 1 tombstone (`splitlet`, `splitdepth2`,
+    `splitrebind`, `placestore`, `rawlend_dead`, `moves` all `peak=3
+    tomb=1`); clone/clone-deep add LIVE rows and mint no tombstone
+    (`deepclone`, `splitclone` `peak=3 tomb=0`); the deepest accept pin
+    is `revival_travel` at `peak=6 tomb=3` - 58 rows below the 64-cap;
+    the branch pin `branchsplit` peaks at 5. The CAP itself is pinned by
+    exactly-filled tables: `capcarry` runs a 64-entry table to the last
+    row (`final=64 peak=64 tomb=2 live=62`) and the 65th bind - the
+    carry of a whole-struct move - cites the MOVING line
+    (`capcarry.kiln:80: too many owned values in one function to track
+    moves`), and `err_toomany` fills 64 live rows (`final=64 peak=64
+    tomb=0 live=64`) so a plain 65th let speaks at `:71`. No accept pin
+    got near the cap; capacity work stays out.
+  - **the pre1 stale-adoption hole (CLASSIFIED pre-existing, AMPLIFIED by
+    this phase - evidence for the adoption-validation phase)**: a `-> P`
+    return whose buf field was built in a CALLEE region adopts only the
+    struct block - the nested header frees with the callee's region and
+    the next bump rewrites it. PRE-EXISTING (Task 2 find, probes re-run
+    at this close-out against pre-phase `7d86440`, Task 1 `1c41dce` and
+    head builds): `adoption.kiln` (`let p = mkp() in z;` then read `len
+    p.b`, churn, read again) compiles and runs on ALL THREE builds with
+    byte-identical output `1\n2\nX` rc 0 - the field silently reads the
+    churn's rewritten header (garbage len, then Task 2 recorded SIGSEGV
+    shapes); the single-door silent corruption predates the phase
+    (pre2b leg). AMPLIFIED by the new surfaces: `adoption_split.kiln`
+    (`let s = p.b;` on an adopted struct) REFUSED at pre-phase ("a struct
+    owns its Buf fields - the struct moves, not the field") and is
+    accepted at head, minting a SECOND LIVE NAME over the stale header
+    (runs `2\nX` rc 0 through `s`); `adoption_clone.kiln` (`let c = clone
+    p in z;`) REFUSED at pre-phase ("no clone of a struct that owns Bufs
+    - move it") and is accepted at head, where clone-deep copies the
+    stale word into a fresh block - this probe traps `kiln: out of
+    memory` rc 1. The move table cannot see it: the door is LIVE, the
+    WORD is stale; the travel guard and poison are not the right layer.
+    A later phase wants adoption VALIDATION (a `-> T` return whose def
+    owns must reject or re-seed field headers built in the callee's
+    region), not more table law.
+  - **the harness warm-up** (`5f3a628`, from the phase-10 bench tail):
+    `check_edit.py` reclaims the console on the board ERROR path (the
+    ghost editor that ate three sweeps held the shared console; reclaim
+    ran on TIMEOUT only), keeps the original failure and only appends a
+    reclaim failure, and best-effort pre-sweep blind `^X^X` reset prints
+    one honest line if no prompt comes and continues. Proven in its own
+    commit message: injected BoardWait -> `console reclaimed after
+    cursors: clean prompt`, next sweep `ok: 1 case(s)`, and a sweep
+    launched into a deliberately left ghost editor went `ok: 16 case(s)`.
+    This close-out's board legs needed none of it: both ran green on a
+    clean console with NO reclaim or no-prompt line printed.
+- Gates at head `b3d771d` (2026-12-08, all green; full set first measured
+  at the pre-rebase tip `914950e` and the fast legs re-verified after -
+  the rebase diff is docs-only): `make` clean, `make host`; `check_kiln.py
+  --pc` `ok: 307 case(s)`; `check_sh.py --pc` `ok: 9 cases`;
+  `check_edit.py --pc` `ok: 14 case(s)`; `make check` rc 0;
+  `check_ref.py` `identical: 38, different: 0`; `san_kiln.sh` `614 runs,
+  hits: 0`; soup 3000 cases fresh seed 20261217, 0 hits 0 timeouts;
+  goldens bless audit EMPTY, parity 128/128 both directions; committed-cc
+  bootstrap rebuild of `kiln.bin` `cmp` clean. Board legs DONE at head,
+  one at a time (standing go-ahead, `/dev/ttyACM2` free at both runs,
+  by-id rule): `check_toolchain.py --selfhost` SEVEN tools IDENTICAL
+  INCLUDING kiln, final `ok: selfhost`, board-built `cc2.bin` passed
+  test4..12/15; `check_edit.py --board` FULL 16/16 GREEN first sweep,
+  final `ok: 16 case(s)` on `board 192.168.1.150:2323`.
+- **Walls that stay**: arrays-as-fields stay parse-refused, argued - an
+  array field would hold a block pointer with NO poison model (arrays are
+  poisoned nowhere, a struct word-copy would silently multiply it, the
+  element count has no home in the Sym); owning statics, arrays of owning
+  defs and `p.b = mk();` keep their refusals; table capacity stays 64
+  shared (tombstones are never reclaimed; the honest "too many owned
+  values" error stands and cites the move - no accept pin got past 6/64
+  this phase, so a bump stays a later phase's call).
+- **Deferred for a later phase**: (1) the returned-borrow consumption law
+  - what a caller may DO with a `-> &buf` or `-> &T` result - is ONE law
+  for both kinds, spec ruling `bedefea` records today's honest B/S
+  contract refusals and the pins keep them visible; (2) the pre1
+  stale-adoption hole with the pre2/pre3 amplification evidence above;
+  (3) table capacity economy is MEASURED and comfortable (deepest accept
+  pin 6/64), so work there waits for a dogfood case; (4)
+  `check_telnetd.py`'s count-and-continue exposure (it reboots near the
+  end of its own sweep; noted, not fixed); (5) the b2a ONE-ARM LENIENCY
+  (pre-existing, parity-verified): a name BORN in one branch arm stays
+  usable after the if - `if (c) { let s = clone b in r; } let m = eat(s);`
+  checks clean and the review's b2a probe emits byte-identically at base
+  and head (`cmp` clean), so phase 11 neither fixed nor worsened it -
+  law 4b's truncation made the ELSE arm safe, the post-if use of an
+  arm-born name is the open half; (6) phase-8/9's deferred lists and the
+  phase-7 STAY list ride unchanged.
+
