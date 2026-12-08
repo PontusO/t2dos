@@ -1,0 +1,33 @@
+## error: 'p' cannot travel: field 'p.b' was moved
+## once: cannot travel
+# Law 6's travel guard at a value parameter: the split took 'p.b' out of the
+# struct, and a struct with a hole is no longer a whole value. The bare-name
+# argument walk reads 'p' LIVE (the split poisoned the FIELD's key, not the
+# root's), so this door is the travel guard's own - it names the dead field
+# and cites the line the split spoke.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn eat(q buf) -> int {
+  return len q;
+}
+
+fn take(p P) -> int {
+  return p.n;
+}
+
+fn pass(p P) -> int {
+  let z = p.b;
+  return take(p);
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = pass(p);
+  }
+  exit(0);
+}

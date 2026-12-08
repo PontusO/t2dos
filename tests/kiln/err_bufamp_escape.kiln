@@ -1,0 +1,17 @@
+## error: cannot return a borrow: the region ends before the caller sees it
+# The escape law rides -> &buf UNCHANGED (law 7): only a binding that
+# outlives the call - a parameter or a global - may be borrowed out. A name
+# the callee's region closes would hand the caller a header inside a dead
+# block, field splits or no field splits.
+struct P { int n; buf b; }
+
+fn f(p P) -> &buf {
+  region r {
+    let q = buf in r;
+    return &q;
+  }
+}
+
+fn main() -> int {
+  exit(0);
+}

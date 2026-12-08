@@ -1,0 +1,28 @@
+## error: 'p' cannot travel: field 'p.b' was moved
+## once: cannot travel
+# The &mut door of the same law: &mut p at an M contract lends the whole
+# struct's words for writing - the dead door would be rewritten by a callee
+# that cannot see the hole. Bytes-reading raw lends (write/read) are the
+# other law and stay legal (rawlend.kiln pins that side).
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn poke(&mut P q) -> int {
+  return q.n;
+}
+
+fn hold(p P) -> int {
+  let z = p.b;
+  return poke(&mut p);
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = hold(p);
+  }
+  exit(0);
+}

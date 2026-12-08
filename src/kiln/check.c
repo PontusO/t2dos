@@ -80,7 +80,11 @@ int mvdep[64];
 int mvsp;
 int mvsnap[1024];
 int mvlsnap[1024];
-int mvnlev[16];
+char *mvnsnap[1024];     // phase 11 law 4b: the branch rows learn keys - the NAME
+int mvdsnap[1024];       // and DEP columns snapshot beside state and line, so
+int mvnlev[16];          // mv_pop restores the entry state COMPLETELY and then
+                         // truncates mvn to the arm level: an entry the then
+                         // arm BORE must not poison the else arm
 int mvsave[64];        // the then arm's end state, waiting for the join
 int mvlsave[64];       // ... and its move lines, so the join cites the arm
 int mvbody[64];        // the loop body's walk moved this name (the loop rule)
@@ -189,6 +193,8 @@ int mv_push(int ln) {
   while (i < 64) {                     // the lines ride along: an entry MOVED
     mvsnap[b + i] = mvstate[i];        // at the if keeps its pre-if move line
     mvlsnap[b + i] = mvline[i];        // through the arms and the join
+    mvnsnap[b + i] = mvname[i];        // and so do the keys and the region
+    mvdsnap[b + i] = mvdep[i];         // deps (law 4b: the pop is complete)
     i = i + 1;
   }
   mvnlev[mvsp] = mvn;
@@ -196,16 +202,38 @@ int mv_push(int ln) {
   return 1;
 }
 
-// the then arm's end state, with its lines: a joined move cites its own
+// the then arm's end state, with its lines: a joined move cites its own.
+// Phase 11 law 4b: the NAME and DEP columns ride the row too - the join
+// merges the entries the arms BORE by name, so the then arm's appended
+// keys must survive mv_pop's truncation of mvn (names are immutable, but
+// the else arm re-uses the freed indices with different keys). mvnstashed
+// remembers where the then arm's table ended.
+char *mvnsave[64];
+int mvdsave[64];
+int mvnstashed;
+// the join's merged arm-borne rows, re-appended once by name (law 4b):
+// flat rows beside the stash, the same single-slot pattern as mvsave
+char *mvjname[64];
+int mvjst[64];
+int mvjln[64];
+int mvjdep[64];
 int mv_stash(void) {
   int i;
   i = 0;
   while (i < 64) {                     // slots past the entry's table answer 0
     mvsave[i] = 0;                     // (the arms' own bindings join from the
     mvlsave[i] = 0;                    // arms alone): no stale stack in the
-    if (i < mvn) { mvsave[i] = mvstate[i]; mvlsave[i] = mvline[i]; }
+    mvnsave[i] = 0;
+    mvdsave[i] = 0;
+    if (i < mvn) {
+      mvsave[i] = mvstate[i];
+      mvlsave[i] = mvline[i];
+      mvnsave[i] = mvname[i];
+      mvdsave[i] = mvdep[i];
+    }
     i = i + 1;
   }
+  mvnstashed = mvn;
   return 0;
 }
 
@@ -222,10 +250,184 @@ int mv_pop(void) {
   while (i < mvnlev[mvsp]) {
     mvstate[i] = mvsnap[b + i];
     mvline[i] = mvlsnap[b + i];
+    mvname[i] = mvnsnap[b + i];        // the keys snap back too (names are
+    mvdep[i] = mvdsnap[b + i];         // immutable, so this only re-fits the
     if (mvstate[i] == LIVE) mvline[i] = 0;
     i = i + 1;
   }
+  mvn = mvnlev[mvsp];                  // law 4b: the arm level is the table -
+  return 0;                            // what the then arm BORE joins from the
+}                                      // stash rows only (mv_stash saved their
+                                       // names), never as stale stack
+
+// ---------------------------------------------------------------- law 1: the
+// table keys PLACES. mv_bind/mv_use/mv_move gain place forms taking the
+// compound key - place_name's spelling ("p.b", "o.g.b"). Identifiers cannot
+// contain '.', so the two namespaces cannot collide; the key is nsave'd only
+// where an entry is actually CREATED (mv_bind stores the pointer, and the
+// find-by-stack-buffer needs no save). Absence still means LIVE: only a split
+// poisons, and untracked places (borrows, statics, arrays) answer silently.
+//
+// Law 4's hard rule, once more for the file: mvname[] is IMMUTABLE once
+// inserted - no entry is renamed, deleted or compacted. The carry law binds
+// the destination's key beside the source's tombstone; revival is a state
+// write in place (mv_bind), never a removal: the snapshot/stash rows pair by
+// INDEX and would misalign.
+int mv_bind_place(char *key, int dep, int ln) {
+  char m[64];
+  int i;
+  i = mv_find(key);
+  if (i < 0 && mvn < 64) {
+    i = mvn; mvn = mvn + 1;
+    mvname[i] = nsave(key);            // the key outlives the caller's buffer
+  }
+  if (i < 0) {
+    sprintf(m, "too many owned values in one function to track moves");
+    kerr(ln, m);
+    return -1;
+  }
+  mvstate[i] = LIVE;                   // a bind IS the revival: in place
+  mvline[i] = 0;
+  mvdep[i] = dep;
+  if (chk_top && !chk_ifn) mvbody[i] = 0;   // mv_bind's loop rule, same law
+  return i;
+}
+
+// the use-after-move check of a place: the wording prints the KEY, so a
+// split's poison says 'p.b' while a moved root at a field door still says
+// 'p' (the root's mv_use at the NDot arm runs FIRST and keeps its line).
+int mv_use_place(char *key, int ln) {
+  char m[NAMEMAX + 128];
+  int i;
+  i = mv_find(key);
+  if (i < 0 || mvstate[i] == LIVE) return 0;
+  sprintf(m, "use of '%s' after it was moved (moved at line %d)", key, mvline[i]);
+  return kerr(ln, m);
+}
+
+// silent for the consumer arms that follow a walk which already spoke (the
+// flips re-read the door without stacking a second message)
+int mv_dead(char *key) {
+  int i;
+  i = mv_find(key);
+  return i >= 0 && mvstate[i] == MOVED;
+}
+
+// the poison of a place: create MOVED when absent (the door was live from
+// absence and closes now), citing ln. root is the place's root NAME: its dep
+// rides the entry (the rebind law judges the root's region, the same one the
+// field's block lives in). chk_loop rides mv_move's rule: a split inside a
+// loop body poisons at the loop exit unless a body-top re-bind revives it.
+int mv_move_place(char *key, char *root, int ln) {
+  int i;
+  int dep;
+  i = mv_find(key);
+  if (i < 0) {
+    dep = regchkn;
+    if (root) {
+      i = mv_find(root);
+      if (i >= 0) dep = mvdep[i];      // a place entry copies the ROOT's dep
+    }
+    i = mv_bind_place(key, dep, ln);
+    if (i < 0) return 0;
+  }
+  mvstate[i] = MOVED;
+  if (mvline[i] == 0) mvline[i] = ln;
+  if (chk_loop) mvbody[i] = 1;
   return 0;
+}
+
+// is key INSIDE the place spelled by place? A key equal to place is NOT
+// inside it (only a strict "<place>." prefix rides), and since identifiers
+// cannot contain '.', "pp.b" is not inside "p" and no prefix can over-hit.
+int mv_prefixed(char *key, char *place) {
+  int i;
+  i = 0;
+  while (place[i]) {
+    if (key[i] != place[i]) return 0;
+    i = i + 1;
+  }
+  return key[i] == '.';
+}
+
+// laws 4c/6, ONE scan shared by the travel refusals and the clone refusal:
+// the first MOVED entry under place. Callers speak their own family's
+// wording; key/ln answer the field and its line.
+int mv_dead_field(char *place, char *key, int *ln) {
+  int i;
+  i = 0;
+  while (i < mvn) {
+    if (mvstate[i] == MOVED && mv_prefixed(mvname[i], place)) {
+      if (key) strcpy(key, mvname[i]);
+      if (ln) *ln = mvline[i];
+      return 1;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// law 4, the carry: a whole-struct move takes its DEAD field doors with it.
+// The destination's prefixed entries are REVIVED in place first (its old
+// block leaked per the documented model and its doors are moot), then every
+// MOVED "src." entry is CARRIED BY COPY-BIND under the destination's key -
+// state, line and dep and all - while the source entry stays MOVED as a
+// PERMANENT TOMBSTONE (its door really is dead; L1 forbids the rename).
+// Without the carry, `let z = p.b; let w = p; let y = w.b;` would read w.b
+// fresh-live from absence and double-own the header z already holds.
+int mv_carry(char *src, char *dst) {
+  char k[2 * NAMEMAX + 16];
+  int i;
+  int j;
+  i = 0;
+  while (i < mvn) {                    // revive the destination's doors first
+    if (mv_prefixed(mvname[i], dst)) { // (in place: never a removal)
+      mvstate[i] = LIVE;
+      mvline[i] = 0;
+    }
+    i = i + 1;
+  }
+  i = 0;
+  while (i < mvn) {                    // carry the source's dead doors
+    if (mv_prefixed(mvname[i], src) && mvstate[i] == MOVED) {
+      strcpy(k, dst);
+      sprintf(k + strlen(k), "%s", mvname[i] + strlen(src));   // "o.g.b" rides
+      j = mv_bind_place(k, mvdep[i], 0);    // `let v = o;` as "v.g.b": the tail
+      if (j >= 0) {                         // root's spelling, unchanged
+        mvstate[j] = MOVED;                 // bind-then-move: bind is the one
+        mvline[j] = mvline[i];              // writer that may create, and the
+        mvdep[j] = mvdep[i];                // carried line cites the split
+      }
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// law 4's revival half for a materialized place: a rebind-to-fresh-literal
+// or whole-place literal store makes the block whole again, so every entry
+// prefixed with it revives IN PLACE. Absence means LIVE, so only the dead
+// doors are in the table; tombstones elsewhere stay (they key other blocks).
+int mv_revive_prefix(char *place) {
+  int i;
+  i = 0;
+  while (i < mvn) {
+    if (mv_prefixed(mvname[i], place)) {
+      mvstate[i] = LIVE;
+      mvline[i] = 0;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// the root NAME under a place (the key's first spelling, the rebind law's
+// src mirror of `z = p;`)
+char *mv_place_root(struct Node *nd) {
+  struct Node *p;
+  p = nd;
+  while (p && p->kind != NVar) p = p->a;
+  return p ? p->s : 0;
 }
 
 // how a type reads in a mismatch message: "a Point", "a Buf", "an array", "a
@@ -254,6 +456,7 @@ int sym_word(char *out, struct Sym *s) {
 
 // what an argument carries (a borrow answers with what it borrows: that is the
 // value the parameter receives)
+struct SDef *place_sdef(struct Node *nd);
 int arg_word(char *out, struct Node *a2) {
   struct SDef *d;
   struct Sym *s;
@@ -267,6 +470,11 @@ int arg_word(char *out, struct Node *a2) {
     if (s) return sym_word(out, s);
   }
   if (a2 && (a2->kind == NVar || a2->kind == NBorrow) && a2->sym) return sym_word(out, a2->sym);
+  if (a2 && is_buf_place(a2)) {                 // a place that holds a whole
+    d = place_sdef(a2);                         // value answers with its type;
+    if (d) { sprintf(out, "a %s", d->name); return 0; }   // a Buf field's word
+    strcpy(out, "a Buf"); return 0;                       // is just a Buf, and
+  }                                             // the wants family stays honest
   if (a2 && a2->kind == NStr) { strcpy(out, "a string"); return 0; }   // KStr's word:
   strcpy(out, "a scalar");                                             // the wants family
   return 0;                                                            // names literals too
@@ -346,6 +554,8 @@ int check_call(struct Node *nd) {
   struct SDef *d;
   char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim; int slf;
   char w1p[NAMEMAX + 16];             // the phase 10 lend-law wording: the place
+  char fk[NAMEMAX + 32]; int fl;      // law 6's travel guard: the dead door
+  struct Node *rn; struct Sym *rs;    // under a place, and its root
   arg = nd->a;                                  // the bind-first law at the argument
   while (arg) {                                 // position, every callee (the spec's
     if (sret_call(arg->a))                      // f(mk()); a materialization wants
@@ -561,15 +771,19 @@ int check_call(struct Node *nd) {
                   i + 1, nd->s);                  // mint &mut access it never
           kerr(nd->line, m);                      // took
         } else if (a2->sym) {                     // a bare name reads, and it
-          if (!mv_use(nd, a2->sym)) {             // must be of the borrowed
-            ok = 1;                               // kind: a struct base is no
-            if (p->kind == KBuf                   // header, and an array's
-                && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) ok = 0;   // length cannot
-            if (p->kind == KStructB               // travel: reading one as
-                && !(a2->sym->sdef == p->sdef     // the other silently
-                     && (a2->sym->kind == KStruct // aliases
-                         || a2->sym->kind == KStructB))) ok = 0;
-            if (!ok) {
+          if (mv_dead_field(a2->s, fk, &fl)) {    // must be of the borrowed
+            sprintf(m, "'%s' cannot travel: field '%s' was moved (line %d)",   // kind: a struct
+                    a2->s, fk, fl);               // whose doors are dead is not
+            kerr(nd->line, m);                    // one whole value any more,
+          } else if (!mv_use(nd, a2->sym)) {      // not even to a read-only
+            ok = 1;                               // parameter (law 6: the hole
+            if (p->kind == KBuf                   // would travel with it)
+                && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) ok = 0;   // a struct base is no
+            if (p->kind == KStructB               // header, and an array's
+                && !(a2->sym->sdef == p->sdef     // length cannot
+                     && (a2->sym->kind == KStruct // travel: reading one as
+                         || a2->sym->kind == KStructB))) ok = 0;   // the other silently
+            if (!ok) {                            // aliases
               sym_word(w1, a2->sym);
               sym_word(w2, p);
               sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
@@ -600,6 +814,12 @@ int check_call(struct Node *nd) {
           sym_word(w2, p);
           sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
           kerr(nd->line, m);
+        }
+        if ((d || bs) && ok && !d && bs && !a2->a
+            && mv_dead_field(bs->name, fk, &fl)) {   // &p at a struct borrow with
+          sprintf(m, "'%s' cannot travel: field '%s' was moved (line %d)",   // a dead door
+                  bs->name, fk, fl);                 // under it: law 6 grounds
+          kerr(nd->line, m);                         // the whole value either way
         }
       } else if (a2->sym && !is_buf_place(a2->a)
           && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) {
@@ -640,23 +860,43 @@ int check_call(struct Node *nd) {
           sym_word(w1, bs);
           sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
           kerr(nd->line, m);
-        } else if (!mv_use(nd, bs)) {             // the parameter loop judges the
-          ok = 1;                                 // direct argument's name (the
-          mv_move(bs, nd->line);                  // NVar arm stays quiet there),
-        }                                         // and a live one now moves
-      } else if (a2 && a2->kind == NClone) {      // a clone at an owned parameter:
+        } else if (mv_dead_field(a2->s, fk, &fl)) {   // law 6: a struct with a dead
+          sprintf(m, "'%s' cannot travel: field '%s' was moved (line %d)",   // field door is no
+                  a2->s, fk, fl);                     // longer whole - it cannot
+          kerr(nd->line, m);                          // travel into a value
+        } else if (!mv_use(nd, bs)) {                 // parameter: the move would
+          ok = 1;                                     // mint a second owner of
+          mv_move(bs, nd->line);                      // what the split already
+        }                                             // took out. The argument
+                                                      // walk named this name
+                                                      // live; the door speaks here
+      } else if (a2 && a2->kind == NClone) {    // a clone at an owned parameter:
         bs = 0;                                   // the fresh copy moves in,
         if (a2->a && a2->a->kind == NVar) bs = a2->a->sym;   // the source stays live
         if (p->kind == KBufOwn                    // (the argument walk already
             && bs && (bs->kind == KBuf || bs->kind == KBufOwn)) ok = 1;   // judged the
         else if (p->kind == KStruct && bs         // operand: live, owned, and
                  && bs->kind == KStruct && bs->sdef == p->sdef) ok = 1;   // in this region
-      } else if (is_buf_place(a2)) {          // own(p.b), phase 10: a field never
-        kerr(nd->line, "a struct owns its Buf fields - the struct moves, not the field");
-        ok = 1;                               // travels apart from its struct:
-      }                                       // the split wording speaks, and the
-                                              // wants family below must stay
-                                              // silent alongside it
+        else if (p->kind == KBufOwn && a2->a      // clone p.b in r at a Buf field:
+                 && a2->a->kind == NDot && a2->a->field   // the walk (the NClone arm)
+                 && is_buf_place(a2->a)) ok = 1;  // judged the place - live doors
+      } else if (is_buf_place(a2)                 // f(p.b), phase 11 law 2: a
+                 && p->kind == KBufOwn) {         // field moves OUT - the split
+        rn = a2;                                  // the checker now allows. The
+        while (rn && rn->kind != NVar) rn = rn->a;   // root answers the static and
+        rs = rn ? rn->sym : 0;                    // borrow laws; a dead door was
+        if (rs && rs->isstatic) {                 // spoken by the walk (once-
+          sprintf(m, "cannot move '%s': static values do not move", rn->s);   // ness: the
+          kerr(nd->line, m);                      // flip re-reads it silently)
+        } else if (rs && is_ref_param(rs)) {      // and a borrowed struct never
+          split_field(nd->line);                  // shares a field: law 8's
+        } else {                                  // split wording still speaks
+          place_name(w1p, a2);
+          if (!mv_dead(w1p))
+            mv_move_place(w1p, rs ? rs->name : 0, nd->line);   // poison the door
+          ok = 1;                                 // citing THIS line
+        }
+      }
       if (!ok && a2 && a2->kind != NBorrow && !is_compound_name(a2)) {
         if (is_struct_place(a2)) {              // a place does not travel by value
           sprintf(m, "argument %d of '%s': this is a struct, take a field of it",
@@ -1103,7 +1343,8 @@ int arm_exits(struct Node *l) {
 // an else the skip path contributes the entry state, which the restored
 // table already holds. A joined entry cites the first arm that moved it.
 int chk_if(struct Node *nd) {
-  int te; int ee; int cp; int i; int moved; int ln; int sv; int si;
+  int te; int ee; int cp; int i; int j; int moved; int ln; int sv; int si;
+  int lev; int jn; int over;
   if (!mv_push(nd->line)) return 0;    // past the rows the error names itself
   te = arm_exits(nd->b);
   ee = 0;
@@ -1114,14 +1355,16 @@ int chk_if(struct Node *nd) {
   chk_ifn = chk_ifn + 1;               // name on every path: no loop clears
   check_stmts(nd->b);
   mv_stash();
-  mv_pop();
+  mv_pop();                            // the entry state back, mvn TRUNCATED
+  lev = mvnlev[mvsp];                  // to the arm level: what the then arm
+                                       // bore joins from the stash by NAME
   check_stmts(nd->c);                  // no else: rests at the entry state
   chk_top = sv;
   chk_ifn = si;
   i = 0;
-  while (i < mvn) {
-    moved = 0;
-    ln = 0;
+  while (i < lev) {                    // entries below the arm level keep the
+    moved = 0;                         // index-join UNCHANGED: names are
+    ln = 0;                            // immutable, so the pairing is always
     if (!te && mvsave[i]) { moved = 1; ln = mvlsave[i]; }
     cp = 1;
     if (nd->c && ee) cp = 0;           // the else arm's end state contributes
@@ -1138,6 +1381,70 @@ int chk_if(struct Node *nd) {
     }
     i = i + 1;
   }
+  // Law 4b, the arm-borne entries: merged BY NAME over the stashed rows.
+  // A key found on both sides joins MOVED-on-ANY with the earliest line; a
+  // key from one side only joins with that side's state - a name BOUND AND
+  // MOVED in one arm stays dead after the if (today's name behavior, kept).
+  // The merged set is re-appended once; an entry the exiting arm bore
+  // contributes nothing, exactly as an exiting arm moves nothing.
+  jn = 0;
+  over = 0;
+  cp = 1;
+  if (nd->c && ee) cp = 0;
+  i = lev;
+  if (cp) {                            // the else arm's bore rides the live
+    while (i < mvn) {                  // table rows (its keys are in place)
+      mvjname[jn] = mvname[i];
+      mvjst[jn] = mvstate[i];
+      mvjln[jn] = mvline[i];
+      mvjdep[jn] = mvdep[i];
+      jn = jn + 1;
+      i = i + 1;
+    }
+  }
+  i = lev;
+  if (!te) {
+    while (i < mvnstashed) {
+      j = 0;
+      while (j < jn && strcmp(mvjname[j], mvnsave[i])) j = j + 1;
+      if (j < jn) {                    // both sides: MOVED-on-ANY, earliest
+        if (mvsave[i] || mvjst[j]) {   // line among the movers; LIVE only
+          if (mvsave[i] && mvjst[j]) { // when neither side moved
+            if (mvlsave[i] && mvjln[j])
+              mvjln[j] = (mvlsave[i] < mvjln[j]) ? mvlsave[i] : mvjln[j];
+            else if (mvlsave[i]) mvjln[j] = mvlsave[i];
+            mvjst[j] = MOVED;
+          } else if (mvsave[i]) { mvjst[j] = MOVED; mvjln[j] = mvlsave[i]; }
+          else mvjln[j] = mvjln[j];    // the else side moved: its row rides
+        } else {
+          mvjst[j] = LIVE;
+          mvjln[j] = 0;
+        }
+      } else if (jn < 64) {            // the then side alone: its state and
+        mvjname[jn] = mvnsave[i];      // its line, and its dep (the region
+        mvjst[jn] = mvsave[i];         // it was bound in)
+        mvjln[jn] = mvlsave[i];
+        mvjdep[jn] = mvdsave[i];
+        jn = jn + 1;
+      } else over = 1;
+      i = i + 1;
+    }
+  }
+  mvn = lev;                           // re-append the merged set once (the
+  i = 0;                               // keys are the same arena strings:
+  while (i < jn) {                     // revival by absence below the arm
+    if (mvn < 64) {                    // level is untouched, and no live row
+      mvname[mvn] = mvjname[i];        // is renamed or removed - L1)
+      mvstate[mvn] = mvjst[i];
+      mvline[mvn] = mvjln[i];
+      mvdep[mvn] = mvjdep[i];
+      if (mvstate[mvn] == LIVE) mvline[mvn] = 0;
+      mvn = mvn + 1;
+    }
+    i = i + 1;
+  }
+  if (over || lev + jn > 64)
+    kerr(nd->line, "too many owned values in one function to track moves");
   return 0;
 }
 
@@ -1163,6 +1470,12 @@ int check_expr1(struct Node *nd) {
   char m[2 * NAMEMAX + 128];      // the move message names the same name twice
   char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];   // the mismatch's two words
   char w3[2 * NAMEMAX + 128];         // a returned borrow's place, spelled
+  char pk[2 * NAMEMAX + 64];          // the place-key spells (law 1): "p.b",
+  char fk[NAMEMAX + 64];              // "o.g.b", and the travel guard's field
+  char *rk;                           // a place's root spelling
+  int fl;                             // the guard's dead-field line
+  struct Node *rp;                    // a place's root node / root Sym (laws
+  struct Sym *rs;                     // 2-4: the flips read the ROOT)
   struct Sym *s;
   struct Sym *src;
   struct Sym *fs;
@@ -1244,11 +1557,10 @@ int check_expr1(struct Node *nd) {
   if (nd->kind == NClone) {                   // clone x in r: the only copy. The
     if (nd->a && nd->a->kind == NDot) {       // operand is a USE, never a move:
       if (check_expr(nd->a)) return 1;        // parse keeps it a name or a path.
-      if (is_buf_place(nd->a))                // Phase 10: clone p.b is the split
-        return split_field(nd->line);         // family's case (the parse gate
-      return kerr(nd->line, "clone wants a buf, struct or array name");   // widened
-    }                                         // so this speaks), and any other
-    if (!nd->a || nd->a->kind != NVar)        // path is still not a name.
+      if (is_buf_place(nd->a))                // Phase 11 law 5: clone p.b is a
+        return lit_in_region(nd, nd);         // DEEP copy of one Buf - the walk's
+    }                                         // hook judged the door LIVE (clone
+    if (!nd->a || nd->a->kind != NVar)        // is a USE: the field STAYS live),
       return kerr(nd->line, "clone wants a buf, struct or array name");   // parse
     s = nd->a->sym;                           // keeps its bytes and stays live
     if (!s && late_static(nd->a->s, m)) return kerr(nd->line, m);
@@ -1258,18 +1570,24 @@ int check_expr1(struct Node *nd) {
         && s->kind != KStructB && s->kind != KArrByte && s->kind != KArrInt
         && !is_arr_struct(s))                 // a struct array clones at its element
       return kerr(nd->line, "clone wants a buf, struct or array name");   // width (Task 3)
-    if ((s->kind == KStruct || is_arr_struct(s))
-        && s->sdef && def_owns(s->sdef))      // phase 10 law 4: a word-copy would
-      return kerr(nd->line,                   // name one header from two live
-        "no clone of a struct that owns Bufs - move it");   // blocks, and poison does
-    if (is_ref_param(s) || s->isstatic)       // not cover clone (an array whose
-      return kerr(nd->line, "clone wants an owned value");   // element owns cannot
-    i = mv_find(s->name);                     // exist - the parse gate keeps that
-    if (i >= 0 && mvstate[i] != LIVE) {       // - but the law reads the def anyway)
+    if (is_arr_struct(s)                      // Phase 11 law 6: an OWNING struct
+        && s->sdef && def_owns(s->sdef))      // clones DEEP now (the struct arm's
+      return kerr(nd->line,                   // fresh block, a fresh header + block
+        "no clone of a struct that owns Bufs - move it");   // per owning field - but
+    if (is_ref_param(s) || s->isstatic)       // an ARRAY of them keeps the phase-10
+      return kerr(nd->line, "clone wants an owned value");   // refusal (five other
+    i = mv_find(s->name);                     // guards read def_owns; only this
+    if (i >= 0 && mvstate[i] != LIVE) {       // clone arm flipped)
       sprintf(m, "clone wants a live value: '%s' was moved (line %d)", s->name, mvline[i]);
       return kerr(nd->line, m);
     }
-    return lit_in_region(nd, nd);             // the NArrNew region rule
+    place_name(pk, nd->a);                    // laws 4c/6, the one scan: a DEAD
+    if (mv_dead_field(pk, fk, &fl)) {         // field door kills the clone. The
+      sprintf(m, "clone wants a live value: '%s' was moved (line %d)",   // key IS the
+              fk, fl);                        // printed name: the stale word still
+      return kerr(nd->line, m);               // points at z's block - copying it
+    }                                         // would mint the alias clone must
+    return lit_in_region(nd, nd);             // never create (law 6's argument)
   }
   if (nd->kind == NDot) {                 // p.x, r.inner.x, and a[i].x: a field of a
     if (!nd->a || (nd->a->kind != NVar && nd->a->kind != NDot && nd->a->kind != NIndex))
@@ -1300,10 +1618,19 @@ int check_expr1(struct Node *nd) {
     nd->val = i;                          // the field's position: the store arm rides it
     nd->sym = field_at(d, i);             // its Sym: the byte offset emit loads at,
     nd->field = 1;                        // and for a nested field the sdef too.
-    return 0;                             // Phase 10: the bit every place reader
-  }                                       // (is_buf_place, the lend and fit laws)
-                                          // reads first - a resolved NDot IS a
-                                          // place, whatever shape rode above it
+    if (nd->sym->kind == KBuf) {          // Phase 11 law 1: the ONE place-use hook
+      place_name(pk, nd);                 // sits right after the stamp, so every
+      if (mv_use_place(pk, nd->line))     // reader of a Buf place is covered: len,
+        return 1;                         // index, push, clear, reserve, borrow,
+    }                                     // clone and the split operands all walk
+    return 0;                             // this arm. A moved ROOT has already
+  }                                       // spoken above (law 1's phase-10 pin:
+                                          // the root check fires FIRST and names
+                                          // the root); field poison is what the
+                                          // root check cannot see. A split or a
+                                          // revival resolves its terminal INLINE
+                                          // (the store arms), so this hook never
+                                          // pre-empts the law that revives
   if (nd->kind == NArrNew || nd->kind == NBufNew)
     return kerr(nd->line, "an array wants a let with 'in'");
   if (nd->kind == NPush) {
@@ -1354,10 +1681,14 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NAssign) {
-    if (sret_call(nd->a))                     // p = mk(): rebinding an existing
+    if (!nd->b && sret_call(nd->a))               // p = mk(): rebinding an existing
       return bind_first(nd->a);               // name from a struct call stays
                                               // illegal (the binding law: only a
-                                              // fresh let catches a value)
+                                              // fresh let catches a value). A PLACE
+                                              // store keeps walking: an owning field
+                                              // names its own law (p.b = mk(); is
+                                              // own_field_want's case, chk_litfresh
+                                              // 0 - by law not by accident)
     if (nd->b) {                              // a store through a target node: the
       s2 = nd->b->a;                          // index store a[i] = v or the field
       if (s2 && (s2->kind == NDot            // store p.x = v (the board cc reads
@@ -1426,14 +1757,25 @@ int check_expr1(struct Node *nd) {
         nd->b->val = i;                       // the position stays stamped (Task 2's
         nd->b->sym = field_at(d, i);          // store arm reuses it); emit's store
                                               // reads the field Sym's BYTE offset
-        if (nd->b->sym && nd->b->sym->kind == KBuf)   // an OWNING field (phase 10):
-          return split_field(nd->line);       // the field word - a header address -
-                                              // is never spelled by a field store:
-                                              // the struct moves, not the field.
-                                              // FIRST, so a broken value beneath
-                                              // it cannot stack a second message
+        if (nd->b->sym && nd->b->sym->kind == KBuf) {   // p.b = q (phase 11 law 3):
+          nb = nerr;                           // the field store REVIVES. The one
+          if (check_owning_field(nd, nd->a))   // legal value is a LIVE owned Buf
+            return 1;                          // NAME: check_owning_field's force
+          if (nerr != nb) return 1;            // moves it in citing THIS store,
+          place_name(pk, nd->b);               // and the door comes back to life.
+          rk = mv_place_root(nd->b);           // p.b = mk() and every other shape
+          i = -1;                              // keep refusing THERE (chk_litfresh
+          if (rk) i = mv_find(rk);             // is 0 at a store position - by law
+          mv_bind_place(pk, (i >= 0) ? mvdep[i] : regchkn, 0);   // not by accident,
+          return 0;                            // and the revive writes state in
+        }                                      // place under the same key: L1)
         chk_arg = 0;
-        check_expr(nd->a);
+        if (nd->b->sym && nd->b->sym->kind == KStruct
+            && nd->a && nd->a->kind == NStructNew) {   // the whole-place store
+          slf = chk_litfresh; chk_litfresh = 1;        // materializes: the literal's
+          check_expr(nd->a);                           // owning fields take the same
+          chk_litfresh = slf;                          // fresh-call shape a let build
+        } else check_expr(nd->a);                      // gives them (law 4's store)
         if (nd->b->sym && nd->b->sym->kind == KStruct) {   // a struct-typed place
           fs = nd->b->sym;                    // takes a WHOLE value (Semantics 4):
           if (nd->a && nd->a->kind == NStructNew) {   // a literal is judged twice,
@@ -1444,8 +1786,10 @@ int check_expr1(struct Node *nd) {
             }
             if (nd->a->s2)                    // the 'in' binds a fresh name: a
               return kerr(nd->line, "a place store wants a bare literal (no 'in')");   // place
-            return 0;                         // has none to bind. Right type and
-          }                                   // bare: the whole-place store - the
+            place_name(pk, nd->b);            // Law 4: the materialized place is
+            mv_revive_prefix(pk);             // born whole - every entry prefixed
+            return 0;                         // with it revives IN PLACE (never
+          }                                   // removed: the rows pair by index).
                                               // walk above already ran check_struct_lit
           sprintf(m, "a struct field wants a bare literal of type '%s'",   // the law
                   fs->sdef->name);            // is literal-ONLY: a name holds a
@@ -1519,12 +1863,28 @@ int check_expr1(struct Node *nd) {
         }
         if (rebind_region(nd, s, 0)) return 1;   // the statement must sit in
         if (lit_in_region(nd, nd->a)) return 1;  // the target's own region
-        check_struct_lit(nd->a);
+        slf = chk_litfresh; chk_litfresh = 1;    // a rebind to a fresh literal is
+        check_struct_lit(nd->a);                 // a MATERIALISATION: its owning
+        chk_litfresh = slf;                      // fields take the same fresh-call
         mv_bind(s->name, regchkn, nd->line);          // re-owning revives the name (the old
-        return 0;                           // block is abandoned: the leak model)
-      }
+        mv_revive_prefix(s->name);               // Law 4: the new block is born
+        return 0;                           // whole - the prefixed entries revive
+      }                                     // IN PLACE (never removed: rows pair
+                                              // by index) and p.b = mk(); reads
+                                              // the fresh call's header
       if (nd->a && nd->a->kind == NClone) { // rebind to a fresh copy: the clone's
         check_expr(nd->a);                  // arms spoke for the operand, and
+        if (nd->a->a && is_buf_place(nd->a->a)) {   // z = clone p.b in r (law 5):
+          if (!(s->kind == KBuf || s->kind == KBufOwn)) {  // the binding arm widens
+            sym_word(w1, s);                // to the place operand, mirroring
+            strcpy(w2, "a Buf");            // the name law exactly: the target
+            sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
+            return kerr(nd->line, m);       // re-owns the fresh deep copy, the
+          }                                 // source's door stays LIVE (clone is
+          if (rebind_region(nd, s, 0)) return 1;   // a USE) and the target revives
+          mv_bind(s->name, regchkn, nd->line);
+          return 0;
+        }
         if (nd->a->a && nd->a->a->kind == NVar && nd->a->a->sym) {
           src = nd->a->a->sym;              // the copy lands in the target's
           ok = 0;                           // slot: the target's own region
@@ -1547,9 +1907,33 @@ int check_expr1(struct Node *nd) {
       check_expr(nd->a);                    // the RHS walk speaks first: a moved
       if (nd->a && nd->a->kind == NBorrow)  // source is named there, and a
         return 1;                           // borrow by its own position rule
-      if (is_buf_place(nd->a))              // q = p.b (phase 10): extracting the
-        return split_field(nd->line);       // field word out of the struct is
-                                            // the split law's case
+      if (is_buf_place(nd->a)) {            // z = p.b (phase 11 law 2): the split
+        place_name(pk, nd->a);              // rebind. The RHS walk judged the door
+        rp = nd->a;                         // (the hook) and the root; a STATIC or
+        while (rp->kind != NVar) rp = rp->a;   // a BORROW root cannot move - the
+        rs = rp->sym;                       // isstatic-guard-first precedent and
+        if (rs && rs->isstatic) {           // law 8's borrow wall keep their
+          sprintf(m, "cannot move '%s': static values do not move", rs->name);   // families
+          return kerr(nd->line, m);
+        }
+        if (rs && is_ref_param(rs))         // splitting a BORROWED struct's field
+          return split_field(nd->line);     // is the out-of-scope shape: the
+        if (s->kind == KStruct              // split wording keeps that case
+            && !(s->kind == KBuf || s->kind == KBufOwn)) {   // the target reads a
+          sym_word(w1, s);                  // Buf slot or it is the wants family
+          strcpy(w2, "a Buf");              // (the field's block is a Buf header)
+          sprintf(m, "assigning to '%s': wants %s, this is %s", nd->s, w1, w2);
+          return kerr(nd->line, m);
+        }
+        if (mv_dead(pk)) return 1;          // the walk (the hook) spoke: once
+        if (rebind_region(nd, s, rs)) return 1;  // the place's ROOT as the src -
+                                                 // the region law mirrors `z = p;`
+                                                 // EXACTLY (a field's block lives
+                                                 // in the root's region)
+        mv_move_place(pk, rs ? rs->name : 0, nd->a->line);   // poison the door citing
+        mv_bind(s->name, regchkn, nd->line);        // this line, and z re-owns (a
+        return 0;                           // moved z revives: the old block is
+      }                                     // the documented leak)
       if (is_compound_name(nd->a)) {        // a bare name: it moves into the
         src = nd->a->sym;                   // target's slot
         if (src == s) {
@@ -1585,7 +1969,9 @@ int check_expr1(struct Node *nd) {
         if (rebind_region(nd, s, src)) return 1;  // target and source must sit
         mv_move(src, nd->line);                   // in the region the target
         mv_bind(s->name, regchkn, nd->line);                // was bound in
-        return 0;
+        if (src->kind == KStruct)               // Law 4: the rebind-move carries
+          mv_carry(src->name, s->name);         // the dead doors too - and the
+        return 0;                               // destination's own doors revive
       }
       if (is_arr_name(nd->a)) return 0;     // an array source: the NVar arm spoke
       if (s->kind == KStruct)               // anything else is not a whole value:
@@ -1720,16 +2106,32 @@ int check_expr1(struct Node *nd) {
     }                                         // Buf's check-side shape: len/index/
                                               // push/borrow/clone/move all see it)
     check_expr(nd->a);
-    if (is_buf_place(nd->a))                // let z = p.b (phase 10): the header
-      return split_field(nd->line);         // word must not leak out as an int,
-                                            // and the field never travels apart
-                                            // from the struct (the walk above
-                                            // resolved the path; a moved root
-                                            // has already spoken and left the
-                                            // Sym unstamped, so this stays quiet)
+    if (is_buf_place(nd->a)) {              // let z = p.b (phase 11 law 2): the
+      place_name(pk, nd->a);                // SPLIT. The walk's hook judged the
+      rp = nd->a;                           // door LIVE (or spoke), the root read
+      while (rp->kind != NVar) rp = rp->a;  // live; the isstatic guard keeps the
+      rs = rp->sym;                         // family's FIRST-position precedent
+      if (rs && rs->isstatic) {             // and a BORROWED root stays with law
+        sprintf(m, "cannot move '%s': static values do not move", rs->name);
+        return kerr(nd->line, m);           // 8's wall: the struct moves, not
+      }                                     // the field. z owns the moved header
+      if (rs && is_ref_param(rs))           // as an ordinary root entry - fully
+        return split_field(nd->line);       // independent of p (its poison is a
+      if (mv_dead(pk)) return 1;            // plain mv_use on the name)
+      nd->sym->kind = KBuf;                 // the FULL Buf surface (len, index
+      mv_bind(nd->sym->name, regchkn, nd->line);   // r+w, push, reserve, clear,
+      mv_move_place(pk, rs ? rs->name : 0, nd->a->line);   // &z lend, clone, move)
+      return 0;                             // sees a plain KBuf name
+    }
     if (nd->a && nd->a->kind == NClone) {     // let with a clone: the fresh name
-      if (nd->a->a && nd->a->a->kind == NVar  // owns the copy: its kind is the
-          && nd->a->a->sym) {                 // source's kind and layout (the
+      if (nd->a->a && is_buf_place(nd->a->a)) {  // owns the copy: its kind is the
+        nd->sym->kind = KBuf;                // source's kind and layout (the
+        nd->sym->sdef = 0;                   // NClone arm judged operand, region
+        mv_bind(nd->sym->name, regchkn, nd->line);   // and the dead-field scan).
+        return 0;                            // Law 5: the arm WIDENS to the place
+      }                                      // operand, mirroring the name law
+      if (nd->a->a && nd->a->a->kind == NVar  // (stamp, mv_bind, the same
+          && nd->a->a->sym) {                 // lit_in_region law)
         s = nd->a->a->sym;                    // NClone arm judged operand and
         nd->sym->kind = s->kind;              // in-region above). A local owns
         if (nd->sym->kind == KBufOwn)         // a buf as a plain KBuf name:
@@ -1769,7 +2171,9 @@ int check_expr1(struct Node *nd) {
         }
         mv_move(s, nd->a->line);           // the let node's line lands late (the
         mv_bind(nd->sym->name, regchkn, nd->line);   // ';' is read before it is built): the
-        nd->sym->kind = s->kind;           // source name cites its own line. The
+        if (s->kind == KStruct)            // Law 4 (CRITICAL): a whole-struct
+          mv_carry(nd->a->s, nd->sym->name);   // move CARRIES its dead field doors
+        nd->sym->kind = s->kind;           // (copy-bind + tombstone, L1). The
         nd->sym->size = s->size;           // new name owns: its slot gets the
         nd->sym->sdef = s->sdef;           // same block, so it answers with the
       }                                    // source's kind (and struct) for use
@@ -1789,7 +2193,7 @@ int check_expr1(struct Node *nd) {
     if (nd->a && nd->a->kind == NDot) {       // len p.b (phase 10): a place ends
       if (check_expr(nd->a)) return 1;        // in a KBuf field or it wants a
       if (is_buf_place(nd->a)) return 0;      // string - the NDot arm ran the
-      return kerr(nd->line, "len wants a string, a buf or an array");   // root's
+      return kerr(nd->line, "len wants a string, a buf or a buf field");   // root's
     }                                         // region and use rules on the walk
     if (nd->a && nd->a->kind == NVar) {       // a compound base reads through len
       s = nd->a->sym;                          // only: no check_expr tripwire
@@ -1978,16 +2382,41 @@ int check_expr1(struct Node *nd) {
                               " caller sees it");                       // the
       d = s->sdef;                            // call may travel: a parameter
       if (nd->a->a) d = place_sdef(nd->a->a); // or a global, never a name the
-      if (d != f->retstruct) {                // callee owns (its block dies at
-        sprintf(w1, "a %s", f->retstruct->name);      // the rts). A &place borrow
-        if (d) sprintf(w2, "a %s", d->name);          // answers with its
-        else arg_word(w2, nd->a);                     // terminal's struct. Task 3
-        if (nd->a->a) place_name(w3, nd->a->a);       // names the place as written:
-        else strcpy(w3, nd->a->s);                    // `return &o.q` said only
-        sprintf(m, "return &%s: wants %s, this is %s",   // `&o` while blaming a Q
-                w3, w1, w2);
-        return kerr(nd->line, m);             // the same SDef is the same shape,
+      if (!f->retstruct) {                    // -> &buf (phase 11): the word
+        if (d) ok = 0;                        // that travels is a Buf's header
+        else ok = s->kind == KBuf || s->kind == KBufOwn;   // ADDRESS, so a Buf
+        if (nd->a->a && is_buf_place(nd->a->a)) ok = 1;    // name or a Buf field
+        if (!ok) {                            // lends it and nothing else; the
+          strcpy(w1, "a Buf");                // escape law above already judged
+          if (nd->a->a) {                     // where it came from.
+            if (nd->a->a->kind == NDot && nd->a->a->field)
+              place_name(w3, nd->a->a);
+            else strcpy(w3, nd->a->a->s);
+            arg_word(w2, nd->a->a);
+          } else {
+            strcpy(w3, nd->a->s);             // the bare &name: the name itself
+            arg_word(w2, nd->a);              // lends it, and its word answers
+          }                                   // (a struct says its struct)
+          sprintf(m, "return &%s: wants %s, this is %s", w3, w1, w2);
+          return kerr(nd->line, m);
+        }
+      } else if (d != f->retstruct) {         // the same SDef is the same shape,
+        sprintf(w1, "a %s", f->retstruct->name);      // so identity judges the
+        if (d) sprintf(w2, "a %s", d->name);          // fit too. Task 3 names
+        else if (nd->a->a && is_buf_place(nd->a->a))  // the place as written:
+          strcpy(w2, "a Buf");                // `return &o.q` said only `&o`
+        else arg_word(w2, nd->a);             // while blaming a Q - and a Buf
+        if (nd->a->a) place_name(w3, nd->a->a);       // field answers "a Buf",
+        else strcpy(w3, nd->a->s);            // not its root's struct word:
+        sprintf(m, "return &%s: wants %s, this is %s",   // `return &p.b;` at
+                w3, w1, w2);                  // -> &P wants a P, this is a Buf
+        return kerr(nd->line, m);             // (phase 11's honest word)
       }                                       // so identity judges the fit too.
+      if (!nd->a->a && mv_dead_field(nd->a->s, fk, &fl)) {   // law 6: a borrowed
+        sprintf(m, "'%s' cannot travel: field '%s' was moved (line %d)",   // whole name
+                nd->a->s, fk, fl);            // is still a whole value - a dead
+        return kerr(nd->line, m);             // door grounds it, &-form too
+      }
       borret = 1;                             // the whole-fn law's witness
       return 0;
     }
@@ -2038,6 +2467,7 @@ int ret_value(struct Node *nd, struct Fn *f) {
   struct Node *p;
   struct Sym *s;
   struct SDef *d;
+  int i;
   p = nd->a;
   while (p && p->kind != NVar) p = p->a;      // the read walk's descent, mirrored
   s = p ? p->sym : 0;
@@ -2061,9 +2491,14 @@ int ret_value(struct Node *nd, struct Fn *f) {
     sprintf(m, "return wants %s, this is %s", w1, w2);
     return kerr(nd->line, m);
   }
-  if (mv_use(nd, s)) return 1;                  // a return after a move is the
-  mv_move(s, nd->line);                         // normal use-after-move error,
-  return 0;                                     // and a live name moves HERE now
+  if (mv_dead_field(s->name, w1, &i)) {         // law 6: a struct with a dead
+    sprintf(m, "'%s' cannot travel: field '%s' was moved (line %d)",   // field door is no
+            s->name, w1, i);                    // longer a whole value - it
+    return kerr(nd->line, m);                   // cannot move into the caller's
+  }                                             // words either (a returned
+  if (mv_use(nd, s)) return 1;                  // place's ROOT answers: the door
+  mv_move(s, nd->line);                         // itself already spoke on the
+  return 0;                                     // walk, the hole travels hidden)
 }
 
 // The whole value-return law for -> Point (law 4 read for the value case). Four
@@ -2170,8 +2605,11 @@ static int check_ret_struct(struct Node *nd, struct Fn *f) {
 // never copies, so the return IS a move.
 static int check_ret_buf(struct Node *nd, struct Fn *f) {
   char m[NAMEMAX + 64];
+  char pk[2 * NAMEMAX + 64];
   struct Node *e;
+  struct Node *rn;
   struct Sym *s;
+  struct Sym *rs;
   struct Fn *g;
   int saved;
   int i;
@@ -2215,8 +2653,22 @@ static int check_ret_buf(struct Node *nd, struct Fn *f) {
     return 0;                         // mover; the loop rule rides mv_move)
   }
   if (check_expr(e)) return 1;        // the walk still speaks for a bad name,
-  if (is_buf_place(e))                // return p.b (phase 10): the field word
-    return split_field(nd->line);     // leaves the struct only with the struct
+  if (is_buf_place(e)) {              // return p.b (phase 11 law 2): the field
+    rn = e;                           // moves OUT, the same ownership law as
+    while (rn && rn->kind != NVar) rn = rn->a;   // a named return - static
+    rs = rn ? rn->sym : 0;            // speaks first, a borrowed struct never
+    if (rs && rs->isstatic) {         // gives up a field (law 8), and the
+      sprintf(m, "cannot move '%s': static values do not move", rn->s);   // walk's
+      return kerr(nd->line, m);       // hook already spoke for a dead door
+    }
+    if (rs && is_ref_param(rs))       // (the once-ness of the message is the
+      return split_field(nd->line);   // hook's: the flip re-reads silently)
+    place_name(pk, e);
+    if (!mv_dead(pk))
+      mv_move_place(pk, rs ? rs->name : 0, e->line);   // the return line is
+    bufret = 1;                       // the mover, as mv_move makes it for a
+    return 0;                         // whole name: the loop rule rides along
+  }
   return kerr(nd->line, "this fn returns a Buf - return a Buf name");   // law 4's
 }                                     // honest catch-all: scalars, structs,
                                       // arrays, literals-that-are-not-strings,

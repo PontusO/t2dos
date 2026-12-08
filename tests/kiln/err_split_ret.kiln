@@ -1,14 +1,23 @@
-## error: a struct owns its Buf fields - the struct moves, not the field
-## once: a struct owns its Buf fields - the struct moves, not the field
-# Split family, third position: return p.b in a -> buf fn. The law-4
-# catch-all ("this fn returns a Buf...") stays silent - the split wording
-# names what is really misplaced: the FIELD dot, not the return shape.
+## error: internal: field splits land in the next task
+## once: internal: field splits land in the next task
+# Split family, third position: return p.b in a -> buf fn (phase 11 law 2).
+# The field's value moves out with the return - the checker proves it (static
+# and borrow roots keep their walls, a dead door speaks once) - and the
+# emitter stubs the byte-crossing: the split lowerings land next task.
 struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
 
 fn give(p P) -> buf {
   return p.b;
 }
 
 fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = give(p) in r;
+  }
   exit(0);
 }

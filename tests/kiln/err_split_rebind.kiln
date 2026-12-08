@@ -1,18 +1,26 @@
-## error: a struct owns its Buf fields - the struct moves, not the field
-## once: a struct owns its Buf fields - the struct moves, not the field
-# A whole-name rebind FROM a Buf-field place extracts the field word out of
-# the struct - the split law's case (and NOT the "an array is assigned
-# element by element" wording an unclassified fall-through would answer).
+## error: internal: field splits land in the next task
+## once: internal: field splits land in the next task
+# A whole-name rebind FROM a Buf-field place (phase 11 law 2): z = q.b splits
+# the field's value out of the struct and into z, poisoning the door. The
+# region law mirrors `z = q;` - target, statement and the place's ROOT share
+# one region - so the source is a region-bound struct here, not a parameter.
+# The checker proves the split; the emitter stubs the byte-crossing.
 struct P { int n; buf b; }
 
-fn rb(p P) -> int {
+fn freshb() -> buf {
+  return "x";
+}
+
+fn rb() -> int {
   region r {
+    let q = P { 1, freshb() } in r;
     let z = buf in r;
-    z = p.b;
+    z = q.b;
   }
   return 0;
 }
 
 fn main() -> int {
+  let w = rb();
   exit(0);
 }

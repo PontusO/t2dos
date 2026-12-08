@@ -1,0 +1,24 @@
+## error: 'p' cannot travel: field 'p.b' was moved
+## once: cannot travel
+# The borrow return of a whole name is the &-form of the travel law: &p
+# exposes the struct's words for the caller's whole read - a dead door under
+# them would be visible through the borrow, so the guard speaks before the
+# -> &T witness (err_travel_borrow.kiln pins the argument door).
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn hold(p P) -> &P {
+  let z = p.b;
+  return &p;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = hold(p);
+  }
+  exit(0);
+}

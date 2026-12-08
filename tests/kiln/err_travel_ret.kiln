@@ -1,0 +1,23 @@
+## error: 'p' cannot travel: field 'p.b' was moved
+## once: cannot travel
+# The named struct return is a move: the travel guard reads the place's ROOT
+# (the path walked to it) and refuses while a door under it is dead - the
+# returned words would carry the hole into the caller.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn regive(p P) -> P {
+  let z = p.b;
+  return p;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = regive(p) in r;
+  }
+  exit(0);
+}

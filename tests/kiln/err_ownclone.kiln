@@ -1,18 +1,27 @@
-## error: no clone of a struct that owns Bufs - move it
-## once: no clone of a struct that owns Bufs - move it
-# Phase 10 law 4: a word-copy of an owning struct would name one header from
-# two live blocks, and poison does not cover clone. The read is transitive -
-# an Inner-less Outer here owns through its nested field's def.
+## error: internal: field splits land in the next task
+## once: internal: field splits land in the next task
+# Phase 11 law 5: a clone of a struct that owns Bufs is the DEEP copy - the
+# checker admits it now (the transitive read of def_owns stands behind the
+# decision, and the region law is the clone's own), but a word-copy would
+# name one header from two blocks, so the emitter refuses until the deep-copy
+# lowerings land (next task). Before phase 11 the checker itself refused this
+# with "no clone of a struct that owns Bufs - move it".
 struct Inner { int k; buf b; }
 struct Outer { int n; Inner g; }
 
-fn dbl(o Outer) -> int {
+fn freshb() -> buf {
+  return "x";
+}
+
+fn dbl() -> int {
   region r {
+    let o = Outer { 1, Inner { 2, freshb() } } in r;
     let c = clone o in r;
   }
   return 0;
 }
 
 fn main() -> int {
+  let w = dbl();
   exit(0);
 }

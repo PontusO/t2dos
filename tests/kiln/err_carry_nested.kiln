@@ -1,0 +1,31 @@
+## error: use of 'v.g.b' after it was moved (moved at line 19)
+## once: after it was moved
+# The carry rides DEPTH: the key is the place spelled out to its terminal
+# (law 1's place_name), so "o.g.b" is one row - and a whole-struct move of o
+# carries it verbatim under the destination's root, "v.g.b", state, line and
+# dep intact (the tail root's spelling rides unchanged).
+struct G { int k; buf b; }
+struct O { int n; G g; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn freshg() -> G {
+  return G { 1, freshb() };
+}
+
+fn hold(o O) -> int {
+  let t = o.g.b;
+  let v = o;
+  let u = v.g.b;
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let o = O { 1, freshg() } in r;
+    let w = hold(o);
+  }
+  exit(0);
+}

@@ -1,0 +1,29 @@
+## error: use of 'z.b' after it was moved (moved at line 19)
+## once: after it was moved
+# The carry law at the REBIND move (law 4's mirror of the let): `z = p;`
+# moves p's words AND its dead doors - the destination's own doors revive
+# first (its old block leaked with the documented model), then every MOVED
+# "p." entry rides under "z." by copy-bind, citing the split's line. p's own
+# entry stays a permanent tombstone (the table never renames).
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn hold() -> int {
+  region r {
+    let q = P { 2, freshb() } in r;
+    let p = P { 3, freshb() } in r;
+    let z = q;
+    let u = p.b;
+    z = p;
+    let y = z.b;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  let v = hold();
+  exit(0);
+}

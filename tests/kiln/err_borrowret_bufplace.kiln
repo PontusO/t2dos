@@ -1,0 +1,15 @@
+## error: return &p.b: wants a P, this is a Buf
+## once: wants a P
+# The wording-bug pin (law 7's "fix on the way"): before phase 11 this
+# printed "wants a P, this is a P" - place_sdef answers 0 for a KBuf terminal
+# and the fallback named the ROOT. The borrow arm's mismatch now names the
+# place as written ('&p.b') and answers the Buf side truthfully.
+struct P { int n; buf b; }
+
+fn f(p P) -> &P {
+  return &p.b;
+}
+
+fn main() -> int {
+  exit(0);
+}

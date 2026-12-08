@@ -1,0 +1,27 @@
+## error: 'p' cannot travel: field 'p.b' was moved
+## once: cannot travel
+# The borrow return is the &-form of the travel law: a whole-name &p hands
+# the caller the struct's address - with a dead door underneath, the hole
+# would be visible through the borrow, so the guard speaks before borret.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn peek(&P q) -> int {
+  return q.n;
+}
+
+fn hold(p P) -> int {
+  let z = p.b;
+  return peek(&p);
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = hold(p);
+  }
+  exit(0);
+}

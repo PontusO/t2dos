@@ -1,6 +1,7 @@
-## error: a borrow return wants a struct: -> &Point
-# Law 1: -> buf parses, but -> &buf keeps refusing - a borrow return wants a
-# struct, the same wording the bare & and the &int cases answer with.
+## error: this fn returns a borrow - return &name
+# Phase 11 law 7: -> &buf PARSES now (RETBorrow with the zero retstruct as the
+# Buf-flavour marker), but the shape law is the borrow return's own - a scalar
+# return still answers with the one sentence the &struct case reads.
 fn f() -> &buf {
   return 0;
 }

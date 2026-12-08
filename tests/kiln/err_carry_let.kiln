@@ -1,0 +1,27 @@
+## error: use of 'w.b' after it was moved (moved at line 15)
+## once: after it was moved
+# The carry law (law 4, the CRITICAL family): a whole-struct move carries its
+# DEAD field doors with it. 'p.b' died at line 15; `let w = p;` moves p's
+# words - and the hole - to w, so 'w.b' is born MOVED carrying the split's
+# line. Without the carry the third statement would read w.b fresh-live from
+# absence and hand z's header a second owner.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn hold(p P) -> int {
+  let z = p.b;
+  let w = p;
+  let y = w.b;
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let v = hold(p);
+  }
+  exit(0);
+}

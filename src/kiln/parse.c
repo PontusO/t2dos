@@ -528,8 +528,8 @@ struct Node *parse_primary(void) {
     lex();
     if (!strcmp(nm, "len")) {                   // len is a prelude word: on a literal
       if (tok != TStr && tok != TId) {          // it folds at parse, on a name it
-        perr("len wants a string literal or a name");   // becomes an NLen the check
-        return 0;                               // pass kinds. The argument rides
+        perr("len wants a string, a buf or a buf field");   // becomes an NLen the
+        return 0;                               // check pass kinds. The argument
       }                                         // the word BARE: what follows is a
                                                 // literal or a name, and a paren
                                                 // (`len ("x")`) is neither - the
@@ -830,17 +830,20 @@ struct Node *parse_stmt(void) {
   if (tok == TBreak) { lex(); if (expect(TSemi)) return 0; return nnew(NBreak); }
   if (tok == TContinue) { lex(); if (expect(TSemi)) return 0; return nnew(NCont); }
   if (tok == TId && !strcmp(name, "push")) {      // push b, v: the prelude statements
-    lex();                                        // read their name like len did
-    nd = nnew(NPush);                             // phase 10: the operand widens to
-    if (tok != TId) { perr_at(TId); return 0; }   // a place (push p.b, c) - the
-    nd->s = nsave(name);                          // same postfix chain &place and
-    nd->sym = sym_find(curfn, nd->s);             // the read parse, with the ROOT
-    if (!nd->sym) nd->sym = stat_find(nd->s);     // kept in s/sym so the region,
-    lex();                                        // move and immutability rules
-    if (tok == TDot || tok == TLBrack) {          // read the root as they always
-      dt = nnew(NVar);                            // have. (The bracket case parses
-      dt->s = nd->s;                              // an indexed base; the checker
-      dt->sym = nd->sym;                          // keeps it out of the Buf arms.)
+    lex();                                        // read their name like len did.
+    nd = nnew(NPush);                             // Phase 10: the operand widens
+    if (tok != TId) {                             // to a place (push p.b, c) - the
+      perr("push wants a buf name or a buf field");   // same postfix chain &place
+      return 0;                                   // and the read parse use, with
+    }                                             // the ROOT kept in s/sym so the
+    nd->s = nsave(name);                          // region, move and immutability
+    nd->sym = sym_find(curfn, nd->s);             // rules read the root as they
+    if (!nd->sym) nd->sym = stat_find(nd->s);     // always have. (The bracket case
+    lex();                                        // parses an indexed base; the
+    if (tok == TDot || tok == TLBrack) {          // checker keeps it out of the
+      dt = nnew(NVar);                            // Buf arms.)
+      dt->s = nd->s;
+      dt->sym = nd->sym;
       dt = parse_post(dt);
       if (!dt) return 0;
       nd->a = dt;
@@ -854,7 +857,10 @@ struct Node *parse_stmt(void) {
   if (tok == TId && !strcmp(name, "clear")) {     // clear b (phase 10: or clear
     lex();                                        // p.b - the place operand rides
     nd = nnew(NClear);                            // a like push's)
-    if (tok != TId) { perr_at(TId); return 0; }
+    if (tok != TId) {
+      perr("clear wants a buf name or a buf field");
+      return 0;
+    }
     nd->s = nsave(name);
     nd->sym = sym_find(curfn, nd->s);
     if (!nd->sym) nd->sym = stat_find(nd->s);
@@ -972,9 +978,12 @@ int parse_ret(struct Fn *f) {
   strcpy(nm, name);                         // lex overwrites name: keep the word
   if (!strcmp(nm, "bool")) { perr("no bool return - return int 0/1"); return 1; }
   if (!strcmp(nm, "buf")) {                   // phase 9 law 1: the lowercase type
-    if (m) {                                  // word names the RETBuf kind; a
-      perr("a borrow return wants a struct: -> &Point");   // borrow return still
-      return 1;                               // wants a struct
+    if (m) {                                  // word names the RETBuf kind. The
+      lex();                                  // phase 11 borrow flavour - -> &buf -
+      if (tok == TLBrack) { perr("no array return - pass a Buf or a struct"); return 1; }
+      f->ret = RETBorrow;                     // borrows a Buf's header ADDRESS:
+      f->retstruct = 0;                       // the zero retstruct IS the marker
+      return 0;                               // (kiln.h: the only NULL site)
     }
     lex();                                    // no retsdef: a Buf is the kind,
     if (tok == TLBrack) { perr("no array return - pass a Buf or a struct"); return 1; }

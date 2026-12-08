@@ -1,0 +1,26 @@
+## error: use of 'p.b' after it was moved (moved at line 15)
+## once: after it was moved
+# Poison NAMING (law 1): the split's poison prints the KEY - 'p.b', not 'p'.
+# The root stays LIVE (the struct never left its owner), so the second split
+# reads 'p' live through the NDot arm's mv_use and the FIELD door speaks with
+# the split wording, citing the first split's line. The root-wording pin for
+# a WHOLE-name move stays ownpoison.kiln's, unchanged.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn hold(p P) -> int {
+  let z = p.b;
+  let y = p.b;
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = hold(p);
+  }
+  exit(0);
+}

@@ -1,0 +1,29 @@
+## error: use of 's' after it was moved
+## once: after it was moved
+# The name no-regression pin beside the branch rows (law 4b): the stash and
+# join now carry NAME-keyed rows too - a name bound AND moved inside one arm
+# stays dead at the join and after it (the fresh copy left through the
+# parameter), exactly as the pre-place law read.
+fn eat(q buf) -> int {
+  return len q;
+}
+
+fn hold(b buf, int c) -> int {
+  region r {
+    if (c) {
+      let s = clone b in r;
+      let m = eat(s);
+    }
+    let m2 = eat(s);
+  }
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    let w = hold(b, 0);
+  }
+  exit(0);
+}

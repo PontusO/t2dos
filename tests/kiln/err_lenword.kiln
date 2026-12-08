@@ -1,8 +1,9 @@
-## error: len wants a string literal or a name
-# The len gate's honest words (Task 3): the argument rides the word BARE, so
-# what follows must be a string literal or a name - a parenthesized one is
-# NEITHER, even when what it holds is a literal (the old message called this
-# fault "wants a string literal" about an argument that WAS one).
+## error: len wants a string, a buf or a buf field
+# The len gate's honest words (Task 3, re-honest in phase 11 law 9): the
+# argument rides the word BARE, so what follows must be one of the things
+# len can read - a parenthesized one is NONE of them, even when what it
+# holds is a name (the old message called this fault "wants a string
+# literal" about an argument that WAS one).
 fn main() -> int {
   let n = 3;
   let x = len (n);

@@ -1,12 +1,19 @@
-## error: a struct owns its Buf fields - the struct moves, not the field
-## once: a struct owns its Buf fields - the struct moves, not the field
-# A field store into an owning field would spell the header address by hand
-# (a scalar sneaks, and "a struct field wants a scalar" would lie about a
-# moved name): the split law refuses the position itself, value aside.
+## error: this field owns a Buf - its word is a fresh call or a moved Buf name
+## once: this field owns a Buf - its word is a fresh call or a moved Buf name
+# The field-store door (phase 11): a moved Buf NAME revives the field (law 3
+# executes - the word takes over the header address), and a fresh call will
+# too once its bytes can be materialised into the field's words. Until that
+# lowerings task lands BOTH refuse with the field's own law; a scalar sneaks
+# to the same sentence. The split wording stays what a BORROWED root's field
+# store speaks (borrow.kiln pins it).
 struct P { int n; buf b; }
 
+fn mk() -> buf {
+  return "ab";
+}
+
 fn wr(p P) -> int {
-  p.b = 5;
+  p.b = mk();
   return p.n;
 }
 

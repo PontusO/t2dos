@@ -1,0 +1,15 @@
+## error: return &p: wants a Buf, this is a P
+## once: wants a Buf
+# The -> &buf identity test (law 7): the word that travels is a Buf's header
+# ADDRESS, so a Buf name or a Buf FIELD lends it and nothing else. A whole
+# struct borrow answers with its type's word - the mismatch keeps the family
+# shape and names the Buf side honestly.
+struct P { int n; buf b; }
+
+fn f(p P) -> &buf {
+  return &p;
+}
+
+fn main() -> int {
+  exit(0);
+}

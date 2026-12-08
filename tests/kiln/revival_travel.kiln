@@ -1,0 +1,29 @@
+## error: internal: field splits land in the next task
+## once: internal: field splits land in the next task
+# The revival leg of law 4, check-side: the split kills the door, the re-owning
+# store 'p.b = q;' (a moved Buf name - law 8's own_field_want shape) REVIVES
+# it in place, and after that every door travels again: 'p' moves into take
+# with no travel refusal. The whole program is law-clean - the only message
+# is the emit stub on the split statement (the revival store itself already
+# lowers to a word store and needs no stub). Executed values land with the
+# split lowerings.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn take(p P) -> int {
+  return len p.b;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let s = p.b;
+    let q = freshb();
+    p.b = q;
+    let n = take(p);
+  }
+  exit(0);
+}

@@ -1,0 +1,31 @@
+## error: use of 'p.b' after it was moved (moved at line 17)
+## once: after it was moved
+# The BRANCH pin (law 4b, the builder-check's first program): the else path
+# reads p.b CLEAN - the push is a USE and the arm's walk carries no phantom
+# poison. But the join marks the name MOVED on ANY arm: the then-arm split it
+# at line 17, so no post-if use of p.b survives, and the merged row cites the
+# EARLIEST arm line. One mistake, one message: the clean else read and the
+# dead post-if use cannot both print.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn hold(p P, int c) -> int {
+  if (c) {
+    let s = p.b;
+  } else {
+    push p.b, 65;
+  }
+  let z2 = p.b;
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = hold(p, 0);
+  }
+  exit(0);
+}

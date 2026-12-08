@@ -1,0 +1,30 @@
+## error: use of 'p.b' after it was moved (moved at line 17)
+# The LOOP rule reads places exactly as it reads names: the body split marks
+# its move at the loop EXIT (the second pass would double-move), so after the
+# loop the door is dead - citing the split's own line. The bounded re-entry
+# walk then reports the body split itself on pass 2, exactly as the name law
+# reports a body move twice (use of 's' at the move and after the loop): one
+# mistake, one exit state, read twice by design. Re-owning the door inside
+# the body (the revival store p.b = q;) is what makes a drain idiom legal.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn hold(p P, int c) -> int {
+  while (c) {
+    let z = p.b;
+    c = 0;
+  }
+  let y = p.b;
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = hold(p, 1);
+  }
+  exit(0);
+}

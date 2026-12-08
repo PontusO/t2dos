@@ -334,6 +334,27 @@ int emit_sret_bind(struct Node *nd) {
   return 0;
 }
 
+// Is this expression a buf place - a field holding a Buf, like p.b? Its word
+// is an address, its value is the bytes behind it, and moving one in or out
+// of it splits it out of its struct. Codegen for places lands with the split
+// lowerings; the checker has already proven such programs legal.
+static int place_holds_value(struct Node *nd) {
+  struct Sym *s;
+  if (!nd || nd->kind != NDot || !nd->field || !nd->sym)
+    return 0;
+  s = nd->sym;
+  if (s->kind == KBuf || s->kind == KBufOwn)   // a field holding a whole value
+    return 1;                                   // (a Buf, or a whole struct)
+  return s->kind == KStruct && s->sdef && def_owns(s->sdef);
+}
+
+// The one internal message for every shape whose codegen waits for the split
+// lowerings: a program that passes the law and reaches it is well-formed and
+// simply not emittable yet.
+static void emit_splits_stub(int ln) {
+  kerr(ln, "internal: field splits land in the next task");
+}
+
 // one return shape of a -> Point fn (law 4's answer, three of them): a fresh
 // literal BUILDS its words into the caller's block (no bump here: the caller
 // already took the space - the phase-4a lesson, no cursor moves at a return);
@@ -393,6 +414,11 @@ int emit_ret_buf(struct Node *st) {
   int n;
   int lok;
   e = st->a;                                  // the check pass proved the shape
+  if (place_holds_value(e)) {                      // return p.b; - the field's bytes
+    emit_splits_stub(st->line);                       // move out: a split return whose
+    ol1("\tb.w\tkL%d\n", fnlab);              // codegen lands with the split
+    return 0;                                 // lowerings (next task)
+  }
   if (e->kind == NStr) {
     emit_bump(12 + 256);                      // the standard fresh Buf: the
     n = e->val;                               // let-literal's own words (check
@@ -614,11 +640,15 @@ int emit_pstore_words(struct Node *lit) {
     if (fs && fs->kind == KBuf) {             // an owning field's word in a
       if (c->a && c->a->kind == NVar && c->a->sym) {
         var_base(0, c->a->sym);               // place store: only the MOVED
-        oput("\tpush\t{r0}\n");               // name reaches here (the checker
-      } else {                                // keeps every call from a store
-        return kerr(lit->line,                // position, by law): the header
+        oput("\tpush\t{r0}\n");               // name reaches here without a
+      } else if (c->a && sret_call(c->a)      // split: the fresh call's bytes
+                 && sret_call(c->a)->ret == RETBuf) {  // must be materialised into
+        emit_splits_stub(lit->line);          // the place's own words - that
+        oput("\tpush\t{r0}\n");               // codegen lands with the split
+      } else {                                // lowerings (next task). Every
+        return kerr(lit->line,                // other shape stays the checker's
           "internal: an owning field takes a fresh call or a moved Buf name");
-      }                                       // address rides the pushed words
+      }                                       // belt, and no third codes here
     } else if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew)
       emit_pstore_words(c->a);                // nested field: its words, in order
     else {
@@ -823,7 +853,17 @@ int emit_clear(struct Node *nd) {
 int emit_clone(struct Node *nd) {
   struct Sym *s;
   int sz; int lok;
+  if (place_holds_value(nd->a)) {                  // clone p.b in r; and clone p in
+    emit_splits_stub(nd->line);                       // r; (p a place) - a place's
+    return 0;                                 // bytes out and back: a split
+  }                                           // clone, codegen lands next task
   s = nd->a->sym;                         // (the check pass proved the operand)
+  if (s && s->kind == KStruct && s->sdef && def_owns(s->sdef)) {
+    emit_splits_stub(nd->line);                 // clone o in r; (an OWNING struct
+    return 0;                                   // by name or borrow): the deep
+  }                                             // copy lands with the lowerings
+                                                  // (next task). A plain struct
+                                                  // rides the word-copy below.
   if (s->kind == KBuf || s->kind == KBufOwn) {
     var_base(1, s);                       // r1 = the source header
     oput("\tldr\tr0, [r1, #4]\n");        // cap: the clone copies the capacity,
@@ -903,6 +943,15 @@ int emit_clone(struct Node *nd) {
 }
 
 int emit_assign(struct Node *nd) {
+  // Moving a field's value out (let z = p.b; z = p.b;) is a split: the one
+  // Buf's bytes leave the struct's words - that codegen lands with the split
+  // lowerings. p.b = q; needs none: the field's word takes over q's header
+  // address - it rides the plain field store below. p.g = <whole value>;
+  // moves a whole struct's bytes INTO the field's storage: also a split.
+  if ((nd->kind == NLet || nd->kind == NAssign) && !nd->b && place_holds_value(nd->a)) {
+    emit_splits_stub(nd->line);
+    return 0;
+  }
   if (nd->b && nd->a && nd->a->kind == NStructNew
       && (nd->b->kind == NDot || nd->b->kind == NIndex))
     return emit_pstore(nd);                   // the whole-place store goes to the
@@ -1240,6 +1289,14 @@ int emit_args(struct Node *a) {
       var_base(0, a->a->sym);                          // a live Buf name lends its
       oput("\tldr\tr0, [r0, #8]\n");                   // block bytes, like &b at B
     }                                                  // and the path word at S
+    else if (a->a && a->a->kind == NDot && a->a->field && a->a->sym
+             && a->a->sym->kind == KBuf) {   // f(p.b) at a Buf field: the bare
+      emit_splits_stub(a->a->line);           // place MOVES its bytes out - a
+      oput("\tpush\t{r0}\n");                 // split argument whose
+    }                                         // materialising codegen lands
+                                              // with the split lowerings. The
+                                              // &p.b LEND is not a split: it
+                                              // rides the borrow paths above
     else emit_expr(a->a);                               // without a mark: the value
     oput("\tpush\t{r0}\n");
     a = a->b;

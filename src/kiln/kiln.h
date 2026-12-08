@@ -164,7 +164,10 @@ struct SDef { char *name; struct Sym *fields; int nfields; int size; struct SDef
 // bare return; stays legal. RETInt and RETUnit judge return expr; alike.
 // RETStruct's retsdef names the struct whose VALUE the call will deliver (the
 // sret mechanism is Task 2: the checker placeholder-refuses its returns);
-// RETBorrow's retsdef names the struct a returned &name must borrow.
+// RETBorrow's retsdef names the struct a returned &name must borrow. Phase 11
+// gives RETBorrow a second flavour: -> &buf records RETBorrow with retstruct
+// == 0, the zero word itself the marker (the audit's one NULL site is the
+// mismatch arm's f->retstruct->name, which the zero test now walks around).
 // RETBuf (phase 9 law 1) carries no retsdef: the fn builds a Buf in the
 // caller's region and hands the header over on the sret plumbing's words.
 #define RETUnit 0

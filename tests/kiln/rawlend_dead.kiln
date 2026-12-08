@@ -1,0 +1,20 @@
+## error: internal: field splits land in the next task
+## once: internal: field splits land in the next task
+# Law 6's raw-lend leg, check-side: write(1, &p, n) lends BYTES, not owner-
+# ship, so a struct with a DEAD field door stays legal at a raw syscall - no
+# travel message here (the guards key on fn contracts, not builtins). The
+# only message is the emit stub on the split that poisoned the door.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "hello";
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let s = p.b;
+    write(1, &p, 8);
+  }
+  exit(0);
+}

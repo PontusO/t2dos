@@ -1,15 +1,25 @@
-## error: a struct owns its Buf fields - the struct moves, not the field
-## once: a struct owns its Buf fields - the struct moves, not the field
-# Split family, first position: let z = p.b. Without the expr_kind KBuf stamp
-# this compiled SILENTLY as an int (the header word leaking out as a scalar);
-# the stamp makes the let's source a Buf place, and the split law names it.
+## error: internal: field splits land in the next task
+## once: internal: field splits land in the next task
+# Split family, first position: let z = p.b (phase 11 law 2). The checker now
+# PROVES this legal - the field moves out, the door 'p.b' poisons with it -
+# and the emitter stubs it: materialising one Buf's bytes out of the struct's
+# words lands with the split lowerings (next task). The fn is reachable from
+# main, so the emit pass actually runs it.
 struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
 
 fn leak(p P) -> int {
   let z = p.b;
-  return z;
+  return 0;
 }
 
 fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = leak(p);
+  }
   exit(0);
 }

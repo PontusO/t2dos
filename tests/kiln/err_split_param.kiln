@@ -1,15 +1,28 @@
-## error: a struct owns its Buf fields - the struct moves, not the field
-## once: a struct owns its Buf fields - the struct moves, not the field
-# Split family, second position: p.b as an owned-parameter argument. The
-# wants family stays silent alongside (the split wording owns this case).
+## error: internal: field splits land in the next task
+## once: internal: field splits land in the next task
+# Split family, second position: p.b as an owned-parameter argument (phase 11
+# law 2). The field moves OUT of the struct into the callee's value slot: the
+# checker proves the split (the door poisons, the root's region law judges),
+# and the emitter stubs it - handing on a field's bytes is materialising
+# codegen that lands with the split lowerings (next task).
 struct P { int n; buf b; }
 
-fn own(q P) -> int { return q.n; }
+fn freshb() -> buf {
+  return "x";
+}
+
+fn eat(q buf) -> int {
+  return len q;
+}
 
 fn pass(p P) -> int {
-  return own(p.b);
+  return eat(p.b);
 }
 
 fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = pass(p);
+  }
   exit(0);
 }

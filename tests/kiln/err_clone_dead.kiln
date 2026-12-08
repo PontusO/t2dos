@@ -1,0 +1,28 @@
+## error: clone wants a live value: 'p.b' was moved (line 16)
+## once: clone wants a live value
+# Law 6's clone arm: a dead field's WORD still holds the header address of
+# the block the split destination owns - a byte-copy of the struct would
+# duplicate that live buffer through a door the checker calls dead, minting
+# exactly the alias clone must never create. The refusal names the FIELD key
+# itself and cites the split line (one shared scan with the travel guard).
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  return "x";
+}
+
+fn hold(p P) -> int {
+  region r {
+    let z = p.b;
+    let c = clone p in r;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let w = hold(p);
+  }
+  exit(0);
+}
