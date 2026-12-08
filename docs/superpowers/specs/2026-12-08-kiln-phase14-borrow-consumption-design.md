@@ -90,6 +90,23 @@ column; emit changes are one load removed and one slot shape added.
    the depth rule does NOT cover (borrow bound outside, tether bound
    inside a region that closes). The region case the depth rule DOES
    cover stays as is (bind in `r`, use after `r` refuses today).
+   [review-fix F1, Task 2 review CRITICAL, re-measured: laundering
+   `out=[33]`, a lie `out=[9]`] the tether's REGION channel compares
+   region IDENTITY, not depth: a dead tether must refuse also when the
+   use is wrapped in a FRESHLY OPENED region or a SIBLING region (the
+   depth compare passed both - a monotonic open-region generation,
+   recorded at tether capture and compared at use, is the identity
+   signal; the lend door's region channel takes the same fix).
+   [review-fix F2, CRITICAL, re-measured: `out=[3]` after the referent
+   moved] tether liveness is TRANSITIVE: a tether that is itself a bound
+   borrow name is alive only if its OWN tether set is alive (walk the
+   chain at use - finite and cycle-free: a tether is born before the
+   name that tethers it).
+   [review-fix F5, MAJOR, re-measured: SIGSEGV when the loop never ran]
+   a borrow BORN inside a loop body is dead outside it: the `if` one-arm
+   edge refuses, and a while-body is the same edge - loop nesting
+   recorded at bind, a use at outer nesting refuses (short
+   borrow-flavoured sentence; a never-born name is never readable).
 4. **Merges kill what they cannot equal.** Branch join: if `c` is a
    borrow name and the arms did not bind it with the SAME tether set, or
    an arm skipped the binding, `c` dies at the join ("a borrow must
@@ -100,6 +117,17 @@ column; emit changes are one load removed and one slot shape added.
    today and segfaults (b11). This is deliberately stricter than the
    pre-existing b2a one-arm leniency: general names keep today's
    leniency (still deferred); borrow names do not get it.
+   [review-fix F4, MAJOR, ruling: the kill is ABSOLUTE, re-measured:
+   the equal-tether accept SEGFAULTS on the then-path] Merges kill
+   EVERY borrow name - SAME tethers included: the both-arms bind shares
+   the join SLOT mechanism, measured broken for ANY bound name (a plain
+   sret-name join reads a slot only the else arm wrote and SIGSEGVs on
+   the then-path AT THE PARENT TOO - pre-existing, the review's j7).
+   The law will not stand on a broken mechanism: same-tether survival
+   is DEFERRED with join-slot unification (named on the deferred list);
+   the both-sides merge gets the same borrow-row kill guard as the
+   one-arm points, and the tether COMPARE at the join is gone - borrows
+   simply do not cross a branch.
 5. **What the name can DO** - exactly a name of its kind, minus writes,
    minus moves: `len c`, `c[i]` read, field reads `c.x`, `write(1, c,
    n)` at the B slot, lending it onward `takes(&c)` (the NBorrow path
@@ -249,6 +277,15 @@ column; emit changes are one load removed and one slot shape added.
 - The general b2a one-arm leniency and the pre-existing silent-alias
   family stay as recorded; borrow names merely do not inherit the
   leniency.
+- Join-slot unification ([review-fix F4]: a name - sret OR borrow -
+  bound in BOTH arms of a branch reads a slot only the else arm writes
+  and crashes on the then-path; measured at the PARENT commit for sret
+  names, so its fix is its own phase and the join survival law for both
+  families waits on it).
+- Same-line loop rebirth ([Task 2 review NOTE]: a reborn name at the
+  SAME source line is indistinguishable by the (name, row, bind-line)
+  triple - reads alias the newer object, no dangling; recorded, not
+  chased).
 - The standing deferred list carried forward: table capacity economy,
   `check_telnetd` exposure, the b2a leniency, the twice-spoken
   string-fill refusal, and any new notes from these reviews.
