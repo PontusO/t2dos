@@ -1,0 +1,26 @@
+## error: use of 'p' after it was moved (moved at line 22)
+## once: moved at line 22
+# Poison through the field (law 3, pinned): every use of p.b is mv_use on the
+# ROOT, so the whole-struct move poisons the field doors with it - the same
+# wording, the same line citation the name poison has always carried. The
+# region sibling of this law is check-clean too (measured during Task 2):
+# binding p in an inner region and reading len p.b outside refuses with
+# "this name's region is closed: move the use inside it" - the name's region
+# closes the name, fields included, through the very same root law.
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, freshb() } in r;
+    let m = p;
+    put_int(len p.b);          # p moved into m: the field door reads the root
+  }
+  exit(0);
+}

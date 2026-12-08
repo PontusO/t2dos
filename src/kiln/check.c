@@ -303,8 +303,13 @@ int m_is_arr_borrow(struct Node *a) {
 // Task 3 the terminal may also be a struct element, which lends one element.
 int m_is_place_borrow(struct Node *a) {
   if (!a || a->kind != NBorrow || !a->a) return 0;
-  return place_bytes(a->a) != 0;
-}
+  if (is_buf_place(a->a)) return 0;   // &p.b (phase 10) is NOT the place-fit
+  return place_bytes(a->a) != 0;      // family: the field's 4 words are never
+}                                     // what travels - the borrow loads the
+                                      // field word and lends the header's
+                                      // bytes, so the RUNTIME dyn tail (the
+                                      // header's live len) judges it, exactly
+                                      // as a whole-name borrow's does
 
 // the RETStruct or RETBuf fn a call node names, or 0 (phase 8 Task 2: the
 // SUBJECT of the binding law, phase 9 law 6 widening the family to the returned
@@ -413,12 +418,23 @@ int check_call(struct Node *nd) {
                                      // and emit's cue (the 4a mark shape for B)
       if (c == 'M' && builtin_num(nd->s) == 203 && arg->a
           && arg->a->kind == NBorrow && arg->a->sym
+          && !(arg->a->a && is_buf_place(arg->a->a))
           && (arg->a->sym->kind == KBuf || arg->a->sym->kind == KBufOwn))
         arg->val = 1;                // reserve's M position is the MOVABLE Buf, so the
                                      // &mut sigil is honest: the builtin rewrites the
                                      // very header the borrow names (len, cap, block).
                                      // The bare name the family already reads stays
                                      // accepted (m_is_copy_target above).
+      if (c == 'M' && builtin_num(nd->s) == 203 && arg->a
+          && is_buf_place(arg->a))
+        arg->val = 1;                // reserve p.b, n (phase 10): the MOVABLE Buf
+                                     // also answers through its place - the word
+                                     // rewritten is the header the field carries,
+                                     // and the header ADDRESS never moves (only
+                                     // its block does), so the field word rides
+                                     // untouched. Other builtins' M positions and
+                                     // the exec/arg slots stay name-keyed: a bare
+                                     // p.b lends nothing anywhere else.
       if (c == 'M' && arg->a) {
         if (builtin_num(nd->s) >= 200) {
           if (!arg->val) {           // for a pseudo-builtin the marked name above is
@@ -585,13 +601,16 @@ int check_call(struct Node *nd) {
           sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
           kerr(nd->line, m);
         }
-      } else if (a2->sym && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) {
+      } else if (a2->sym && !is_buf_place(a2->a)
+          && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) {
         sprintf(m, "argument %d of '%s': a borrowing parameter borrows a Buf (an array's"
                    " length cannot travel yet)", i + 1, nd->s);   // Buf: its header
         kerr(nd->line, m);                                        // carries the length
       } else {
         a2->off = 1;                              // lend the header, not the bytes
-      }
+      }                                           // (a KBuf-field borrow reaches
+                                                  // the header through its field
+                                                  // word: same object, deeper door)
     } else if (p && (p->kind == KStruct || p->kind == KBufOwn)) {
       ok = 0;                                     // an owned parameter takes a
       if (a2 && a2->kind == NBorrow) {            // value: the matching anonymous
@@ -1280,11 +1299,26 @@ int check_expr1(struct Node *nd) {
     if (i < 0) { sprintf(m, "no field '%s' in '%s'", nd->s, d->name); return kerr(nd->line, m); }
     nd->val = i;                          // the field's position: the store arm rides it
     nd->sym = field_at(d, i);             // its Sym: the byte offset emit loads at,
-    return 0;                             // and for a nested field the sdef too
-  }
+    nd->field = 1;                        // and for a nested field the sdef too.
+    return 0;                             // Phase 10: the bit every place reader
+  }                                       // (is_buf_place, the lend and fit laws)
+                                          // reads first - a resolved NDot IS a
+                                          // place, whatever shape rode above it
   if (nd->kind == NArrNew || nd->kind == NBufNew)
     return kerr(nd->line, "an array wants a let with 'in'");
   if (nd->kind == NPush) {
+    if (nd->a) {                              // the place form (phase 10): the
+      if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+      if (check_expr(nd->a)) return 1;        // the NDot arm ran the ROOT's region
+      if (!is_buf_place(nd->a))               // and use rules; past it, the
+        return kerr(nd->line, "push wants a buf");   // terminal is the only Buf
+      if (nd->sym->kind == KStructB && nd->sym->isparam && !nd->sym->ismut)
+        return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
+      chk_arg = 0;                            // (the immutability law reads the
+      check_expr(nd->b);                      // root: a field of a & parameter
+      if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "push wants a scalar byte");
+      return 0;                               // is no way to mutate through &)
+    }
     if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
@@ -1300,6 +1334,15 @@ int check_expr1(struct Node *nd) {
     return 0;
   }
   if (nd->kind == NClear) {
+    if (nd->a) {                              // the place form (phase 10), the
+      if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+      if (check_expr(nd->a)) return 1;        // same rules as the push arm: the
+      if (!is_buf_place(nd->a))               // root's region and use ran in the
+        return kerr(nd->line, "clear wants a buf");   // NDot arm, the terminal is
+      if (nd->sym->kind == KStructB && nd->sym->isparam && !nd->sym->ismut)
+        return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
+      return 0;                               // what the statement mutates
+    }
     if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
     if (nd->sym->kind != KBuf && nd->sym->kind != KBufOwn)
@@ -1331,6 +1374,21 @@ int check_expr1(struct Node *nd) {
         return kerr(nd->line, "no such name");   // walks to its root too: a base
       }                                       // that exists nowhere is the plain
       s = s2->sym;                            // one, and a base that exists says
+      if (nd->b->kind == NIndex && nd->b->a != s2 && nd->b->a
+          && nd->b->a->kind == NDot) {          // p.b[i] = v (phase 10): the base
+        if (check_expr(nd->b->a)) return 1;     // is a place, and only a KBuf one
+        if (is_buf_place(nd->b->a)) {           // indexes a byte. The NDot arm ran
+          if (s->kind == KStructB && s->isparam && !s->ismut)  // the root's rules
+            return kerr(nd->line,               // on the walk; a & parameter is
+              "cannot store through a &: this parameter is not &mut");
+          chk_arg = 0;                          // read-only, as for a name's.
+          check_expr(nd->b->b);
+          if (nd->b->b && nd->b->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
+          check_expr(nd->a);
+          if (nd->a && nd->a->tk != KScalar) return kerr(nd->line, "an array element wants a scalar");
+          return 0;                             // the value arm's own wording,
+        }                                       // as the Buf name store uses it
+      }                                         // since phase 2
       if (nd->b->kind == NIndex && nd->b->a != s2)   // what actually fails. The
         return kerr(nd->line, "indexing wants an array");   // read arm's own words
                                                // for a place that indexes a
@@ -1561,6 +1619,15 @@ int check_expr1(struct Node *nd) {
       if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
       return 0;
     }
+    if (nd->a && nd->a->kind == NDot) {           // p.b[i], r.g.b[i] (phase 10):
+      if (check_expr(nd->a)) return 1;            // a Buf place indexes like the
+      if (!is_buf_place(nd->a))                   // name does - the NDot arm ran
+        return kerr(nd->line, "indexing wants an array");   // the root's region and
+      chk_arg = 0;                                // use rules on the walk, and
+      check_expr(nd->b);                          // the terminal Sym is the field
+      if (nd->b && nd->b->tk != KScalar) return kerr(nd->line, "an index wants an int");
+      return 0;                                   // the emitter reads through
+    }
     if (!nd->a || nd->a->kind != NVar)
       return kerr(nd->line, "indexing wants an array");
     s = nd->a->sym;
@@ -1719,6 +1786,11 @@ int check_expr1(struct Node *nd) {
   }
   if (nd->kind == NLen) {
     chk_arg = 0;
+    if (nd->a && nd->a->kind == NDot) {       // len p.b (phase 10): a place ends
+      if (check_expr(nd->a)) return 1;        // in a KBuf field or it wants a
+      if (is_buf_place(nd->a)) return 0;      // string - the NDot arm ran the
+      return kerr(nd->line, "len wants a string, a buf or an array");   // root's
+    }                                         // region and use rules on the walk
     if (nd->a && nd->a->kind == NVar) {       // a compound base reads through len
       s = nd->a->sym;                          // only: no check_expr tripwire
       if (!s && late_static(nd->a->s, m)) return kerr(nd->line, m);

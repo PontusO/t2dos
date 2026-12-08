@@ -1,23 +1,47 @@
-## error: internal: owning fields land in the next task
-## once: internal: owning fields land in the next task
-# Accept pin, the -> P named return: a NAMED return of an owning struct is
-# the existing phase-8 machinery unchanged (poison-is-uniqueness - the field
-# word rides the block word). The factory's literal fills the field with the
-# moved q, `return p` moves and poisons, main's bind stamps the KStruct -
-# all check-clean; only the literal's owning-field word is the Task 2 stub.
+## expect: 2\nB\n4\nk\n
+# Accept pin, the -> P named return (Task 2, executed): a NAMED return of an
+# owning struct is the existing phase-8 machinery UNCHANGED (law 4: the whole
+# move - the slot/block word travels and the field word travels inside the
+# block, poison leaving one live owner). The factory fills the field with the
+# moved q and returns p by name; the callee's region closes at the return,
+# which is the documented leak model - q's header rides on, never rewound.
+# mkp adds the second return shape in the same program: a struct LITERAL at
+# the return, its field filled by a fresh call into the caller's block.
 struct P { int n; buf b; }
 
 fn factory() -> P {
   region r {
     let q = buf in r;
+    push q, 65;
+    push q, 66;
     let p = P { 1, q } in r;
     return p;
   }
 }
 
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn mkp() -> P {
+  return P { 3, freshb() };
+}
+
 fn main() -> int {
   region r {
     let p = factory() in r;
+    put_int(len p.b);            # 2: the moved q's bytes survived the move
+    putchar(10);
+    putchar(p.b[1]);             # B
+    putchar(10);
+    let c = mkp() in r;
+    put_int(len c.b);            # 4
+    putchar(10);
+    putchar(c.b[0]);             # k
+    putchar(10);
   }
   exit(0);
 }

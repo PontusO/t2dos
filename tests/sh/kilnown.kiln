@@ -1,0 +1,29 @@
+struct P { int n; buf b; }
+
+fn mkp(int v) -> P {
+  region r {
+    let b = buf in r;
+    push b, 80;
+    push b, 65;
+    while (len b < v) { push b, 46; }
+    return P { v, b };
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mkp(5) in z;
+    write(1, &p.b, len p.b);
+    putchar(32);
+    put_int(p.n);
+    putchar(32);
+    put_int(len p.b);
+    putchar(10);
+    push p.b, 33;
+    write(1, &p.b, len p.b);
+    putchar(10);
+    put_int(len p.b);
+    putchar(10);
+  }
+  exit(0);
+}

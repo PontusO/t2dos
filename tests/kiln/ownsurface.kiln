@@ -1,0 +1,59 @@
+## expect: 4\nkK!\nKiln!0\n1\n4\nk\nZ\n1\n1\nZ\n
+# The whole surface, one program (Task 2): a fresh let whose owning field is
+# filled by a fresh call answers len, index read and write, push (the grow
+# ladder walks THROUGH the field header), the syscall lend with a live-len
+# count, reserve, clear - then the returned-struct shape (mkp), a moved Buf
+# name filling a field, and the whole-struct move carrying the field along.
+# Every door is the header-address helper: the same walk plus final load the
+# pins above pin one at a time, run here end to end.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn mkp() -> P {
+  return P { 7, mk() };
+}
+
+fn main() -> int {
+  region r {
+    let p = P { 1, mk() } in r;
+    put_int(len p.b);            # 4
+    putchar(10);
+    putchar(p.b[0]);             # k
+    p.b[0] = 75;                 # K
+    putchar(p.b[0]);             # K
+    push p.b, 33;                # K!
+    putchar(p.b[4]);             # !
+    putchar(10);
+    write(1, &p.b, len p.b);     # K!
+    reserve(p.b, 300);
+    clear p.b;
+    put_int(len p.b);            # 0
+    putchar(10);
+    put_int(p.n);                # 1
+    putchar(10);
+    let q = mkp() in r;
+    put_int(len q.b);            # 4
+    putchar(10);
+    putchar(q.b[0]);             # k
+    putchar(10);
+    let t = buf in r;
+    push t, 90;
+    let c = P { 2, t } in r;          # the moved name fills the field
+    putchar(c.b[0]);             # Z
+    putchar(10);
+    put_int(len c.b);            # 1
+    putchar(10);
+    let m = c;                   # the whole struct moves: the field travels
+    put_int(len m.b);            # 1
+    putchar(10);
+    putchar(m.b[0]);             # Z
+    putchar(10);
+  }
+  exit(0);
+}

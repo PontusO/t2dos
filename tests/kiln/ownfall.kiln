@@ -1,0 +1,61 @@
+## exit: 1
+## expect: 0\n0\n0\n0\nkiln: index out of bounds: 0 (length 0)\n
+# Law 6 end to end (executed): every materialization of an owning def seeds a
+# real zero-filled 12-byte null header into its Buf fields, so the FALLEN-OFF
+# return - the path the checker cannot see - hands out the honest null Buf at
+# every depth: f fills then falls off (the named-shape destination was seeded
+# at the bind); g2 falls off after a fresh-call fill (law 6 (b)); and fq nests
+# a fresh call inside a literal two levels deep, its leaf seeded through the
+# nested arm. Each len answers 0 through the seeded header - NOT the vector-
+# table word a raw zero field word would read on the RP2350 - and the first
+# index read through block 0 traps, rc 1 (the retbuf_null shape, phase 9
+# precedent: the shared dyn trap carries the message).
+struct P { int n; buf b; }
+
+fn freshb() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn f() -> P {
+  region r {
+    let g = "x" in r;
+    let p = P { 1, g } in r;
+    if (0) { return p; }
+  }
+}
+
+fn g2() -> P {
+  region r {
+    let p = P { 5, freshb() } in r;
+    if (0) { return p; }
+  }
+}
+
+struct Q { P g; }
+
+fn fq() -> Q {
+  region r {
+    let v = Q { P { 2, freshb() } } in r;
+    if (0) { return v; }
+  }
+}
+
+fn main() -> int {
+  let v = f();
+  put_int(len v.b);          # 0: the seeded null header
+  putchar(10);
+  put_int(v.n);              # 0: zero-filled like ever
+  putchar(10);
+  let w = g2();
+  put_int(len w.b);          # 0: fresh-call seed survives the fallthrough
+  putchar(10);
+  let z = fq();
+  put_int(len z.g.b);        # 0: nested seeding reached the leaf
+  putchar(10);
+  putchar(v.b[0]);           # block is 0: the bounds check traps here
+  print("unreachable");
+  exit(0);
+}

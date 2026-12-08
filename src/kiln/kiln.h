@@ -177,7 +177,13 @@ struct SDef { char *name; struct Sym *fields; int nfields; int size; struct SDef
 // own field, so no int ever travels through a struct Node *). a, b, c: the children
 // by kind (see the AST note). tk/td: the check pass's kind/depth answers for an
 // expression (expr_kind/expr_depth compute them once, emit and later rules read).
-struct Node { int kind; int line; int val; int off; int tk; int td;
+struct Node { int kind; int line; int val; int off; int tk; int td; int field;
+              // field: 1 on an NDot whose terminal Sym is a STRUCT FIELD (the
+              // check pass stamps it as it resolves the Sym; parse.c's statement
+              // readers build bare NVar bases that the NDot arm completes, so a
+              // place the checker walked always says so). The place readers of
+              // phase 10 - is_buf_place, the move and lend rules - read this
+              // first: a call-shaped node never carries it.
               char *s; char *s2; struct Node *a; struct Node *b; struct Node *c;
               struct Sym *sym; };   // one member per declaration on purpose: the
                                     // bootstrapped cc types only the first name of

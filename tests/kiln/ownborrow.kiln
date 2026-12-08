@@ -1,17 +1,22 @@
-## error: internal: owning fields land in the next task
-## once: internal: owning fields land in the next task
-# The check-side state chosen for &p.b (recorded for the report): the NBorrow
-# place law WIDENS to a KBuf-field terminal - the check ACCEPTS the lend
-# wherever &b would stand (law 4: a lend, not a split) - and the emit NBorrow
-# arm's KBuf-terminal stub is what refuses, because lending the HEADER needs
-# the walk plus a final load (Task 2's header-address helper): today's walk
-# would lend &field where the syscall reads the header (wrong, not loud).
-# The owner is an owned PARAMETER so this fn is the first one emitted and the
-# FIRST stub - the NBorrow arm's - is the one error.
+## expect: kikiln4\n4\n
+# The lend pin (Task 2, executed): `&p.b` is a LEND, not a split. The borrow
+# LOADS the field word (the header address) and lends the header's BYTES at a
+# syscall position - the write's count is bounded by the header's LIVE len, the
+# same runtime fit tail a whole-name borrow rides (the &place compile-fit
+# family excludes a KBuf terminal: the field's 4 words are never what
+# travels). At an fn borrow parameter the same borrow travels through the
+# HEADER ADDRESS (the walk plus the final load): len answers through the
+# callee's door. None of it moves or poisons p: the reads below all follow -
+# and the ROOT is borrowed (&P), because passing the owned param by VALUE
+# would move p (law 4: that is a whole-struct move, correctly poisoned).
 struct P { int n; buf b; }
 
-fn lend(p P) -> int {
+fn lend(&P p) -> int {                # a lend through a borrowed struct
   return write(1, &p.b, 2);
+}
+
+fn count(&b) -> int {                 # a borrow param: &p.b lends the header
+  return len b;                       # address, the callee reads through it
 }
 
 fn freshb() -> buf {
@@ -28,7 +33,12 @@ fn mkp() -> P {
 fn main() -> int {
   region r {
     let p = mkp() in r;
-    lend(p);
+    lend(&p);                         # ki
+    write(1, &p.b, len p.b);          # kiln: the count is the live len
+    put_int(count(&p.b));             # 4: the lend reached the header
+    putchar(10);
+    put_int(len p.b);                 # 4: the lend left the owner live
+    putchar(10);
   }
   exit(0);
 }

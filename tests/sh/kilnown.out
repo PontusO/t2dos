@@ -1,0 +1,7 @@
+T2DOS shell, type help
+/> kiln -o /tmp/sh/y.bin /tmp/sh/kilnown.kiln
+/> /tmp/sh/y.bin
+PA... 5 5
+PA...!
+6
+/> 

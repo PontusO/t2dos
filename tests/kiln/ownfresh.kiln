@@ -1,9 +1,11 @@
-## error: internal: owning fields land in the next task
-## once: internal: owning fields land in the next task
-# Accept pin, fresh-call shape: `P { 1, freshb() }` at a fresh let checks
-# CLEAN (law 2: the chk_litfresh site takes the -> buf call's header as the
-# field word) and only the emitter's stub refuses - the single error is the
-# stub line, which proves the checker said nothing.
+## expect: 4\nk\n
+# Accept pin, fresh-call shape (Task 2, executed): `P { 1, freshb() }` at a
+# fresh let fills the owning field with the -> buf call's header - the emit
+# fields arm bumps the 12-byte destination zero-filled (that IS the field's
+# header), runs the phase-9 sret call with the destination as the last stack
+# word, and stores the destination ADDRESS at [base, #off] after the bl: the
+# stack, not a register, brings the destination back (bl is a clobber). The
+# field then answers the whole surface: len reads the header's word 0 here.
 struct P { int n; buf b; }
 
 fn freshb() -> buf {
@@ -16,6 +18,10 @@ fn freshb() -> buf {
 fn main() -> int {
   region r {
     let p = P { 1, freshb() } in r;
+    put_int(len p.b);            # 4: the fresh call's length
+    putchar(10);
+    putchar(p.b[0]);             # k
+    putchar(10);
   }
   exit(0);
 }

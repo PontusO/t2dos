@@ -1,0 +1,37 @@
+## expect: 301!A\n302B\n
+# A GROWN field travels (executed): the factory pushes the Buf past the
+# standard 256 BEFORE the struct literal return, so the field word names a
+# header whose block is DGROW-borne - out of every region rewind reach, the
+# documented leak model, exactly the retbuf_grown story one level deeper.
+# The caller then GROWS THROUGH THE FIELD: one more push takes the ladder
+# again (a second bump under the grow cursor, header rewritten in place via
+# the field word) and the byte lands at index 301.
+struct P { int n; buf b; }
+
+fn mkp() -> P {
+  region r {
+    let b = buf in r;
+    let i = 0;
+    while (i < 300) {             # 300 pushes: 256 -> 512, one DGROW grow
+      push b, 65;
+      i = i + 1;
+    }
+    push b, 33;
+    return P { 7, b };            # the moved name carries the grown header
+  }
+}
+
+fn main() -> int {
+  region z {
+    let p = mkp() in z;
+    put_int(len p.b);             # 301
+    putchar(p.b[300]);            # the last push: !
+    putchar(p.b[0]);              # the first: A
+    putchar(10);
+    push p.b, 66;                 # grow-through-the-field: another byte
+    put_int(len p.b);             # 302
+    putchar(p.b[301]);            # B
+    putchar(10);
+  }
+  exit(0);
+}

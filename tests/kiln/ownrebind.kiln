@@ -1,11 +1,13 @@
-## error: internal: owning fields land in the next task
-## once: internal: owning fields land in the next task
-# Accept pin, whole-name rebind with a moved name: `p = P { 2, q } in r;`
-# at a store position (chk_litfresh NOT set) takes the moved name - the word
-# rides emit_pstore_words like any word field (the refilled header leaks: the
-# documented model) - and the fresh `q`/`mkb` story above stays check-clean.
-# The call shape at THIS position would refuse (store has no call arm): the
-# rebind below is the moved-name shape the law blesses.
+## expect: 2\n2\nX\n
+# Whole-name rebind with a moved name (Task 2, executed): `p = P { 2, q };`
+# at a store position takes the moved name - the checker's fill law (a live
+# owned Buf name MOVES into the struct, the poison cites this line) - and the
+# whole-name store materializes the def afresh: a new block, seeded by law 6's
+# literal-bump site, its field filled by the moved name's single word. The
+# dropped block leaks - the documented model (law 2's parenthetical). The
+# call shape at THIS position still refuses (chk_litfresh: a store has no
+# fresh-call arm), so the rebind below stays the moved-name shape the law
+# blesses; freshb only feeds the initial mkp bind.
 struct P { int n; buf b; }
 
 fn freshb() -> buf {
@@ -23,7 +25,15 @@ fn main() -> int {
   region r {
     let p = mkp() in r;
     let q = buf in r;
+    push q, 88;                  # X
+    push q, 89;                  # Y: two bytes so len tells the two blocks apart
     p = P { 2, q } in r;
+    put_int(len p.b);            # 2: the rebound field is q's header
+    putchar(10);
+    put_int(p.n);                # 2: the scalar word rode the same store
+    putchar(10);
+    putchar(p.b[0]);             # X
+    putchar(10);
   }
   exit(0);
 }

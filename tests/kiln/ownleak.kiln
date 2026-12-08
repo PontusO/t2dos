@@ -1,0 +1,40 @@
+## expect: sOK\n
+# The leak model for OWNING fields, measured (the retbuf_reuse shape, one
+# level deeper). POOL is 1<<20 = 1048576 (host_linux), cursor starts at 0
+# (a bare [byte; 1048576] fits on a cold pool, measured). Every `let p = mkp()`
+# turn claims 312 bytes IN THE CALLER'S REGION: 8 (the P destination the bind
+# bumps) + 16 (law 6's seed bump for that destination: 12 zero-filled bytes on
+# the 8-byte pool quantum) + 16 (the fresh-call arm's field-header bump inside
+# mkp) + 272 (mk's -> buf literal return: its own header 16 + block 256 -
+# retbuf_reuse's 272 unchanged). 400 turns leak 400*312 = 124800: measured -
+# with r still open the largest [byte; S] that fits is exactly 1048576-124800
+# = 923776 (a byte more OOMs; 100 turns leave 1017376, the line is linear).
+# Then r closes and the pool returns to its start: this 1040000-byte bump
+# would overflow (124800 + 1040000 > 1048576) unless the close reclaimed
+# every field, header and block the 400 turns claimed. The "s" prints from
+# the last live p.b[0]: the bytes are read while r is still open.
+struct P { int n; buf b; }
+
+fn mk() -> buf {
+  return "seed";
+}
+
+fn mkp() -> P {
+  return P { 1, mk() };
+}
+
+fn main() -> int {
+  region r {
+    let i = 0;
+    while (i < 400) {                 # the returned bumps belong to r
+      let p = mkp();
+      if (i == 399) { putchar(p.b[0]); }   # s: the last one is live
+      i = i + 1;
+    }
+  }
+  region w {
+    let big = [byte; 1040000] in w;   # fits only on a returned pool
+    print("OK\n");
+  }
+  exit(0);
+}

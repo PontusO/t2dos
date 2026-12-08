@@ -234,6 +234,66 @@ int emit_place_size(struct Node *e) {
   return p->kind == NVar && p->sym && p->sym->sdef ? p->sym->sdef->size : 0;
 }
 
+// phase 10 (the Codegen law): the HEADER ADDRESS of a Buf place - p.b, r.g.b -
+// the word an owning field carries, answered exactly as var_base answers it for
+// a Buf name. The builder-check: the emit_src_addr walk ALONE is one load short
+// here (for an NDot terminal it deliberately stops at &field, and the header
+// address is the field word's CONTENTS), so this is that walk - the root's base
+// through var_base, the stamped field offsets summed - PLUS the final ldr. It
+// takes a destination register because several doors park it in r1 with the
+// value in r0 (the index arms, push, the fit tail); a name's var_base does the
+// same. The root of a KBuf place is always a name: an owning struct lives in no
+// array (law 5 refuses at the element-def site), so no index can sit under
+// these offsets and one without a name beneath is a checker gap, refused loud -
+// as is the var_addr trap of handing a field Sym to the mutators directly.
+int emit_hdr_addr(int rd, struct Node *pl) {
+  struct Node *p;
+  int off;
+  off = 0;                                    // the chain's byte offsets, the
+  p = pl;                                     // sum the read and the store make,
+  while (p && p->kind == NDot) {              // then ONE load: the field word's
+    if (!p->sym)                              // contents are the header address
+      return kerr(pl->line, "internal: unresolved field in a Buf place");
+    off = off + p->sym->off;
+    p = p->a;
+  }
+  if (!p || p->kind != NVar || !p->sym)
+    return kerr(pl->line, "internal: no name under a Buf place");
+  var_base(rd, p->sym);
+  if (off) { char bb[64]; sprintf(bb, "\taddw\tr%d, r%d, #%d\n", rd, rd, off); oput(bb); }
+  return ol2("\tldr\tr%d, [r%d]\n", rd, rd);
+}
+
+// law 6's seed: an owning def is born ZERO-FILLED at every materialization, and
+// a zero field word is header address 0 - readable FLASH on the RP2350, not a
+// trap (len would answer a vector-table word and blow the copy math). So every
+// owning field, transitively through nested owning structs, gets a real
+// zero-filled 12-byte null header whose address rides the field word. The def's
+// block must stand PUSHED at [sp] for the whole walk: emit_bump clobbers r0-r3
+// but never the stack, so the destination comes back from under every bump. A
+// later normal return or literal word overwrites the seeds; a fallen-off callee
+// leaves them, and p.b then answers len 0 and traps on the first index read -
+// phase 9's null-Buf story, one level deeper. Only owning defs pay: the caller
+// tests def_owns before it calls this.
+int emit_seed_def(struct SDef *d, int base) {
+  struct Sym *fs;
+  int off;
+  fs = d->fields;
+  off = base;
+  while (fs) {
+    if (fs->kind == KBuf) {
+      emit_bump(12);                          // zero-filled: THIS is the null Buf
+      oput("\tldr\tr1, [sp]\n");              // the def's block, from under it
+      if (off) ol1("\tstr\tr0, [r1, #%d]\n", off);
+      else oput("\tstr\tr0, [r1]\n");
+    } else if (fs->kind == KStruct && fs->sdef && def_owns(fs->sdef))
+      emit_seed_def(fs->sdef, off);           // a nested owning struct: the same
+    off = off + fs->size;                     // walk, based at the field
+    fs = fs->next;
+  }
+  return 0;
+}
+
 // let p = mk(); / let p = mk() in r; : the binding law's own site. The args go
 // up first (the bump clobbers r0-r3, never the stack), the fresh block becomes
 // the destination — pushed LAST — and the base the caller chose comes back from
@@ -247,25 +307,25 @@ int emit_place_size(struct Node *e) {
 // lands in the let's slot, where every downstream Buf reader - fit tail, push,
 // index, len - already looks. No Buf surface reads anything else.
 //
-// Phase 10 stub (the law lands with Task 1, the mechanisms with Task 2): the
-// bind destination of an OWNING def must be SEEDED - every buf field gets a
-// zero-filled 12-byte header whose address rides in the field word (law 6) -
-// until then this site refuses, so no owning struct is ever born zero-filled
-// where a zero word would answer len with a flash read at address 0.
-int emit_own_stub(struct Node *nd) {
-  return kerr(nd->line, "internal: owning fields land in the next task");
-}
-
+// Phase 10 (law 6, site (a)): the bind destination of an OWNING def is born
+// zero-filled, so between the size bump's push and the bl this site SEEDS a
+// real null header into every owning field - a normal return overwrites the
+// seeds, a fallen-off callee leaves them, and in both cases p.b is an honest
+// null Buf and never flash address 0. The seeds ride above the destination
+// word's push: emit_bump never touches the stack, and the destination stays
+// the LAST pushed word, which is what the callee reads its sret slot from.
 int emit_sret_bind(struct Node *nd) {
   struct Fn *g;
   int n;
   g = sret_call(nd->a);
-  if (g->ret == RETStruct && def_owns(g->retstruct))
-    return emit_own_stub(nd);                   // bind-site seeding: Task 2
   n = arg_count(nd->a->a);
   emit_args(nd->a->a);
   emit_bump(g->ret == RETBuf ? 12 : g->retstruct->size);
   oput("\tpush\t{r0}\n");                     // the destination: [sp, #4*n]
+  if (g->ret == RETStruct && def_owns(g->retstruct))
+    emit_seed_def(g->retstruct, 0);           // law 6 (a): before the bl, with
+                                              // the dest parked at [sp] under
+                                              // every seed bump
   ols("\tbl\t%s\n", nd->a->s);
   oput("\tldr\tr0, [sp]\n");                  // reload the destination (r0 died
   ol1("\tadd\tsp, #%d\n", 4 * (n + 1));       // in the call; the stack did not)
@@ -393,25 +453,49 @@ int emit_fields(struct Node *lit, int base) {
   oput("\tpush\t{r0}\n");
   c = lit->a;
   while (c) {
-    if (fs && fs->kind == KBuf)               // phase 10 stub: an owning field's
-      return emit_own_stub(lit);              // word - the fresh-call header store
-                                              // or the moved name's load - is
-                                              // Task 2's emit_fields arm
+    if (fs && fs->kind == KBuf) {             // an OWNING field (phase 10 law 2):
+      if (c->a && c->a->kind == NVar && c->a->sym) {
+        var_base(0, c->a->sym);               // the moved name: its slot/param
+        oput("\tldr\tr1, [sp]\n");            // word IS the header address -
+        ol1("\tstr\tr0, [r1, #%d]\n", off);   // one load, one store, and the
+      } else if (c->a && (g = sret_call(c->a))   // word rides the block. The
+                 && g->ret == RETBuf) {       // fresh call (a chk_litfresh site,
+        n = arg_count(c->a->a);               // the checker's law): the phase-9
+        emit_args(c->a->a);                   // sret shape as emit_sret_bind
+        emit_bump(12);                        // runs it - args first, the bump-
+        oput("\tpush\t{r0}\n");               // 12 destination LAST (the bump is
+        ols("\tbl\t%s\n", c->a->s);           // zero-filled, and it IS the
+        oput("\tldr\tr0, [sp]\n");            // field's header), and after the
+        ol1("\tldr\tr1, [sp, #%d]\n", 4 * (n + 1));  // bl the stack, not a
+        ol1("\tstr\tr0, [r1, #%d]\n", off);   // register, brings the destination
+        ol1("\tadd\tsp, #%d\n", 4 * (n + 1)); // back: the field word takes its
+        off = off + 4;                        // ADDRESS, so the destination
+      } else {                                // doubles as the header exactly
+        return kerr(lit->line,                // as emit_sret_bind's does. The
+          "internal: an owning field takes a fresh call or a moved Buf name");
+      }                                       // checker's own fill law, and
+      c = c->b;                               // emit is the belt: no third
+      if (fs) fs = fs->next;                  // shape codes here
+      continue;
+    }
     if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew) {
       oput("\tldr\tr0, [sp]\n");              // a nested field: the base from under
       emit_fields(c->a, off);                 // the evaluations, and its literal
       off = off + fs->size;                   // builds its words at [base, #off]
     } else if (fs && fs->kind == KStruct && c->a && (g = sret_call(c->a))) {
-      if (def_owns(g->retstruct))             // phase 10 stub: the nested call's
-        return emit_own_stub(lit);            // destination is a slot INSIDE this
-      n = arg_count(c->a->a);                 // block, and seeding it (before the
-      emit_args(c->a->a);                     // outer base sits under them), then
-      ol1("\tldr\tr0, [sp, #%d]\n", 4 * n);   // the base itself, base plus the
-      if (off) ol1("\taddw\tr0, r0, #%d\n", off);   // field's byte offset: THIS
-      oput("\tpush\t{r0}\n");                 // field's destination, pushed last
-      ols("\tbl\t%s\n", c->a->s);
-      ol1("\tadd\tsp, #%d\n", 4 * (n + 1));   // nothing to reload: the callee
-      off = off + fs->size;                   // wrote the field's words itself
+      if (g->ret != RETStruct)                // the branch on g->ret the RETBuf-
+        return kerr(lit->line,                // blindness fix demands: a -> buf
+          "internal: a -> buf call fills no struct field");   // call fills no
+      n = arg_count(c->a->a);                 // struct field's slot (the checker
+      emit_args(c->a->a);                     // keys this on the return kind
+      ol1("\tldr\tr0, [sp, #%d]\n", 4 * n);   // since Task 1; emit's belt). The
+      if (off) ol1("\taddw\tr0, r0, #%d\n", off);   // field's own slot - base
+      oput("\tpush\t{r0}\n");                 // plus offset - is the destination,
+      if (def_owns(g->retstruct))             // pushed last. Law 6 (d): when the
+        emit_seed_def(g->retstruct, 0);       // callee's def owns, the slot is
+      ols("\tbl\t%s\n", c->a->s);             // seeded BEFORE the bl (the dest
+      ol1("\tadd\tsp, #%d\n", 4 * (n + 1));   // sits at [sp] under the seed
+      off = off + fs->size;                   // bumps): a normal return writes
     } else {                                  // (the same words-into-memory story,
       emit_expr(c->a);                        // one level deeper)
       oput("\tldr\tr1, [sp]\n");
@@ -438,6 +522,11 @@ int emit_alloc(struct Node *nd) {
   }
   else sz = nd->a->off * nd->a->val;
   emit_bump(sz);
+  if (nd->a->kind == NStructNew && def_owns(d)) {  // law 6 (b): the fresh struct-
+    oput("\tpush\t{r0}\n");                   // literal bump is another zero-fill
+    emit_seed_def(d, 0);                      // materialization - seed the null
+    oput("\tpop\t{r0}\n");                    // headers before any field word
+  }                                           // is built into the block
   if (nd->a->kind == NBufNew) {                   // the header: {0, cap 256, block}
     imm(1, 256);
     oput("\tstr\tr1, [r0, #4]\n");
@@ -522,9 +611,15 @@ int emit_pstore_words(struct Node *lit) {
   fs = d ? d->fields : 0;                     // walk the fields with the arguments
   c = lit->a;
   while (c) {
-    if (fs && fs->kind == KBuf)               // phase 10 stub: the moved name's
-      return emit_own_stub(lit);              // word into the place is Task 2's
-    if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew)
+    if (fs && fs->kind == KBuf) {             // an owning field's word in a
+      if (c->a && c->a->kind == NVar && c->a->sym) {
+        var_base(0, c->a->sym);               // place store: only the MOVED
+        oput("\tpush\t{r0}\n");               // name reaches here (the checker
+      } else {                                // keeps every call from a store
+        return kerr(lit->line,                // position, by law): the header
+          "internal: an owning field takes a fresh call or a moved Buf name");
+      }                                       // address rides the pushed words
+    } else if (fs && fs->kind == KStruct && c->a && c->a->kind == NStructNew)
       emit_pstore_words(c->a);                // nested field: its words, in order
     else {
       emit_expr(c->a);
@@ -572,9 +667,17 @@ int emit_pstore(struct Node *nd) {
     var_base(1, p->sym);                      // from under the d->size word pushes -
   }                                           // nested literals push their words too,
   if (off) ol1("\taddw\tr1, r1, #%d\n", off); // so the count stays the literal's size.
-                                              // Phase two: base in r1, at the path's
-  imm2(2, d->size);                           // byte offset, cursor d->size above...
-  oput("\tadds\tr2, r1, r2\n");               // ...and the two meet by the pops below
+  if (p->kind != NIndex && def_owns(d)) {     // law 6 (c): a whole-place store
+    oput("\tpush\t{r1}\n");                   // into an owning place material-
+    emit_seed_def(d, 0);                      // izes the def there too: seed
+    oput("\tpop\t{r1}\n");                    // the null headers before the
+  }                                           // pops land the literal's words.
+                                              // (An element store cannot own:
+                                              // law 5 keeps owning defs out of
+                                              // arrays, so only the name/place
+                                              // arm can meet a def that owns.)
+  imm2(2, d->size);                           // Phase two: base in r1, at the
+  oput("\tadds\tr2, r1, r2\n");               // path's byte offset, cursor d->size
   lok = labn;                                 // r2 is the cursor, walking back:
   labn = labn + 2;                            // pop, step down, store, repeat while
   ol1("kL%d:\n", lok);                        // the cursor stays above the base -
@@ -605,8 +708,11 @@ int emit_ixstore(struct Node *nd) {
                                                 // a byte or int array carries none)
   if (s->kind == KBuf || s->kind == KBufOwn) {  // runtime bounds against len, then
     emit_expr(nd->b->b);                      // the byte lands at data[len..]
-    var_base(1, s);
-    oput("\tldr\tr2, [r1]\n");
+    if (bx->a->kind == NVar)                  // a name's slot, or a KBuf field's
+      var_base(1, s);                         // word via the walk plus load
+    else if (emit_hdr_addr(1, bx->a))         // (p.b[i] = v, phase 10: the
+      return 1;                               // stamped chain answers the header,
+    oput("\tldr\tr2, [r1]\n");                // never a wrong frame slot)
     oput("\tcmp\tr0, r2\n");
     lok = labn;
     labn = labn + 1;
@@ -616,7 +722,8 @@ int emit_ixstore(struct Node *nd) {
     oput("\tpush\t{r0}\n");
     emit_expr(nd->a);
     oput("\tpop\t{r1}\n");
-    var_base(2, s);
+    if (bx->a->kind == NVar) var_base(2, s);
+    else if (emit_hdr_addr(2, bx->a)) return 1;
     oput("\tldr\tr3, [r2, #8]\n");
     oput("\tadds\tr3, r3, r1\n");
     oput("\tstrb\tr0, [r3]\n");
@@ -642,8 +749,10 @@ int emit_push(struct Node *nd) {
   int lb;
   lb = labn;
   labn = labn + 4;                        // lb: copy loop, +1 copy done, +2 fits, +3 fits
-  var_base(1, nd->sym);                   // (a region that out-of-memory exits from
-  oput("\tldr\tr2, [r1]\n");              //  here never returns, so no unwind needed)
+  if (nd->a) {                            // the place form (phase 10): the
+    if (emit_hdr_addr(1, nd->a)) return 1; // header address is the field word
+  } else var_base(1, nd->sym);            // (walk plus load), not the root slot
+  oput("\tldr\tr2, [r1]\n");              // (a region that out-of-memory exits from              //  here never returns, so no unwind needed)
   oput("\tldr\tr3, [r1, #4]\n");
   oput("\tcmp\tr2, r3\n");
   ol1("\tblo.w\tkL%d\n", lb + 2);
@@ -683,7 +792,9 @@ int emit_push(struct Node *nd) {
   oput("\tstr\tr3, [r2, #4]\n");           // cap follows the block: push tests against it
   ol1("kL%d:\n", lb + 2);
   emit_expr(nd->b);                       // the value, then the store and len += 1
-  var_base(1, nd->sym);
+  if (nd->a) {                            // the header again: recomputed the
+    if (emit_hdr_addr(1, nd->a)) return 1; // same way (a name keeps its exact
+  } else var_base(1, nd->sym);            // old two words - the goldens)
   oput("\tldr\tr2, [r1]\n");
   oput("\tldr\tr3, [r1, #8]\n");
   oput("\tadds\tr3, r3, r2\n");
@@ -694,7 +805,9 @@ int emit_push(struct Node *nd) {
 }
 
 int emit_clear(struct Node *nd) {
-  var_base(0, nd->sym);
+  if (nd->a) {                            // clear p.b (phase 10): the place form
+    if (emit_hdr_addr(0, nd->a)) return 1; // reads the header through the field
+  } else var_base(0, nd->sym);
   imm(1, 0);
   oput("\tstr\tr1, [r0]\n");              // len = 0: the bytes stay, unreachable
   return 0;
@@ -915,24 +1028,32 @@ int emit_expr(struct Node *e) {
     }
     return imm(0, ebs->size);
   }
+  if (e->kind == NLen && is_buf_place(e->a)) {          // len p.b (phase 10): the
+    if (emit_hdr_addr(0, e->a)) return 1;               // header the place answers
+    return oput("\tldr\tr0, [r0]\n");                   // with, word zero: the
+  }                                                     // name arm's own two words
+                                                        // behind the extra walk
   if (e->kind == NStr) return str_addr(e->off);           // registered by the pre-walk
   if (e->kind == NLen) return imm(0, e->a->val);       // check proved the child NStr
   if (e->kind == NBorrow) {                   // a borrow is its array's base; a Buf's
-    if (is_buf_place(e->a))                   // syscall argument is its bytes, while a
-      return emit_own_stub(e);                // an owned param lends the same bytes.
-    var_base(0, e->sym);                      // A borrow of a PLACE (&o.i, Task 2)
-    if (e->a) {                               // adds the chain's stamped byte
+    if (is_buf_place(e->a)) {                 // syscall argument is its bytes, while
+      if (emit_hdr_addr(0, e->a)) return 1;   // an owned param lends the same bytes.
+      if (!e->off)                            // &p.b (phase 10): the borrow LOADS
+        oput("\tldr\tr0, [r0, #8]\n");         // the field word, and the lend
+      return 0;                               // travels through the HEADER address
+    }                                         // (the walk plus one load) - never
+    var_base(0, e->sym);                      // &field: the walk alone would hand
+    if (e->a) {                               // the syscall or callee the field
       off = 0;                                // offsets to the root: the same sum
       p = e->a;                               // the read and the store make, on the
       while (p->kind == NDot) {               // same base (a bare name keeps this
-        if (!p->sym)                          // exact instruction text). Phase 10:
+        if (!p->sym)                          // exact instruction text). A KBuf
           return kerr(e->line, "internal: unresolved field in a borrow path");
-        off = off + p->sym->off;              // the guard above refuses &p.b - the
-        p = p->a;                             // lend law needs the walk plus a
-      }                                       // final load (the header address is
-                                              // the field word's CONTENTS), which is
-                                              // Task 2's helper; today's walk would
-                                              // lend &field where a header is read
+        off = off + p->sym->off;              // terminal took the arm above: it
+        p = p->a;                             // loads the field word, it does not
+      }                                       // sum onto a block and lend &field
+                                              // (where the header is read: wrong,
+                                              // not loud)
       if (p->kind == NIndex) {                // a borrow of an ELEMENT (&a[i], and
         if (emit_eaddr(p)) return 1;          // &a[i].t through the offsets above):
         oput("\tmov\tr0, r1\n");              // the element's own address is the
@@ -946,7 +1067,12 @@ int emit_expr(struct Node *e) {
   if (e->kind == NStructNew) {                // a struct literal is its block's base,
     d = def_find(e->s);                       // wherever it is read: the let path
     emit_bump(d->size);                       // above routes through emit_alloc, and
-    return emit_fields(e, 0);                 // a call argument rides this one
+    if (def_owns(d)) {                        // a call argument rides this one. An
+      oput("\tpush\t{r0}\n");                 // owning def seeds its null headers
+      emit_seed_def(d, 0);                    // at this bump too (law 6 (b)).
+      oput("\tpop\t{r0}\n");
+    }
+    return emit_fields(e, 0);                 // the fields, into the fresh block
   }
   if (e->kind == NClone) return emit_clone(e);   // the copy: a fresh header/base
                                                  // in r0, like any fresh value
@@ -955,14 +1081,23 @@ int emit_expr(struct Node *e) {
       sprintf(m, "internal: unresolved field '%s'", e->s);   // path's byte offset. The
       return kerr(e->line, m);                // check stamps every NDot with its
     }                                         // field Sym: one without it is a
-    if (e->sym->kind == KBuf)                 // phase 10 stub: a Buf field's word is
-      return emit_own_stub(e);                // no int to read - every use of the
-    off = e->sym->off;                        // place (len, index, push, the fit
-                                              // tail) is Task 2's header-address
-                                              // helper, so NO read of it emits
-    p = e->a;                                 // while the chain's offsets sum.
-    while (p->kind == NDot) {                 // wrong word. Summing the chain's
-      if (!p->sym) {                          // offsets keeps an old flat path's
+    if (e->sym->kind == KBuf)                 // phase 10: a BARE field read stays
+      return kerr(e->line,                    // refused by the law - expr_kind
+        "internal: a Buf field travels, lends or works through its place");
+                                              // stamps KBuf, so the let split,
+                                              // the wants/scalar families, the
+                                              // contracts and the returns all
+                                              // speak before emit is reached;
+                                              // this belt is what keeps a
+                                              // checker gap from leaking the
+                                              // header word as an int. Every
+                                              // legal use (len, index, push,
+                                              // reserve, clear, &p.b) reads the
+                                              // place through emit_hdr_addr.
+    off = e->sym->off;                        // a scalar field: today's read -
+    p = e->a;                                 // sum the chain's stamped byte
+    while (p->kind == NDot) {                 // offsets onto the root's base.
+      if (!p->sym) {                          // An old flat path keeps its
         sprintf(m, "internal: unresolved field in a path");  // number at 4 * index
         return kerr(e->line, m);
       }
@@ -976,6 +1111,21 @@ int emit_expr(struct Node *e) {
     if (!p->sym) { sprintf(m, "no such name '%s'", p->s); return kerr(e->line, m); }
     var_base(0, p->sym);
     return ol1("\tldr\tr0, [r0, #%d]\n", off);
+  }
+  if (e->kind == NIndex && is_buf_place(e->a)) {    // p.b[i], r.g.b[i] (phase 10):
+    emit_expr(e->b);                                // the name arm's runtime bounds
+    if (emit_hdr_addr(1, e->a)) return 1;           // against the header's len,
+    oput("\tldr\tr2, [r1]\n");                      // with the place's walk and
+    oput("\tcmp\tr0, r2\n");                        // final load answering the
+    lok = labn;                                     // header where a name's slot
+    labn = labn + 1;
+    ol1("\tblo.w\tkL%d\n", lok);
+    ol1("\tb.w\tkL%d\n", get_dyntrap());
+    ol1("kL%d:\n", lok);
+    oput("\tldr\tr3, [r1, #8]\n");
+    oput("\tadds\tr0, r0, r3\n");
+    oput("\tldrb\tr0, [r0]\n");
+    return 0;
   }
   if (e->kind == NIndex && e->a && e->a->kind == NVar) {   // the check pass kept a
     ebs = e->a->sym;                                  // borrow off a call argument
@@ -1395,7 +1545,9 @@ int emit_reserve(struct Node *c) {
   lkeep = labn + 3; ldone = labn + 4;     // fit, +3 no-op, +4 done
   labn = labn + 5;
   emit_expr(c->a->b->a);                  // r0 = n
-  var_base(1, b->sym);                    // r1 = the header (var_base spares r0)
+  if (is_buf_place(b)) {                  // reserve p.b, n (phase 10): the place
+    if (emit_hdr_addr(1, b)) return 1;    // form reaches the header through the
+  } else var_base(1, b->sym);             // field word (var_base spares r0)
   oput("\tldr\tr2, [r1]\n");              // the live len
   oput("\tcmp\tr0, r2\n");
   ol1("\tble.w\tkL%d\n", lkeep);          // n <= len: the capacity already holds
@@ -1648,7 +1800,7 @@ int get_dyfit(void) {
 // Unsigned, so a negative count reads as huge and traps too.
 int emit_len_check(struct Node *c, int nargs) {
   int i; int ch; int lok; int lim; int dyn;
-  struct Node *arg; struct Node *b; struct Node *p; struct Sym *s;
+  struct Node *arg; struct Node *b; struct Node *p; struct Sym *s; struct Node *dpl;
   i = 0;
   arg = c->a;
   while (arg) {
@@ -1662,6 +1814,7 @@ int emit_len_check(struct Node *c, int nargs) {
       lim = -1;
       dyn = 0;
       s = 0;
+      dpl = 0;
       if (b && b->kind == NStr) lim = b->val;
       if (b && b->kind == NBorrow && b->sym) {
         s = b->sym;
@@ -1670,8 +1823,14 @@ int emit_len_check(struct Node *c, int nargs) {
           if (!p->sym)                                // in a field (&o.i, and from
             return kerr(c->line,                      // Task 3 &a[i].t) lends that
                         "internal: unresolved field in a borrow path");   // terminal
-          lim = p->sym->size;                         // field Sym's own bytes
-          s = 0;                                      // (already a byte number)
+          if (p->sym->kind == KBuf) {                 // KBuf terminal (&p.b, phase
+            dyn = 1;                                  // 10): the borrow loads the
+            dpl = p;                                  // field word and lends the
+            s = 0;                                    // header's BYTES - its LIVE
+          } else {                                    // len bounds the count, the
+            lim = p->sym->size;                       // whole-name borrow's dyn
+            s = 0;                                    // story (the fit tail's dyn
+          }                                           // path widens in one stroke)
         } else if (p && p->kind == NIndex) {          // a chain ending at an index
           if (!s->sdef)                               // (&a[i]) lends one element's
             return kerr(c->line, "internal: an index in a borrow of this");
@@ -1695,7 +1854,9 @@ int emit_len_check(struct Node *c, int nargs) {
         lok = labn;
         labn = labn + 1;
         if (dyn) {
-          var_base(1, s);
+          if (dpl) {                              // &p.b: the header comes from
+            if (emit_hdr_addr(1, dpl)) return 1;  // the field word (the walk plus
+          } else var_base(1, s);                  // its final load); a name keeps
           oput("\tldr\tr2, [r1]\n");           // the live len is what the syscall may touch
           oput("\tcmp\tr0, r2\n");
           ol1("\tbls.w\tkL%d\n", lok);

@@ -543,10 +543,13 @@ struct Node *parse_primary(void) {
         nd->val = v;
         return nd;
       }
-      if (nd->kind != NVar) { perr("len wants a string, a buf or an array"); return 0; }
-      nl = nnew(NLen);
-      nl->a = nd;
-      return nl;
+      if (nd->kind != NVar && nd->kind != NDot) {  // phase 10: len takes a NAME or
+        perr("len wants a string, a buf or an array");   // a PLACE (len p.b): the
+        return 0;                               // chain rides NLen's a exactly
+      }                                         // as the &place arm rides NBorrow's
+      nl = nnew(NLen);                          // a, and the check pass judges
+      nl->a = nd;                               // what the path ends in: only a
+      return nl;                                // KBuf field answers len there
     }
     if (!strcmp(nm, "clone")) {                   // clone is a prelude word: an
       nd = parse_primary();                       // owned compound name, copied
@@ -711,7 +714,7 @@ struct Node *parse_block(int close);
 // one statement, or 0 for nothing (an empty statement, a block with nothing in it, or
 // a statement that failed to parse: then nerr says so)
 struct Node *parse_stmt(void) {
-  struct Node *nd; struct Node *v; struct Sym *s; char m[NAMEMAX + 40], *nm; int off;
+  struct Node *nd; struct Node *v; struct Node *dt; struct Sym *s; char m[NAMEMAX + 40], *nm; int off;
   if (tok == TSemi) { lex(); return 0; }
   if (tok == TLBrace) return parse_block(1);          // a block: its cells splice in
   if (tok == TReturn) {
@@ -828,26 +831,42 @@ struct Node *parse_stmt(void) {
   if (tok == TContinue) { lex(); if (expect(TSemi)) return 0; return nnew(NCont); }
   if (tok == TId && !strcmp(name, "push")) {      // push b, v: the prelude statements
     lex();                                        // read their name like len did
-    nd = nnew(NPush);
-    if (tok != TId) { perr_at(TId); return 0; }
-    nd->s = nsave(name);
-    nd->sym = sym_find(curfn, nd->s);
-    if (!nd->sym) nd->sym = stat_find(nd->s);
-    lex();
+    nd = nnew(NPush);                             // phase 10: the operand widens to
+    if (tok != TId) { perr_at(TId); return 0; }   // a place (push p.b, c) - the
+    nd->s = nsave(name);                          // same postfix chain &place and
+    nd->sym = sym_find(curfn, nd->s);             // the read parse, with the ROOT
+    if (!nd->sym) nd->sym = stat_find(nd->s);     // kept in s/sym so the region,
+    lex();                                        // move and immutability rules
+    if (tok == TDot || tok == TLBrack) {          // read the root as they always
+      dt = nnew(NVar);                            // have. (The bracket case parses
+      dt->s = nd->s;                              // an indexed base; the checker
+      dt->sym = nd->sym;                          // keeps it out of the Buf arms.)
+      dt = parse_post(dt);
+      if (!dt) return 0;
+      nd->a = dt;
+    }
     if (expect(TComma)) return 0;
     nd->b = parse_expr();
     if (!nd->b) return 0;
     if (expect(TSemi)) return 0;
     return nd;
   }
-  if (tok == TId && !strcmp(name, "clear")) {     // clear b
-    lex();
-    nd = nnew(NClear);
+  if (tok == TId && !strcmp(name, "clear")) {     // clear b (phase 10: or clear
+    lex();                                        // p.b - the place operand rides
+    nd = nnew(NClear);                            // a like push's)
     if (tok != TId) { perr_at(TId); return 0; }
     nd->s = nsave(name);
     nd->sym = sym_find(curfn, nd->s);
     if (!nd->sym) nd->sym = stat_find(nd->s);
     lex();
+    if (tok == TDot || tok == TLBrack) {
+      dt = nnew(NVar);
+      dt->s = nd->s;
+      dt->sym = nd->sym;
+      dt = parse_post(dt);
+      if (!dt) return 0;
+      nd->a = dt;
+    }
     if (expect(TSemi)) return 0;
     return nd;
   }

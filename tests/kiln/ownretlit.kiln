@@ -1,11 +1,11 @@
-# ownretlit: a fn returning a struct that owns Buf fields meets a struct
-# literal at the return (mk) and a fresh call bound in a let (mk2).  The
-# filling law passes both - a fresh call is what an owning field wants -
-# so the check runs through to emit, where the first owning codegen shape
-# refuses with the stub message; the binding and store stubs are task 2's.
-# One mistake speaks once, and this pins it: one line, not three.
-## error: internal: owning fields land in the next task
-## once: internal: owning fields land in the next task
+## expect: 4\nk\n4\n
+# A fn returning a struct that owns Buf fields takes a struct LITERAL at the
+# return (ownretlit, Task 2, executed): the literal builds its words straight
+# into the caller's parked destination - the moved name's single word rides
+# with them, and no pool bump happens at the return itself. mk2 shows the same
+# law through the fresh-call shape (the chk_litfresh hole fix: a RETBuf call
+# fills an OWNING field, and its destination bump is that field's header). The
+# caller's bind and every read through the returned name follow.
 struct P { buf b; }
 
 fn mk() -> P {
@@ -16,15 +16,26 @@ fn mk() -> P {
 }
 
 fn mk2() -> P {
+  return P { freshb() };
+}
+
+fn freshb() -> buf {
   region r {
-    let q = "kiln" in r;
-    return P { q };
+    let g = "kiln" in r;
+    return g;
   }
 }
 
 fn main() -> int {
   region r {
-    let p = mk2() in r;
+    let p = mk() in r;
+    put_int(len p.b);            # 4: the moved string's header survived
+    putchar(10);
+    putchar(p.b[0]);             # k
+    putchar(10);
+    let p2 = mk2() in r;         # a fresh call bound: the sret bind's own door
+    put_int(len p2.b);           # 4: the field header the callee filled
+    putchar(10);
   }
   exit(0);
 }
