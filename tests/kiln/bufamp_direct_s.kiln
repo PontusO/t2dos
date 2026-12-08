@@ -1,0 +1,39 @@
+## args: /tmp/kilntest/bufamp_direct_s.data
+## expect: 5\nkiln\n
+# The S slot through the direct door (phase 14 law 6): the path a program
+# computed lives in a static Buf, a ZERO-PARAM -> &buf fn lends it back (the
+# escape law's static case: the referent never dies), and the call result
+# stands at stat's and open's S position directly - the kernel reads the
+# bytes as a C string off the header's block (the same one load emit_args'
+# B-name shape makes), so the size answers and the file opens. The 0 that
+# arg stops before is the caller's duty exactly as for a name at S (5a).
+buf p;
+
+fn pathp() -> &buf {                   # zero params: the referent is a static
+  return &p;
+}
+
+fn main() -> int {
+  region r {
+    let name = "/tmp/kilntest/bufamp_direct_s.data" in r;
+    let i = 0;
+    while (i < len name) { push p, name[i]; i = i + 1; }
+    push p, 0;                         # the S bytes end at this 0
+    let st = [int; 3] in r;
+    let ab = [byte; 16] in r;
+    stat(pathp(), &mut st);            # a direct -> & result at S: the bytes
+    put_int(st[0]);                    # the .data's size: 5 bytes
+    putchar(10);
+    let fd = open(pathp(), 0);         # the same direct door at open
+    if (fd >= 0) {
+      read(fd, &mut ab, 4);            # the file's first four bytes
+      putchar(ab[0]);
+      putchar(ab[1]);
+      putchar(ab[2]);
+      putchar(ab[3]);
+      putchar(10);
+      close(fd);
+    }
+  }
+  exit(0);
+}

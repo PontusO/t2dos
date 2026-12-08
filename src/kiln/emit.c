@@ -16,6 +16,10 @@ char *obuf; int opos; int ofd;    // the buffered writer
 int labn;                         // the next kL label number
 int fnlab;                        // the current function's epilogue label
 struct Fn *ecurf;                 // the function being emitted (its parameter count)
+int emret;                        // inside a -> & return route (phase 14 law 7): the
+                                  // returned borrow's word travels the HEADER (buf)
+                                  // or base (struct) - the NBorrow arm's two #8 loads
+                                  // gate on this, every lend keeps them
 
 // ------------------------------------------------------------------ the output
 int oflush(void) {
@@ -1316,7 +1320,7 @@ int emit_expr(struct Node *e) {
   if (e->kind == NBorrow) {                   // a borrow is its array's base; a Buf's
     if (is_buf_place(e->a)) {                 // syscall argument is its bytes, while
       if (emit_hdr_addr(0, e->a)) return 1;   // an owned param lends the same bytes.
-      if (!e->off)                            // &p.b (phase 10): the borrow LOADS
+      if (!e->off && !emret)                  // &p.b (phase 10): the borrow LOADS
         oput("\tldr\tr0, [r0, #8]\n");         // the field word, and the lend
       return 0;                               // travels through the HEADER address
     }                                         // (the walk plus one load) - never
@@ -1338,9 +1342,13 @@ int emit_expr(struct Node *e) {
       }                                       // place; the field offset adds below
       if (off) ol1("\taddw\tr0, r0, #%d\n", off);
     }
-    if (e->sym && (e->sym->kind == KBuf || e->sym->kind == KBufOwn) && !e->off)
-      oput("\tldr\tr0, [r0, #8]\n");          // an fn argument is its header (Task 4)
-    return 0;
+    if (e->sym && (e->sym->kind == KBuf || e->sym->kind == KBufOwn) && !e->off && !emret)
+      oput("\tldr\tr0, [r0, #8]\n");          // an fn argument is its header (Task 4).
+    return 0;                                 // Phase 14 law 7: the two #8 loads above
+                                              // are the LEND's bytes - a borrow RETURN
+                                              // (emret, set only on the RETBorrow
+                                              // return route) travels the header word
+                                              // itself, so the two gates skip them
   }
   if (e->kind == NStructNew) {                // a struct literal is its block's base,
     d = def_find(e->s);                       // wherever it is read: the let path
@@ -1518,6 +1526,21 @@ int emit_args(struct Node *a) {
       var_base(0, a->a->sym);                          // a live Buf name lends its
       oput("\tldr\tr0, [r0, #8]\n");                   // block bytes, like &b at B
     }                                                  // and the path word at S
+    else if (a->val && a->a && a->a->kind == NCall) {  // check's phase-14 law 6 mark:
+      if (emit_expr(a->a)) return 1;                   // a direct -> & result at a B/S
+      if (fn_find(a->a->s) && !fn_find(a->a->s)->retstruct)  // slot: the call's word is
+        oput("\tldr\tr0, [r0, #8]\n");                 // the returned header (buf) or
+    }                                                  // base (struct) - the buf takes
+                                                       // the same bytes load the B-name
+                                                       // shape makes, the struct base
+                                                       // IS the bytes (like &pt at B,
+                                                       // which lends the same word).
+                                                       // The mid-argument bl is safe:
+                                                       // a struct literal's own field
+                                                       // calls embed in this list the
+                                                       // same way (emit_fields -> the
+                                                       // common push below stores the
+                                                       // word)
     else if (a->a && a->a->kind == NDot && a->a->field && a->a->sym
              && a->a->sym->kind == KBuf) {   // f(p.b) at a Buf field: the bare
       if (emit_hdr_addr(0, a->a)) return 1;  // place MOVES its bytes out - the
@@ -1552,14 +1575,17 @@ int emit_exec(struct Node *c);       // the variadic builtin: a baked argv table
 
 int emit_call(struct Node *c) {
   int n;
+  int sv;
   if (builtin_num(c->s) == 200) return emit_argc();   // no arguments reach the stack
   if (builtin_num(c->s) == 201) return emit_arg(c);   // and r8 stays untouched
   if (builtin_num(c->s) == 202) return emit_pool(c);  // pool re-anchors the pool
   if (builtin_num(c->s) == 203) return emit_reserve(c); // reserve grows one Buf exactly
   if (builtin_num(c->s) == 1) return emit_exec(c);    // exec fills its own words
   n = arg_count(c->a);
-  emit_args(c->a);
-  if (builtin_num(c->s) >= 0) {
+  sv = emret; emret = 0;                      // a call's arguments are LENDS: the
+  emit_args(c->a);                            // bytes shape, whatever the enclosing
+  emret = sv;                                 // borrow return says (cheap insurance
+  if (builtin_num(c->s) >= 0) {               // for a call inside a return expr)
     emit_len_check(c, n);
     return sys_call(builtin_num(c->s), n);
   }
@@ -1603,6 +1629,12 @@ int emit_exec(struct Node *c) {
   arg = c->a->b;                                  // past the path cell: the argv slots
   while (arg) {
     if (arg->a->kind == NStr) str_addr(arg->a->off);   // r0 = the literal's bytes
+    else if (arg->a->kind == NCall) {         // a direct -> & result at a table
+      if (emit_expr(arg->a)) return 1;        // slot (phase 14 law 6): the call's
+      if (fn_find(arg->a->s)                  // header/base word, its bytes read
+          && !fn_find(arg->a->s)->retstruct)  // the emit_args arm's way - a slot
+        oput("\tldr\tr0, [r0, #8]\n");        // word is exactly a syscall path
+    }                                         // arg's read of bytes, one family
     else { var_base(0, arg->a->sym);              // r0 = a live Buf's block pointer:
            oput("\tldr\tr0, [r0, #8]\n"); }       // emit_args' B-name shape for it
     r9_addr(1, c->off + 4 * i);                   // the slot, addressed after str_addr
@@ -1611,6 +1643,12 @@ int emit_exec(struct Node *c) {
     arg = arg->b;
   }
   if (c->a->a->kind == NStr) str_addr(c->a->a->off);   // the syscall's words, deepest
+  else if (c->a->a->kind == NCall) {         // a direct -> & result at the path
+    if (emit_expr(c->a->a)) return 1;        // slot: the same one family as the
+    if (fn_find(c->a->a->s)                  // table slots above - the call's
+        && !fn_find(c->a->a->s)->retstruct)  // header word, then the bytes, and
+      oput("\tldr\tr0, [r0, #8]\n");         // the common push below stores it
+  }
   else { var_base(0, c->a->a->sym);                    // first: the path bytes - an S
          oput("\tldr\tr0, [r0, #8]\n"); }            // literal's .Ldata address (the
   oput("\tpush\t{r0}\n");                           // shape emit_expr gave it) or a
@@ -2359,17 +2397,23 @@ int emit_loop(struct Node *nd) {
 }
 
 int emit_stmt(struct Node *st) {
+  int sv;
   if (!st) return 0;
   if (st->kind == NBlock) return emit_stmts(st);       // a spliced nested block
   if (st->kind == NRet) {
     if (ecurf && ecurf->ret == RETBuf) return emit_ret_buf(st);   // the no-rewind
                                                         // return (phase 9)
     if (ecurf && ecurf->ret == RETStruct) return emit_ret_value(st);   // the
-    if (st->a) emit_expr(st->a); else imm(0, 0);       // value return: three
-    emit_unwind(0);                                    // shapes, all of them
-    ol1("\tb.w\tkL%d\n", fnlab);                       // writing memory the
-    return 0;                                          // caller owns
-  }
+    if (ecurf && ecurf->ret == RETBorrow) {   // the returned borrow (phase 14 law 7):
+      sv = emret; emret = 1;                  // the RETURN travels the header (buf)
+      if (st->a) emit_expr(st->a);            // or base (struct) word - emret gates
+      emret = sv;                             // the NBorrow arm's two bytes loads.
+    }                                         // A dedicated route, in the spirit of
+    else if (st->a) emit_expr(st->a); else imm(0, 0);   // the two dispatches above
+    emit_unwind(0);                                    // value return: three
+    ol1("\tb.w\tkL%d\n", fnlab);                       // shapes, all of them
+    return 0;                                          // writing memory the
+  }                                           // caller owns
   if (st->kind == NRegion) return emit_region(st);
   if (st->kind == NIf) return emit_if(st);
   if (st->kind == NWhile) return emit_loop(st);

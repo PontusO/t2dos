@@ -1,0 +1,36 @@
+## expect: hey\n
+# THE FLIP (phase 14 law 6): this is the pin that carried the bedefea
+# deferral's visibility since phase 10 - a returned borrow standing at a
+# B-contract argument was the open hole the deferral ruling kept honest
+# instead of pretending settled. The law came: write(1, lent(&g), 3) is a
+# ONE-SHOT lend, no name exists to outlive anything, the escape law covers
+# the referent, so the direct result ACCEPTS. The word the call returns is
+# the header address (the word fix, law 7) and the bytes are one load
+# behind it, exactly like the B-name shape - which is what this pin prints:
+# the bytes "hey", not the header's words (the atomicity proof that check
+# arm, emit arm and word fix landed as one change). The discard legs (law
+# 8) of BOTH borrow kinds stay legal below.
+struct G { int k; buf b; }
+
+fn freshb() -> buf {
+  return "hey";
+}
+
+fn lent(&G p) -> &buf {
+  return &p.b;
+}
+
+fn lentp(&G p) -> &G {                 # the struct flavour of the same kind
+  return &p;
+}
+
+fn main() -> int {
+  region r {
+    let g = G { 1, freshb() } in r;
+    write(1, lent(&g), 3);             # hey - the direct B door, executed
+    putchar(10);
+    lent(&g);                          # law 8: the -> &buf discard stays
+    lentp(&g);                         # law 8: the -> &G discard stays
+  }
+  exit(0);
+}

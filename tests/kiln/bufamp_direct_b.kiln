@@ -1,0 +1,28 @@
+## expect: hey\n
+# The by-value-owning callee DIRECT into B (phase 14 law 6): held has the
+# bufamplend shape - an owning G parameter takes the argument's MOVE and
+# lends its field's header back. The returned word is that header (law 7),
+# the B slot's emit arm reads the bytes off it, and the print proves both:
+# h moved INTO the call, its block was bumped in this region, and the
+# one-shot door reads it while it lives. The second call, discarded, is
+# law 8's other living proof for this shape.
+struct G { int k; buf b; }
+
+fn freshb() -> buf {
+  return "hey";
+}
+
+fn held(q G) -> &buf {                 # an owning param: the argument MOVES in
+  return &q.b;
+}
+
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    write(1, held(h), 3);              # hey - the by-value callee, direct at B
+    putchar(10);
+    let h2 = G { 2, freshb() } in r;
+    held(h2);                          # law 8: the same call, discarded
+  }
+  exit(0);
+}

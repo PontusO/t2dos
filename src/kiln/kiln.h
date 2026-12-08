@@ -272,6 +272,8 @@ int check_main(void);
 struct Fn *fn_find(char *nm);
 struct Fn *sret_call(struct Node *nd);  // the RETStruct/RETBuf fn a call names
                                         // (check.c: the binding law's subject, emit.c)
+struct Fn *borrow_call(struct Node *nd);// the RETBorrow fn a call names (phase 14;
+                                        // beside sret_call, never widening it)
 int arg_count(struct Node *a);
 int is_arr_struct(struct Sym *s);       // a struct-array Sym (not the kind-11
                                         // KConst that shares its number)

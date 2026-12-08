@@ -153,7 +153,6 @@ kL9:
 	ldr	r0, [r0]
 	addw	r0, r0, #4
 	ldr	r0, [r0]
-	ldr	r0, [r0, #8]
 	b.w	kL8
 kL8:
 	mov	sp, r7
@@ -241,7 +240,6 @@ kL12:
 	ldr	r0, [r0]
 	addw	r0, r0, #4
 	ldr	r0, [r0]
-	ldr	r0, [r0, #8]
 	b.w	kL11
 kL11:
 	mov	sp, r7

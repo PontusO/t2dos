@@ -534,6 +534,18 @@ struct Fn *sret_call(struct Node *nd) {
   if (f && (f->ret == RETStruct || f->ret == RETBuf)) return f;
   return 0;
 }
+// the RETBorrow fn a call node names, or 0. BESIDE sret_call and deliberately
+// not widening it: the binding law and the discards (law 8) judge the VALUE
+// calls only - a returned borrow is no materialization that needs catching,
+// and kilnown's `lent(&q);` discards must stay (phase 14). Today the contract
+// loop's direct-result B/S accept is the one reader (law 6).
+struct Fn *borrow_call(struct Node *nd) {
+  struct Fn *f;
+  if (!nd || nd->kind != NCall || builtin_num(nd->s) >= 0) return 0;
+  f = fn_find(nd->s);
+  if (f && f->ret == RETBorrow) return f;
+  return 0;
+}
 // the value kind a bound sret call names: RETBuf gives a KBuf name (the literal-
 // bound Buf's check-side shape: len/index/push/borrow/clone/move all see KBuf),
 // RETStruct its struct.
@@ -603,12 +615,18 @@ int check_call(struct Node *nd) {
       if (c == 'S' && arg->a && arg->a->kind == NVar && arg->a->tk == KBuf)
         arg->val = 1;                    // the mark emit_args materialises: the
                                          // block pointer, not the header
+      if (c == 'S' && arg->a && borrow_call(arg->a))
+        arg->val = 1;                    // phase 14 law 6: a direct -> & result
+                                         // stands at S: one shot, the escape law
+                                         // covers the referent, and emit_args
+                                         // reads the bytes off the call's word
       if ((c == 'S' || c == 'B') && is_buf_place(arg->a)) {
         place_name(w1p, arg->a);              // a bare p.b at a contract position
         sprintf(m, "a field lends through a borrow: &%s", w1p);   // lends nothing
         kerr(nd->line, m);                    // sound (phase 10): the marked-name
       } else if (c == 'S' && arg->a && arg->a->kind != NStr &&
-          !(arg->a->kind == NVar && arg->a->tk == KBuf)) {
+          !(arg->a->kind == NVar && arg->a->tk == KBuf) &&
+          !borrow_call(arg->a)) {
         arg_word(w1, arg->a);
         sprintf(m, "argument %d of '%s': S contract wants a string or a Buf, "
                    "this is %s", i + 1, nd->s, w1);
@@ -619,9 +637,19 @@ int check_call(struct Node *nd) {
                                          // its bytes and live len (the prelude's
                                          // print passes its own & parameter; the
                                          // mutation of read's M keeps its sigil)
+      if (c == 'B' && arg->a && borrow_call(arg->a))
+        arg->val = 1;                    // phase 14 law 6 (the door the ex-
+                                         // err_bufamp_contract pin carried since
+                                         // phase 10): a direct -> & result stands
+                                         // at B - a one-shot lend, so accept and
+                                         // mark; the emit_args arm and the word
+                                         // fix (law 7) are this accept's other
+                                         // halves: together they print the BYTES
       if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
           arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)
-          && !is_buf_place(arg->a)) {  // (the Buf field answered the lend law above)
+          && !is_buf_place(arg->a) && !borrow_call(arg->a)) {  // (the Buf field
+                                         // answered the lend law above; the direct
+                                         // borrow result is the accept above)
         sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);
         kerr(nd->line, m);
       }
