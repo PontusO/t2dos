@@ -1692,3 +1692,151 @@ verdict changed; the checker still says nothing new.
   of bounds: 2 (length 1)` rc 1). Phase-13 recon should start at
   `emit_fields`' literal-fill ordering; (6) the
   phase-8/9 lists and the phase-7 STAY list ride unchanged.
+
+## Current state (Phase 13 complete)
+
+Literal truth: the struct-literal BY-NAME owning-field fill keeps its
+place. The rule in one sentence - **after a by-name fill the running
+offset stuck**: the moved-NAME arm of `emit_fields` stored its header word
+at the running `off` and `continue`d PAST the `off = off + 4` increment
+(which lived inside the fresh-CALL arm), so that fill and EVERY later
+field stored onto the SAME word, last store wins, earlier-named fields
+keep the seed-null header, and a scalar after the stuck word is read as a
+wild header address (host SIGSEGV rc 139). The phase-12 block's deferred
+item (5) is hereby FIXED.
+
+- What landed (branch `kiln-13` cut from main `7f90819` - the spec+plan
+  `96613aa` sits on MAIN ahead of the cut, so the merge is a
+  fast-forward; commit `fd7d8f2` (Task 1: the fix + the pin set) + this
+  close-out; the Task 1 review APPROVED with ZERO Criticals and ZERO
+  Minors - no fix wave; records ride ONE commit on top, every number
+  measured at this head):
+  - **the fix** (`fd7d8f2`, emit-only, ONE statement): `off = off + 4;`
+    hoisted from the call arm (parent `emit.c:606`) to the END of the
+    KBuf branch so BOTH arms advance exactly once - it now lives at
+    `src/kiln/emit.c:610`, immediately before `c = c->b;` (`:611`); the
+    internal-error `return kerr` fires before the advance, so no path
+    double-advances. No new instruction is ever emitted: the arms'
+    instruction sequences are byte-identical, only the `#imm` of stores
+    in bug-HITTING programs changes (`fillthree` post: `#4/#8/#12` where
+    pre was `#4/#4/#4`), and the pre-phase corpus contained ZERO of
+    those.
+  - **THE ZERO-MOVEMENT IDENTITY (the phase's central gate)**: all 143
+    parent-era goldens cmp-IDENTICAL vs a compiler rebuilt from parent
+    `7f90819` - measured three times independently, all `identical=143
+    different=0` (Task 1, the reviewer, and this close-out). Refuse-set
+    drift 0: 180 parent `## error:` cases all stable, 183 on head = +3
+    NEW refuse pins (`filltwice` same-name-twice, `filluseafter`
+    use-after-fill, `fillstrlit` string-fill), wording captured PRE-fix
+    and identical post (line:col incl.); 0 parent refusals lost.
+    `check.c` diff-EMPTY vs `7f90819` (`git diff 7f90819 --
+    src/kiln/check.c | wc -c` -> 0) - the checker was always RIGHT (the
+    by-name fill MOVES: source poisoned, poison cites the literal's
+    line), emit was the liar. `kilnown.kiln` AND `kilnown.out` diff-EMPTY
+    (`wc -c` -> 0); `editk.bin` `227f09f8...` 37865 B UNCHANGED.
+    `root/bin/kiln.bin` moved `8601bba1` -> `387ed694...` at the SAME
+    224019 B - the hash changed (compiler source changed) and the SIZE
+    coincidence is honest: one statement moved INSIDE `emit.c` with the
+    kerr/else lines reflowed, no growth. Suite 323 -> 340 (`ok: 340
+    case(s)` = 323 + 14 accepting pins + 3 refuse pins), goldens 143 ->
+    157 (git diff vs parent: exactly 14 A, 0 M), bless audit EMPTY,
+    accept<->golden parity BOTH directions (157 accepting = 157 goldens
+    on disk, 0 missing via the bless audit, 0 orphaned via an orphan
+    scan at close-out).
+  - **the pins** (17 new, all executed; values read after a churn
+    allocation where the shape can churn): wrong signatures -
+    `filltwo` (pre `7 1 0 Z` -> post `7 3 1 A Z`), `fillthree`
+    (LAST-wins: pre `2 0 0 Q` -> post `3 1 2 A Z Q`), `fillnamecall`
+    (pre `1 0 Z` -> `3 1 A Z`), `fillnamescalar` (the c6 shape: pre-fix
+    `7` then SIGSEGV rc 139 under qemu - a qemu-ONLY pin, never board),
+    `fillnest` (per-literal property), `fillrebind` (whole-NAME rebind
+    via `emit_alloc`), `fillretchurn` (literal return under a region +
+    churn = the phase-12 adoption leg: pre-fix it deep-adopted the WRONG
+    blocks silently, rc 0 - the leg needed NO change, fixed by
+    composition). Immune kill-list, each asserting its truth:
+    `filllastone` (single name = name LAST), `fillcalls` (fresh-call
+    fills - the arm always paid the increment), `fillcallname`
+    (call->name order), `fillnestlast` (nested literal, name-last
+    inner), `fillplace` (true whole-PLACE `q.p = P2 { 7, x, y };` via
+    `emit_pstore_words` - offset-free, correct, untouched),
+    `fillfstore` (`t.a = x;`, `emit_fstore`, untouched) - the five
+    immune kill-list goldens cmp-IDENTICAL pre/post (the reviewer
+    re-measured; `fillplace` carries exactly ONE disclosed `#imm` delta
+    on the nested let-build, NOT on the pstore leg).
+  - **THE IMMUNE MAP is ARM-based, not nesting-based** (the e4 note):
+    fresh-CALL fills, the name in LAST position, the call->name order,
+    true whole-PLACE pstore, and `t.a = x;` are immune BECAUSE their
+    emission path advanced (or never needed) `off` - a nested-plain
+    outer WITH by-name buf fills is bug-HIT, not immune:
+    `O { 7, I { 1, 2 }, x, y }` printed `1 2 1 0 Z` pre-fix (pinned
+    `fillplainnest`, post `1 2 3 1 A Z`). Anyone re-deriving "nesting is
+    safe" gets shot by that pin.
+  - **WHY THE CORPUS NEVER CAUGHT IT (the meta-lesson)**: EVERY literal
+    in the whole pre-phase corpus put its bare name LAST - the only
+    multi-arg name-filled shapes were `P { v, b }`-shaped single-buf
+    literals and two-int `Point` structs - and name-LAST is exactly the
+    immune position (the stuck word has no later field to break). Zero
+    exposure meant zero signal: a silent miscompile can live for the
+    whole language's history because no author ever wrote the one order
+    that breaks it. Pin the WRONG shapes, not just the idioms.
+  - **the review wave** (APPROVED, zero Criticals/Minors): completeness
+    proven on compositions nobody pinned - bare literal as call argument
+    (incl. as SECOND arg), nested, forward `return inner();`,
+    all-owning struct, five-field mixed name/call/int - ALL flip pre->
+    post to truth. This close-out re-executed four of them as its own
+    probes under qemu: all-owning `A { x, y }` post `3 1 A Z` / pre
+    `1 0 Z` + `kiln: index out of bounds: 0 (length 0)` rc 1; five-field
+    `M { x, 5, g3(), 6, y }` post `3 5 2 6 1 A Q Z` / pre SIGSEGV rc
+    139; literal as SECOND call arg `take(9, T { 7, x, y })` post
+    `9 3 1 A Z` / pre `9 1 0 Z` + index trap rc 1; forward `return
+    inner();` under churn post `3 1 A Z` / pre `1 0 Z` + index trap
+    rc 1.
+  - **the twice-spoken string-fill refusal (checker cosmetic nit, OPEN,
+    deliberately NOT fixed)**: `T { 7, "ABC", "Z" }` with two buf fields
+    reports `this field owns a Buf - its word is a fresh call or a moved
+    Buf name` TWICE on the same line - once PER FIELD (re-run at
+    close-out: two identical `fillstrlit.kiln:10:` lines, rc 1). `check.c`
+    stayed frozen for the phase, so `fillstrlit` pins the wording WITHOUT
+    a `## once:` - the honest note over a checker change.
+- **Builder-check SKIP (controller ruling, process record)**: the recon
+  PROTOTYPED and MEASURED the fix before the spec was written (patched
+  compiler: 323/9/14 green, ZERO goldens move, immune shapes
+  asm-identical, committed-cc bootstrap clean), so every load-bearing
+  spec claim was already a measured fact and the adversarial load rode
+  the task review instead.
+- Gates at head `fd7d8f2` (2026-12-08, all green): `make` + `make host`
+  clean; `check_kiln.py --pc` `ok: 340 case(s)`; `check_sh.py --pc`
+  `ok: 9 cases` with `kilnown.kiln` AND `kilnown.out` git-diff EMPTY vs
+  `7f90819` (`wc -c` -> 0); `check_edit.py --pc` `ok: 14 case(s)`;
+  `make check` rc 0; `check_ref.py` `identical: 38, excluded (init
+  code): 4, excluded (newer builtins): 12, excluded (static syntax): 1,
+  different: 0`; `san_kiln.sh` `san suite: 680 runs, hits: 0` (2 x 340);
+  soup `soup: 3000 cases, seed 20261219, 0 hits, 0 timeouts` (FRESH,
+  burned through 20261218); bless audit EMPTY and parity both directions
+  (see the zero-movement bullet); `root/bin/kiln.bin` `387ed694...`
+  224019 B rebuilt byte-identically by the committed cc (`cmp` clean);
+  `root/bin/editk.bin` `227f09f8...` 37865 B UNCHANGED. Board legs DONE
+  at head, one at a time (standing go-ahead, `/dev/ttyACM2` free at both
+  runs, by-id rule): `check_toolchain.py --selfhost` - THE KEY LEG: the
+  board's cc rebuilt the FIXED compiler byte-identically (`kiln2.bin
+  224019 bytes, root/bin/kiln.bin 224019 bytes: IDENTICAL`, 30.0 s),
+  SEVEN tools IDENTICAL, board-built `cc2.bin` passed test4..12/15,
+  final `ok: selfhost`; `check_edit.py --board` FULL 16/16 GREEN first
+  sweep, final `ok: 16 case(s)` on `board 192.168.1.150:2323` - neither
+  leg printed a reclaim or no-prompt line. No pre-fix c6-shape ever
+  touched the board - the board runs only the suites.
+- **Walls unchanged**: the phase moved NO law, NO verdict, NO message -
+  the checker's by-name fill was and is a MOVE (`check_owning_field`
+  poisons the source name, cites the literal line); arrays-as-fields,
+  owning statics, `p.b = mk();` and the travel guard keep their
+  refusals; `emit_pstore_words`/`emit_pstore`/`emit_fstore` stay
+  untouched (a "unification" would move pstore goldens for nothing);
+  the c9 shape (top-level `let x = "..."` without a region) stays
+  refused by the binding law - the bug remains unrealizable there.
+- **Deferred for a later phase**: (1) the returned-borrow CONSUMPTION
+  law (`&buf` and `&T` together, ruling `bedefea`) rides from phase 11;
+  (2) table capacity economy (measured comfortable, waits for a dogfood
+  case); (3) `check_telnetd.py`'s count-and-continue exposure; (4) the
+  b2a ONE-ARM LENIENCY; (5) NEW, the twice-spoken string-fill refusal
+  (checker cosmetic, above); (6) the phase-8/9 lists and the phase-7
+  STAY list ride unchanged.
