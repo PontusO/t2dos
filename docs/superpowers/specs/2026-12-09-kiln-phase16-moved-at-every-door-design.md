@@ -30,7 +30,7 @@ the phase exists to refuse.
 
 1. **Moved means moved, at every door.** A plain owned name (compound:
    `buf`, struct) whose row is MOVED refuses at EVERY use position with the
-   existing sentence, which exists exactly once in `check.c` (`mv_use`,
+   existing sentence — ONE sentence, printed from its two sites (`mv_use`,
    check.c:513; the place twin `mv_use_place` :695):
    `use of 'X' after it was moved (moved at line N)`.
    The phase adds NO new sentence: the literal-multiset audit against the
@@ -69,6 +69,21 @@ the phase exists to refuse.
    `region_open`/`region_closed_s` were split in phase 15 — one
    decision, one speaking literal), so every closed door answers the
    move sentence exactly once, `## once` + `## never:`-pinned per door.
+   3a. **The order at the widened arms is REGION, then MOVE, then
+   FORM/FLAVOUR — and the region question must be asked EXPLICITLY
+   there** (builder-check C, measured): a plain name's region death
+   already SPEAKS at these doors — the argument walk's NVar arm
+   `region_open` (:2134) is not `chk_arg`-guarded, so an after-close use
+   is refused today even at a hole door (measured: honest speaks the
+   region sentence ONCE). The new gate must test SILENT
+   `region_closed_s` FIRST and say nothing when it is true (the walk has
+   already spoken), exactly as the phase-15 borrow arm does at
+   :1020-1024 ("REGION dies FIRST"). A gate that asks the MOVE question
+   without first asking the region question DOUBLE-SPEAKS on every
+   double-death shape (measured: naive gate = region sentence + move
+   sentence), breaking every `## once` pin on after-close shapes. The
+   outcome law 3 asserts is right; the transfer is NOT automatic — it
+   is this clause.
    Corollary (measured today): post-`return` statements already meet the
    moved check at most doors, but the hole doors answer them with the
    FORM sentence — `fn f(q buf) -> buf { return q; write(1, q, 1); }`
@@ -77,12 +92,17 @@ the phase exists to refuse.
    sentence.
 
 4. **A move performed inside the same statement is already a move at the
-   outer door** (ruling, measured, pinned deliberately): the argument
-   walk runs callees in source order, so
+   outer door** (ruling, measured, pinned deliberately): the WHOLE
+   argument walk (`check_stmts` at :1010) completes before the contract
+   loop tests ANY slot, so
    `write(1, b, eat(b));` — where `eat(b)` MOVES `b` — is silent today
-   (prints the moved bytes) and REFUSES under the fix, because the outer
-   B slot is tested after `eat`'s move has happened. Evaluation order is
-   the checker's order; the law judges after the callee returns.
+   (prints the moved bytes, measured) and REFUSES under the fix. The B
+   slot here PRECEDES `eat(b)` in source and still refuses: that is the
+   proof the walk-then-test shape carries law 4 (builder-check: a naive
+   drop that tests slot-by-slot DURING the walk accepts this program —
+   a second independent reason the door must live in the contract loop,
+   not at the :2135 deferral). A compound name at the scalar `i` slot
+   (`write(1, eat(b), b)`) is refused on form on both sides — no drift.
 
 5. **The scope is plain OWNED compound names, and nothing else**
    (measured): arrays NEVER move (`arrays cannot be moved or assigned:
@@ -94,18 +114,45 @@ the phase exists to refuse.
    struct never travelled a hole — the leaking doors are Buf-shaped —
    but the DEATH sentence must win where both apply).
 
-6. **Rebirth is untouched law**: an assign-move INTO a moved name revives
-   the row (`rb_assign_rebirth` prints `hey` at head and must after the
-   fix); scalar/array re-bind revival pins stay green.
+6. **Rebirth is untouched law**: an assign-move FROM a live name INTO a
+   moved name (`b = z;`) revives the row — builder-check: this PIN DOES
+   NOT EXIST at head and is NEW here (test 7): the revived name must run
+   at a widened byte-door on both builds. The SHAPE is `b = z;` only:
+   `b = mkx();` is refused `bind the result first` first (unchanged law;
+   the name stays dead and a later use speaks the move sentence again —
+   per-use speaking is the carried phase-15 entry, no new pin leans on
+   it); scalar/array re-bind revival pins stay green.
 
-7. **The flip is honest** (`borrowjoin_same` precedent):
-   `tests/kiln/movedplain_write.kiln` becomes an ERROR case — header
-   rewritten from `## expect: A` to the move sentence with `## once` and
-   `## never:` pins, its ON-RECORD comment rewritten to record the CLOSED
-   hole and this phase's commit; its golden
-   `tests/kiln/golden/movedplain_write.s` is DELETED (accepting-case
-   goldens move ZERO for any other file, and no error-case golden changes
-   wording — the fix adds no sentences and changes no codegen).
+7. **The flip is honest** (the `borrowjoin_same` family, commit
+   `8c61c5c`): `tests/kiln/movedplain_write.kiln` becomes an ERROR case.
+   RULING: rewrite it IN PLACE (`M` + golden `D`) — the precedent
+   RENAMED to `err_borrowjoin_same.kiln` and deleted the old file, which
+   is the shape to use when the program's story changes; here the story
+   is the same program telling the truth, and the harness treats both
+   shapes identically (builder-check F, quoted: an error case never
+   reaches the golden check, `--bless` ignores it, and there is NO
+   orphan detector — so the golden's `git rm` is PROCEDURAL, enforced by
+   the parity audit, not by the checker). The `## once:` line number is
+   counted from the file's final shape — comment rewriting must keep the
+   counted lines at their positions. No other accepting-case golden
+   moves, and no error-case golden changes wording (the fix adds no
+   sentences and changes no codegen).
+
+### Implementation shape (builder-check-verified at `d1325fb`)
+
+`mv_dead_plain_s(struct Sym *)` — silent, borrow-row-excluded
+(`mv_borrowed` returns 0: the phase-14/15 gate owns those rows), placed
+immediately before `mv_use` (:502); a 7-line gate in the contract loop
+directly after `mbor = 0;` (:1016, BEFORE the `mv_borrowed` arm): for
+`c ∈ {B,S,M}` with a plain-name `NVar` argument, SILENT
+`region_closed_s` -> say nothing (already spoken by the walk), else
+`mv_use` -> speaks the move sentence, each setting `mbor = 1` so the
+flavour doors skip; and `&& !mv_dead_plain_s(arg->a->sym)` appended to
+the S form condition (:1080) and the B form condition (:1111). Measured
+on this exact shape: gcc and the committed `cc` both build it; `.bss`
+69880 unmoved; zero literal movement; the 458-file sweep shows the one
+flip, move sentence ALONE; the suite fails exactly once (the flip's
+`## expect`); `editk.bin` byte-identical; `check_sh` 9 green.
 
 ### Codegen
 
@@ -123,12 +170,12 @@ shape compiles and runs under the sim unchanged); all 454 non-flipping
 corpus files byte-identical in verdict (measured: the sim sweep's only
 DIFF is the flip); the borrow-row arms of the same contract loop keep
 their exact pinned wordings (the phase-14/15 gate sentences are frozen);
-death ORDER at every widened door: the move sentence outranks form and
-flavour at these doors because these rows are not borrow rows and the
-region/gate machinery answers for borrow rows — where a plain name is
-BOTH dead-by-move and region-dead, the name doors' existing order rules
-(phase 15: after-close uses speak the region sentence) and the pin
-records it.
+death ORDER at every widened door: REGION, then MOVE, then form/flavour
+(law 3a) — the region sentence still wins an after-close use (the walk's
+`region_open` speaks it and the new gate stays silent), the move sentence
+outranks form and flavour for an in-life dead row, and the pinned
+after-close shapes (`err_borrowmut_loopshadow_closed` family and its
+plain-name analogue pin) record it.
 
 ## Testing
 
@@ -151,7 +198,8 @@ per door includes the door's own FORM sentence, law 3's teeth):
 6. The loop shape: moved name used after a `while` through a hole door —
    move sentence (rides the phase-15 `mvssav` exit-state, sound today
    for the checked doors).
-7. The rebirth ACCEPT pin: reassign-move into a moved name, then a
+7. The rebirth ACCEPT pin (NEW at this phase — law 6): `b = z;`
+   assign-move INTO a moved name from a live one, then a widened
    byte-door use of the REVIVED name runs (guards over-tightening).
 8. The live-parity ACCEPT pin: alive plain names at `write`/`reserve`/
    `arg`/`stat` all run (guards the doors did not close on the living).
@@ -188,9 +236,9 @@ at a time.
 - Per-use double-speak (a dead name used twice in one statement refuses
   twice, identically) — inherited, carried.
 - Region/gate interplay for plain names: plain names are not tethered;
-  the region law already answers them at the name doors — no new order
-  is invented here beyond law 3's death-before-form at the widened
-  contract arms.
+  the region law already answers them at the name doors — law 3a
+  RESTATES that existing order at the new site (and requires it be
+  re-implemented there explicitly), inventing no new order.
 - The phase-15 carried list otherwise intact (join-slot unification,
   same-line rebirth, `rebind_region` depth family, table capacity
   economy, telnetd exposure, `b2a` leniency, string-fill twice-spoken,
