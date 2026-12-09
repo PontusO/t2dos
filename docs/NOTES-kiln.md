@@ -2030,3 +2030,188 @@ head):
   the twice-spoken string-fill refusal; NEW, the pre-14 `rebind_region`
   depth-compare family (above); the phase-8/9 lists and the phase-7
   STAY list ride unchanged.
+
+## Current state (Phase 15 complete)
+
+Writable borrows out: **a `-> &mut T` / `-> &mut buf` arrow exports the
+callee's write access, and the bound name is a FLAVOURED borrow whose
+life is the phase-14 law UNCHANGED - the row carries one flavour word
+(`mvbflag`: 1 shared, 2 writable, 3 shared+guard, 4 writable+guard),
+BOTH lifetime laws apply to a guarded row and the EARLIER death speaks
+ALONE and wins, ORDER IS LAW (the death gate is asked before any rights
+test at every door), and one mistake speaks once (a dead row never hears
+a rights sentence; a door's liveness question is the SAME question the
+name doors ask - region open AND tether gate passed).** (branch
+`kiln-15`, spec `2026-12-09-kiln-phase15-writable-returns-design.md`
+`cb20e6e` + builder-check amendments + plan `f912bec`, with `origin/main`
+merged in at `7feaf4a` `e70c4f4` `e6f90e3` `ab6cb0d`; commits `233a8e6`
+(Task 1: grammar, flavour, rights doors), `a05005d` (fix round: ORDER at
+the bare-name door + followable advice), `118000d` (Task 2: the lifetime
+law in WRITE form, 25 pins), `8d65653` (fix 1: the mixed-signature
+region guard), `e037a5e` (fix 2: BOTH laws, the door-liveness identity),
+`48fb371` (fix 3: the shadow-save pointer truncation + the `mvrgen`/
+`mvblp` restore) + this close-out; the spec was amended mid-phase by the
+reviews at `1040448` (ORDER IS LAW), `2ce80c6` (one mistake speaks once),
+`8237d7e` + `0b14811` (law 3's owned-param clause), `9c9b7f3` (BOTH laws,
+earlier death wins); review 4 came clean and the controller then FOUND
+THE CRASH (below) - records ride ONE commit on top, every number
+re-measured at this head):
+
+- **THE LAW AS BUILT**: one bit in the signature (`Fn.retmut`, `parse_ret`
+  reads the `mut` word after the `&` as the param/lend spellings do; the
+  malformed `-> &mut int` falls into the EXISTING "a borrow return wants
+  a struct" sentence); the bind stamps flavour AND guard into the SAME
+  `mvbflag` int - law 3's region guard is the second bit (`3` shared+
+  guard, `4` writable+guard), `mv_flavour_name` normalises 3/4 back to
+  1/2 for the doors and `mv_region_guarded` is the only reader that asks
+  (R3's exemption in `region_open` narrows to "has tethers AND is not
+  guarded") - NO new array: the encoding is the point, not a wish; the
+  write doors (push/clear name+place, index/field store, the three M
+  spellings, the mint door in `check_expr`'s NBorrow arm) refuse
+  flavour 1 with the phase-14 sentences UNTOUCHED and pass flavour 2;
+  the SYMMETRIC spelling law (`-> &mut` wants `return &mut name;`, `-> &`
+  wants `return &name;`, each sentence spoken EXACTLY ONCE) plus
+  ADVICE-MUST-BE-FOLLOWABLE (the non-borrow return path is flavour-aware
+  so obeying a sentence never meets its twin); `emit.c` grew ZERO lines
+  (`git diff 03eeee7 -- src/kiln/emit.c` EMPTY at this head, measured
+  here) and goldens moved ZERO across the whole phase - the ONLY golden
+  movement of the phase is the close-out bless of NEW accepting cases.
+- **THE DEFECT LEDGER** (six entries, each with its executed evidence -
+  every one of these was measured to be real BEFORE its fix commit):
+  1. the BARE-NAME GATE (`f912bec` found, `233a8e6` fixed): the argument
+     walk skips `mv_use` in argument position, so NO gate stood at the
+     bare-name M door - opening the mark (`m_is_copy_target`) for
+     flavour-2 rows WITHOUT the gate would have been the k7 dangling-
+     WRITE hole; the mark and a MANUFACTURED `mv_borrow_gate` landed in
+     the SAME commit, so no commit ever shipped the hole.
+  2. the JOIN-FLAVOUR PRESERVE (`233a8e6`, law 7; the ruling corrected by
+     the review at `1040448`): the branch-survivor downgrade `mvbflag[i]
+     = 1` deleted a mut row's rights - it became `if (mvbflag[i] != 2)`,
+     revert-it proof executed (reverted, the mut half refuses "push wants
+     a &mut borrow"; kept, the write RUNS - `borrowmut_joinflavour_mut`).
+  3. the DOOR ORDER at the join kill (`1040448` made it law, `a05005d`
+     built it): the bare-name M arm tested flavour BEFORE the gate, so a
+     join-killed DEAD mut row (the merge restore hands `mvbflag` back
+     from `mvjb` - `mvjb[j] = 1` IS observable, contrary to my own first
+     ruling) answered flavour 1 and was told "a returned borrow is
+     read-only" while `push` on the SAME row spoke the honest join
+     sentence - now the death gate precedes every flavour test, and the
+     column stays because the row IS moved.
+  4. the MIXED-SIGNATURE REGION GUARD (`8237d7e`/`0b14811` ruled,
+     `8d65653` built): a borrow-returning fn with an OWNED parameter let
+     a stray lend co-argument buy the row R3 immunity (the capture makes
+     the tether set non-empty, and a non-empty set is exactly the
+     exemption - executed: the after-close write RAN, heyheyA, into a
+     block whose owner died); the callee's SIGNATURE decides -
+     `fn_has_owned_param` captures NOTHING and the empty-tether R3 rule
+     guards the row (the argument list cannot classify what the caller
+     cannot see).
+  5. the BOTH-LAWS RESTORE (`9c9b7f3` ruled, `e037a5e` built): fix 4's
+     capture-skip guarded the row by its region INSTEAD of its tethers
+     and thereby DELETED phase 14's move death (executed at `8d65653`:
+     referent moved, region open, `push cb, 65` COMPILED and RAN - safe
+     by the arena's accident, lawless by law); the guard became the
+     flavour int's SECOND bit, the capture runs ALWAYS again, and a
+     guarded row dies at the EARLIER death with each law firing ALONE
+     (`err_borrowmut_mixedsig_move` speaks the tether sentence, `## never`
+     the region sentence; the after-close pins keep the region sentence
+     and `## never` the tether one) - and the door-liveness corollary:
+     the shared-sigil M door and the bare-name door were asked only HALF
+     the question (tether gate only), stacking a rights sentence onto
+     death for region-dead rows; both now ask the name doors' question
+     (`region_closed_s` - `region_open` IS that predicate plus its
+     sentence, one decision) and speak rights only for a LIVE row.
+  6. the HOST-ONLY POINTER-TRUNCATION CRASH (`48fb371`, found by the
+     CONTROLLER after review 4 came clean): the loop's shadow save
+     `mvssav` was `int[10*64]` and the `mvbteth` column round-tripped a
+     POINTER through that int - on the x86-64 HOST an 8-byte pointer lost
+     its top half and the next gate walked a half-restored tether list:
+     the COMPILER segfaulted (rc 139, gdb-executed at `e037a5e`).
+     PRE-EXISTING since phase 14 (`x4_p14.kiln` rc 139 on the phase-14
+     build, re-measured there); the CLASS is any non-NULL tether list
+     through a shadow restore that RAN - the trigger is any MOVED row at
+     loop exit (pure-lend programs survive by never running the save;
+     ONE added `take(d)` turns a survivor into rc 139, measured at HEAD
+     AND at phase 14 - so the fix landed on the round-trip, not the
+     signature path); the BOARD cannot see the class (a pointer fits an
+     int there - one reason it survived). The fix: `mvssav` is `long` -
+     in the cc subset and ALIASED to TINT, so the target keeps 4 bytes
+     per slot and only the host grows: the board image is byte-identical
+     except the +124 B of the newly-instructed `mvrgen`/`mvblp` restore
+     rows (the same commit's briefed deferred fix), and the host `.bss`
+     law is now **69880** (67320 is the old law - `48fb371`'s message is
+     the justification: exactly +2560 = 640 slots x 4 host bytes,
+     `mvssav` the only grower).
+- **GATES at head `48fb371` (2026-12-09, all green, MEASURED at this
+  close-out)**: `make clean && make` green - the committed cc rebuilds
+  `root/bin/kiln.bin` `b574655669149976` 269711 B, and a SECOND cc
+  rebuild of the same sources is byte-IDENTICAL (`cmp` clean - the cc
+  determinism receipt); `check_kiln.py --pc` `ok: 455 case(s)` zero FAIL;
+  the bless audit: 26 ADDED goldens, ZERO `M` lines (not one pre-existing
+  golden moved - `git diff HEAD --stat tests/kiln/golden` 0 lines), and
+  PARITY both directions 194 accepting cases <-> 194 goldens on disk,
+  0 missing, 0 orphaned (194 = 168 tracked + the 26 this bless earned;
+  suite 455 = 194 accepting + 261 error); `check_sh.py --pc` `ok: 9
+  cases`; `check_edit.py --pc` `ok: 14 case(s)`; `make check` rc 0;
+  `check_ref.py` `identical: 38, ... different: 0`; `san_kiln.sh` `san
+  suite: 910 runs, hits: 0` (2 x 455); soup `soup: 3000 cases, seed
+  20261221, 0 hits, 0 timeouts` (FRESH, burned through 20261220);
+  `size build/host/kiln` `.bss` **69880** (the NEW law, the sanctioned
+  `mvssav` widening of `48fb371` - host-only, the BOARD `.bss` moved by
+  zero); `root/bin/editk.bin` sha256 `227f09f8...` 37865 B UNCHANGED;
+  `git diff 03eeee7 -- src/kiln/emit.c` 0 bytes. Board legs NOT run at
+  this close-out (a NO-BOARD close-out, by the plan): the controller
+  runs them afterwards, and `--selfhost` re-baselines `root/bin/kiln.bin`
+  269711 B on the board there.
+- **SUITE AND GOLDEN GROWTH, exact**: suite 380 -> 408 (Task 1, +28) ->
+  416 (fix round, +8) -> 441 (Task 2, +25) -> 445 (fix 1, +4) -> 450
+  (fix 2, +5) -> **455** (fix 3, +5); goldens 168 -> **194** - every one
+  of the 26 additions is a NEW accepting case's first golden, blessed at
+  this close-out and committed here; every pre-existing golden cmp-
+  identical at every wave of the phase and at this bless.
+- **DEFERRED, UPDATED** (carried forward from the spec's list and the
+  reviews): the shadow-walk non-restore entry is now **FIXED** -
+  `mvssav` saved `mvrgen`/`mvblp` and never restored them; both are
+  restored in `48fb371`, inertness RE-PROVEN (no-restore build vs the
+  full build over all 455 pins, verdicts AND emitted `.s`, 0 differences
+  per that commit). CARRIED: the dead place at M speaks TWICE (the form
+  sentence, flavour-blind - pre-existing, identical for the shared
+  arrow); the read doors ignore the moved flag the write doors enforce
+  (memory-safe; the law WORDING for reads is what is missing); a dead
+  name used twice in one statement is refused twice (per-use, identical
+  at the parent); join-slot unification (same-tether join survival waits
+  on it); same-line loop rebirth (aliases the newer object, no dangling
+  - recorded); the pre-14 `rebind_region` depth-compare family; the
+  writable-param aliasing notes; table capacity economy;
+  `check_telnetd.py`'s count-and-continue exposure; the b2a ONE-ARM
+  leniency; the twice-spoken string-fill refusal; `check_edit.py
+  --board`'s reclaim cannot close a `>` continuation prompt; AND NEW,
+  the review-4 watch item: a mut+guard row's guard bit rides SOLELY on
+  `mv_pop`'s verbatim column copy - the patched-loss P2 experiment showed
+  nothing else repairs it; documented, WATCH IT (any future change to
+  the stash/pop machinery must keep that copy verbatim or re-derive the
+  bit).
+- **PROCESS LESSONS worth keeping**: the harness gained the `## never:`
+  hook (absence pinning - the death-alone pins are `## once` + `## never`
+  halves covering every sentence that must NOT speak); a SUSPECT latent
+  bug is retired by a CORPUS-WIDE differential sweep against the fix (the
+  shadow-walk entry was chased, measured inert, then fixed and re-proven
+  by the whole-corpus verdict + `.s` sweep, never argued); piped `echo
+  $?` measures the PIPE, not the program - this lie nearly hid the
+  rc-139 crash (capture the rc directly, per `48fb371`); the hash
+  convention is **sha256**; and `make clean` deletes `host_linux`, so a
+  from-clean `make check` needs `make host` first (its `check_toolchain
+  --pc` leg says so - run between `make` and `make check`).
+- **What a newcomer must know** (the laws in one place): the four
+  `mvbflag` values (1 shared, 2 writable, 3 shared+guard, 4 writable+
+  guard - the guard is the same int's second bit, `mv_flavour_name`
+  normalises); the REGION-GUARDED law (an owned-param callee's row keeps
+  BOTH laws and the EARLIER death wins, speaking ALONE); ORDER IS LAW
+  (at every door the death gate precedes any flavour/rights test - a
+  dead name's problem is death, not permissions); ONE MISTAKE SPEAKS
+  ONCE (no rights sentence about a dead row; a door's liveness question
+  is region open AND tether gate passed - the same question everywhere);
+  and the HOST-ONLY POINTER CAVEAT - any checker column that round-trips
+  a POINTER through the loop shadow save (or any other int store) MUST
+  use `long` (cc aliases it to 4 bytes on the target), or the host build
+  truncates and the board never shows the bug.
