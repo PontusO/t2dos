@@ -1,0 +1,22 @@
+## error: borrow 'c' must borrow the same thing on every path
+## once: borrow 'c' must borrow the same thing on every path
+# Law 6 ORDER IS LAW / law 7's corrected ruling (the review's executed
+# HOLE 1): a both-arms join kill leaves row c DEAD and answering flavour 1
+# (the merge restore hands mvjb's 1 back as mvbflag[mvn]), and the bare M
+# door tested flavour before the gate - reserve(c, 40) said "a returned
+# borrow is read-only" of a name that is simply gone, while push c, 65 on
+# the SAME row spoke the honest "must borrow the same thing on every path
+# (branch at line 7)". The gate precedes the flavour test because a dead
+# name's problem is death, not permissions; the mvjb column stays as law 7
+# rules (the row IS moved), the fix is the door's order.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let t = 1;
+    if (t) { let c = idpm(&mut o); } else { let c = idpm(&mut o); }
+    reserve(c, 40);                     # gate first: the join sentence, not
+  }                                     # a rights sentence
+  exit(0);
+}

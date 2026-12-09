@@ -1,0 +1,22 @@
+## error: borrow 'c' must borrow the same thing on every path
+## once: borrow 'c' must borrow the same thing on every path
+# The ONE-ARM join kill at the same bare-name M door, mut flavour (law 6:
+# joins die absolutely, both flavours). This one already spoke the tether
+# sentence before the fix round for a different reason than its both-arms
+# twin err_borrowmut_join_bare.kiln - a one-arm kill PRESERVES the row's
+# flavour 2 on the join
+# slot, so the flavour test walked it into the gate; the fix keeps the
+# order honest for every death channel. The shared scalar twin is
+# err_borrowjoin_onearm.kiln; this is the same kill through the
+# manufactured M gate.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let t = 1;
+    if (t) { let c = idpm(&mut o); }
+    reserve(c, 40);
+  }
+  exit(0);
+}

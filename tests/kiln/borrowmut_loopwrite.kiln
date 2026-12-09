@@ -1,0 +1,23 @@
+## expect: 6\nheyAAA\n
+# The loop-body law in WRITE form (law 6: loop-body births die OUTSIDE the
+# loop; inside it a flavour-2 row is alive and writable): every pass binds
+# c fresh and writes through it - three A's land in the lender's block, so
+# o leaves the loop 6 bytes long. The after-loop twins refuse:
+# err_borrowmut_loopafter.kiln (the push door) and
+# err_borrowmut_loopafter_bare.kiln (the bare-name M door).
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let n = 0;
+    while (n < 3) {
+      let c = idpm(&mut o);             # born fresh on every pass
+      push c, 65;                       # the write INSIDE the loop
+      n = n + 1;
+    }
+    put_int(len o); putchar(10);        # 6
+    write(1, o, len o); putchar(10);    # heyAAA
+  }
+  exit(0);
+}

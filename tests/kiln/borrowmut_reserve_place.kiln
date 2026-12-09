@@ -1,0 +1,25 @@
+## expect: 40\n41\n
+# The PLACE accept at the M door: reserve(cp.b, n) through a LIVE mut
+# struct row - heldqm hands the whole G back writable, and the place rides
+# the contract loop's place twin (the gate on its ROOT row, then the
+# accept; law 6's order, law 5's mark+gate). Measured trap the comment
+# records: reserve SETS the len to n - 40, not 3 + slack - and the pushes
+# grow from THERE: 41 after one byte. The bound name rewrites the very
+# header the field carries, so the lender sees the same len. The shared
+# PLACE refuse of this family is err_borrowmut_pushplace.kiln (push, `-> &`
+# arrow); the loop pins used a live root because a DEAD place at M speaks
+# twice (deferred list, pre-existing and flavour-blind).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldqm(q G) -> &mut G { return &mut q; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cp = heldqm(h);                 # a live MUT struct row
+    let n = reserve(cp.b, 40);          # the place at M: gate on the root
+    put_int(len cp.b); putchar(10);     # 40 - reserve SETS the len
+    push cp.b, 65;
+    put_int(len cp.b); putchar(10);     # 41 - and grows from there
+  }
+  exit(0);
+}

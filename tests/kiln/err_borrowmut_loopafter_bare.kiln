@@ -1,0 +1,21 @@
+## error: was bound in a loop body
+## once: was bound in a loop body
+# The BARE-NAME M leg inside the same loop shape: the manufactured gate's
+# loop arm. The argument walk skips mv_use in argument position (chk_arg),
+# so what speaks at the reserve door is the contract loop's own
+# mv_borrow_gate - the loop sentence, exactly once, not an M rights or
+# contract sentence (the review measured this; the pin is the proof).
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let n = 0;
+    while (n < 3) {
+      let c = idpm(&mut o);             # born fresh on every pass
+      n = n + 1;
+    }
+    reserve(c, 40);                     # the bare M door sees the loop death
+  }
+  exit(0);
+}

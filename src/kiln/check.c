@@ -937,36 +937,39 @@ int check_call(struct Node *nd) {
       mbor = 0;                          // phase 14 laws 3+5: a bound borrow
       if (arg->a && arg->a->kind == NVar && arg->a->sym
           && mv_borrowed(arg->a->sym)) { // NAME at a contract position is a
-        if (c == 'M' && mv_flavour(arg->a->sym) == 1) {   // USE the chk_arg walk
-          sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "
-                     "borrow is read-only", i + 1, nd->s);   // M door: the SHARED
-          kerr(nd->line, m);             // name never writes (copy family, read,
-          arg->val = 1;                  // reserve alike), and the mark keeps
-          mbor = 1;                      // the generic M arms from stacking a
-        } else if (c == 'M') {           // second message. Phase 15 law 5: the
-          if (mv_borrow_gate(arg->a->s, nd->line, w1)) {  // MUT row stands at the
-            kerr(nd->line, w1);          // bare M door like a &mut param - the
-            mbor = 1;                    // mark (m_is_copy_target) lets it
-          }                              // through - but the TETHER GATE speaks
-        } else if (c == 'B' || c == 'S') {   // FIRST (mark+gate, one commit: the
-          if (mv_borrow_gate(arg->a->s, nd->line, w1))    // gate (F4): a dead
-            kerr(nd->line, w1);              // tether, a join kill or an outer
-        }                                // use of a loop-body bind all
-      } else if (c == 'M' && arg->a      // refuse here (law 3's measured
-          && mv_place_root(arg->a) && is_buf_place(arg->a)   // hole: the contract
-          && mv_flavour_name(mv_place_root(arg->a)) == 1) {  // loop is the use-
-        sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // check for a
-                   "borrow is read-only", i + 1, nd->s);     // DIRECT argument
-        kerr(nd->line, m);               // name. The hole for PLAIN names
-        mbor = 1;                        // stays as recorded (deferred list):
-      } else if (c == 'M' && arg->a      // only borrow rows speak here. Phase
-          && mv_place_root(arg->a) && is_buf_place(arg->a)   // 15 law 5: a MUT
-          && mv_flavour_name(mv_place_root(arg->a)) == 2) {  // row's place rides
-        if (mv_borrow_gate(mv_place_root(arg->a), nd->line, w1)) {  // the gate on
-          kerr(nd->line, w1);            // its ROOT row before the accept
-          mbor = 1;                      // (mark+gate, one commit)
-        }
-      }                                  // only borrow rows speak here.
+        if (c == 'M') {                  // USE the chk_arg walk skips it. At
+          if (mv_borrow_gate(arg->a->s, nd->line, w1)) {  // this M door the
+            kerr(nd->line, w1);          // TETHER GATE speaks FIRST (law 6,
+            mbor = 1;                    // ORDER IS LAW, fix round): a
+          } else if (mv_flavour(arg->a->sym) == 1) {      // both-arms join
+            sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // kill leaves the
+                     "borrow is read-only", i + 1, nd->s);   // row DEAD and
+            kerr(nd->line, m);           // answering flavour 1 (the merge
+            arg->val = 1;                // restore hands mvjb's 1 back as
+            mbor = 1;                    // the row's flavour), so testing
+          }                              // flavour first told a dead name it
+        } else if (c == 'B' || c == 'S') {   // was READ-ONLY. The gate answers
+          if (mv_borrow_gate(arg->a->s, nd->line, w1))    // 0 for a LIVE row:
+            kerr(nd->line, w1);              // the shared row keeps its pinned
+        }                                // rights wording, the MUT row takes
+      } else if (c == 'M' && arg->a      // the mark (m_is_copy_target) and
+          && mv_place_root(arg->a) && is_buf_place(arg->a)   // stands at the
+          && mv_flavour_name(mv_place_root(arg->a))) {   // bare M door like a
+        if (mv_borrow_gate(mv_place_root(arg->a), nd->line, w1)) {  // &mut
+          kerr(nd->line, w1);            // param - and the PLACE twin keeps
+          mbor = 1;                      // the same order (law 6: the death
+        } else if (mv_flavour_name(mv_place_root(arg->a)) == 1) {   // gate
+          sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // before any
+                     "borrow is read-only", i + 1, nd->s);     // flavour test).
+          kerr(nd->line, m);             // The B/S arm rides the SAME gate
+          mbor = 1;                      // (F4): a dead tether, a join kill
+        }                                // or an outer use of a loop-body
+      }                                  // bind all refuse here (law 3's
+                                         // measured hole: the contract loop
+                                         // is the use-check for a DIRECT
+                                         // argument name. The hole for PLAIN
+                                         // names stays as recorded (deferred
+                                         // list): only borrow rows speak here.
       // the S position READS bytes: the accepted pair is the literal/Buf-name
       // lend family - a literal gives its .Ldata bytes, a name its block word at
       // call time ([hdr, #8]), the same shape an exec table slot bakes. A Buf
@@ -2951,8 +2954,15 @@ int check_expr1(struct Node *nd) {
       return check_ret_buf(nd, f);            // (laws 3-5), the same family at
                                               // the -> buf signature.
     if (f->ret == RETBorrow) {
-      if (nd->a->kind != NBorrow)
-        return kerr(nd->line, "this fn returns a borrow - return &name");
+      if (nd->a->kind != NBorrow) {      // law 2's ADVICE MUST BE FOLLOWABLE
+        if (f->retmut)                   // (fix round, executed): the early
+          return kerr(nd->line, "this fn returns a writable borrow - return"   // sentence
+                                " &mut name");     // predates the flavour flip
+        return kerr(nd->line, "this fn returns a borrow - return &name");      // and told a `-> &mut`
+      }                                  // fn the SHARED arrow's advice -
+                                         // obeying it met the writable
+                                         // sentence one step later. Every
+                                         // sentence names its own arrow.
       if (f->retmut && !nd->a->val)              // phase 15 law 2, the SYMMETRIC
         return kerr(nd->line, "this fn returns a writable borrow - return"
                               " &mut name");     // spelling law: the arrow speaks

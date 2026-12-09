@@ -1,0 +1,16 @@
+## error: this fn returns a writable borrow - return &mut name
+## once: this fn returns a writable borrow - return &mut name
+# Law 2's ADVICE MUST BE FOLLOWABLE (the review's executed WEAK): a -> &mut
+# fn whose return is not a borrow fell into the SHARED arrow's sentence
+# "this fn returns a borrow - return &name", and a programmer who obeyed
+# it met "this fn returns a writable borrow - return &mut name" one step
+# later. The non-borrow path is flavour-aware now: every sentence names
+# its own arrow's spelling, exactly once, never stacked. The mirror stays:
+# a -> & fn with return x; still speaks the shared sentence
+# (err_ret_borrowunaddr.kiln pins it on the struct flavour), and taking
+# THIS sentence's advice compiles and runs - borrowmut_ret_advice.kiln.
+fn mkb() -> buf { return "hey"; }
+fn f(&mut x) -> &mut buf { return x; }
+fn main() -> int {
+  exit(0);
+}

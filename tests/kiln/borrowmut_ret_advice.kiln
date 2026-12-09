@@ -1,0 +1,18 @@
+## expect: 4\nheyA\n
+# The norm law 2 grew (every new refusal gets a pin that TAKES its advice
+# and compiles): this is err_borrowmut_ret_bare.kiln's `return x;` rewritten
+# to what its sentence now actually says - return &mut x; - and it builds
+# and RUNS: the bound name is writable (push grew the referent to 4) and
+# carries the lender's bytes.
+fn mkb() -> buf { return "hey"; }
+fn f(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = f(&mut o);                  # the advice, taken
+    push c, 65;                         # 65: 'A' - writable, as promised
+    put_int(len c); putchar(10);        # 4
+    write(1, c, 4); putchar(10);        # heyA
+  }
+  exit(0);
+}

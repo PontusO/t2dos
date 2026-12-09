@@ -1,0 +1,22 @@
+## error: was bound in a loop body
+# The after-loop half of borrowmut_loopwrite.kiln's shape: a borrow born in
+# a loop body does not survive the exit (every pass rebinds it), so the
+# write after the loop refuses with the phase-14 tether sentence - the push
+# door's mv_use gate speaks before the rights test, and c is flavour 2, so
+# the read-only wording never enters. The shared READ twin is
+# err_borrow_loopafter.kiln; the bare-name M leg of the same shape is
+# err_borrowmut_loopafter_bare.kiln.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let n = 0;
+    while (n < 3) {
+      let c = idpm(&mut o);             # born fresh on every pass
+      n = n + 1;
+    }
+    push c, 65;                         # used outside: refuses
+  }
+  exit(0);
+}
