@@ -16,9 +16,14 @@ measured the whole phase as a REUSE play: the grammar is one parse point
 widened `mvbflag` value (1 = shared, 2 = mut — every reader today is
 truthiness, zero new arrays, zero BSS growth); the write doors are the
 existing `ismut` doors re-keyed to the row flavour; and the tether gate
-already fires at EVERY write door before the rights test, so all the
-b-family killers die at compile for writes exactly as they did for reads
-(measured: k1-k8 refuse with the phase-14 sentences). Emit: ZERO new
+fires at EVERY write door before the rights test — with ONE exception the
+builder-check caught (measured against this spec as first written): the
+BARE-NAME M spelling. There the argument walk skips `mv_use` in argument
+position (`if (!chk_arg && mv_use(nd, nd->sym)) return 1;` - `chk_arg` is
+1 for arguments), so NO gate runs at that door today; the implementation
+must MANUFACTURE one there. Every other door is gate-first as claimed, and
+all the b-family killers die at compile for writes exactly as they did for
+reads (measured: k1-k8 refuse with the phase-14 sentences). Emit: ZERO new
 instructions (the word shape is the arrow's business, not mutability's;
 R1 fit tail, R2 S-flavour, R3 region rule and the builtin-`i` closure
 all inherit by keying on what they already key on). Moving set measured
@@ -70,39 +75,74 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
      "a returned borrow is read-only" refusals stay for flavour 1 and
      OPEN for flavour 2;
    - index-store `c[i] = v`, field store `cp.f = v`;
-   - `reserve(&mut c, n)` at M (mint door opens for flavour 2; flavour
-     1 keeps the pinned mint refusal);
+   - `reserve(&mut c, n)` at M: the door that speaks here is the MINT
+     door in `check_expr`'s NBorrow arm (`if (nd->val == 1 &&
+     is_ref_param(nd->sym) && !nd->sym->ismut)`), and `is_ref_param`
+     INCLUDES `mv_borrowed` — which is why THIS door, not the M door, is
+     what refuses today's shared row (`err_borrowreserve_mut`). Flavour
+     2 must be let through it; flavour 1 and a SHARED `&` param's
+     `return &mut b` keep the pinned mint wording (both measured
+     speaking exactly once);
    - the BARE NAME at M (`reserve(c, n)`): flavour 2 takes the same
-     bare-name mark a `&mut` param takes — but the mark MUST arrive in
-     the SAME commit as a `mv_borrow_gate` call on the marked row
-     (today the bare door refuses borrow rows by omission — "the M
-     contract wants a live Buf name"; adding rights without the gate
-     would open the phase-14 k7 dangling-write hole; mark+gate atomic,
-     pinned live-accept and dead-refuse);
+     bare-name mark a `&mut` param takes — WHICH MEANS EVERY M
+     PSEUDO-BUILTIN SLOT: the mark lives in `m_is_copy_target`, and that
+     predicate feeds the whole family (reserve AND the exec/args copy
+     builtins, `builtin_num >= 200`). RULING: the law is the whole
+     family, not reserve alone — a bound writable borrow is writable
+     wherever a `&mut` param is writable, and the manufactured gate
+     protects every slot the same way. Reserve is pinned live + dead;
+     ONE exec-family shape is pinned too so its emit shape is not a
+     guess (they all ride the same header-word copy a `&mut` param
+     already uses; if that shape does not work, STOP and report — do not
+     narrow the law silently).
+     The mark MUST arrive in the SAME commit as a `mv_borrow_gate` call
+     on the marked row: today the bare door refuses borrow rows BY
+     OMISSION and no gate runs there at all (see Summary), so rights
+     without the gate would open the phase-14 k7 dangling-write hole.
+     Mark+gate atomic, pinned live-accept and dead-refuse — and the dead
+     half must speak the TETHER sentence, not the rights sentence;
    - `&mut c` into a `&mut` param (re-lend);
    - `&c` / `&mut c` into a SHARED `&` param: BOTH flavours, both
      sigils — the `&mut`->`&` coercion already exists (measured), pinned
      for the new door.
    A shared-sigil-at-M on a MUT row (`reserve(&c, n)`) must refuse with
-   an HONEST new sentence (today's would say "a returned borrow is
-   read-only" — a LIE for a writable name; something like "M wants a
-   &mut borrow: &c is a read-only lend"), pinned (e6).
+   the honest sentence `M wants a &mut borrow: &c is a read-only lend`
+   (measured speaking once; today's would say "a returned borrow is
+   read-only" — a LIE for a writable name), pinned (e6). The same shape
+   on a SHARED row keeps its pinned wording.
 6. **What stays SHUT for both flavours** (no guard edits — generic
    sentences, each pinned once more through the mut flavour): move
    ("a borrow does not move"), clone ("clone wants an owned value"),
    reassign ("a bound borrow keeps its target"), `return &mut c;`
    forwarding (escape law — a bound name is not param/static), splits,
    int-laundering incl. builtin `i`, DIRECT-result at M (unchanged
-   refusal), joins (absolute death, both flavours), loop-body births
+   refusal — and the builder-check ruled its sentence does NOT lie for
+   the mut flavour: `the M contract wants a live Buf name (the copy goes
+   into its block)` speaks about the FORM, never about mutability),
+   joins (absolute death, both flavours), loop-body births
    (death outside the loop, both), and every tether-death channel — the
-   WRITE channel needs no new law because every write door already
-   calls `mv_use` before its rights test (measured: after-move,
-   region, rebind, join, loop, laundering all refuse).
+   WRITE channel needs no new law because every write door calls
+   `mv_use` (or the `check_expr` walk that reaches it) before its rights
+   test — the bare-name M door being the one place where that call must
+   be ADDED (measured: after-move, region, rebind, join, loop,
+   laundering all refuse). One ordering note: at a name door the REGION
+   check runs before the gate, so an owned-param write after the bind
+   region closes speaks `this name's region is closed: move the use
+   inside it` (one sentence, quoted from the executed refusal).
 7. **Join flavour preservation.** The absolute join KILL stays as
    phase 14 built it; the merge's row bookkeeping must PRESERVE the
-   flavour of rows a branch did not touch (the recon caught a downgrade
-   line — an untouched `let c = idp(&o);`-style row crossing a branch
-   keeps flavour AND life; regression pin both flavours).
+   flavour of rows a branch did not touch. The line is the downgrade
+   `mvbflag[i] = 1` for entry-level rows (`i < lev`) surviving a branch;
+   the fix is local (`if (mvbflag[i] != 2) mvbflag[i] = 1;`). Executed
+   proof it matters: with that line alone reverted, an untouched mut
+   bind across a branch refuses `push wants a &mut borrow: a returned
+   borrow is read-only`; with it, the write runs. A SECOND writer exists
+   on the absolute-kill path (`mvjb[j] = 1`, ~:1873) and is BENIGN —
+   that path marks the row MOVED and nothing prints flavour on a dead
+   row; RULING: leave it (do not "fix" it) and pin that a join-killed
+   mut row dies with the tether/join sentence, not a rights sentence.
+   Regression pin: an untouched borrow of EACH flavour crossing a branch
+   keeps flavour AND life.
 8. **R1/R2/R3 inherit by construction** (fit tail keys on the header
    word, S on the buf-flavour, region rule on the tether set — the hack
    executed the 1 MB write through a MUT direct result trapping, and
@@ -141,11 +181,29 @@ at all, the commit must justify why.
 
 - Executed accept-mut/refuse-shared pairs, same program differing only
   in the arrow: push, clear, index-store, field-store, reserve via
-  `&mut`, reserve bare-name (live + dead-tether halves), re-lend
-  `&mut c` into `&mut`, both sigils into `&`, static-forever writes,
-  owned-param writes (with the after-region refuse), inner-region
+  `&mut`, reserve bare-name (live + dead-tether halves), ONE exec-family
+  bare-name slot (the copy builtins ride the same mark — pin the shape),
+  re-lend `&mut c` into `&mut`, both sigils into `&`, static-forever
+  writes, owned-param writes (with the after-region refuse), inner-region
   bind + write, loop-body write inside the loop (accept) and after
-  (refuse), direct-result B with a mut result + fit-trap half.
+  (refuse), direct-result B with a mut result + fit-trap half, and the
+  shared-sigil-at-M on a mut row (the honest sentence).
+- PARAM-TETHER pin (phase 14 pinned none): `fn outer(&mut bb) -> int {
+  let c = idpm(&mut bb); push c, 65; return len c; }` runs, and its
+  shared-arrow twin refuses the read-only sentence. A param tether
+  resolves to row -1 and is untracked-immortal (`bth_alive`'s
+  `if (t->row < 0) return j < 0;`) — sound for the phase-14 reasons
+  (a param cannot move, rebind or shadow), and `mv_tether_capture` tests
+  only `arg->a->kind == NBorrow`, never `.val`, so `&mut` args are
+  captured exactly like `&` ones (verified — a capture that skipped
+  `&mut` would track writable borrows LOOSELY than read-only ones).
+- Pin-corpus traps (measured, so pins are written true): a FIELD at a
+  B/S contract needs the sigil (`write(1, &cp.b, n)`; bare `cp.b`
+  refuses "a field lends through a borrow"); `reserve(x, n)` SETS the
+  len to `n` (a later `len` reads n + pushes, and a bound mut name
+  rewrites the SAME header so the caller sees it); a reassign of a bound
+  name FROM A CALL says "bind the result first" BEFORE the "keeps its
+  target" wording — pin law 6's reassign half to what actually speaks.
 - Callee-side: `-> &mut` + `return &mut` of &mut/owned/static (accept,
   run), of a shared `&` param (mint refusal), of a local (escape
   refusal), of a nonparam name (escape); spelling mismatches BOTH
