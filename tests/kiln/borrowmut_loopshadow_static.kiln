@@ -1,0 +1,25 @@
+## expect: 4\nheyA\n
+# The crash window through the STATIC lend: &mut SB puts an immortal tether
+# in the shadow column, the h move fires the shadow walk, and the in-region
+# read after the loop (put_int(len cb)) walked the half-restored pointer and
+# the compiler segfaulted at the parent build. The write-through-the-borrow
+# form runs the gate the same way: the row stays writable and the buffer
+# grows through it (heyA). The live-lend twin is borrowmut_loopshadow_write.kiln,
+# the shared twin refuses (err_borrowmut_loopshadow_shared.kiln), and the
+# after-close twin is err_borrowmut_loopshadow_closed.kiln.
+struct G { int k; buf b; }
+buf SB;
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h, &mut SB);         # h moves; the static lend tethers
+    let i = 0;
+    while (i < 1) { i = i + 1; }        # the shadow save/restore runs here
+    push cb, 65;                        # in the region, after the loop
+    put_int(len cb); putchar(10);
+    write(1, cb, len cb); putchar(10);  # heyA
+  }
+  exit(0);
+}

@@ -1,0 +1,33 @@
+## expect: 4\nheyA\n
+# The crash window at its deepest shadow: a while nested in a while, plus a
+# branch in the outer body, under the same mixed-signature row. The re-entry
+# walk cannot nest (mv_secondwalk guards the trigger), but the OUTER loop's
+# shadow still saves and restores the tether column around both inner walks,
+# and the branch's join rides the same save columns - at the parent build the
+# in-region push after all of it walked the half-restored pointer and the
+# compiler segfaulted. The law gives this shape ACCEPT (the region is open,
+# the lend lives, the row is writable), and the pinned output proves the
+# buffer grew through the borrow. The single-loop twin is
+# borrowmut_loopshadow_write.kiln, the shared twin refuses
+# (err_borrowmut_loopshadow_shared.kiln).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let other = freshb() in r;
+    let cb = heldm(h, &mut other);      # h moves; the lend tethers the row
+    let i = 0;
+    while (i < 2) {                     # the outer shadow wraps the inner
+      let j = 0;                        # walk and the branch's join
+      while (j < 1) { j = j + 1; }
+      if (i == 1) { let z = 1; } else { let z = 2; }
+      i = i + 1;
+    }
+    push cb, 65;                        # in the region, after both loops
+    put_int(len cb); putchar(10);
+    write(1, cb, len cb); putchar(10);  # heyA
+  }
+  exit(0);
+}

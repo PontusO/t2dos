@@ -1,0 +1,27 @@
+## error: push wants a &mut borrow: a returned borrow is read-only
+## once: push wants a &mut borrow: a returned borrow is read-only
+## never: borrow 'cb' is dead
+# The same crash window, shared arrow: the tethered row's list still comes
+# back through the loop's shadow save, and the gate after the loop now WALKS
+# it and speaks truth instead of dying - the row is alive (the region is open
+# and the static lend cannot die), so its problem is rights: a -> & row is
+# read-only and the push door says so, once. At the parent build this compile
+# segfaulted at the push (the same bth_alive walk on the half-restored
+# pointer - phase 14 crashed on this twin too): a signal rc is not a refusal,
+# so this pin fails there. The writable twin runs and grows the buffer
+# (borrowmut_loopshadow_write.kiln); the after-close twin meets the region
+# sentence alone (err_borrowmut_loopshadow_closed.kiln).
+struct G { int k; buf b; }
+buf SB;
+fn freshb() -> buf { return "hey"; }
+fn held(q G, &mut x) -> &buf { return &q.b; }   # shared arrow, mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = held(h, &mut SB);          # h moves; the lend tethers the row
+    let i = 0;
+    while (i < 1) { i = i + 1; }        # the shadow save/restore runs here
+    push cb, 65;                        # in the region, after the loop:
+  }                                     # the gate walks and the door refuses
+  exit(0);
+}

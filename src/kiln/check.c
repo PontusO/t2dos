@@ -136,9 +136,16 @@ int mv_secondwalk;     // 1 during a loop's one bounded re-entry walk: that
                        // of the state (saved below, restored after), so a
                        // body-top re-own revives during it while code after
                        // the loop never sees the walk's bookkeeping
-int mvssav[10 * 64];   // the shadow save: mvstate, mvline, mvesc, mvdep,
+long mvssav[10 * 64];  // the shadow save: mvstate, mvline, mvesc, mvdep,
 int mvsnav;            // mvbody, mvcbl, mvbteth, mvbflag, mvrgen, mvblp (64
-                       // each, in that order) and mvn
+                       // each, in that order) and mvn. LONG, not int: the
+                       // mvbteth column round-trips a POINTER, and the host
+                       // (gcc) build has 8-byte pointers - smuggled through
+                       // an int the restore handed back half of one (the
+                       // sign-extended 0xffffffff........ that bth_alive
+                       // then walked into). The committed cc aliases long
+                       // to int, so the board's save is the same four-byte
+                       // round-trip it always was: the .bin does not move.
 
 int mv_find(char *nm) {
   int i;
@@ -3007,7 +3014,7 @@ int check_expr1(struct Node *nd) {
         mvssav[192 + i] = mvdep[i];
         mvssav[256 + i] = mvbody[i];
         mvssav[320 + i] = mvcbl[i];
-        mvssav[384 + i] = (int)mvbteth[i];
+        mvssav[384 + i] = (long)mvbteth[i];   // the pointer column: (long),
         mvssav[448 + i] = mvbflag[i];
         mvssav[512 + i] = mvrgen[i];   // F1/F5: the new columns ride the
         mvssav[576 + i] = mvblp[i];    // shadow too (the re-entry rebinds)
@@ -3027,8 +3034,10 @@ int check_expr1(struct Node *nd) {
         mvdep[i] = mvssav[192 + i];     // (they would be duplicates anyway)
         mvbody[i] = mvssav[256 + i];
         mvcbl[i] = mvssav[320 + i];
-        mvbteth[i] = (char *)mvssav[384 + i];
-        mvbflag[i] = mvssav[448 + i];
+        mvbteth[i] = (char *)mvssav[384 + i];   // whole pointer back: the
+        mvbflag[i] = mvssav[448 + i];           // F1/F5 columns the save
+        mvrgen[i] = mvssav[512 + i];            // took but never restored
+        mvblp[i] = mvssav[576 + i];
         i = i + 1;
       }
       mvn = mvsnav;

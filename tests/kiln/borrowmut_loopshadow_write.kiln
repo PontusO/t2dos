@@ -1,0 +1,33 @@
+## expect: 4\nheyA\n
+# The crash window, accepted half: a mixed-signature row's tether list used to
+# come back from the loop's shadow save HALF a pointer - the save smuggled it
+# through an int (mvssav), and on the x86-64 host build that drops the top
+# half (the executed backtrace: bth_alive (t=0xfffffffff7ea16a8)). The gate
+# after the loop then walked garbage and the COMPILER segfaulted, here at the
+# in-region push. Pre-existing since phase 14; no corpus program had used a
+# tethered row after a loop while the region was still open (the after-close
+# uses die at region_open BEFORE the gate, which hid the class: see
+# err_borrowmut_mixedsig_region.kiln, the same row with no loop, and
+# err_borrowmut_loopshadow_closed.kiln, the same row with the loop). The h
+# move above the loop is what fires the shadow walk (the re-entry trigger
+# asks for a MOVED row at the loop's exit), and the &mut other co-argument is
+# what puts a non-NULL list in the column: together they are the class, and
+# the (long) round-trip in mvssav is the fix. The shared twin refuses rights
+# (err_borrowmut_loopshadow_shared.kiln), the static-lend twin is
+# borrowmut_loopshadow_static.kiln, nested loops are borrowmut_loopshadow_nested.kiln.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let other = freshb() in r;
+    let cb = heldm(h, &mut other);      # h moves; the lend tethers the row
+    let i = 0;
+    while (i < 1) { i = i + 1; }        # the shadow save/restore runs here
+    push cb, 65;                        # in the region, after the loop: the
+    put_int(len cb); putchar(10);       # gate walks the RESTORED list and
+    write(1, cb, len cb); putchar(10);  # finds it alive: heyA
+  }
+  exit(0);
+}

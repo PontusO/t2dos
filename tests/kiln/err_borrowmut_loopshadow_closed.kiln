@@ -1,0 +1,34 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: borrow 'cb' is dead
+# The guard bit rides the shadow walk: the same row, used AFTER r closes with
+# a loop between the bind and the close. region_open judges the guarded row
+# FIRST and its sentence speaks alone - the tether sentence must stay silent
+# even though the walk's re-entry has now saved and restored the flag (the
+# mvbflag column round-trips as a plain int through mv_push's whole-int
+# discipline), and the gate never meets the restored pointer at all (that
+# ordering is what hid the pointer class from the phase-15 review, whose
+# after-loop probes all used the row after close). Without the surviving
+# guard bit the tether exemption would re-attach after the shadow walk and
+# the push would COMPILE (the d1 hole, again). The in-region twin runs
+# (borrowmut_loopshadow_write.kiln); the no-loop twin is
+# err_borrowmut_mixedsig_region.kiln.
+struct G { int k; buf b; }
+buf SB;
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  let t = 1;
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h, &mut SB);         # h moves; the lend tethers the row
+    let i = 0;
+    while (i < 1) {                     # the shadow save/restore runs here
+      if (t) { let z = 1; } else { let z = 2; }
+      i = i + 1;
+    }
+    write(1, cb, 3); putchar(10);       # inside the region: fine
+  }
+  push cb, 65;                          # after close: the region speaks, once
+  exit(0);
+}
