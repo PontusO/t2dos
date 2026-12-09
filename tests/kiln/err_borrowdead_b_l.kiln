@@ -1,0 +1,21 @@
+## error: borrow 'cs' is dead: 'st' was moved
+## once: borrow 'cs' is dead
+## never: B contract
+# Law 2's new cell (recon section 1's leak): a dead STRUCT-flavoured borrow
+# whose tether died, its FIELD bare at write. The exclusion's tk==KBuf half
+# hid this only for buf flavours: head stacked the gate's own death with
+# the B form. The ride's borrow arm is mv_bgate_dead_s - the tether gate's
+# refusal arms asked condition-for-condition in SILENCE (the gate itself
+# and its wordings untouched) - so the death speaks ALONE.
+struct S { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn hq(&S p) -> &S { return &p; }
+fn main() -> int {
+  region r {
+    let st = S { 7, freshb() } in r;
+    let cs = hq(&st);                # struct-flavour borrow
+    let zz = st;                     # the tether DIES
+    write(1, cs.b, 4);               # dead borrow ROOT, FIELD bare at B
+  }
+  exit(0);
+}

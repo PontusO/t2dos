@@ -1,0 +1,19 @@
+## error: use of 's' after it was moved (moved at line 15)
+## once: use of 's' after it was moved (moved at line 15)
+## never: this parameter is &mut
+# Phase 17 law 1 at the SECOND user-param condition (the :1350 &mut arm):
+# a moved struct, then its FIELD bare at a &mut G parameter. The builder-
+# check measured the speak-instead trap: silencing only :1346 lets :1350
+# answer INSTEAD (this parameter is &mut, pass &mut stacks behind the
+# death), so BOTH arms ride. This pin executes the :1350 ride.
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn lendm(&mut G s) -> int { return s.n; }
+fn main() -> int {
+  region r {
+    let s = G { 1, mkb() } in r;
+    let z = s;                       # the struct MOVED
+    put_int(lendm(s.n));             # dead PLACE at a bare &mut G param
+  }
+  exit(0);
+}

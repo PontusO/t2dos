@@ -1,0 +1,18 @@
+## error: use of 's' after it was moved (moved at line 14)
+## once: use of 's' after it was moved (moved at line 14)
+## never: this parameter borrows
+# Phase 17 law 1 at the bare user borrow-param (the :1346 form): a moved
+# struct, then its FIELD bare at a &G parameter. Head stacked the move
+# death with this parameter borrows, pass & or &mut; the ride
+# place_root_dead_s keeps the death ALONE at the user door too.
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn lendb(&G s) -> int { return s.n; }
+fn main() -> int {
+  region r {
+    let s = G { 1, mkb() } in r;
+    let z = s;                       # the struct MOVED
+    put_int(lendb(s.n));             # dead PLACE at a bare &G param
+  }
+  exit(0);
+}

@@ -1,0 +1,18 @@
+## error: use of 's' after it was moved (moved at line 14)
+## once: use of 's' after it was moved (moved at line 14)
+## never: B contract
+# Phase 17 law 1, the headline shape: a moved struct, then its FIELD bare
+# at write. The walk already speaks the move sentence at the place; the
+# contract loop's B FORM test answers on SHAPE and used to stack B contract
+# wants a string or a borrow behind the death. The ride place_root_dead_s
+# silences the form behind the root's death: the move speaks ALONE.
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn main() -> int {
+  region r {
+    let s = G { 1, mkb() } in r;
+    let z = s;                       # the struct MOVED
+    write(1, s.n, 4);                # dead PLACE at the B door
+  }
+  exit(0);
+}

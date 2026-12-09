@@ -1,0 +1,23 @@
+## error: borrow 'cs' is dead: 'st' was moved
+## once: borrow 'cs' is dead
+## never: wants a G
+# Phase 17 law 2's measured EXTRA cell (the :1394 KStructB mismatch): a
+# borrow of S whose tether died, re-borrowed at a &G parameter of the WRONG
+# struct. Head stacked the gate's death with wants a G, this is a S; the
+# ride nborrow_target_dead_s answers the gate's silent question and keeps
+# the tether death ALONE. The LIVE twin keeps its mismatch line byte-
+# identically (param_mismatch_live stays exactly as the corpus has it).
+struct G { int n; buf b; }
+struct S { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn hq(&S p) -> &S { return &p; }
+fn lendb(&G s) -> int { return s.n; }
+fn main() -> int {
+  region r {
+    let st = S { 7, freshb() } in r;
+    let cs = hq(&st);                # borrow of S
+    let zz = st;                     # the tether DIES
+    put_int(lendb(&cs));             # dead borrow, wrong struct, at &G
+  }
+  exit(0);
+}

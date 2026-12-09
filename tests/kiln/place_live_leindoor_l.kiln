@@ -1,0 +1,18 @@
+## error: a field lends through a borrow: &cs.b
+## once: a field lends through a borrow
+# The guard against a silence that eats the living: a LIVE borrow field
+# bare at write still earns the LEND advice EXACTLY ONCE. The ride
+# place_root_dead_s asks the row (mvstate, the gate question, the region),
+# never the shape - a live root answers 0 and the advice stands untouched
+# (what must keep working: the advice here is followable, pass &cs.b).
+struct S { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn hq(&S p) -> &S { return &p; }
+fn main() -> int {
+  region r {
+    let st = S { 7, freshb() } in r;
+    let cs = hq(&st);                # LIVE borrow (the tether lives)
+    write(1, cs.b, 4);               # bare field at B: the advice, once
+  }
+  exit(0);
+}
