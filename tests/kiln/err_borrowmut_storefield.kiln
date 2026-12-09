@@ -1,0 +1,16 @@
+## error: cannot store through a returned borrow
+# The shared half of borrowmut_storefield.kiln: the SAME whole-struct borrow
+# with a `-> &` arrow, so a field store meets phase 14's read-only sentence.
+# The write door keys on the row flavour: the shared row may read fields but
+# may not store one.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldq(q G) -> &G { return &q; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cp = heldq(h);
+    cp.k = 9;                           # the shared row keeps phase 14's refusal
+  }
+  exit(0);
+}

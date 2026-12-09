@@ -1,0 +1,19 @@
+## expect: 0X\n
+# Phase 15 law 5 (the clear pair; err_borrowclear.kiln is the shared half at
+# the same door). clear rewrites the header the writable name stands for: len
+# drops to 0, and the name pushes fresh bytes into the referent's block.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h);
+    push cb, 65; push cb, 66;           # len 5 now
+    clear cb;                           # the header cb names: len 0
+    put_int(len cb);                    # the caller sees the cleared header
+    push cb, 88;                        # 88: 'X' - the buffer is the name's to fill
+    write(1, cb, 1); putchar(10);
+  }
+  exit(0);
+}

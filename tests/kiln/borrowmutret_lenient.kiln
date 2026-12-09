@@ -1,0 +1,16 @@
+## expect: hey\n
+# The leniency that STAYS and gains its pin (spec law 2): a `&mut` param may
+# `return &b;` under a `-> &` arrow - a shared view of a writable referent is
+# sound and is how phase-14 code already works. The spelling law only refuses
+# the &mut SIGIL under a shared arrow, never a shared view of a writable
+# param. The caller binds a shared read-only name and reads it.
+fn mkb() -> buf { return "hey"; }
+fn view(&mut b) -> &buf { return &b; }      # writable param, shared return: legal
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = view(&mut o);                    # a shared name over a writable referent
+    write(1, c, len c); putchar(10);         # read-only through it: hey
+  }
+  exit(0);
+}

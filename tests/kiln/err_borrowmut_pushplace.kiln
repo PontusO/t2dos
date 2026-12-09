@@ -1,0 +1,16 @@
+## error: push wants a &mut borrow: a returned borrow is read-only
+# The shared half of borrowmut_pushplace.kiln: the SAME program with a `-> &`
+# arrow and `return &q;`, so the only difference is the flavour the arrow
+# exports. A shared bound borrow may not push through a Buf field either -
+# the write door keys on the row flavour, not on the spelling of the store.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldq(q G) -> &G { return &q; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cp = heldq(h);
+    push cp.b, 65;                      # the shared row keeps phase 14's refusal
+  }
+  exit(0);
+}

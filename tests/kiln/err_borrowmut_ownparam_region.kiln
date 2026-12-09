@@ -1,0 +1,17 @@
+## error: this name's region is closed: move the use inside it
+# Spec law 6's ordering note (k10b): an OWNED-param borrow is written AFTER the
+# bind region closes. At a name door the REGION check runs before the gate, so
+# this speaks R3's empty-tether region sentence, NOT a rights sentence and NOT
+# the tether gate - the region rule is what guards the after-close write of a
+# single-writer owned-param borrow (spec law 3's k10/k10b reasoning).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h);                  # born inside r, no tether (owned param)
+  }
+  push cb, 66;                          # r is closed: the region sentence speaks
+  exit(0);
+}

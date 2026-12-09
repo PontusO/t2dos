@@ -1,0 +1,15 @@
+## error: M wants a &mut borrow: a returned borrow is read-only
+# The shared half of borrowmut_reserve_bare.kiln: the SAME bare-name reserve
+# with a `-> &` arrow (idps hands the referent back read-only). A shared row
+# is refused at the bare M door by name; a MUT row takes the same bare-name
+# mark a &mut param takes. One sentence, the contract loop's M NAME arm.
+fn mkb() -> buf { return "hey"; }
+fn idps(&mut x) -> &buf { return &x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idps(&mut o);               # a shared tether of o
+    let n = reserve(c, 40);             # bare name at M: shared row refuses
+  }
+  exit(0);
+}

@@ -1,0 +1,12 @@
+## error: cannot store through a returned borrow
+# The shared half of borrowmut_storeidx.kiln: the SAME static-Buf program
+# with a `-> &` arrow. The index store meets the store family's read-only
+# sentence because the row is shared, not because the referent is a static -
+# the referent law and the rights law are separate doors.
+buf SB;
+fn sborrow() -> &buf { return &SB; }
+fn main() -> int {
+  let c = sborrow();
+  c[0] = 106;                           # the shared row keeps phase 14's refusal
+  exit(0);
+}

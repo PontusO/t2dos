@@ -1,0 +1,21 @@
+## expect: 9heyA\n
+# Phase 15 law 5 (the field-store pair; err_borrowmut_storefield.kiln is the
+# shared half - the SAME program differing only in the arrow). A `-> &mut`
+# borrow of a whole struct hands write access to the struct back, so cp.k = 9
+# stores a scalar field and push cp.b writes through a Buf field of the very
+# same borrowed struct. The FIELD at the write(1, ...) contract needs the
+# sigil: a bare cp.b lends nothing ("a field lends through a borrow").
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldqm(q G) -> &mut G { return &mut q; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cp = heldqm(h);
+    cp.k = 9;                           # a scalar field store through the borrow
+    put_int(cp.k);
+    push cp.b, 65;                      # a Buf-field push through the same borrow
+    write(1, &cp.b, 4); putchar(10);
+  }
+  exit(0);
+}

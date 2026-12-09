@@ -955,13 +955,18 @@ struct Node *parse_block(int close) {
 int parse_ret(struct Fn *f) {
   int m; int kind; struct SDef *d;
   char nm[NAMEMAX]; char cm[NAMEMAX + 80];
-  f->ret = RETUnit; f->retstruct = 0;
+  f->ret = RETUnit; f->retstruct = 0; f->retmut = 0;
   if (tok != TMinus) return 0;              // no arrow: the unit default
   lex();                                    // the '-' of the arrow (no token
   if (tok != TGt) { perr_at(TGt); return 1; }   // of its own: TMinus TGt)
   lex();
   m = 0;
   if (tok == TRef) { m = 1; lex(); }        // -> &T: a borrow return
+  if (m && tok == TId && !strcmp(name, "mut")) {
+    f->retmut = 1;                          // -> &mut T: the WRITABLE flavour
+    lex();                                  // (phase 15: same kind, real rights;
+                                            // the mut word reads as at :470/:1050)
+  }
   if (tok == TLBrack) { perr("no array return - pass a Buf or a struct"); return 1; }
   if (tok == TByte) {                       // byte is a keyword token of its own
     if (m) { perr("a borrow return wants a struct: -> &Point"); return 1; }

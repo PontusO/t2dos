@@ -1,0 +1,17 @@
+## expect: heyA\n
+# Phase 15 law 5 (the PLACE form of the push pair): a bound writable borrow's
+# Buf FIELD writes through cp.b exactly like the bare name. The arrow-only-differ
+# shared twin, err_borrowmut_pushplace.kiln, refuses the read-only sentence -
+# this program differs from it only in the arrow (&mut vs &) and its return.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldqm(q G) -> &mut G { return &mut q; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cp = heldqm(h);
+    push cp.b, 65;                      # 65: 'A' - a write the shared name may not
+    write(1, &cp.b, 4); putchar(10);    # the FIELD at a B contract needs the sigil
+  }
+  exit(0);
+}

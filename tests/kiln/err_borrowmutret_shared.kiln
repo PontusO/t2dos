@@ -1,0 +1,9 @@
+## error: cannot mint &mut from a &
+# Callee-side refuse (spec law 3, measured k11): `return &mut b;` where b is a
+# SHARED `&` param refuses with the EXISTING pinned mint sentence - the arrow
+# exports write rights the callee was never given, and &mut stays with the
+# owner. This is the mint door in check_expr's NBorrow arm (is_ref_param
+# includes mv_borrowed); the spelling law already let a &mut sigil stand under
+# a `-> &mut` arrow, so the referent's own mutability is what refuses here.
+fn bad(&b) -> &mut buf { return &mut b; }   # & param: cannot mint &mut
+fn main() -> int { exit(0); }

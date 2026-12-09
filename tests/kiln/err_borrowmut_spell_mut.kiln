@@ -1,0 +1,10 @@
+## error: this fn returns a read-only borrow - return &name
+## once: this fn returns a read-only borrow - return &name
+# Spec law 2, the TIGHTENING direction (the measured leniency at head, now
+# refused): a `-> &` fn with `return &mut b;`. The arrow exports NO write
+# access, so the sigil must match it. The sentence is the new symmetric one
+# and speaks EXACTLY ONCE - never stacked on the existing "this fn returns a
+# borrow - return &name", and the ABSENT half proves the mint door does not
+# also fire (the spelling law runs before the referent walk).
+fn s1(&mut b) -> &buf { return &mut b; }   # -> & arrow, &mut sigil: mismatch
+fn main() -> int { exit(0); }

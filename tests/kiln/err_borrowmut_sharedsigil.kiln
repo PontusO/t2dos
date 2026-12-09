@@ -1,0 +1,18 @@
+## error: M wants a &mut borrow: &c is a read-only lend
+## once: M wants a &mut borrow: &c is a read-only lend
+# The shared sigil at M on a MUT row (spec e6). The row IS writable, so the
+# old "a returned borrow is read-only" wording would be a LIE about the name;
+# the honest sentence says what is read-only here - the LEND (&c), not the
+# row. Same shape on a SHARED row (reserve(&cb, n)) keeps phase 14's pinned
+# wording (err_borrowreserve_ref.kiln). The ABSENT half proves one honest
+# sentence, not the old lie.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);               # a MUT row: writable by name
+    let n = reserve(&c, 40);            # but &c is a read-only lend at M
+  }
+  exit(0);
+}

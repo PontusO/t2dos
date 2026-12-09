@@ -198,6 +198,10 @@ struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *bod
             int nlocals; int frame; int marked;
             int ret;               // the declared return kind (RET*, phase 8 law 1)
             struct SDef *retstruct;// its struct for RETStruct/RETBorrow, else 0
+            int retmut;            // phase 15: the arrow is -> &mut, so the borrow
+                                   // return hands back WRITE rights (the RETBorrow
+                                   // flavour: rights, not kind - fn_find exports it
+                                   // to callers exactly as retstruct is)
             int line;              // the line of the fn word: the one a law that
                                    // judges the whole fn reports at
             struct Fn *next; };

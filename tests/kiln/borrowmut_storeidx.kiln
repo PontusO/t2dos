@@ -1,0 +1,15 @@
+## expect: hi\nji\n
+# Phase 15 law 5 (the index-store pair; err_borrowmut_storeidx.kiln is the
+# shared half - the SAME program differing only in the arrow). A static Buf
+# lends its header through -> &mut (writable today, and it never moves), so
+# the bound name's c[i] = v writes the static's own bytes.
+buf SB;
+fn sborrowm() -> &mut buf { return &mut SB; }
+fn main() -> int {
+  let c = sborrowm();
+  push c, 104; push c, 105;             # "hi"
+  write(1, c, 2); putchar(10);
+  c[0] = 106;                           # 106: 'j' - an index store through the name
+  write(1, c, 2); putchar(10);
+  exit(0);
+}

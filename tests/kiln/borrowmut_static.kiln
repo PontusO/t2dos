@@ -1,0 +1,20 @@
+## expect: 1\nAB\nABC\n
+# Spec law 3 (statics are writable today and never move): a zero-parameter
+# `-> &mut` provably borrows a STATIC, its {static} tether is immortal, and
+# the bound name WRITES forever - across siblings, across other binds. Two
+# independent writable names (c and d) stand on the same static header, so d's
+# push is visible through c, and the writes are the whole point: the {static}
+# tether set never dies, so no region, move or join reaches them.
+buf SB;
+fn sborrowm() -> &mut buf { return &mut SB; }   # zero params: a {static} tether
+fn main() -> int {
+  let c = sborrowm();
+  push c, 65;                          # 'A'
+  put_int(len c); putchar(10);         # 1
+  let d = sborrowm();
+  push d, 66;                          # 'B' through a second writable name
+  write(1, c, 2); putchar(10);         # AB - the same static block, seen via c
+  push c, 67;                          # 'C'
+  write(1, c, 3); putchar(10);         # ABC - writable forever
+  exit(0);
+}

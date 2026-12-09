@@ -1,0 +1,7 @@
+## error: a borrow return wants a struct: -> &Point
+# The grammar has exactly one touch point (spec law 1): after the optional &
+# the mut word reads as it does in the param and lend spellings, and a bad type
+# word after it falls into the EXISTING "a borrow return wants a struct"
+# sentence - no new wording is added for the malformed -> &mut spellings.
+fn bad() -> &mut int { return 0; }          # -> &mut int: not a struct
+fn main() -> int { exit(0); }

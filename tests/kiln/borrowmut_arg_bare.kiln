@@ -1,0 +1,20 @@
+## args: alpha
+## expect: alpha\n
+# Spec law 5's exec-family bare slot: the bare-name mark lives in
+# m_is_copy_target, and that predicate feeds EVERY M pseudo-builtin slot - the
+# whole family, not reserve alone (builtin_num >= 200). arg() is the args-copy
+# builtin whose M slot (its contract iM) bakes argv[i] into a live Buf name; a
+# bound writable borrow stands there bare, taking the same header-word copy a
+# &mut param already uses. Pinning the shape proves the emit is not a guess:
+# argv[1] lands in the caller's block and len follows.
+fn mkb() -> buf { return "x"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);               # a MUT row: a &mut param's twin at M
+    let n = arg(1, c);                  # the exec-family M slot, bare name
+    write(1, c, len c); putchar(10);    # the argv bytes the copy wrote
+  }
+  exit(0);
+}

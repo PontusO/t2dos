@@ -1,0 +1,23 @@
+## expect: hey!\nhey!\n
+# Phase 15 law 5, the lend doors for a MUT row (spec: re-lend &mut c into a
+# &mut param, and BOTH sigils into a shared & param).
+#   app(&mut c)  - the re-lend: a writable borrow hands its write access on;
+#   shw(&c)      - a shared view of a writable referent (the coercion exists);
+#   shw(&mut c)  - &mut into a & param coerces down to the read-only lend.
+# None of these is a WRITE through the name, so all three ride the ordinary
+# lend law and the tether gate - no rights test - and all three are legal for
+# the mut flavour.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn app(&mut x) { push x, 33; }          # 33: '!' - a &mut param writes
+fn shw(&x) { write(1, x, len x); putchar(10); }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);
+    app(&mut c);                        # re-lend &mut into a &mut param
+    shw(&c);                            # & into a & param
+    shw(&mut c);                        # &mut into a & param (coerces)
+  }
+  exit(0);
+}

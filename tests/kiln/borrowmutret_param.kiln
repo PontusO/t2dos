@@ -1,0 +1,15 @@
+## expect: hey!\n
+# Callee-side accept (spec law 3): a `-> &mut` fn may `return &mut name;` of a
+# &mut PARAM. The param already carries write access; handing it back is the
+# whole point of the arrow. The referent law (isparam || isstatic) is UNCHANGED
+# from the shared phase-14 law; only the sigil the arrow demands is new.
+fn idpm(&mut x) -> &mut buf { return &mut x; }   # &mut param: writable referent
+fn main() -> int {
+  region r {
+    let o = buf in r;
+    let c = idpm(&mut o);
+    push c, 104; push c, 101; push c, 121; push c, 33;   # "hey!"
+    write(1, c, len c); putchar(10);
+  }
+  exit(0);
+}

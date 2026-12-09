@@ -1,0 +1,20 @@
+## error: borrow 'c' is dead: 'o' was moved
+## once: borrow 'c' is dead: 'o' was moved
+# The dead-tether half of the bare-name M door (spec law 5's k7 warning). The
+# mark reaches the bare name only when the row is flavour 2, so the gate that
+# guards it must arrive in the SAME commit: without mv_borrow_gate at this door
+# a DEAD mut name would take the mark and write through a moved referent.
+# It refuses with the TETHER sentence ("'o' was moved"), NEVER a rights
+# sentence - the read-only wording is the ABSENT half, proving the gate speaks
+# before the rights test even for a writable row.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);               # a writable tether of o
+    let z = o;                          # o moves: the tether dies
+    let n = reserve(c, 40);             # gate fires first: borrow 'c' is dead
+  }
+  exit(0);
+}

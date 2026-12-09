@@ -1,0 +1,19 @@
+## expect: heyD\n
+# Callee-side accept, the FIELD form (spec Testing, callee bullet): a `-> &mut`
+# fn may `return &mut q.b;` - the Buf FIELD of an owned struct param, which the
+# borrow law already lends as a header address. The caller's struct moved in
+# (single writer), so the writable Buf field is the callee's to hand back and
+# the caller's bound name writes it. (This is the shape gate 7 disassembles
+# against its `-> &buf` / `&q.b` twin: byte-identical codegen.)
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }    # a Buf FIELD of an owned param
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h);
+    push cb, 68;                       # 'D' - write through the returned field
+    write(1, cb, len cb); putchar(10); # heyD
+  }
+  exit(0);
+}

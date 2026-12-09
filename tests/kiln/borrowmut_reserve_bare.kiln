@@ -1,0 +1,22 @@
+## expect: 40\n43\nhey\n
+# Phase 15 law 5, the BARE-NAME M door (the trap): reserve(c, n) with no
+# sigil. m_is_copy_target marks a MUT row's bare name at every M pseudo-builtin
+# slot (the copy family and reserve alike), exactly as a &mut param is marked;
+# the argument walk skips mv_use there (chk_arg), so the contract loop runs the
+# TETHER GATE on the row itself in the same commit - see the dead-tether half,
+# err_borrowmut_reserve_bare_dead.kiln. reserve SETS len to n, then grows.
+# The shared half of this exact program is err_borrowmut_reserve_bare.kiln.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);               # a writable tether of o
+    let n = reserve(c, 40);             # bare name at M: marked like a &mut param
+    put_int(len c); putchar(10);        # 40
+    push c, 65; push c, 66; push c, 67;
+    put_int(len c); putchar(10);        # 43
+    write(1, c, 3); putchar(10);        # and the bytes survive
+  }
+  exit(0);
+}

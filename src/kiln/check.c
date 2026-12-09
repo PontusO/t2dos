@@ -95,7 +95,10 @@ int mvnlev[16];          // mv_pop restores the entry state COMPLETELY and then
 // Sym slots are both reused while heap is not).
 int mvcbl[64];           // line of the row's CURRENT bind (law 2: a tether
                          // whose target bound again is a dead tether)
-int mvbflag[64];         // 1: this row is a bound borrow name (the named door)
+int mvbflag[64];         // the row's BORROW flavour: 1 a shared (read-only)
+                         // bound borrow, 2 a writable one (phase 15: the arrow
+                         // of the -> & / -> &mut call stamps it); every reader
+                         // but the rights doors reads truthiness (the named door)
 char *mvbteth[64];       // struct Bth * : what the borrow's call lent (law 1),
                          // an immutable amalloc'd list prepended at bind
 int mvrgen[64];          // review-fix F1: the IDENTITY of the region the row was
@@ -172,6 +175,19 @@ int mv_borrowed_name(char *nm) {
 
 int mv_borrowed(struct Sym *s) {
   return s && mv_borrowed_name(s->name);
+}
+
+// phase 15 law 4: the ROW FLAVOUR (1 shared, 2 writable) for the doors that
+// must tell the two apart - the arrow stamps it, every other reader rides
+// mv_borrowed's truthiness and sees a borrow either way. 0: not a borrow row.
+int mv_flavour_name(char *nm) {
+  int i;
+  i = mv_find(nm);
+  if (i < 0) return 0;
+  return mvbflag[i];
+}
+int mv_flavour(struct Sym *s) {
+  return s && s->name ? mv_flavour_name(s->name) : 0;
 }
 
 // the tether set of a name, or 0: gone when the row is no longer a live
@@ -796,11 +812,17 @@ int place_bytes(struct Node *nd);               // and the borrow arms share
 // the write with its own cap, so no borrow form is wanted (or needed).
 int m_is_copy_target(struct Node *a, char *nm) {
   if (builtin_num(nm) < 200) return 0;
-  if (a && a->kind == NVar && a->s && mv_borrowed_name(a->s))
-    return 0;                // phase 14 law 5: a bound borrow is READ-ONLY -
-  return a && a->kind == NVar && a->tk == KBuf;    // the copy target pays for the
-}                                                // write with its block, a borrow
-                                                 // has none to pay with
+  if (a && a->kind == NVar && a->s && mv_flavour_name(a->s) == 1)
+    return 0;                // phase 14 law 5: a SHARED bound borrow is
+  return a && a->kind == NVar && a->tk == KBuf;    // READ-ONLY - the copy target
+}                                                // pays for the write with its
+                                                 // block, a borrow has none to pay
+                                                 // with. Phase 15 law 5: the MUT
+                                                 // row takes the same mark a &mut
+                                                 // param takes, so it reaches EVERY
+                                                 // M pseudo-builtin slot (reserve
+                                                 // AND the exec/args copy family);
+                                                 // the contract loop gates the row.
 
 // an array at a real syscall's M position: the fit rule (below) judges what it
 // lends. stat is element-agnostic - its stat_t lands in an [int; N] just like a
@@ -915,23 +937,35 @@ int check_call(struct Node *nd) {
       mbor = 0;                          // phase 14 laws 3+5: a bound borrow
       if (arg->a && arg->a->kind == NVar && arg->a->sym
           && mv_borrowed(arg->a->sym)) { // NAME at a contract position is a
-        if (c == 'M') {                  // USE the chk_arg walk skipped - the
+        if (c == 'M' && mv_flavour(arg->a->sym) == 1) {   // USE the chk_arg walk
           sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "
-                     "borrow is read-only", i + 1, nd->s);   // M door: the name
-          kerr(nd->line, m);             // never writes (copy family, read,
+                     "borrow is read-only", i + 1, nd->s);   // M door: the SHARED
+          kerr(nd->line, m);             // name never writes (copy family, read,
           arg->val = 1;                  // reserve alike), and the mark keeps
           mbor = 1;                      // the generic M arms from stacking a
-        } else if (c == 'B' || c == 'S') {   // second message. B/S: the FULL
+        } else if (c == 'M') {           // second message. Phase 15 law 5: the
+          if (mv_borrow_gate(arg->a->s, nd->line, w1)) {  // MUT row stands at the
+            kerr(nd->line, w1);          // bare M door like a &mut param - the
+            mbor = 1;                    // mark (m_is_copy_target) lets it
+          }                              // through - but the TETHER GATE speaks
+        } else if (c == 'B' || c == 'S') {   // FIRST (mark+gate, one commit: the
           if (mv_borrow_gate(arg->a->s, nd->line, w1))    // gate (F4): a dead
             kerr(nd->line, w1);              // tether, a join kill or an outer
         }                                // use of a loop-body bind all
       } else if (c == 'M' && arg->a      // refuse here (law 3's measured
           && mv_place_root(arg->a) && is_buf_place(arg->a)   // hole: the contract
-          && mv_borrowed_name(mv_place_root(arg->a))) {      // loop is the use-
+          && mv_flavour_name(mv_place_root(arg->a)) == 1) {  // loop is the use-
         sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // check for a
                    "borrow is read-only", i + 1, nd->s);     // DIRECT argument
         kerr(nd->line, m);               // name. The hole for PLAIN names
         mbor = 1;                        // stays as recorded (deferred list):
+      } else if (c == 'M' && arg->a      // only borrow rows speak here. Phase
+          && mv_place_root(arg->a) && is_buf_place(arg->a)   // 15 law 5: a MUT
+          && mv_flavour_name(mv_place_root(arg->a)) == 2) {  // row's place rides
+        if (mv_borrow_gate(mv_place_root(arg->a), nd->line, w1)) {  // the gate on
+          kerr(nd->line, w1);            // its ROOT row before the accept
+          mbor = 1;                      // (mark+gate, one commit)
+        }
       }                                  // only borrow rows speak here.
       // the S position READS bytes: the accepted pair is the literal/Buf-name
       // lend family - a literal gives its .Ldata bytes, a name its block word at
@@ -1002,11 +1036,16 @@ int check_call(struct Node *nd) {
           && arg->a->tk != KRefMut                                // M door for a
           && (arg->a->sym->kind == KBuf                           // bound borrow
               || arg->a->sym->kind == KBufOwn)) {                 // - the NBorrow
-        sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // - the
-                   "borrow is read-only", i + 1, nd->s);           // NBorrow
-        kerr(nd->line, m);                                         // spelling:
-        arg->val = 1;                                              // reserve(&cb,
-        mbor = 1;                                                  // n) rewrote
+        if (mv_flavour(arg->a->sym) == 2) {   // phase 15 (e6): the SHARED sigil
+          sprintf(m, "argument %d of '%s': M wants a &mut borrow: &%s is a "
+                     "read-only lend", i + 1, nd->s, arg->a->s);   // at M on a MUT
+        } else {                                                    // row is honest:
+          sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // - the
+                     "borrow is read-only", i + 1, nd->s);           // row IS
+        }                                                            // writable, the
+        kerr(nd->line, m);                                         // LEND is not.
+        arg->val = 1;                                              // spelling:
+        mbor = 1;                                                  // reserve(&cb,
       }                                // the REFERENT's header through the
                                        // shared lend (w4b: the lender's len
                                        // grew to 10 where 3 bytes lived). The
@@ -1805,8 +1844,13 @@ int chk_if(struct Node *nd) {
         mvstate[i] = LIVE;             // EQUALITY there was dead law: a
         mvline[i] = 0;                 // borrow name is never rebound or
       }                                // shadowed inside an arm (both doors
-      mvbflag[i] = 1;                  // refuse), so both arms carried the
+      if (mvbflag[i] != 2) mvbflag[i] = 1;   // refuse), so both arms carried the
       i = i + 1;                       // entry tether list and equality
+                                     // folded to "not moved on either arm".
+                                     // Phase 15 law 7: an untouched MUT row keeps
+                                     // its flavour across the join (the revert-it
+                                     // proof: with the guard gone it reads back
+                                     // shared and refuses a live write)
     } else {                           // folded to "not moved on either arm"
       if (moved) {
         mvstate[i] = MOVED;
@@ -2011,9 +2055,13 @@ int check_expr1(struct Node *nd) {
       // state chosen for Task 1: this arm ACCEPTS it, and the emitter refuses
       // the KBuf-terminal borrow with its stub until the next task.
     }
-    if (nd->val == 1 && is_ref_param(nd->sym) && !nd->sym->ismut)
+    if (nd->val == 1 && is_ref_param(nd->sym) && !nd->sym->ismut
+        && mv_flavour(nd->sym) != 2)
       // &mut stays with the owner: only a read-only BORROW parameter may not
-      // mint it (an owned parameter owns its bytes outright)
+      // mint it (an owned parameter owns its bytes outright). Phase 15 law 5:
+      // the MUT bound row mints it too - this is the door that refuses today's
+      // shared reserve(&mut c, n) (is_ref_param includes mv_borrowed), so it is
+      // the door flavour 2 walks through and flavour 1 keeps refusing.
       return kerr(nd->line, "cannot mint &mut from a &: this name is borrowed read-only");
     return 0;
   }
@@ -2103,9 +2151,9 @@ int check_expr1(struct Node *nd) {
       if (check_expr(nd->a)) return 1;        // the NDot arm ran the ROOT's region
       if (!is_buf_place(nd->a))               // and use rules; past it, the
         return kerr(nd->line, "push wants a buf");   // terminal is the only Buf
-      if (mv_borrowed(nd->sym))          // phase 14 law 5: push through a field
-        return kerr(nd->line,            // of a returned borrow is still a
-          "push wants a &mut borrow: a returned borrow is read-only");   // WRITE
+      if (mv_flavour(nd->sym) == 1)     // phase 14 law 5 / 15 law 5: push
+        return kerr(nd->line,            // through a SHARED returned borrow is
+          "push wants a &mut borrow: a returned borrow is read-only");   // still a
       if (nd->sym->kind == KStructB && nd->sym->isparam && !nd->sym->ismut)
         return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
       chk_arg = 0;                            // (the immutability law reads the
@@ -2119,9 +2167,9 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "push wants a buf");
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;
-    if (mv_borrowed(nd->sym))              // phase 14 law 5: a bound borrow is
-      return kerr(nd->line,                // READ-ONLY, exactly like a & param -
-        "push wants a &mut borrow: a returned borrow is read-only");   // the push
+    if (mv_flavour(nd->sym) == 1)       // phase 14 law 5 / 15 law 5: a SHARED
+      return kerr(nd->line,             // bound borrow is READ-ONLY, exactly
+        "push wants a &mut borrow: a returned borrow is read-only");   // like a &
     if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)   // family's
       return kerr(nd->line, "push wants a &mut borrow: this parameter is &");
     // an OWNED buf parameter (KBufOwn) is not a read-only borrow: it pushes
@@ -2136,8 +2184,8 @@ int check_expr1(struct Node *nd) {
       if (check_expr(nd->a)) return 1;        // same rules as the push arm: the
       if (!is_buf_place(nd->a))               // root's region and use ran in the
         return kerr(nd->line, "clear wants a buf");   // NDot arm, the terminal is
-      if (mv_borrowed(nd->sym))          // phase 14 law 5 (the clear place form)
-        return kerr(nd->line,
+      if (mv_flavour(nd->sym) == 1)     // phase 14 law 5 (the clear place form)
+        return kerr(nd->line,            // / 15 law 5: shared refuses, mut runs
           "clear wants a &mut borrow: a returned borrow is read-only");
       if (nd->sym->kind == KStructB && nd->sym->isparam && !nd->sym->ismut)
         return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
@@ -2149,9 +2197,9 @@ int check_expr1(struct Node *nd) {
       return kerr(nd->line, "clear wants a buf");
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;
-    if (mv_borrowed(nd->sym))              // phase 14 law 5 (the clear arm):
-      return kerr(nd->line,                // the bound borrow's bytes are not
-        "clear wants a &mut borrow: a returned borrow is read-only");   // the
+    if (mv_flavour(nd->sym) == 1)       // phase 14 law 5 (the clear arm): the
+      return kerr(nd->line,             // SHARED bound borrow's bytes are not
+        "clear wants a &mut borrow: a returned borrow is read-only");   // its
     if (nd->sym->kind == KBuf && nd->sym->isparam && !nd->sym->ismut)   // name's
       return kerr(nd->line, "clear wants a &mut borrow: this parameter is &");
     return 0;
@@ -2190,8 +2238,8 @@ int check_expr1(struct Node *nd) {
           && nd->b->a->kind == NDot) {          // p.b[i] = v (phase 10): the base
         if (check_expr(nd->b->a)) return 1;     // is a place, and only a KBuf one
         if (is_buf_place(nd->b->a)) {           // indexes a byte. The NDot arm ran
-          if (mv_borrowed(s))                   // phase 14 law 5: a bound borrow
-            return kerr(nd->line,               // lends READ-ONLY bytes - the store
+          if (mv_flavour(s) == 1)       // phase 14 law 5 / 15: a SHARED borrow
+            return kerr(nd->line,       // lends READ-ONLY bytes - the store
               "cannot store through a returned borrow: it is read-only");   // family
           if (s->kind == KStructB && s->isparam && !s->ismut)  // the root's rules
             return kerr(nd->line,               // on the walk; a & parameter is
@@ -2220,8 +2268,8 @@ int check_expr1(struct Node *nd) {
         }                                     // (a[i].x, a[i].t.x, ...)
         if (region_open(nd, s)) return 1;     // the region and move rules read
         if (mv_use(nd, s)) return 1;          // the root, as they always have
-        if (mv_borrowed(s))                   // phase 14 law 5: no store through
-          return kerr(nd->line,               // a returned borrow, field or byte
+        if (mv_flavour(s) == 1)         // phase 14 law 5 / 15: no store through
+          return kerr(nd->line,         // a SHARED returned borrow, field or byte
             "cannot store through a returned borrow: it is read-only");   // alike
         if (s->kind == KStructB && s->isparam && !s->ismut)
           return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
@@ -2290,8 +2338,8 @@ int check_expr1(struct Node *nd) {
         return kerr(nd->line, "cannot index this");
       if (region_open(nd, s)) return 1;
       if (mv_use(nd, s)) return 1;
-      if (mv_borrowed(s))                     // phase 14 law 5: the bound borrow
-        return kerr(nd->line,                 // indexes READ-only too
+      if (mv_flavour(s) == 1)           // phase 14 law 5 / 15: the SHARED bound
+        return kerr(nd->line,           // borrow indexes READ-only too
           "cannot store through a returned borrow: it is read-only");
       if (s->kind == KBuf && s->isparam && !s->ismut)  // a & parameter is read-only
         return kerr(nd->line, "cannot store through a &: this parameter is not &mut");
@@ -2624,8 +2672,10 @@ int check_expr1(struct Node *nd) {
         nd->sym->sdef = g->retstruct;
       }
       i = mv_bind(nd->sym->name, regchkn, nd->line);   // a row comes free with the
-      if (i >= 0) mvbflag[i] = 1;             // binding; the flag says it is a
-      mv_tether_capture(nd->a, g, i);         // BORROW row until a rebind clears it
+      if (i >= 0) mvbflag[i] = g->retmut ? 2 : 1;      // binding; the FLAVOUR is the
+      mv_tether_capture(nd->a, g, i);         // ARROW's (phase 15 law 4): -> &mut
+                                              // stamps 2 (writable), -> & stamps 1
+                                              // (read-only), until a rebind clears it
       return 0;
     }
     check_expr(nd->a);
@@ -2903,6 +2953,16 @@ int check_expr1(struct Node *nd) {
     if (f->ret == RETBorrow) {
       if (nd->a->kind != NBorrow)
         return kerr(nd->line, "this fn returns a borrow - return &name");
+      if (f->retmut && !nd->a->val)              // phase 15 law 2, the SYMMETRIC
+        return kerr(nd->line, "this fn returns a writable borrow - return"
+                              " &mut name");     // spelling law: the arrow speaks
+      if (!f->retmut && nd->a->val)              // first and the sigil must match
+        return kerr(nd->line, "this fn returns a read-only borrow - return"
+                              " &name");         // it BOTH ways (the leniency that
+                                                 // stays: a &mut param's &name
+                                                 // under -> & is a shared view of
+                                                 // a writable referent, so only a
+                                                 // &mut under -> & is refused)
       sv = chk_arg;                           // a return is the other place a
       chk_arg = 1;                            // borrow may stand (law 3): the
       i = check_expr(nd->a);                  // position rule reads the flag,

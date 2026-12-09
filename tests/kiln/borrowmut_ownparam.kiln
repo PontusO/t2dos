@@ -1,0 +1,18 @@
+## expect: heyB\n
+# Spec law 3 (OWNED params are writable-sound): the caller's name MOVED in, so
+# nobody alive aliases the block - a single writer. heldm hands &mut q.b of an
+# owned param back, the bound name WRITES, and the bytes the caller moved are
+# the ones written. The referent law is isparam || isstatic; mutability rides
+# the arrow.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }   # an owned param: single writer
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h);                  # h moved in; cb is the one writer
+    push cb, 66;                        # 'B' - a write through the owned-param borrow
+    write(1, cb, len cb); putchar(10);  # heyB
+  }
+  exit(0);
+}

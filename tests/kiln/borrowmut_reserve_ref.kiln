@@ -1,0 +1,21 @@
+## expect: 40\n43\nhey\n
+# Phase 15 law 5 (reserve via the &mut sigil; the shared half of this door is
+# already pinned by err_borrowreserve_mut.kiln - "cannot mint &mut from a &",
+# the MINT door in check_expr's NBorrow arm, which is exactly the door that
+# refuses a shared row and passes flavour 2). reserve REWRITES the header the
+# name stands for: len is SET to n (40), then grows as it pushes (43), and the
+# caller's own bytes stay readable ("hey").
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);               # a writable tether of o
+    let n = reserve(&mut c, 40);        # mints &mut of a MUT row: passes the mint door
+    put_int(len c); putchar(10);        # reserve SETS the len: 40
+    push c, 65; push c, 66; push c, 67;
+    put_int(len c); putchar(10);        # 43
+    write(1, c, 3); putchar(10);        # the referent's first bytes survive
+  }
+  exit(0);
+}

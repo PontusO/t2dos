@@ -1,0 +1,13 @@
+## error: cannot return a borrow: the region ends before the caller sees it
+# Callee-side refuse (spec law 3): `return &mut t;` of a LOCAL is the ESCAPE
+# law's existing sentence, unchanged by the writable flavour - a bound name
+# that is neither param nor static cannot travel, whatever its sigil. The
+# referent law is UNCHANGED (isparam || isstatic); mutability never widens it.
+fn mkb() -> buf { return "hey"; }
+fn localmut() -> &mut buf {
+  region r {
+    let t = mkb() in r;                 # a local: born and dying inside r
+    return &mut t;                      # the escape law refuses
+  }
+}
+fn main() -> int { exit(0); }

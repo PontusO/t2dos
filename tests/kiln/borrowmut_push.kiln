@@ -1,0 +1,19 @@
+## expect: heyB4\n
+# Phase 15 law 5, the WRITABLE half of the push pair (err_borrowpush.kiln is
+# the shared half - the SAME program differing only in the arrow). A `-> &mut`
+# arrow hands write access back, so the bound name WRITES: push grows the very
+# header h.b names. reserve/push both see the same live len because a bound
+# mut name rewrites the caller's own header (len here: 3 -> 4).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h);
+    push cb, 66;                       # 66: 'B' - a write the shared name may not
+    write(1, cb, 4);
+    put_int(len cb); putchar(10);      # the referent grew to len 4
+  }
+  exit(0);
+}

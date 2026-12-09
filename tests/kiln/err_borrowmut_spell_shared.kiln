@@ -1,0 +1,10 @@
+## error: this fn returns a writable borrow - return &mut name
+## once: this fn returns a writable borrow - return &mut name
+# Spec law 2, the other direction: a `-> &mut` fn with a plain `return &b;`.
+# The arrow exports write access the return expression does not hand back, so
+# it refuses with the writable sentence - EXACTLY ONCE, never stacked on the
+# existing "this fn returns a borrow - return &name". (This is NOT the leniency
+# - the leniency is the shared arrow with a writable PARAM, pinned by
+# borrowmutret_lenient.kiln.)
+fn s2(&mut b) -> &mut buf { return &b; }    # -> &mut arrow, & sigil: mismatch
+fn main() -> int { exit(0); }

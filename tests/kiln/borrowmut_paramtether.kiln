@@ -1,0 +1,24 @@
+## expect: 4\nheyA\n
+# The PARAM-TETHER pin phase 14 never wrote (spec Testing, bullet 2). A borrow
+# of a &mut PARAM resolves to row -1 and is untracked-immortal (bth_alive's
+# `if (t->row < 0) return j < 0;`) - sound because a parameter cannot move,
+# rebind or shadow. mv_tether_capture tests only `arg->a->kind == NBorrow`,
+# never `.val`, so `&mut bb` is captured exactly like `&`: the writable borrow
+# of a &mut param is LIVE inside its callee and WRITES. outer(&mut bb) binds
+# idpm(&mut bb) and pushes; main reads the grown len and the written byte back
+# through the caller's own name.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn outer(&mut bb) -> int {              # a &mut param: its tether is row -1
+  let c = idpm(&mut bb);                # a MUT borrow of that param: alive
+  push c, 65;                           # 'A' - the write the shared twin may not
+  return len bb;                        # the caller's len grew: 4
+}
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    put_int(outer(&mut o)); putchar(10);   # 4
+    write(1, o, len o); putchar(10);       # heyA
+  }
+  exit(0);
+}
