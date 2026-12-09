@@ -73,6 +73,23 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
    writable TODAY (measured) and never move: a zero-param `-> &mut`
    provably borrows a static, its `{static}` tether is immortal, and the
    bound name WRITES forever (pin k9).
+   **The SIGNATURE, not the arguments, decides which law guards the row**
+   (review 2's executed hole): a `&mut x` CO-ARGUMENT used to buy the row
+   immunity, because the tether capture records EVERY lend argument and a
+   non-empty tether is what exempts a row from R3 — so
+   `fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }` judged a dead
+   referent by an unrelated name (by an IMMORTAL one, when the co-argument
+   is a static), and the write after the bind region closed COMPILED and
+   RAN (`hey` / `heyA`) into a block whose owner had died. The caller
+   cannot see which argument the callee returned — law 3 is exactly what
+   makes a by-value referent legal — so the rule is: **a borrow-returning
+   fn with at least one owned (by-value) parameter is REGION-GUARDED: no
+   tether capture at all, R3's region rule alone, whatever else its
+   parameters and its arguments are.** Conservative by design: it also
+   guards the case where the result really did come from a lend argument,
+   which the caller cannot distinguish. A borrow-returning fn with NO
+   owned parameter keeps today's tether law, and the zero-parameter
+   `{static}` immortality above, unchanged.
 4. **Flavour follows the ARROW, not the return expression.** Binding a
    `-> &mut` call result stamps the row `mvbflag = 2` (mut); `-> &`
    stamps 1 (shared). Every phase-14 law reads the row unchanged; only
