@@ -84,6 +84,17 @@ the phase exists to refuse.
    sentence), breaking every `## once` pin on after-close shapes. The
    outcome law 3 asserts is right; the transfer is NOT automatic — it
    is this clause.
+   3b. **Measured side path, accepted (review 1):** the B/S form ride
+   `&& !mv_dead_plain_s(arg->a->sym)` also reads the ROOT name of an
+   `NBorrow` argument (the parser keeps `sym` there), so a dead name
+   met THROUGH its borrow sigil at a B/S slot (the `open(&mut b, 0)`
+   shape) also lost its stacked form sentence: parent spoke move+form,
+   the fix speaks the move ALONE, and the double-death twin speaks the
+   region ALONE (both measured old-vs-new by review and controller).
+   The direction is law 3's own; the LIVE `&mut b` keeps its exact
+   wording byte-identically. The carried "dead PLACE speaks twice"
+   entry genuinely survives — a real place (`write(1, s.n, 4)` with
+   moved `s`) still speaks move+form on both builds.
    Corollary (measured today): post-`return` statements already meet the
    moved check at most doors, but the hole doors answer them with the
    FORM sentence — `fn f(q buf) -> buf { return q; write(1, q, 1); }`
@@ -205,6 +216,11 @@ per door includes the door's own FORM sentence, law 3's teeth):
    `arg`/`stat` all run (guards the doors did not close on the living).
 
 Flips: `movedplain_write.kiln` (rewritten in place, golden deleted).
+Review-found close-out pin: `err_moved_joinrevive_l` — `eat(b); if (t)
+{ b = z; } write(1, b, 1);` refuses with the move sentence (revival on
+ONE arm leaves the row dead on the untaken arm; the carried
+MOVED-on-any-join law, measured compiling-and-running at the parent
+because the door was blind — law 2's own reach, now pinned).
 Suite arithmetic: 455 total stays, less new pins add up; accepting count
 194 -> 193 + any new ACCEPT pins, goldens follow with the bless procedure
 and the ZERO-`M` audit (the only golden-file movements: one `D`, plus new
