@@ -361,6 +361,27 @@ int mv_tether_capture(struct Node *call, struct Fn *g, int row) {
   return 0;
 }
 
+// The signature half of the tether law's one conservative edge (review d1/d4):
+// a borrow-returning fn with at least one OWNED (by-value) parameter is
+// REGION-guarded whatever else its arguments are. The call site cannot tell
+// which argument the result aliases - law 3 makes an owned param a legal
+// referent (return &mut q.b;) and a &-param is one too - so the argument list
+// cannot classify the row; the callee's signature can. An owned param says
+// the result MIGHT name the block that moved in, the same case phase 14 chose
+// for owned referents, so the row gets NO tether capture and R3's empty-tether
+// rule guards it: it dies with its bind region. A lend argument next to the
+// owned one buys no immunity; a signature of lends and scalars alone keeps
+// today's capture and today's tether law, unchanged.
+int fn_has_owned_param(struct Fn *g) {
+  struct Sym *p;
+  p = g->params;
+  while (p) {
+    if (p->kind == KStruct || p->kind == KBufOwn) return 1;
+    p = p->next;
+  }
+  return 0;
+}
+
 // a fresh owned binding, or a re-owning that revives a moved name (the old
 // block is abandoned: the documented leak model, as with growth). A full
 // table is an error, not a silent ceiling: an untracked 65th name would
@@ -2684,9 +2705,17 @@ int check_expr1(struct Node *nd) {
       }
       i = mv_bind(nd->sym->name, regchkn, nd->line);   // a row comes free with the
       if (i >= 0) mvbflag[i] = g->retmut ? 2 : 1;      // binding; the FLAVOUR is the
-      mv_tether_capture(nd->a, g, i);         // ARROW's (phase 15 law 4): -> &mut
-                                              // stamps 2 (writable), -> & stamps 1
-                                              // (read-only), until a rebind clears it
+                                               // ARROW's (phase 15 law 4): -> &mut
+                                               // stamps 2 (writable), -> & stamps 1
+                                               // (read-only), until a rebind clears
+                                               // it. The capture honours the
+                                               // signature: an owned parameter
+                                               // region-guards the row whatever its
+                                               // arguments, so capture runs only
+                                               // for a lends-and-scalars callee
+      if (!fn_has_owned_param(g))
+        mv_tether_capture(nd->a, g, i);       // (phase 14 R3 then guards the row
+                                               // with the region rule, unchanged)
       return 0;
     }
     check_expr(nd->a);

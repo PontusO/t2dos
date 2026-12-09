@@ -1,0 +1,31 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: borrow 'cb' is dead
+# The review's d1/d4 hole and the ruling that closes it: a borrow-returning fn
+# with an OWNED (by-value) parameter is REGION-guarded whatever else its
+# arguments are. mv_tether_capture used to record a tether for EVERY &/&mut
+# argument, and a non-empty tether set is exactly what exempts a row from R3 -
+# so this &mut x, an argument the result has nothing to do with, bought the row
+# immunity and it was judged by that unrelated name instead: after r closed the
+# push COMPILED and RAN (d1), and with a static as the lend argument the row
+# was effectively immortal (d4). The call site cannot classify the row - law 3
+# makes the owned param a legal referent (return &mut q.b;) and a &-param is
+# one too - so the SIGNATURE does: an owned param captures no tether, and
+# today's empty-tether R3 rule guards the row. Measured after the fix, the
+# refusal is the region sentence, not the tether sentence - the ## never half
+# says the row is no longer judged by 'other'. The shared twin is
+# err_borrowmut_mixedsig_region_shared.kiln, the static lend argument is
+# err_borrowmut_mixedsig_static.kiln, and the in-region write still WORKS
+# (borrowmut_mixedsig_inregion.kiln).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let other = freshb() in r;
+    let cb = heldm(h, &mut other);        # the lend arg used to tether the row
+  }
+  push cb, 65;                            # r is closed: the region speaks
+  exit(0);
+}

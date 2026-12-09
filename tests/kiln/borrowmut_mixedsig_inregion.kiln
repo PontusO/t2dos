@@ -1,0 +1,18 @@
+## expect: hey\n
+# The fix binds only AFTER the close: the SAME mixed signature still WORKS
+# while the bind region is open. heldm's result names q.b - the block that
+# moved in - and while r lives that block lives, so the writable row writes:
+# the region rule took nothing away that borrowmut_ownparam.kiln already
+# pinned, it only refuses the use once the region that owns the row is closed.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let other = freshb() in r;
+    let cb = heldm(h, &mut other);
+    write(1, cb, 3); putchar(10);         # hey - the write while r is open
+  }
+  exit(0);
+}

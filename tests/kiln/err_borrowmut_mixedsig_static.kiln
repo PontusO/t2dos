@@ -1,0 +1,23 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: borrow 'cb' is dead
+# The d4 shape: the lend argument is a STATIC, whose tether is immortal (the
+# param-tether law's untracked-immortal row) - before the fix the tether-carry
+# row inherited that life and the after-close push COMPILED AND RAN (measured
+# at HEAD: push cb, 65 then write back printed heyheyA - a write into memory
+# the region had released, forever legal). The static is still a legal referent
+# for a lends-only signature; what makes the row immortal is a tether, and a
+# mixed signature captures none, so the row dies with r like any owned-param
+# borrow. Same refusal and sentence as the mixedsig pin.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+buf SB;
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let cb = heldm(h, &mut SB);           # an immortal lend arg bought immunity
+  }
+  push cb, 65;                            # r is closed: the region speaks
+  exit(0);
+}

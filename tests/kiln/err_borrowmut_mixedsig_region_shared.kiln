@@ -1,0 +1,23 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: borrow 'cb' is dead
+# The shared twin of err_borrowmut_mixedsig_region.kiln: the SAME mixed
+# signature through the & arrow (held hands the owned param's field back
+# read-only). Before the fix this was phase 14's READ-channel law escaping the
+# same door - measured at HEAD, the same program compiled and the closed
+# region's bytes read back through cb. The signature rule closes both arrows,
+# so the shared twin is refused by the same region sentence (the region check
+# runs before the flavour door at a name use: the read-only wording never
+# speaks either - this row died, it is not judged for rights).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn held(q G, &mut x) -> &buf { return &q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let other = freshb() in r;
+    let cb = held(h, &mut other);         # the lend arg used to tether the row
+  }
+  push cb, 65;                            # r is closed: the region speaks
+  exit(0);
+}
