@@ -1840,3 +1840,193 @@ item (5) is hereby FIXED.
   b2a ONE-ARM LENIENCY; (5) NEW, the twice-spoken string-fill refusal
   (checker cosmetic, above); (6) the phase-8/9 lists and the phase-7
   STAY list ride unchanged.
+
+## Current state (Phase 14 complete)
+
+Borrowed, held: a returned borrow gets a kind and a tethered, read-only
+lifetime. The law in one sentence - **a `-> &T` / `-> &buf` call result
+is a value with a KIND, not a number: binding it gives exactly a
+READ-ONLY buf/struct NAME, tethered to the call's `&`/`&mut` arguments
+resolved at use by (name, row, BIND-LINE) plus the open-region
+GENERATION captured at bind; the name dies when any tether moves,
+rebinds or leaves its region, dies ABSOLUTELY at every branch join
+(borrows do not cross a branch, same tethers included), and a borrow
+born inside a loop body dies at the loop.** (branch `kiln-14` cut from
+main `a313242` - the spec+plan ride MAIN ahead of the cut, the merge is
+a fast-forward; commits `f45d4fb` (Task 1: the word fix + the direct
+B/S door), `faab79a` (Task 2: kind stamp, tethered bind, the whole
+refusal set), `8c61c5c` (fix round F1-F5), `1165dad` (guard round: the
+self-tether) + this close-out; the Task 1 review produced rulings
+R1-R3 (folded into Task 2 as built), the Task 2 review verdict was NO -
+five soundness findings F1-F5, all fixed as ruled - and the scoped
+re-review cleared them with ONE minor (the self-tether core dump), also
+fixed; records ride ONE commit on top, every number re-measured at this
+head):
+
+- **THE WORD FIX - CODE FIXED TO THE LAW** (the contradiction phase 10
+  documented and `bedefea` kept visible since): a `-> &buf` RETURN
+  travels the HEADER ADDRESS; lends still travel BYTES. The surgery is
+  one instruction x2 - the `ldr r0, [r0, #8]` block load is dropped at
+  the two NBorrow arms (field, root) ONLY on the RETBorrow return route
+  (an `emret` flag cleared around `emit_args`: a call's arguments are
+  lends). `bufamplend.s` is the witness: the return legs lose the `#8`
+  load, the lend leg of the SAME file keeps it byte for byte. The door's
+  atomicity proof is the flip itself: `err_bufamp_contract.kiln` ->
+  `bufamp_contract.kiln` (git mv) - the exact program that carried the
+  refusal for four phases now prints `hey`, the BYTES, not the header's
+  words. The direct-result B slot takes both flavours (the struct
+  base IS bytes); the S slot is buf-flavour only (R2 - the struct-flavour
+  S refusal keeps the honest existing sentence, `err_borrowstat_struct`),
+  and the door got its fit tail (R1): `write(1, lent(&g), 1000000)`
+  traps "does not fit the ... byte target" both flavours
+  (`borrow_overcount_buf`/`_struct`).
+- **THE PHASE-12 DIFFERENCE (for the record)**: phase 12 proved block
+  provenance UNREACHABLE mid-flow; here BIND-SITE IS CALL-SITE - the
+  tether's arguments sit syntactically on the very statement (`NCall ->
+  args -> NBorrow -> sym`), so the checker can record what no
+  flow-insensitive pass could ever recover.
+- **THE MEASURED KILLERS AND WHERE EACH DIES NOW** (every pre-fix
+  signature was a LIE (a wrong value printed) or a CRASH, never an
+  honest refuse; all pinned as executed refuses):
+  b12 (referent moved into an owning call): `borrow_deadmove` - "borrow
+    'a' is dead: 'o' was moved (moved at line 8)";
+  b04 (tether's region closed under the borrow): `err_borrow_tetherregion`
+    - "left its region (line 10)" (the message cites the USE line);
+  b05 (referent rebound): `err_borrow_rebind` - "was rebound (line 7)";
+  b11 (two arms bound different referents - compiled CLEAN at the parent
+    and segfaulted): `err_borrowjoin_diff` / `err_borrowjoin_onearm` -
+    "borrow 'a' must borrow the same thing on every path (branch at
+    line 8)";
+  F1 (dead tether laundered through a FRESH or SIBLING region, or the
+    lend door - the depth compare passed all three, `out=[33]`/`[39]`/
+    `[99]`/`[7]`): a monotonic open-region GENERATION (`rgen`) is the
+    identity, compared at use - `err_borrow_launder_newregion`,
+    `err_borrow_launder_sibling`, `err_borrow_lenddoor_launder` all speak
+    the "left its region" family;
+  F2 (chain-dangling: borrow OF a borrow, the real referent moved, the
+    chain link never did, `out=[3]`): tether liveness is TRANSITIVE
+    (`bth_alive` walks the chain) - `err_borrow_chaindead` - "borrow 'bb'
+    is dead: 'pt' was moved (moved at line 11)";
+  F3 (`&cb` at M grew the REFERENT's len through the shared lend,
+    `3::hey`): the M-target guard extends to the borrow root -
+    `err_borrowreserve_ref` - "M wants a &mut borrow: a returned borrow
+    is read-only";
+  F4 (the equal-tether join ACCEPT stood on the join SLOT mechanism,
+    measured broken for ANY bound name at the parent - then-path
+    SIGSEGV): the merge kill is ABSOLUTE, the tether compare deleted as
+    dead law - `borrowjoin_same` REWROTE honestly to
+    `err_borrowjoin_same` (+ `err_borrowjoin_deadtether`), golden gone;
+    same-tether survival is DEFERRED with join-slot unification;
+  F5 (borrow born in a while-body, used after the loop: `out=[3]`;
+    never-ran loop: SIGSEGV on a never-born name): loop nesting recorded
+    at bind (`mvblp`), a use at outer nesting refuses - `err_borrow_loopafter`
+    / `err_borrow_loopnever` - "borrow 'aa' was bound in a loop body
+    (line ...)"; born BEFORE the loop, read inside, stays legal
+    (`borrow_loopbody`, `out=[35]`);
+  self-tether (the re-review's ONE minor: `let aa = idp(&aa);` resolved
+    `&aa` to the row the bind itself just opened, the capture recorded
+    the self-link and the use recursed FOREVER - core dump rc -11 where
+    the parent-of-parent exited 1): the capture skips a tether resolving
+    to the row being bound - `err_borrow_selftether` pins the smallest
+    crashing program with `## error: no such name` + `## exit: 1` (the
+    harness gained the exact-exit hook for error cases; grep-verified
+    the two headers were disjoint across all 380, nothing else moves).
+- **THE NAME WORKS** (accepts, all executed): both kinds bound and read
+  (`len`/index/field - `borrowbind_buf` prints `hey3`), `write(1, c, n)`
+  through the bound name, lending onward `takes(&c)`, multi-lend callees
+  (`borrow_multilend`), the `{static}` form forever (`glob()`), inner-
+  region binds on live tethers (`borrowbind_inner`, R3's exemption needs
+  a NON-EMPTY tether set - a by-value-callee result keeps the ordinary
+  own-birth rule, `err_borrow_byval_region`), the chain-with-live-root
+  (`borrow_chainlive`), the transitive tethers; discards of both kinds
+  stay legal (law 8); the write doors all refuse in pinned wordings
+  (push/clear/store/reserve/&mut-mint/move/clone/reassign - the one new
+  short sentence is "cannot reassign 'a': a bound borrow keeps its
+  target" - and int laundering incl. the builtin-`i` clause is shut
+  with the EXISTING sentences).
+- **THE MOVING SET, EXACT** (the phase's whole receipt): existing
+  goldens MOVED: `bufamplend.s` (the word fix, two return legs) +
+  `retborrow.s` `retownparam.s` `retelem.s` (law 1 - rewritten to READ
+  THROUGH the borrow, the int-compare idiom gone); Task-1 door goldens
+  that then moved at the R1 tail: `bufamp_contract.s` `bufamp_direct_b.s`
+  (`bufamp_direct_s.s` cmp-IDENTICAL - an allowed M not taken);
+  `borrowjoin_same.s` DELETED (257 lines, the F4 honest rename); every
+  OTHER golden cmp-identical at every wave (the task sweeps: 168/0
+  vs-parent at the guard round); all other new cases are A - suite 340
+  -> 342 -> 369 -> 379 -> **380**, goldens 157 -> **168**.
+- **THE PARITY RECEIPT at this head**: 168 accepting cases <-> 168
+  goldens on disk, 0 missing, 0 orphaned; the `--bless` audit is EMPTY
+  (git status golden/ clean after a full bless run).
+- **BSS, MEASURED at this head**: host `kiln` `.bss` **37112 -> 67320
+  (+30208 B)** (base rebuilt from `a313242` and measured side by side at
+  this close-out; Task 2's mid-phase number was 57592 - F1's `rgen` and
+  F5's `mvblp`/tether columns grew it further). The phase-11 precedent
+  logic holds: compiler-side snapshot columns, NO size assert exists,
+  the empirical gate is `--selfhost`, and it passed.
+- **A PLAN CORRECTION (inline at the R1 line, this commit)**: the
+  name-shape overshoot probe `write(1, &g, 1000000)` "writes 51" - the
+  51 BYTES are right, but its EXIT was 1, not 0: the trap message IS
+  part of the 51 and the original probe's pipeline masked the rc.
+  Re-measured at this head under qemu: rc 1, 51 bytes, all of it the fit
+  trap line.
+- Gates at head `1165dad` (2026-12-09, all green): `make` green - the
+  committed cc rebuilds `root/bin/kiln.bin` `d515f64a7cc1560d` 267087 B
+  (honest chain: `387ed694` base -> `53433dbf` Task 1 -> `d515f64a` this
+  head - the compiler grew ~43 KiB); `check_kiln.py --pc` `ok: 380
+  case(s)`; bless audit EMPTY + parity 168/168; `check_sh.py --pc` `ok:
+  9 cases` with `kilnown.kiln` AND `kilnown.out` git-diff EMPTY vs
+  `a313242` (`wc -c` -> 0); `check_edit.py --pc` `ok: 14 case(s)`;
+  `root/bin/editk.bin` `227f09f8` 37865 B UNCHANGED (`edit.kiln` has
+  zero `-> &`); `make ref` + `check_ref.py` `identical: 38, excluded
+  (init code): 4, excluded (newer builtins): 12, excluded (static
+  syntax): 1, different: 0`; `make check` rc 0; `san_kiln.sh` `san
+  suite: 760 runs, hits: 0` (2 x 380); `soup_kiln.py --seed 20261220`
+  `soup: 3000 cases, seed 20261220, 0 hits, 0 timeouts` (FRESH, burned
+  through 20261219). Board legs DONE at head, one at a time (standing
+  go-ahead, by-id rule `/dev/ttyACM2`): `check_toolchain.py --selfhost`
+  THE KEY LEG PASS - all SEVEN tools IDENTICAL and the GROWN kiln
+  rebuilt ITSELF byte-identically on the board (`kiln2.bin 267087 bytes,
+  root/bin/kiln.bin 267087 bytes: IDENTICAL`, 33.2 s), board-built
+  `cc2.bin` passed test4..12/15, final `ok: selfhost`; `check_edit.py
+  --board` FULL 16/16 GREEN (`ok: 16 case(s)`, `board
+  192.168.1.150:2323`) - with ONE honest recovery note: the FIRST leg-2
+  attempt died mid-sweep (the `tab` case's keystrokes bled into the
+  shell, leaving it at a `>` continuation prompt the harness's `^X^X`
+  reclaim cannot close; WiFi then dropped during diagnosis and the board
+  hard-hung), the board was power-cycled per the repo rule (`uhubctl -l
+  3-1.4 -p 4 -a cycle -d 3`), rejoined FarmNet, and the SINGLE re-run
+  went 16/16 green first sweep. No SIGSEGV-shaped probe ever touched the
+  board - the killers were compile-refused or qemu-executed only.
+- **Walls unchanged**: this phase governs CONSUMPTION, not returns - the
+  escape law, the `return &name` shape law and every RETURN-side err pin
+  are untouched; `sret_call` stayed byte-identical all phase (one
+  call-SITE widening beside it); `bind_first` not widened (discards
+  live); `kilnown` needed zero change (its discard legs reach no reader).
+- **NOTICED, NOT FIXED** (recorded, no ruling): the pre-14
+  `rebind_region` DEPTH compare (same laundering shape F1 named for the
+  tether channel - the family is on the deferred list); the j7 sret-name
+  join accept (waits on join-slot unification); the loop secondwalk
+  bumps `chk_depth` around re-entry, so re-entry binds see a deeper
+  `mvblp` - conservative, can over-die only in the shadow; a MOVED
+  PLAIN name at a contract-loop B slot still compiles (the pre-existing
+  `!chk_arg` hole - `movedplain_write` pins the asymmetry; borrow rows
+  got their own check); and a HARNESS gap: `check_edit.py --board`'s
+  console reclaim (`^X^X`) does not recover a shell stuck at a `>`
+  continuation prompt (a keystroke bleed past a dead editor) - a plain
+  Ctrl-C/reset recovers it by hand; a reclaim that sends `^C` first
+  would close the gap.
+- **Deferred for a later phase** (the spec's list carried forward
+  VERBATIM, plus the reviews' late adds): writable returns (`-> &mut` -
+  needs signature-exported mutability + a callee-side law; THE NAMED
+  NEXT PHASE); transitive forwarding `fn wrap(...) -> &Point { return
+  id(&o); }`; bindings of plain lends (`let q = &x;`); the general b2a
+  one-arm leniency and the pre-existing silent-alias family; join-slot
+  unification (F4: any name bound in BOTH arms reads a slot only the
+  else arm writes - measured at the parent for sret, its own phase;
+  same-tether join survival waits on it); same-line loop rebirth
+  (indistinguishable by (name, row, bind-line) - reads alias the newer
+  object, no dangling, recorded not chased); the standing list: table
+  capacity economy, `check_telnetd.py`'s count-and-continue exposure,
+  the twice-spoken string-fill refusal; NEW, the pre-14 `rebind_region`
+  depth-compare family (above); the phase-8/9 lists and the phase-7
+  STAY list ride unchanged.
