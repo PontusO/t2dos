@@ -50,7 +50,16 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
    REFUSES with the symmetric sentence. Both directions pinned. The
    leniency that STAYS (and gains its pin): a `&mut` param may
    `return &b;` under `-> &` — a shared view of a writable referent is
-   sound and is how phase-14 code already works.
+   sound and is how phase-14 code already works. **The advice must be
+   followable** (review finding, executed): a `-> &mut` fn whose return
+   is not a borrow at all (`return x;`) fell into the SHARED arrow's
+   sentence "this fn returns a borrow - return &name" — and a
+   programmer who obeyed it then hit "this fn returns a writable borrow
+   - return &mut name". The non-borrow path is flavour-aware, so every
+   sentence names its own arrow's spelling. Corollary for the corpus (a
+   norm, not a nitpick): every new refusal sentence gets a pin that
+   TAKES its advice and shows the result compiles (or meets the next
+   real problem, not the same one).
 3. **Callee referent set (law (iii), the recon's measured choice).**
    `return &mut name` is legal exactly when `name` is a `&mut` PARAM,
    an OWNED PARAM, or a STATIC — the same referent set the shared law
@@ -129,6 +138,12 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
    check runs before the gate, so an owned-param write after the bind
    region closes speaks `this name's region is closed: move the use
    inside it` (one sentence, quoted from the executed refusal).
+   **ORDER IS LAW** (the review's HOLE 1): at EVERY door the death gate
+   runs before any flavour/rights test — a dead name's problem is
+   death, not permissions — and the bare-name M arm is the executed
+   counterexample (a both-arms join kill left the dead row answering
+   flavour 1 and it said "read-only" where `push` said the truth). The
+   fix is the door's order, never the data.
 7. **Join flavour preservation.** The absolute join KILL stays as
    phase 14 built it; the merge's row bookkeeping must PRESERVE the
    flavour of rows a branch did not touch. The line is the downgrade
@@ -137,10 +152,23 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
    proof it matters: with that line alone reverted, an untouched mut
    bind across a branch refuses `push wants a &mut borrow: a returned
    borrow is read-only`; with it, the write runs. A SECOND writer exists
-   on the absolute-kill path (`mvjb[j] = 1`, ~:1873) and is BENIGN —
-   that path marks the row MOVED and nothing prints flavour on a dead
-   row; RULING: leave it (do not "fix" it) and pin that a join-killed
-   mut row dies with the tether/join sentence, not a rights sentence.
+   on the absolute-kill path (`mvjb[j] = 1`, ~:1904) and the review
+   PROVED it observable: my ruling that "nothing prints flavour on a
+   dead row" was FALSE. That column becomes the row's flavour again at
+   the merge restore (`mvbflag[mvn] = mvjb[i]`, ~:1946), so a BOTH-ARMS
+   join kill leaves a DEAD row answering flavour 1 - and the one door
+   that tests flavour before the gate (the bare-name M arm) told a
+   `-> &mut` row "a returned borrow is read-only". Executed:
+   `if (t) { let c = idpm(&mut o); } else { let c = idpm(&mut o); }`
+   then `reserve(c, 40)` says `M wants a &mut borrow: a returned borrow
+   is read-only`, while `push c, 65` on the SAME row says the honest
+   `must borrow the same thing on every path (branch at line 7)`.
+   RULING (amended): the column stays - the row IS moved - and its
+   flavour answer must simply never be reachable. The fix is the DOOR
+   ORDER, which is now law rather than observation: **at every door the
+   death gate runs before any flavour test**, because a dead name's
+   problem is death, not permissions. Pin the join-killed mut row at
+   the bare-name M door speaking the tether/join sentence, once.
    Regression pin: an untouched borrow of EACH flavour crossing a branch
    keeps flavour AND life.
 8. **R1/R2/R3 inherit by construction** (fit tail keys on the header
@@ -235,4 +263,16 @@ at all, the commit must justify why.
   (join-slot unification, same-line rebirth, rebind_region depth
   family, writable-param aliasing notes, table capacity economy,
   `check_telnetd` exposure, b2a leniency, twice-spoken string-fill
-  refusal, the `check_edit --board` continuation-prompt reclaim gap).
+  refusal, the `check_edit --board` continuation-prompt reclaim gap),
+  plus what phase 15's review measured and did not fix:
+  - **dead place at M speaks twice** (`[tether sentence] + [the M
+    contract wants a live Buf name]`): the walk's gate fires, the
+    generic M arm stacks on it. Identical for the SHARED arrow and
+    present at head — pre-existing, flavour-blind, and it bounds what a
+    place-form pin may assert (Task 1's place pins use a live root).
+  - **the shadow walk saves two columns it never restores**: the
+    re-entry save writes `mvrgen`/`mvblp` into `mvssav` (~:2901) while
+    the restore loop (~:2913) restores every column EXCEPT those two.
+    Static fact; the reviewer could not build a program that reaches it
+    (a borrow row is poisoned before a re-entry rebind), verdict
+    UNDECIDED. Phase-14 machinery, latent, worth its own look.
