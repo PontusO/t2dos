@@ -1,0 +1,22 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: is read-only
+# The shared-arrow twin: the same door, the same stacking at the fix commit
+# (the region sentence AND 'a returned borrow is read-only' for a row whose
+# only problem was its closed region), the same answer after the fix - the
+# region sentence alone. The live shared row keeps that wording untouched
+# (err_borrowreserve_ref.kiln, green), which is what proves the door still
+# speaks rights for names that are alive; the mut twin is
+# err_borrowmut_sharedsigil_closed.kiln.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn held(q G, &mut x) -> &buf { return &q.b; }   # mixed signature, shared arrow
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let o = freshb() in r;
+    let cb = held(h, &mut o);
+  }
+  let n = reserve(&cb, 40);             # r closed: death alone speaks here
+  exit(0);
+}

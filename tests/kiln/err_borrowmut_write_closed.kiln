@@ -1,0 +1,23 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: borrow 'cb' is dead
+# The B-contract door asks the same liveness question (law 6: a door's
+# liveness question is the name doors' question). Restoring the tether
+# capture for owned-param callees (law 3's BOTH laws) put a tether in this
+# row - without the region test first, this line printed the region sentence
+# AND 'borrow cb is dead: o left its region', the same death twice through
+# two doors. With it, the row's ONE death speaks once, in the walk's own
+# sentence; an OPEN region still lets the gate speak (a moved referent is
+# err_borrowmut_mixedsig_move.kiln, a join kill is err_borrowmut_join_bare).
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let o = freshb() in r;
+    let cb = heldm(h, &mut o);
+  }
+  write(1, cb, 3);                      # B contract, r closed: one sentence
+  exit(0);
+}

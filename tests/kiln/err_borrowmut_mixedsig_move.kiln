@@ -1,0 +1,28 @@
+## error: borrow 'cb' is dead: 'o' was moved
+## once: borrow 'cb' is dead: 'o' was moved
+## never: this name's region is closed
+## never: read-only
+# Law 3's EARLIER-death half through the MOVE door (spec 9c9b7f3): a mixed
+# signature guards its row with BOTH laws, so the tether capture runs again
+# and this `let z = o;` kills the row - even though the bind region is still
+# OPEN and could say nothing. My own first fix (8d65653) deleted this death:
+# it stopped capturing tethers for owned-param callees, so the row answered
+# only to its region and the moved referent bought it immunity - the push
+# COMPILED and RAN (executed at that commit: heyA), safe by the arena's
+# accident and lawless by law. The region is open, so the region sentence is
+# the ABSENT half here (the ## never above), and the row is alive by that
+# law: only the move can speak, and it speaks once, never rights. The twin
+# that closes the region first is err_borrowmut_mixedsig_region.kiln.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn lr(q G, &mut x) -> &mut buf { return &mut x; }   # the LEND is the referent
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let o = freshb() in r;
+    let cb = lr(h, &mut o);
+    let z = o;                          # o moves: the row dies with it
+    push cb, 65;                        # r is still open: the move speaks
+  }
+  exit(0);
+}

@@ -1,0 +1,23 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: is read-only
+# The same corollary at the BARE-NAME M door - the SAME stacking, measured at
+# the fix commit before this round: the region sentence AND 'a returned
+# borrow is read-only' about a row that was dead and whose death the walk had
+# already spoken. The brief named only the shared-sigil door; the bare door
+# had the identical hole for the same rows (the shared arrow; the mut arrow
+# said region alone even at the fix commit, because its flavour test passed),
+# so the same one-line question was asked here too - reported as a widening.
+# The after-MOVE twin is err_borrowmut_reserve_bare_dead.kiln.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn held(q G, &mut x) -> &buf { return &q.b; }   # mixed signature, shared arrow
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let o = freshb() in r;
+    let cb = held(h, &mut o);
+  }
+  let n = reserve(cb, 40);              # bare name, r closed: death alone
+  exit(0);
+}

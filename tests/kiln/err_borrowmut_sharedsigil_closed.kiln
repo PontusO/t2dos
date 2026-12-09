@@ -1,0 +1,27 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: read-only lend
+## never: is read-only
+# Law 6's corollary at the SHARED-SIGIL M door, for a REGION-dead row
+# (spec 9c9b7f3, the review's WEAK 2): the door asked only its tether gate,
+# but region death is decided earlier, by the walk's region_open - so at the
+# fix commit this line printed the honest region sentence AND '&cb is a
+# read-only lend', untrue twice for a row that was writable and whose problem
+# was death, not permissions. The door now asks the name doors' own question
+# first (region open?) and speaks rights only for a LIVE row. The live half
+# keeps its exact wording: a live mut row still meets '&c is a read-only
+# lend' (err_borrowmut_sharedsigil.kiln, green), a live shared row still
+# meets 'a returned borrow is read-only' (err_borrowreserve_ref.kiln, green).
+# The shared-arrow twin is err_borrowmut_sharedsigil_closed_shared.kiln.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }   # mixed signature
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let o = freshb() in r;
+    let cb = heldm(h, &mut o);          # writable row, guarded by both laws
+  }
+  let n = reserve(&cb, 40);             # r closed: death alone speaks here
+  exit(0);
+}

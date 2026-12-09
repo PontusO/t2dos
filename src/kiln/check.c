@@ -98,7 +98,14 @@ int mvcbl[64];           // line of the row's CURRENT bind (law 2: a tether
 int mvbflag[64];         // the row's BORROW flavour: 1 a shared (read-only)
                          // bound borrow, 2 a writable one (phase 15: the arrow
                          // of the -> & / -> &mut call stamps it); every reader
-                         // but the rights doors reads truthiness (the named door)
+                         // but the rights doors reads truthiness (the named door).
+                         // Law 3's region guard is the SAME int's second bit -
+                         // 3 shared+guard, 4 writable+guard - so a guarded row
+                         // keeps its tethers AND its region; mv_flavour_name
+                         // normalises 3/4 back to 1/2 for the doors, and
+                         // mv_region_guarded is the only reader that asks (R3's
+                         // exemption in region_open). No second table: .bss is
+                         // the budget here.
 char *mvbteth[64];       // struct Bth * : what the borrow's call lent (law 1),
                          // an immutable amalloc'd list prepended at bind
 int mvrgen[64];          // review-fix F1: the IDENTITY of the region the row was
@@ -180,14 +187,34 @@ int mv_borrowed(struct Sym *s) {
 // phase 15 law 4: the ROW FLAVOUR (1 shared, 2 writable) for the doors that
 // must tell the two apart - the arrow stamps it, every other reader rides
 // mv_borrowed's truthiness and sees a borrow either way. 0: not a borrow row.
+// Law 3's SECOND bit is normalised away HERE (fix 2): the flag carries the
+// region guard as 3 (shared + guard) and 4 (writable + guard), so a guarded
+// row reads to the doors as exactly the flavour its arrow stamped - no door
+// changes and no pinned wording moves.
 int mv_flavour_name(char *nm) {
   int i;
   i = mv_find(nm);
   if (i < 0) return 0;
+  if (mvbflag[i] >= 3) return mvbflag[i] - 2;
   return mvbflag[i];
 }
 int mv_flavour(struct Sym *s) {
   return s && s->name ? mv_flavour_name(s->name) : 0;
+}
+
+// phase 15 law 3 (fix 2): is this row REGION-GUARDED - does its bind region
+// judge it EVEN THOUGH it captured tethers? An owned-parameter callee's result
+// might name the block that moved in (the caller cannot see which argument the
+// result aliases), so the row is guarded by BOTH laws and dies at the EARLIER
+// death: the tether deaths of law 1 AND the closing of the region it was bound
+// in. The guard is the third bit of the mvbflag encoding (3 shared+guard,
+// 4 writable+guard); mv_flavour_name hides it from the rights doors, and this
+// is the ONE reader that asks for it: R3's tether exemption in region_open.
+int mv_region_guarded(char *nm) {
+  int i;
+  i = mv_find(nm);
+  if (i < 0) return 0;
+  return mvbflag[i] >= 3;
 }
 
 // the tether set of a name, or 0: gone when the row is no longer a live
@@ -197,6 +224,29 @@ struct Bth *mv_tether_set(char *nm) {
   i = mv_find(nm);
   if (i < 0 || !mvbflag[i]) return 0;
   return (struct Bth *)mvbteth[i];
+}
+
+// law 6's corollary, completed (fix 2): the region half of the name doors'
+// liveness question, SILENT. region_open below makes this decision and SPEAKS
+// the refusal; a rights door must only ASK it, because the walk that reached
+// the row already printed the region sentence and a dead row's problem is
+// death, not permissions. region_open IS this predicate plus its sentence -
+// one decision, so a door can never disagree with the name doors about what
+// live means.
+int region_closed_s(struct Sym *s) {
+  int i;
+  if (!s || s->isparam || s->isstatic) return 0;
+  if (mv_tether_set(s->name) && !mv_region_guarded(s->name)) return 0;
+  if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt && s->kind != KStruct
+      && !is_arr_struct(s))                 // a struct array lives in a region like
+    return 0;                               // any other array (is_arr_struct: a KConst
+  if (!s->rgen) return 0;                   // shares the number and lives at file
+  i = 0;                                    // scope). Review-fix F1: the compare is
+  while (i < regchkn) {                     // the region's IDENTITY (its generation
+    if (reggenv[i] == s->rgen) return 0;    // on the open stack), not its depth: a
+    i = i + 1;                              // fresh or sibling region opens at the
+  }                                         // closed one's depth and laundered the
+  return 1;                                 // ordinary rule too (the r3a shape)
 }
 
 // review-fix F1: the region channel compares IDENTITY, not depth. The tether
@@ -361,17 +411,18 @@ int mv_tether_capture(struct Node *call, struct Fn *g, int row) {
   return 0;
 }
 
-// The signature half of the tether law's one conservative edge (review d1/d4):
-// a borrow-returning fn with at least one OWNED (by-value) parameter is
-// REGION-guarded whatever else its arguments are. The call site cannot tell
-// which argument the result aliases - law 3 makes an owned param a legal
-// referent (return &mut q.b;) and a &-param is one too - so the argument list
-// cannot classify the row; the callee's signature can. An owned param says
-// the result MIGHT name the block that moved in, the same case phase 14 chose
-// for owned referents, so the row gets NO tether capture and R3's empty-tether
-// rule guards it: it dies with its bind region. A lend argument next to the
-// owned one buys no immunity; a signature of lends and scalars alone keeps
-// today's capture and today's tether law, unchanged.
+// The signature half of the tether law's one conservative edge (review d1/d4,
+// corrected by fix 2): a borrow-returning fn with at least one OWNED (by-value)
+// parameter is REGION-GUARDED whatever else its arguments are. The call site
+// cannot tell which argument the result aliases - law 3 makes an owned param a
+// legal referent (return &mut q.b;) and a &-param is one too - so the argument
+// list cannot classify the row; the callee's signature can. An owned param says
+// the result MIGHT name the block that moved in, so the row takes the region
+// rule AS WELL AS its tethers: it dies at the EARLIER of the two deaths. It is
+// NOT exempt from the tether capture - dropping the capture was the first fix
+// and it deleted the move death, trading one guard for the other. A lend
+// argument next to the owned one buys no immunity; a signature of lends and
+// scalars alone keeps today's capture and today's tether law, unchanged.
 int fn_has_owned_param(struct Fn *g) {
   struct Sym *p;
   p = g->params;
@@ -958,11 +1009,13 @@ int check_call(struct Node *nd) {
       mbor = 0;                          // phase 14 laws 3+5: a bound borrow
       if (arg->a && arg->a->kind == NVar && arg->a->sym
           && mv_borrowed(arg->a->sym)) { // NAME at a contract position is a
-        if (c == 'M') {                  // USE the chk_arg walk skips it. At
-          if (mv_borrow_gate(arg->a->s, nd->line, w1)) {  // this M door the
-            kerr(nd->line, w1);          // TETHER GATE speaks FIRST (law 6,
-            mbor = 1;                    // ORDER IS LAW, fix round): a
-          } else if (mv_flavour(arg->a->sym) == 1) {      // both-arms join
+        if (c == 'M') {                  // USE the chk_arg walk skips it. The
+          if (region_closed_s(arg->a->sym)) {  // REGION dies FIRST (fix 2, law
+            mbor = 1;                    // 6: the door asks the name doors' own
+          } else if (mv_borrow_gate(arg->a->s, nd->line, w1)) {  // question, in
+            kerr(nd->line, w1);          // their own order) and the walk has
+            mbor = 1;                    // already printed that sentence: a
+          } else if (mv_flavour(arg->a->sym) == 1) {      // region-dead row is
             sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // kill leaves the
                      "borrow is read-only", i + 1, nd->s);   // row DEAD and
             kerr(nd->line, m);           // answering flavour 1 (the merge
@@ -970,9 +1023,14 @@ int check_call(struct Node *nd) {
             mbor = 1;                    // the row's flavour), so testing
           }                              // flavour first told a dead name it
         } else if (c == 'B' || c == 'S') {   // was READ-ONLY. The gate answers
-          if (mv_borrow_gate(arg->a->s, nd->line, w1))    // 0 for a LIVE row:
-            kerr(nd->line, w1);              // the shared row keeps its pinned
-        }                                // rights wording, the MUT row takes
+          if (!region_closed_s(arg->a->sym)  // REGION dies FIRST here too (fix 2,
+              && mv_borrow_gate(arg->a->s, nd->line, w1))   // law 6): the walk's
+            kerr(nd->line, w1);              // region_open already spoke that
+        }                                // death at this same use, and a dead
+                                         // row answers death alone. An open
+                                         // region keeps the gate's pinned
+                                         // sentences (move, join, loop, lend
+                                         // region) for a live row untouched.
       } else if (c == 'M' && arg->a      // the mark (m_is_copy_target) and
           && mv_place_root(arg->a) && is_buf_place(arg->a)   // stands at the
           && mv_flavour_name(mv_place_root(arg->a))) {   // bare M door like a
@@ -1060,11 +1118,12 @@ int check_call(struct Node *nd) {
           && arg->a->tk != KRefMut                                // M door for a
           && (arg->a->sym->kind == KBuf                           // bound borrow
               || arg->a->sym->kind == KBufOwn)) {                 // - the NBorrow
-        if (mv_borrow_gate(arg->a->s, nd->line, w1)) {  // law 6's corollary, ONE
-          arg->val = 1;                // MISTAKE SPEAKS ONCE (phase 15 step 0):
-          mbor = 1;                    // a DEAD row speaks death ALONE. The walk
-        } else {                       // (check_expr's NBorrow arm, mv_use - the
-          if (mv_flavour(arg->a->sym) == 2) {   // e6: the SHARED sigil at M on
+        if (mv_borrow_gate(arg->a->s, nd->line, w1)    // law 6's corollary, ONE
+            || region_closed_s(arg->a->sym)) {         // MISTAKE SPEAKS ONCE (phase
+          arg->val = 1;                // 15 step 0, COMPLETED by fix 2): a DEAD row
+          mbor = 1;                    // speaks death ALONE, and the door's
+        } else {                       // liveness question is the NAME DOORS'
+          if (mv_flavour(arg->a->sym) == 2) {   // question - region open AND the
             sprintf(m, "argument %d of '%s': M wants a &mut borrow: &%s is a "   // a
                        "read-only lend", i + 1, nd->s, arg->a->s);   // MUT row is
           } else {                                   // honest: the row IS
@@ -1075,10 +1134,14 @@ int check_call(struct Node *nd) {
           arg->val = 1;                                            // (the very
           mbor = 1;                                                // one mv_use
         }                                // asked before refusing) is answered and
-                                       // DISCARDED here: the death sentence the
-                                       // walk already printed is this row's only
-      }                                // word, and the rights wording stays a
-                                       // LIVE row's problem and only its own
+                                       // DISCARDED here, AND SO IS THE REGION
+                                       // QUESTION (fix 2): a region-dead row met
+                                       // `this name's region is closed` from the
+                                       // walk, and calling a row the REGION had
+                                       // released a READ-ONLY lend was untrue
+                                       // twice - the row was writable, and its
+                                       // problem was death. The rights wording
+                                       // stays a LIVE row's problem and only its own
                                        // shared lend (w4b: the lender's len
                                        // grew to 10 where 3 bytes lived). The
                                        // &place form meets the place door
@@ -1086,6 +1149,7 @@ int check_call(struct Node *nd) {
                                        // door's (one mistake speaks once);
                                        // the struct flavour keeps the
                                        // plain M contract sentence (pinned).
+      }
       if (c == 'M' && builtin_num(nd->s) == 203 && arg->a
           && arg->a->kind == NBorrow && arg->a->sym
           && !(arg->a->a && is_buf_place(arg->a->a))
@@ -1532,22 +1596,16 @@ int is_ref_param(struct Sym *s) {
 // walk speak for it (a borrow of a static or a &-parameter lives beyond any
 // region). A borrow name with no tether - the {static} marker of a by-value
 // callee is not a tether - keeps the ordinary rule: it was born in a region
-// and dies with it.
+// and dies with it. THE EXEMPTION IS NOT FOR EVERY TETHERED ROW (fix 2): a
+// region-guarded row - an owned-parameter callee's result - is judged by its
+// region DESPITE its tethers, because law 3 makes the block that moved in a
+// legal referent and the row cannot outlive the region that owns it. BOTH laws
+// then apply and the row dies at the EARLIER death: this rule refuses it after
+// the close, and the tether gate below the close still refuses it after a move.
 int region_open(struct Node *nd, struct Sym *s) {
-  int i;
-  if (!s || s->isparam || s->isstatic) return 0;
-  if (mv_tether_set(s->name)) return 0;
-  if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt && s->kind != KStruct
-      && !is_arr_struct(s))                 // a struct array lives in a region like
-    return 0;                               // any other array (is_arr_struct: a KConst
-  i = 0;                                    // shares the number and lives at file
-  if (!s->rgen) return 0;                   // scope). Review-fix F1: the compare is
-  while (i < regchkn) {                     // the region's IDENTITY (its generation
-    if (reggenv[i] == s->rgen) return 0;    // on the open stack), not its depth: a
-    i = i + 1;                              // fresh or sibling region opens at the
-  }                                         // closed one's depth and laundered the
+  if (!region_closed_s(s)) return 0;
   return kerr(nd->line, "this name's region is closed: move the use inside it");
-}                                           // ordinary rule too (the r3a shape)
+}
 
 // the field's position in its struct (the store arm and the arity rules read the
 // position; the byte offset lives on the field Sym). -1: not a field.
@@ -1876,13 +1934,21 @@ int chk_if(struct Node *nd) {
         mvstate[i] = LIVE;             // EQUALITY there was dead law: a
         mvline[i] = 0;                 // borrow name is never rebound or
       }                                // shadowed inside an arm (both doors
-      if (mvbflag[i] != 2) mvbflag[i] = 1;   // refuse), so both arms carried the
+      if (mvbflag[i] != 2 && mvbflag[i] != 4)   // an untouched MUT row (2, or
+        mvbflag[i] = (mvbflag[i] >= 3 || mvbsave[i] >= 3) ? 3 : 1;   // guarded 4)
+                                       // keeps its flavour across the join (the
+                                       // revert-it proof: with the guard gone it
+                                       // reads back shared and refuses a live
+                                       // write), and the downgrade to shared
+                                       // keeps the REGION GUARD bit: a row that
+                                       // dropped it here would be exempted by its
+                                       // own tethers below and re-open the
+                                       // after-close write (law 3, fix 2). The
+                                       // KILL below still forces 1: that row is
+                                       // MOVED, so the gate - never a flavour
+                                       // test - is what answers for it.
       i = i + 1;                       // entry tether list and equality
-                                     // folded to "not moved on either arm".
-                                     // Phase 15 law 7: an untouched MUT row keeps
-                                     // its flavour across the join (the revert-it
-                                     // proof: with the guard gone it reads back
-                                     // shared and refuses a live write)
+                                       // folded to "not moved on either arm".
     } else {                           // folded to "not moved on either arm"
       if (moved) {
         mvstate[i] = MOVED;
@@ -2704,18 +2770,23 @@ int check_expr1(struct Node *nd) {
         nd->sym->sdef = g->retstruct;
       }
       i = mv_bind(nd->sym->name, regchkn, nd->line);   // a row comes free with the
-      if (i >= 0) mvbflag[i] = g->retmut ? 2 : 1;      // binding; the FLAVOUR is the
-                                               // ARROW's (phase 15 law 4): -> &mut
-                                               // stamps 2 (writable), -> & stamps 1
-                                               // (read-only), until a rebind clears
-                                               // it. The capture honours the
-                                               // signature: an owned parameter
-                                               // region-guards the row whatever its
-                                               // arguments, so capture runs only
-                                               // for a lends-and-scalars callee
-      if (!fn_has_owned_param(g))
-        mv_tether_capture(nd->a, g, i);       // (phase 14 R3 then guards the row
-                                               // with the region rule, unchanged)
+      if (i >= 0)                                      // binding; the FLAVOUR is
+        mvbflag[i] = (g->retmut ? 2 : 1)               // the ARROW's (phase 15 law
+                     + (fn_has_owned_param(g) ? 2 : 0);// 4): -> &mut stamps 2, -> &
+                                               // stamps 1 - and an OWNED parameter
+                                               // in the signature adds the region
+                                               // guard (law 3, fix 2: 3 shared +
+                                               // guard, 4 writable + guard), so
+                                               // the row is judged by its region
+                                               // AS WELL AS its tethers
+      mv_tether_capture(nd->a, g, i);          // the capture runs for EVERY
+                                               // signature (dropping it here - the
+                                               // first fix - deleted law 1's move
+                                               // death: a mixed-signature result
+                                               // that really did come from a lend
+                                               // argument outlived the name that
+                                               // moved); the guard is the row's
+                                               // SECOND, independent death
       return 0;
     }
     check_expr(nd->a);
