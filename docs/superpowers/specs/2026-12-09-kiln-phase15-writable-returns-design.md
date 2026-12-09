@@ -83,13 +83,24 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
    RAN (`hey` / `heyA`) into a block whose owner had died. The caller
    cannot see which argument the callee returned — law 3 is exactly what
    makes a by-value referent legal — so the rule is: **a borrow-returning
-   fn with at least one owned (by-value) parameter is REGION-GUARDED: no
-   tether capture at all, R3's region rule alone, whatever else its
-   parameters and its arguments are.** Conservative by design: it also
-   guards the case where the result really did come from a lend argument,
-   which the caller cannot distinguish. A borrow-returning fn with NO
-   owned parameter keeps today's tether law, and the zero-parameter
-   `{static}` immortality above, unchanged.
+   fn with at least one owned (by-value) parameter is REGION-GUARDED: it
+   dies at the EARLIER of its tether deaths and its bind region closing,
+   whatever else its parameters and its arguments are.** BOTH laws, never
+   one instead of the other: the lend arguments are still captured, so
+   move/rebind/region deaths of the referent the result really came from
+   keep firing, AND the region rule applies even though the tether set is
+   non-empty. (A first fix dropped the capture entirely — "R3 alone" —
+   and the re-review executed the consequence: with
+   `fn lr(q G, &mut x) -> &mut buf { return &mut x; }`, `let cb = lr(h,
+   &mut o); let z = o; push cb, 65;` COMPILED and ran (`heyA`): the
+   borrow's referent had MOVED, phase 14's `borrow 'cb' is dead: 'o' was
+   moved` refusal had vanished, and a writable name was writing a buffer
+   another live name owned. Memory-safe by accident of the arena, lawless
+   by law — a guard set must not be traded for another.) Conservative by
+   design: it also guards the case where the result really did come from a
+   lend argument, which the caller cannot distinguish. A borrow-returning
+   fn with NO owned parameter keeps today's tether law, and the
+   zero-parameter `{static}` immortality above, unchanged.
 4. **Flavour follows the ARROW, not the return expression.** Binding a
    `-> &mut` call result stamps the row `mvbflag = 2` (mut); `-> &`
    stamps 1 (shared). Every phase-14 law reads the row unchanged; only
@@ -173,7 +184,18 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
    wording, a live mut row keeps `&c is a read-only lend`, and a dead
    row speaks death alone. Executed survey: this is the ONLY such door
    — `rd(&c)`, `write(1, &c, n)`, `reserve(&mut c, n)` and the bare
-   name each speak the tether sentence alone.
+   name each speak the tether sentence alone. A following round measured
+   the corollary was still broken one way: the RIGHTS sentence at the
+   shared-sigil M door is gated on the tether gate, but REGION death is
+   decided earlier and elsewhere (`region_open`), so a row whose region
+   closed yet whose tether was never captured met
+   `this name's region is closed…` + `M wants a &mut borrow: &cb is a
+   read-only lend` — untrue twice for a dead WRITABLE row (executed; the
+   shared twin behaves identically, and the same stacking exists at head
+   for an owned-param row, so this is the corollary incompletely
+   applied, not a new defect). The door's liveness question must be the
+   SAME question the name doors ask — region open AND gate passed — and
+   it speaks rights only when both hold.
 7. **Join flavour preservation.** The absolute join KILL stays as
    phase 14 built it; the merge's row bookkeeping must PRESERVE the
    flavour of rows a branch did not touch. The line is the downgrade
