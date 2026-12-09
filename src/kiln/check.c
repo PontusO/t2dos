@@ -1039,17 +1039,25 @@ int check_call(struct Node *nd) {
           && arg->a->tk != KRefMut                                // M door for a
           && (arg->a->sym->kind == KBuf                           // bound borrow
               || arg->a->sym->kind == KBufOwn)) {                 // - the NBorrow
-        if (mv_flavour(arg->a->sym) == 2) {   // phase 15 (e6): the SHARED sigil
-          sprintf(m, "argument %d of '%s': M wants a &mut borrow: &%s is a "
-                     "read-only lend", i + 1, nd->s, arg->a->s);   // at M on a MUT
-        } else {                                                    // row is honest:
-          sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // - the
-                     "borrow is read-only", i + 1, nd->s);           // row IS
-        }                                                            // writable, the
-        kerr(nd->line, m);                                         // LEND is not.
-        arg->val = 1;                                              // spelling:
-        mbor = 1;                                                  // reserve(&cb,
-      }                                // the REFERENT's header through the
+        if (mv_borrow_gate(arg->a->s, nd->line, w1)) {  // law 6's corollary, ONE
+          arg->val = 1;                // MISTAKE SPEAKS ONCE (phase 15 step 0):
+          mbor = 1;                    // a DEAD row speaks death ALONE. The walk
+        } else {                       // (check_expr's NBorrow arm, mv_use - the
+          if (mv_flavour(arg->a->sym) == 2) {   // e6: the SHARED sigil at M on
+            sprintf(m, "argument %d of '%s': M wants a &mut borrow: &%s is a "   // a
+                       "read-only lend", i + 1, nd->s, arg->a->s);   // MUT row is
+          } else {                                   // honest: the row IS
+            sprintf(m, "argument %d of '%s': M wants a &mut borrow: a returned "   // writable,
+                       "borrow is read-only", i + 1, nd->s);         // the LEND
+          }                                                       // is not; the
+          kerr(nd->line, m);                                     // gate question
+          arg->val = 1;                                            // (the very
+          mbor = 1;                                                // one mv_use
+        }                                // asked before refusing) is answered and
+                                       // DISCARDED here: the death sentence the
+                                       // walk already printed is this row's only
+      }                                // word, and the rights wording stays a
+                                       // LIVE row's problem and only its own
                                        // shared lend (w4b: the lender's len
                                        // grew to 10 where 3 bytes lived). The
                                        // &place form meets the place door

@@ -1,0 +1,17 @@
+## error: the M contract wants a live Buf name (the copy goes into its block)
+## once: the M contract wants a live Buf name
+# The DIRECT result of a -> &mut call at M (law 6, builder-check-judged honest):
+# the refusal is about the FORM - a one-shot result has no name for the copy to
+# land in - and the sentence says nothing about mutability, so the mut flavour
+# meets the phase-14 wording verbatim (borrowmut_ret_advice's arrow is the
+# result's only difference). Binding the result first is the followable road,
+# and from there the name WRITES (borrowmut_reserve_bare.kiln).
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let n = reserve(idpm(&mut o), 40);  # direct result at M: no name to copy into
+  }
+  exit(0);
+}

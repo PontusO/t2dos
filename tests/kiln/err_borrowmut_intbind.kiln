@@ -1,0 +1,16 @@
+## error: cannot move 'c': a borrow does not move
+## once: cannot move 'c': a borrow does not move
+# Int laundering, the binding spelling (law 6: int laundering stays shut for
+# both flavours): `let n = c;` would read the borrow as a scalar word - the
+# move door answers, because a name-to-name binding IS a move and a borrow
+# does not move. Writability adds nothing the move door does not already hold.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);
+    let n = c;                          # a borrow does not move
+  }
+  exit(0);
+}

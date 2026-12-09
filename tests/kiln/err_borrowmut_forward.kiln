@@ -1,0 +1,13 @@
+## error: cannot return a borrow: the region ends before the caller sees it
+## once: cannot return a borrow: the region ends before the caller sees it
+# The forwarding half of law 6's stay-shut list, mut flavour: a BOUND name is
+# neither param nor static, so `return &mut c;` meets the escape law's existing
+# sentence - the writable sigil widens the referent set not at all (spec law 3,
+# and the err_borrowret_forward twin for the shared arrow). A writable borrow
+# cannot launder itself into a fresh one by travelling.
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn fwd(&mut y) -> &mut buf {
+  let c = idpm(&mut y);                 # bound: not a param, not a static
+  return &mut c;                        # the escape law refuses
+}
+fn main() -> int { exit(0); }

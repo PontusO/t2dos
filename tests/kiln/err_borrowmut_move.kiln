@@ -1,0 +1,18 @@
+## error: cannot move 'c': a borrow does not move
+## once: cannot move 'c': a borrow does not move
+# Law 6's stay-shut list, mut flavour: a writable borrow is still a BORROW.
+# `let z = c;` would move the name - the move door's generic sentence refuses
+# a flavour-2 row exactly where it refuses a flavour-1 one (the phase-14
+# wording, unchanged: the write channel added no move law because it needs
+# none). The accept side of writability is what law 5 opened; movement was
+# never part of it.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);               # a writable row - still a borrow
+    let z = c;                          # a borrow does not move
+  }
+  exit(0);
+}

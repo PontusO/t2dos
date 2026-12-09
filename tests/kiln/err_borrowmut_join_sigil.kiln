@@ -1,0 +1,24 @@
+## error: borrow 'c' must borrow the same thing on every path
+## once: borrow 'c' must borrow the same thing on every path
+## never: M wants a &mut borrow
+# Step 0 (law 6's ORDER IS LAW corollary, ONE MISTAKE SPEAKS ONCE): the &-sigil
+# M door. Measured at the fix round, this program printed the honest join
+# sentence AND "M wants a &mut borrow: a returned borrow is read-only" - the
+# second untrue twice for a -> &mut row (it was writable, and its problem was
+# death). The door now asks its walk's question first: a DEAD row speaks death
+# ALONE, the rights wording is a live row's problem (a live shared row keeps
+# err_borrowreserve_ref's wording, a live mut row keeps
+# err_borrowmut_sharedsigil's "&c is a read-only lend"). The ABSENT half proves
+# the gate precedes the rights test at this door too - the bare-name twin is
+# err_borrowmut_join_bare.kiln.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let t = 1;
+    if (t) { let c = idpm(&mut o); } else { let c = idpm(&mut o); }
+    let n = reserve(&c, 40);            # death alone: never a rights sentence
+  }
+  exit(0);
+}

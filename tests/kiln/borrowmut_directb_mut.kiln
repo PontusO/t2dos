@@ -1,0 +1,15 @@
+## expect: hey\n
+# R1's accept half, mut flavour: a DIRECT -> &mut buf result at B is the same
+# one-shot lend the shared arrow already gave (law 8: the direct-result doors
+# accept both flavours exactly as phase 14) - the emit_args arm lends the
+# BYTES, the arrow's mutability changes nothing about what B READS.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    write(1, heldm(h), 3); putchar(10); # direct mut result at B: hey
+  }
+  exit(0);
+}

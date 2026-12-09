@@ -1,0 +1,20 @@
+## error: push wants a &mut borrow: a returned borrow is read-only
+## once: push wants a &mut borrow: a returned borrow is read-only
+# Law 7's regression pin, SHARED half: the preservation is FLAVOUR-FAITHFUL.
+# The untouched shared row crossing the branch keeps its life too - it reaches
+# the push door ALIVE and answers there with phase 14's read-only sentence,
+# exactly once: a surviving row's rights wording is preserved just as a
+# surviving mut row's write access is (borrowmut_joinflavour_mut.kiln is the
+# writable twin; a join KILL would speak death instead of either).
+fn mkb() -> buf { return "hey"; }
+fn idb(&x) -> &buf { return &x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idb(&o);                    # shared row, born before the branch
+    let t = 1;
+    if (t) { push o, 66; } else { push o, 67; }
+    push c, 65;                         # alive, still read-only: the rights door
+  }                                     # speaks for a LIVE shared row
+  exit(0);
+}

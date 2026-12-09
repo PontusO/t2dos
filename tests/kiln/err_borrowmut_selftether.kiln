@@ -1,0 +1,15 @@
+## error: no such name
+## exit: 1
+## never: wants a &mut borrow
+# The self-tether guard in the MUT flavour (the guard round's
+# err_borrow_selftether twin): `let c = idpm(&mut c);` resolves &c to the row
+# the bind itself has just opened; the capture skips the self-link and the name
+# error answers first, CLEANLY (## exit: 1 - a signal rc fails this case). The
+# never-clause pins what this door must never stack on the guard refusal: any
+# borrow-rights wording at all.
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  let c = idpm(&mut c);                 # &c resolves to the row being bound
+  push c, 65;                           # the use walks the tether set
+  exit(0);
+}

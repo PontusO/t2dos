@@ -1,0 +1,19 @@
+## error: bind the result first
+## once: bind the result first
+# The reassign door, mut flavour (law 6, and the spec's recorded corpus trap):
+# a borrow call at ASSIGNMENT position answers with the bind-first sentence
+# BEFORE any "keeps its target" wording - measured, so this pin asserts what
+# actually speaks. The one-shot block must be named at birth or thrown away;
+# writability changes nothing about that (err_borrowbind_assign's law, through
+# the writable arrow).
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let p = mkb() in r;
+    let c = idpm(&mut o);
+    c = idpm(&mut p);                   # bind the result first
+  }
+  exit(0);
+}

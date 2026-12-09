@@ -15,6 +15,10 @@ must happen; everything after them is the program:
   ## once: TEXT      a substring that must appear EXACTLY ONCE in that stderr (the
                      "one mistake speaks once" pins: with ## error it also counts
                      the reported wording; alone it still demands a failed compile).
+  ## never: TEXT     a substring that must NOT appear in that stderr (the "death
+                     alone" pins: with ## error it proves a dead row meets only
+                     its death sentence at a door, the rights wording absent;
+                     alone it still demands a failed compile).
   ## args: A B C     program arguments appended to the qemu-arm command line after
                      the .bin path (the program's argv[0] is that path, argc counts
                      it). Default: no arguments, the command stays as it was.
@@ -55,7 +59,7 @@ CASES = os.path.join(ROOT, 'tests', 'kiln')
 GOLDEN = os.path.join(CASES, 'golden')
 WORK = os.path.join(ROOT, 'root', 'tmp', 'kilntest')   # build output; the program's /tmp
 RUNTMP = '/tmp/kilntest'
-HDR = re.compile(r'^##\s*(expect|exit|error|once|args|mkdir)\s*:\s*(.*)$')
+HDR = re.compile(r'^##\s*(expect|exit|error|once|never|args|mkdir)\s*:\s*(.*)$')
 verbose = False
 bless = False
 
@@ -78,6 +82,8 @@ class Case:
                                           # is a negative signal rc)
         self.error = None
         self.once = None                    # ## once: a substring that must count 1
+        self.never = None                   # ## never: a substring forbidden in
+                                            # the stderr (the death-alone pins)
         self.args = []                      # ## args: split on spaces, appended to
                                             # the run command after the .bin path
         self.mkdir = None                   # ## mkdir: a subdir to create in the
@@ -101,6 +107,8 @@ class Case:
                 self.mkdir = val.strip()
             elif key == 'once':
                 self.once = val
+            elif key == 'never':
+                self.never = val
             else:
                 self.error = val
 
@@ -185,6 +193,9 @@ def check_error_case(case):
         if n != 1:
             return bad('once', case, '%r exactly once' % case.once,
                        '%d occurrence(s) in %s' % (n, r.stderr))
+    if case.never is not None and case.never in r.stderr:
+        return bad('never', case, '%r absent from stderr' % case.never,
+                   'found in %s' % r.stderr)
     # -S is the pre-board review gate: an error there too, and no assembly written
     sp = os.path.join(WORK, case.name + '.err.s')
     r2 = compile_case(case, sp, asm=True)
@@ -265,7 +276,7 @@ def main():
     os.makedirs(WORK, exist_ok=True)
     bad_n = 0
     for case in cases:
-        if case.error is not None or case.once is not None:
+        if case.error is not None or case.once is not None or case.never is not None:
             ok = check_error_case(case)
         else:
             ok = check_case(case)

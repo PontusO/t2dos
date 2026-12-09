@@ -1,0 +1,19 @@
+## expect: 
+# R2's S accept, mut BUF flavour (the run half of the pair with
+# err_borrowstat_struct.kiln): a direct -> &mut buf result at S is the
+# string-shaped lend the S position was opened for - law 8: both flavours at
+# B/S exactly as phase 14. The program COMPILES (the S arm accepts the buf
+# flavour of a mut result, unlike the struct flavour next door) and RUNS clean:
+# the path "hey" simply does not exist, stat answers through its return value,
+# and nothing crashes. The accept is the point; the result is not.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let o = G { 2, freshb() } in r;
+    let e = stat(heldm(h), &mut o);     # direct mut BUF result at S: the accept
+  }
+  exit(0);
+}

@@ -1,0 +1,22 @@
+## error: left its region
+## once: left its region
+## never: push wants a &mut borrow
+# The region-exit killer in WRITE form (phase 14's b04 channel, the
+# err_borrow_tetherregion twin): x is born inside r2 and dies with it, so c's
+# tether is dead outside r2 even though the write stays inside r. The gate's
+# region channel speaks before any rights test; the read-only wording is the
+# ABSENT half. (The OWNED-param row's after-close write is R3's own sentence,
+# already pinned by err_borrowmut_ownparam_region.kiln - a different channel.)
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    region r2 {
+      let x = mkb() in r2;
+      let c = idpm(&mut x);             # tether x dies with r2
+      push c, 65;                       # alive inside r2 (law 5's accept)
+    }
+    push c, 66;                         # outside: the region channel refuses
+  }
+  exit(0);
+}

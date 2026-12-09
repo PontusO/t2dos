@@ -1,0 +1,17 @@
+## error: clone wants an owned value
+## once: clone wants an owned value
+# The clone door, mut flavour (law 6): copying a borrow's bytes out would
+# smuggle the tether past its region, and write access makes that worse, not
+# better - the door's generic phase-11 sentence refuses the flavour-2 row where
+# it refuses the shared one (the err_borrowclone law, re-pinned through the
+# writable arrow).
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);
+    let d = clone c in r;               # clone wants an owned value
+  }
+  exit(0);
+}

@@ -1,0 +1,26 @@
+## error: was rebound
+## once: was rebound
+## never: cannot store through
+# The after-rebind killer in WRITE form (phase 14's tether-identity law, the
+# err_borrow_rebind channel): the tether is (name, row, bind-line) resolved at
+# USE, and re-owning o with a fresh clone rebinds the name to a new row. The
+# index-store door's gate refuses the store on the DEAD tether and says NOTHING
+# about rights - the store family's "cannot store through a returned borrow"
+# wording is the ABSENT half (a lie twice over for a flavour-2 row). Measured
+# with a struct-row field store instead, this killer has no shape: the language
+# has no tethered WRITABLE struct borrow (a -> &mut G row can only come from an
+# OWNED param, and law 3/R3 gives that row an EMPTY tether - re-owning the
+# caller's name after it is the single-writer leniency, executed to COMPILE for
+# BOTH flavours, which is the phase-14 law speaking, not a hole).
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);               # a writable tether of o
+    let o2 = mkb() in r;
+    o = clone o2 in r;                  # rebind: the name o is a fresh owner
+    c[0] = 106;                         # the store gate speaks, rights stay shut
+  }
+  exit(0);
+}

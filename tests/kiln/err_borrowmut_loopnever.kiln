@@ -1,0 +1,21 @@
+## error: was bound in a loop body
+## once: was bound in a loop body
+## never: push wants a &mut borrow
+# The never-runs edge in WRITE form (phase 14's F5/d18, the err_borrow_loopnever
+# twin): the condition fails at entry, so the binding line never executed and
+# the name was never BORN - the same loop law, pinned separately because this
+# is the shape that SEGFAULTed before the fix. The write after the loop meets
+# the loop sentence alone; a never-born row gets no rights conversation at all.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let n = 5;
+    while (n < 2) {                     # never executes
+      let c = idpm(&mut o);
+    }
+    push c, 65;                         # c was never bound at run time
+  }
+  exit(0);
+}

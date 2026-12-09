@@ -1,0 +1,25 @@
+## error: left its region
+## once: left its region
+## never: push wants a &mut borrow
+# Sibling-region laundering in WRITE form (phase 14's F1/d16, the
+# err_borrow_launder_sibling twin): ra and rb open at the same depth, and rb
+# binding its own pp says nothing about aa's tether - pt's region INSTANCE died
+# with ra. The gate compares region identity, and the write door refuses with
+# the region sentence alone: the rights wording never enters for a dead row.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    region ra {
+      let pt = mkb() in ra;
+      let aa = idpm(&mut pt);
+      push aa, 65;                      # alive inside ra
+    }
+    region rb {
+      let pp = mkb() in rb;             # different name, same depth
+      push aa, 66;                      # ra closed: the sibling is not it
+      push pp, 67;
+    }
+  }
+  exit(0);
+}

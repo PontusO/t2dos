@@ -1,0 +1,22 @@
+## error: was bound in a loop body
+## once: was bound in a loop body
+## never: clear wants a &mut borrow
+# The loop-exit law's clear door (phase 14's F5, same extension as
+# err_borrowmut_loopafter_store.kiln): the death gate at the clear door runs
+# before the flavour test, so the loop sentence speaks ALONE and the
+# "clear wants a &mut borrow" rights wording stays absent for a dead flavour-2
+# row - a dead name's problem is death, not permissions.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let n = 0;
+    while (n < 3) {
+      let c = idpm(&mut o);             # born fresh on every pass
+      n = n + 1;
+    }
+    clear c;                            # used outside: the loop sentence, alone
+  }
+  exit(0);
+}

@@ -1,0 +1,17 @@
+## error: this parameter wants a scalar
+## once: this parameter wants a scalar
+# Int laundering, the builtin-`i` spelling (law 6's "int laundering incl.
+# builtin i", the err_borrowputchar family): sleep's i contract reads a SCALAR
+# word, and a bound borrow answers typed positions as its block, not an int -
+# the same sentence for the writable flavour. A name that can WRITE still
+# cannot smuggle its word into a scalar slot.
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let c = idpm(&mut o);
+    sleep(c);                           # the i contract wants a scalar
+  }
+  exit(0);
+}

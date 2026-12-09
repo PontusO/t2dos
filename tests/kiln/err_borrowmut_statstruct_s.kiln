@@ -1,0 +1,18 @@
+## error: S contract wants a string or a Buf, this is a G
+## once: S contract wants a string or a Buf, this is a G
+# R2's S-flavour rule through the MUT arrow (the err_borrowstat_struct twin):
+# the S accept is the BUF flavour only - S reads BYTES as a string, and a
+# -> &mut G result's bytes are a struct. arg_word names the struct honestly;
+# the writable sigil changes the rights, not the shape of what sits in the
+# slot.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldqm(q G) -> &mut G { return &mut q; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    let o = G { 2, freshb() } in r;
+    let e = stat(heldqm(h), &mut o);    # direct mut STRUCT result at S: refused
+  }
+  exit(0);
+}

@@ -1,0 +1,24 @@
+## error: was bound in a loop body
+## once: was bound in a loop body
+## never: cannot store through
+# The loop-exit law's store door (phase 14's F5/d17, extending the fix round's
+# push and bare-M pins err_borrowmut_loopafter / err_borrowmut_loopafter_bare
+# to the store family): a borrow BORN inside the loop body is rebound on every
+# pass and leaves no live name at the exit, so the store gate refuses c[0] = 106
+# with the loop sentence - and the store rights wording, which would lie about
+# a flavour-2 row's permissions, is the ABSENT half. The accept half of the
+# shape is borrowmut_loopwrite.kiln (the write INSIDE the loop runs).
+fn mkb() -> buf { return "hey"; }
+fn idpm(&mut x) -> &mut buf { return &mut x; }
+fn main() -> int {
+  region r {
+    let o = mkb() in r;
+    let n = 0;
+    while (n < 3) {
+      let c = idpm(&mut o);             # born fresh on every pass
+      n = n + 1;
+    }
+    c[0] = 106;                         # used outside: the loop sentence, alone
+  }
+  exit(0);
+}

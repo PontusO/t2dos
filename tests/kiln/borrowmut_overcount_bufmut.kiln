@@ -1,0 +1,17 @@
+## expect: kiln: 1000000 bytes does not fit the 3 byte target\n
+## exit: 1
+# R1's fit tail through a MUT result (the 1 MB trap): the mark beside a BUF
+# result keeps the HEADER in the slot for BOTH flavours, so the tail bounds the
+# count by the lend's LIVE len - borrow_overcount_buf.kiln's exact program with
+# the writable arrow, answering with the runtime trap instead of streaming a
+# megabyte. The fit law is the header's, and the arrow never touched it.
+struct G { int k; buf b; }
+fn freshb() -> buf { return "hey"; }
+fn heldm(q G) -> &mut buf { return &mut q.b; }
+fn main() -> int {
+  region r {
+    let h = G { 1, freshb() } in r;
+    write(1, heldm(h), 1000000);        # traps at run time, printing the fit
+  }
+  exit(0);
+}
