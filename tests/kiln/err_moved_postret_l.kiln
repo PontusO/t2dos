@@ -1,0 +1,14 @@
+## error: use of 'q' after it was moved (moved at line 9)
+## once: moved at line 9
+## never: B contract
+# The post-return corollary (law 3): the checker walks past the named-return
+# move, so q is MOVED at the write on the next line. At head this door
+# escapes even that death with the B FORM sentence (recon r_after_return);
+# under the fix it answers the move sentence, like the len q twin always did.
+fn f(q buf) -> buf {
+  return q;
+  write(1, q, 1);
+}
+fn main() -> int {
+  exit(0);
+}

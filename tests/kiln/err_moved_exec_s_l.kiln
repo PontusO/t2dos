@@ -1,0 +1,16 @@
+## error: use of 'b' after it was moved (moved at line 12)
+## once: moved at line 12
+## never: S contract
+# The exec S slot (the variadic path family, exec:1:SS***): same law as
+# err_moved_stat_s_l - the name's bytes are read, so a MOVED name is a use
+# the gate refuses with the move sentence alone, ahead of any S form test.
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    push b, 0;
+    let z = b;
+    exec(b, "x");
+  }
+  exit(0);
+}

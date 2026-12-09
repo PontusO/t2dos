@@ -1,0 +1,18 @@
+## error: use of 'b' after it was moved (moved at line 14)
+## once: moved at line 14
+## never: S contract
+# The S NAME arm, path side: stat(b, &mut t) reads the name's BYTES, and a
+# MOVED plain name compiles through it at head (the recon b_statS hole).
+# The widened gate runs mv_use at the S slot too (law 2) and the S form test
+# rides mv_dead_plain_s (law 3), so the move sentence stands alone.
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    push b, 0;
+    let t = [int; 3] in r;
+    let z = b;
+    stat(b, &mut t);
+  }
+  exit(0);
+}

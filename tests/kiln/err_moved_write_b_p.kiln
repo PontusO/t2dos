@@ -1,0 +1,19 @@
+## error: use of 'b' after it was moved (moved at line 15)
+## once: moved at line 15
+## never: B contract
+# The same door and law as err_moved_write_b_l, channel P (the owning-param
+# move): eat(b) moves the name into q, and the B NAME arm after it reads the
+# moved bytes today. The gate in the contract loop answers the move sentence
+# alone (laws 1-3); the borrow-row gate of phases 14/15 stays its own door.
+fn eat(q buf) -> int {
+  return len q;
+}
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    eat(b);
+    write(1, b, 1);
+  }
+  exit(0);
+}

@@ -1,0 +1,19 @@
+## error: use of 'b' after it was moved (moved at line 16)
+## once: moved at line 16
+## never: B contract
+# Law 4, the same-statement ruling: write(1, b, eat(b)) reads AND moves b in
+# one statement, silent at head (it PRINTS the moved bytes). The WHOLE
+# argument walk completes before the contract loop tests any slot, so
+# eat(b)'s move is already law when the B slot - which precedes it in the
+# source - is judged: the move sentence, cited on this line.
+fn eat(q buf) -> int {
+  return len q;
+}
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    write(1, b, eat(b));
+  }
+  exit(0);
+}

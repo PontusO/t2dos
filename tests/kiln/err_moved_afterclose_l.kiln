@@ -1,0 +1,25 @@
+## error: this name's region is closed: move the use inside it
+## once: this name's region is closed
+## never: use of 'b' after it was moved
+# Law 3a's teeth, measured: this row is DOUBLE-dead at the write - MOVED by
+# eat(b) AND region-dead when r closes - and the region sentence wins, ONCE:
+# the argument walk's region_open already speaks at these doors (that is
+# law recorded, not invention), so the new gate asks region_closed_s FIRST
+# and says NOTHING over it. A gate that asked the move question first would
+# DOUBLE-SPEAK region + move (builder-check C, measured); this pin is the
+# guard against reordering the gate back. (The pin passes on the parent too:
+# it pins the ORDER at the new site, not the hole.)
+fn mkb() -> buf {
+  return "hey";
+}
+fn eat(q buf) -> int {
+  return len q;
+}
+fn main() -> int {
+  region r {
+    let b = mkb() in r;
+    eat(b);
+  }
+  write(1, b, 1);
+  exit(0);
+}

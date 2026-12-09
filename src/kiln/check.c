@@ -494,6 +494,21 @@ int mv_reset(struct Sym *s) {
   return 0;
 }
 
+// phase 16 law 3: the SILENT half of "this PLAIN name's row is dead by
+// move", split off mv_use's decision the way phase 15 split region_open
+// into region_closed_s: one decision, one speaking literal, and the
+// speaker is mv_use below. The contract loop's form tests ride this so a
+// dead row's death sentence is never followed by a form sentence. A borrow
+// row answers 0 here: its death door is the phase-14/15 gate, not this row.
+int mv_dead_plain_s(struct Sym *s) {
+  int i;
+  if (!s) return 0;
+  if (mv_borrowed(s)) return 0;
+  i = mv_find(s->name);
+  if (i < 0) return 0;
+  return mvstate[i] != LIVE;
+}
+
 // reading a moved name is the use-after-move error, at every use site; a name
 // with no entry (a borrow, a static, an array) answers silently. A BORROW row
 // (phase 14) reads while its tethers live: a MOVED borrow row died at a join
@@ -1014,6 +1029,29 @@ int check_call(struct Node *nd) {
     while (arg) {
       c = builtin_contract(nd->s, i);
       mbor = 0;                          // phase 14 laws 3+5: a bound borrow
+      if ((c == 'B' || c == 'S' || c == 'M') && arg->a && arg->a->kind == NVar
+          && arg->a->sym && !mv_borrowed(arg->a->sym)) {   // phase 16 law 2: a
+        if (region_closed_s(arg->a->sym)) {   // PLAIN name at a B/S/M slot is
+          mbor = 1;                    // a USE too, and the chk_arg walk
+        } else if (mv_use(arg->a, arg->a->sym)) {   // skips it. Death order
+          mbor = 1;                    // is REGION, then MOVE (law 3a): the
+        }                              // walk's region_open already SPOKE a
+                                       // region death at this use, so that
+                                       // arm says nothing here (asking the
+                                       // move question over it would speak
+                                       // twice on every after-close shape).
+                                       // A row dead in life gets mv_use's
+                                       // one move sentence right here, be-
+                                       // fore any form or flavour test be-
+                                       // low (law 3), and law 4 lands free:
+                                       // the whole argument walk is done, so
+                                       // a move inside THIS statement al-
+                                       // ready moved the row. Both arms
+                                       // carry mbor (the M doors' own test
+                                       // at the bottom of this round skips
+                                       // the dead row); the S/B form tests
+                                       // ride mv_dead_plain_s, law 3's teeth.
+      }
       if (arg->a && arg->a->kind == NVar && arg->a->sym
           && mv_borrowed(arg->a->sym)) { // NAME at a contract position is a
         if (c == 'M') {                  // USE the chk_arg walk skips it. The
@@ -1054,8 +1092,9 @@ int check_call(struct Node *nd) {
                                          // measured hole: the contract loop
                                          // is the use-check for a DIRECT
                                          // argument name. The hole for PLAIN
-                                         // names stays as recorded (deferred
-                                         // list): only borrow rows speak here.
+                                         // names CLOSED in phase 16 (law 2):
+                                         // the gate above runs mv_use for them,
+                                         // borrow rows keep this arm.
       // the S position READS bytes: the accepted pair is the literal/Buf-name
       // lend family - a literal gives its .Ldata bytes, a name its block word at
       // call time ([hdr, #8]), the same shape an exec table slot bakes. A Buf
@@ -1079,7 +1118,12 @@ int check_call(struct Node *nd) {
         kerr(nd->line, m);                    // sound (phase 10): the marked-name
       } else if (c == 'S' && arg->a && arg->a->kind != NStr &&
           !(arg->a->kind == NVar && arg->a->tk == KBuf) &&
-          !(borrow_call(arg->a) && !borrow_call(arg->a)->retstruct)) {
+          !(borrow_call(arg->a) && !borrow_call(arg->a)->retstruct) &&
+          !mv_dead_plain_s(arg->a->sym)) {   // phase 16 law 3: a dead plain
+                                         // row answered death at the gate
+                                         // above, not form; a LIVE wrong-
+                                         // type row keeps this exact
+                                         // sentence.
                                          // (R2: the STRUCT flavour is no longer
                                          // excluded here - it meets this honest
                                          // sentence, arg_word naming its struct)
@@ -1110,7 +1154,13 @@ int check_call(struct Node *nd) {
                                          // other marked call keeps the plain 1
       if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
           arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)
-          && !is_buf_place(arg->a) && !borrow_call(arg->a)) {  // (the Buf field
+          && !is_buf_place(arg->a) && !borrow_call(arg->a)
+          && !mv_dead_plain_s(arg->a->sym)) {  // phase 16 law 3: the move
+                                          // sentence the gate above spoke
+                                          // stands ALONE at a dead plain
+                                          // row (a moved STRUCT at write
+                                          // meets death, not this flavour)
+                                          // (the Buf field
                                          // answered the lend law above; the direct
                                          // borrow result is the accept above)
         sprintf(m, "argument %d of '%s': B contract wants a string or a borrow", i + 1, nd->s);

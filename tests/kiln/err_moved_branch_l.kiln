@@ -1,0 +1,19 @@
+## error: use of 'b' after it was moved (moved at line 15)
+## once: moved at line 15
+## never: B contract
+# The branch-crossing shape: the join already CARRIES the MOVED row today
+# (the push twin refuses); only the hole door was blind. With the gate in
+# the contract loop the joined row refuses at write like a straight-line
+# death - the move sentence once, from the arm's own line.
+fn eat(q buf) -> int {
+  return len q;
+}
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    if (1) { eat(b); }
+    write(1, b, 1);
+  }
+  exit(0);
+}

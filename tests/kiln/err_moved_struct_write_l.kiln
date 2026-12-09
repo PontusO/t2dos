@@ -1,0 +1,16 @@
+## error: use of 's' after it was moved (moved at line 12)
+## once: moved at line 12
+## never: B contract
+# The stacking trap (law 3's reason to exist): a MOVED STRUCT at write's B
+# slot answers the B FORM sentence at head, and the naive gate would add
+# the move sentence on top (two sentences, measured). The gate speaks death
+# once and the form test rides mv_dead_plain_s: one sentence, the MOVE one.
+struct G { int n; int m; }
+fn main() -> int {
+  region r {
+    let s = G { 65, 2 } in r;
+    let s2 = s;
+    write(1, s, 4);
+  }
+  exit(0);
+}

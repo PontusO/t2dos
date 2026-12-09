@@ -1,0 +1,16 @@
+## error: use of 'b' after it was moved (moved at line 12)
+## once: moved at line 12
+## never: M contract
+# The family twin of err_moved_reserve_b_l: arg(i, b), the other bare-M copy
+# target. Recon g4 measured refuse through the one gate; the move sentence
+# answers once and the marked-name acceptance (which is where the hole was:
+# m_is_copy_target marked the dead row silently) never runs over it.
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    let z = b;
+    arg(0, b);
+  }
+  exit(0);
+}

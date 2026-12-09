@@ -1,0 +1,17 @@
+## error: use of 'b' after it was moved (moved at line 13)
+## once: moved at line 13
+## never: M contract
+# reserve's bare M slot (the builtin_num >= 200 copy-target family): a MOVED
+# plain name answers the move sentence here too (law 2), and mbor rides the
+# refusal so the pseudo-M form door (the M contract wants a live Buf name)
+# stays silent - death alone. The live name keeps its acceptance
+# (movedalive_doors).
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    let z = b;
+    reserve(b, 4);
+  }
+  exit(0);
+}

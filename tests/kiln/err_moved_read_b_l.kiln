@@ -1,0 +1,18 @@
+## error: use of 'b' after it was moved (moved at line 14)
+## once: moved at line 14
+## never: M contract
+# read(0, b, 1): the spec's law 2 lists this door under "B NAME"; measured,
+# read's second slot is the M contract (read:34:iMi), so a plain Buf name
+# meets M FORM first (M contract wants &mut, head and after) and only a
+# LIVE row would. The death ORDER still makes this a phase-16 door: the
+# gate speaks the move sentence BEFORE the form test, so a dead row reads
+# its death and never the &mut complaint.
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    let z = b;
+    read(0, b, 1);
+  }
+  exit(0);
+}

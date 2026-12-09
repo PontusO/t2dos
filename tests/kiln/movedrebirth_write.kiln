@@ -1,0 +1,17 @@
+## expect: hey
+# Law 6, a pin that does NOT exist at head (new here): the assign-move INTO
+# a moved name (b = z;) revives the row - mv_move(src) + mv_bind(target) -
+# and the REVIVED plain name must run at a widened byte-door on both
+# builds. Guards the doors against closing on the reborn: write prints the
+# revived bytes, rc 0. (The shape is b = z;: b = mkb() refuses bind the
+# result first first, unchanged law.)
+fn mkb() -> buf {
+  return "hey";
+}
+fn main() -> int {
+  let b = mkb();
+  let z = b;
+  b = z;
+  write(1, b, 3);
+  exit(0);
+}

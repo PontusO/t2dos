@@ -1,0 +1,22 @@
+## error: use of 'b' after it was moved (moved at line 16)
+## once: moved at line 16
+## never: B contract
+# The loop shape: the move is BEFORE the while, and the row must ride the
+# loop's exit-state (the mvssav shadow save) intact to the door after it.
+# It does today for the checked doors (the push twin); the write door now
+# reads it too - the move sentence once, the walk never speaks inside a
+# body that never touched the name.
+fn eat(q buf) -> int {
+  return len q;
+}
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    eat(b);
+    let i = 0;
+    while (i < 1) { i = i + 1; }
+    write(1, b, 1);
+  }
+  exit(0);
+}

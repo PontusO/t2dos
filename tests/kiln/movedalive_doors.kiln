@@ -1,0 +1,32 @@
+## args: hi
+## expect: AA1hiC\nC\nC\n
+# The live-parity pin: every widened door with a LIVE plain name runs -
+# write's B NAME, arg's bare M, reserve's bare M (and its &mut twin), the
+# len/putchar scalars, push/clear/clone and the let-copy move's destination.
+# Guards the closed doors against closing on the living (law: what must
+# keep working); the al_alive2 recon shape, unchanged.
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    write(1, b, 1);
+    write(1, &b, 1);
+    putchar(len b + 48);
+    arg(1, b);
+    write(1, b, len b);
+    reserve(b, 64);
+    reserve(&mut b, 64);
+    push b, 66;
+    clear b;
+    push b, 67;
+    write(1, b, 1);
+    putchar(10);
+    let w = clone b in r;
+    write(1, w, 1);
+    putchar(10);
+    let y = b;
+    write(1, y, 1);
+    putchar(10);
+  }
+  exit(0);
+}
