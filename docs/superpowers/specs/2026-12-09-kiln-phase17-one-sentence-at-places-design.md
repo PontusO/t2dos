@@ -142,6 +142,46 @@ the pins are new files) and name each; san pass; soup FRESH seed >= 20261223 (st
 it); board legs at close-out (`--selfhost` re-baselines `kiln.bin`; `check_edit.py
 --board`), one at a time.
 
+## Builder-check amendment (measured at `3039a5e`, controller-verified)
+
+The simD builder-check (`/tmp/opencode/sdd-kiln-17-bc/`, controller re-swept 473 files:
+ZERO verdict flips, ZERO stderr changes, ZERO bin diffs; `.bss` 69880 EXACT; literal
+multiset empty BOTH directions; committed `cc` builds it, rc 0) refined the site list
+from simA's four rides to NINE, because two conditions the spec named split under
+measurement:
+
+  - the user-param bare form is `:1346` (`this parameter borrows`) AND `:1350` (`&mut`
+    arm — silencing :1346 alone lets :1350 speak INSTEAD: measured, a dead place at a
+    `&mut` param stacks `this parameter is &mut, pass &mut`);
+  - the buf-borrow family rides `!nborrow_target_dead_s(a2)` (the question asked of the
+    borrow node's TARGET, since a dead root aborts the walk before the field-stamp):
+    `:1375` (`&mut only`), `:1394` (KStructB kind mismatch — the measured EXTRA cell:
+    dead twin speaks gate + `wants a G, this is a S`, rides; live twin keeps its line),
+    `:1405` (`borrows a Buf`).
+
+The borrow arm of `place_root_dead_s` is a NEW silent `mv_bgate_dead_s`, derived
+condition-for-condition from `mv_borrow_gate`'s refusal arms over the SAME rows (its
+silent half, `bth_alive`, already exists); the speaker is untouched, zero literals, zero
+storage; `mv_dead_plain_s` stays separate, rides sit NEXT to it. `:1354` needs NO ride
+(`mv_use` already short-circuits bare names there).
+
+STOP RULING (the spec reserved it): the `dbor2` shape — `let cs = held(g, &mut s);` with
+a BY-VALUE `g`, then `let z = g;` then `write(1, cs.b, 4)` — speaks TWO lines and stays
+TWO. It is not a double-speak: the lines cite different lines about different mistakes
+(`:9` use-after-move of `g`; `:10` the LEND advice for a BORROW THAT IS ALIVE — verified:
+the gate answers `cs` live there, bare `write(1, cs, 4)` speaks only the B form, and the
+`:10` sentence is byte-identical to the frozen live-row advice). Closing the underlying
+question — a borrow RETURNED from a by-value argument is not tethered to that argument's
+liveness (`mv_tether_capture` is NBorrow-only, a frozen capture law; recording by-value
+aliasing needs new state per row) — is a soundness/aliasing question, not a double-speak
+one: DEFERRED, recorded. Similarly carried (not this law's disease): a dead bare
+compound name at a `&mut` user param speaks ONLY the form sentence at head (death never
+speaks there); silencing would SUBSTITUTE content, out of scope.
+
+Audit trap for the implementer: the canonical literal-multiset grep counts `"` inside
+COMMENTS — the new predicate comments must contain NO `"` characters (the reference sim
+failed 291!=290 exactly that way until reworded).
+
 ## Out of scope (recorded with reasons)
 
 - Fill per-field and per-use doubles: CLOSED BY RULING (laws 3-4 above) — with the
