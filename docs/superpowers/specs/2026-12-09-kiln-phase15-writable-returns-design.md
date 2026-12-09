@@ -283,6 +283,22 @@ at all, the commit must justify why.
     generic M arm stacks on it. Identical for the SHARED arrow and
     present at head — pre-existing, flavour-blind, and it bounds what a
     place-form pin may assert (Task 1's place pins use a live root).
+   - **review 2's HOLE, FIXED in this phase (the new last sentence of law 3), executed at
+     both arrows**: the tether capture recorded a
+     tether for EVERY lend argument, and a non-empty tether is exactly what exempts a row
+     from R3 — so `fn heldm(q G, &mut x) -> &mut buf { return &mut q.b; }` let an unrelated
+     argument lend the row immunity, guarded instead by that name: a write after the bind
+     region closed COMPILED and RAN, landing in a live unrelated object, and a static as the
+     lend argument made the row immortal. The call's argument list cannot classify the row
+     (law 3 makes a by-value argument a legal referent, so the caller cannot tell an owned
+     referent from a lent one) — the SIGNATURE can, so the capture is skipped entirely when
+     the callee has any owned parameter and R3 does the rest. Phase 14 had the read-channel
+     form of this escape; phase 15 gave it a write channel, which is why it was findable now.
+  - **the read doors ignore the moved flag the write doors enforce**: after `let z = o;`,
+    `push o, 1` refuses (`use of 'o' after it was moved`) but `write(1, o, 3)` compiles and
+    reads the bytes. Memory-safe (the block is still owned by the region), but the moved-name
+    law is stated for stores only. Needs a ruling on the law's wording, not a patch in the
+    dark.
   - **the shadow walk saves two columns it never restores**: the
     re-entry save writes `mvrgen`/`mvblp` into `mvssav` (~:2901) while
     the restore loop (~:2913) restores every column EXCEPT those two.
