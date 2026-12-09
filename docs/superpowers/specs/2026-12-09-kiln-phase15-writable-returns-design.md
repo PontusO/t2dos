@@ -144,6 +144,19 @@ under a hacked compiler: ZERO goldens move, zero existing verdicts move;
    counterexample (a both-arms join kill left the dead row answering
    flavour 1 and it said "read-only" where `push` said the truth). The
    fix is the door's order, never the data.
+   **Corollary: one mistake speaks once** (measured after that fix): a
+   door whose walk already refused the row says NOTHING ELSE about
+   rights. `reserve(&c, 40)` on the join-killed row printed the honest
+   tether sentence AND `M wants a &mut borrow: a returned borrow is
+   read-only` — for a `-> &mut` row the second line is untrue twice
+   (the row was writable, and its problem was death). The cascade
+   itself predates phase 15 (identical output for a shared row at
+   head), but the fix is this phase's: speak the rights sentence only
+   when the row is ALIVE, so a live shared row keeps its pinned
+   wording, a live mut row keeps `&c is a read-only lend`, and a dead
+   row speaks death alone. Executed survey: this is the ONLY such door
+   — `rd(&c)`, `write(1, &c, n)`, `reserve(&mut c, n)` and the bare
+   name each speak the tether sentence alone.
 7. **Join flavour preservation.** The absolute join KILL stays as
    phase 14 built it; the merge's row bookkeeping must PRESERVE the
    flavour of rows a branch did not touch. The line is the downgrade
