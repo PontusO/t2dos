@@ -2215,3 +2215,160 @@ re-measured at this head):
   a POINTER through the loop shadow save (or any other int store) MUST
   use `long` (cc aliases it to 4 bytes on the target), or the host build
   truncates and the board never shows the bug.
+
+## Current state (Phase 16 complete)
+
+Moved means moved, at every door: **the contract loop's B/S/M NAME arms -
+the byte-doors that today SKIP plain names behind `mv_borrowed` - run the
+SAME move check `mv_use` always performed, so a MOVED plain owned name
+refuses at `write`/`read`/`reserve`/`arg`/`stat`/`exec` with the ONE move
+sentence, and the ORDER at those arms is REGION, then MOVE, then
+FORM/FLAVOUR - the region question asked EXPLICITLY and SILENTLY first
+(law 3a, measured: a move-first gate double-speaks every after-close
+shape).** (branch `kiln-16`, spec
+`2026-12-09-kiln-phase16-moved-at-every-door-design.md` + plan `fb72594`,
+review 1's amendment `41e92a4` (law 3b + the join-revive close-out pin),
+`origin/main` merged in at `2cea0c3`; commits `ca3b1e5` (Task 1: the
+doors, 13 error pins + 2 accept pins, the honest IN-PLACE flip) + this
+close-out; records ride ONE commit on top, every number re-measured at
+this head):
+
+- **THE LAW AS BUILT**: the widened NAME arms take a plain name where
+  they once gated on `mv_borrowed(...)` alone; the move check is ONE
+  decision split the phase-15 way - `mv_dead_plain_s` the SILENT
+  predicate (`!s` -> 0, `mv_borrowed` -> 0: borrow rows belong to the
+  phase-14/15 gate, `mv_find` miss -> 0, else `mvstate != LIVE`) sits
+  immediately before `mv_use` the SPEAKER; the gate lands directly after
+  `mbor = 0;` BEFORE the borrow arm, and at a double-death (region-dead
+  AND move-dead) name it tests SILENT `region_closed_s` FIRST and says
+  NOTHING - the argument walk's `region_open` has already spoken the
+  region sentence, and a gate that asks the MOVE question without first
+  asking the region question DOUBLE-SPEAKS (builder-check C, measured -
+  this is law 3a, the phase's order clause); else `mv_use` speaks the
+  move sentence before ANY form or flavour test, and each branch sets
+  `mbor = 1` so the flavour doors skip the dead row. Law 3's teeth: the
+  S form condition and the B form condition RIDE `&& !mv_dead_plain_s`
+  - a dead row's death sentence is NEVER followed by a form sentence
+  (the moved STRUCT at `write` answers the move sentence ALONE; live
+  wrong-type rows keep their EXACT pinned wordings). Law 4 lands free:
+  the WHOLE argument walk completes before the contract loop tests ANY
+  slot, so `write(1, b, eat(b));` - the B slot EARLIER in the source
+  than the move - REFUSES with the move cited on its own line (silent
+  at head, printing the moved bytes). ONE reused sentence -
+  `use of 'X' after it was moved (moved at line N)` - printed from its
+  TWO sites (`mv_use`, the place twin `mv_use_place`) but it is ONE
+  sentence; the literal-multiset audit vs the parent was EMPTY BOTH
+  DIRECTIONS (re-run at this close-out against `fb72594`: 290 = 290
+  literals, `diff` clean). ZERO emit change (`git diff 03eeee7 --
+  src/kiln/emit.c` measured 0 lines at this head). The flip is honest IN PLACE:
+  `movedplain_write.kiln` `## expect: A` became `## error` + `## once:`
+  + `## never: B contract` with its ON-RECORD comment rewritten (phase
+  14 pinned the borrow-row refusal and left this twin compiling; phase
+  16 law 2 closes it), and its golden was `git rm`'d PROCEDURALLY -
+  an error case never reaches the golden check and there is no orphan
+  detector, so the parity audit is what enforces it. MEASURED
+  DIVERGENCE, pinned as it speaks: `read`'s buf slot is the M contract
+  (`read:34:iMi`), NOT the B NAME the spec's law 2 lists - the pin's
+  comment records it. Law 3b, measured and ACCEPTED: the form ride also
+  reads the ROOT name of an `NBorrow` argument (the parser keeps `sym`
+  there), so a dead name met THROUGH its borrow sigil at a B/S slot lost
+  its stacked form sentence too - parent spoke move+form, the fix speaks
+  the move ALONE, the double-death twin the region ALONE; the direction
+  is law 3's own and the LIVE `&mut b` wording is byte-identical.
+  Join-revive stays dead on the untaken arm: the close-out pin
+  `err_moved_joinrevive_l` (`eat(b); if (t) { b = z; }` with runtime-0
+  `t`, then `write(1, b, 1)`) refuses with the move sentence ONCE -
+  `tests/kiln/err_moved_joinrevive_l.kiln:20: use of 'b' after it was
+  moved (moved at line 18)`, rc 1, the `moved at` line the ORIGINAL
+  `eat(b);` (the join downgrade keeps it) - while the parent build
+  (re-verified by check.c/emit.c sha256 against `fb72594`) COMPILES it
+  (rc 0) and RUNS it, printing the moved byte `h` (rc 0,
+  `qemu-arm ./host_linux -r root` - the exact hole law 2 closes, the
+  carried MOVED-on-any-join law running at the parent only because the
+  door was blind).
+- **THE DEFECT/FINDING LEDGER** (review 1, every entry with its
+  disposition): **NO holes** - the fix set was sound. WEAK = the law-3b
+  NBorrow side path above: not a bug (law 3's own direction, the live
+  row untouched), accepted and RECORDED IN THE SPEC at 3b by `41e92a4`.
+  The join-revive OBSERVATION -> the close-out pin `err_moved_joinrevive_l`
+  (above, A/B executed at this close-out). THE PHASE'S MAIN NEAR-MISS:
+  the builder-check's law-3a discovery - a naive gate that tests MOVE
+  before REGION double-speaks on every double-death shape (region
+  sentence + move sentence), which would have broken every `## once`
+  pin on after-close shapes; the region-first-silent-asking clause is
+  what `ca3b1e5` built and `err_moved_afterclose_l` pins (the one error
+  pin that passes on the parent too - it guards the ORDER at the new
+  site, not a hole, recorded at Task 1). And the M-door-after-close:
+  region ALONE at bare M - unpinned in Task 1, confirmed fine by review
+  (the walk already speaks there).
+- **GATES at head `2cea0c3`+pin (2026-12-09, all green, MEASURED at this
+  close-out)**: `make clean && make` green - the committed cc rebuilds
+  `root/bin/kiln.bin` sha256 `e690f0bf...` **270347 B**, and a SECOND cc
+  rebuild of the same sources is byte-IDENTICAL (`cmp` clean - the cc
+  determinism receipt); `make host` and `make ref` rc 0; `check_ref.py`
+  `identical: 38, ... different: 0`; `make check` rc 0 (`make clean`
+  deletes `host_linux` - `make host` ran between, per the phase-15
+  lesson); `check_kiln.py --pc` `ok: 471 case(s)` zero FAIL; the bless
+  audit: `check_kiln.py --pc --bless` then `git status --porcelain
+  tests/kiln/golden` **ZERO changes** (every golden was blessed at Task
+  1 and the close-out pin is an error case - the suite answer is the
+  audit); PARITY both directions **195 accepting cases <-> 195 goldens
+  on disk, 0 missing, 0 orphaned**; `check_sh.py --pc` `ok: 9 cases`;
+  `check_edit.py --pc` `ok: 14 case(s)`; `san_kiln.sh` `san suite:
+  942 runs, hits: 0` (2 x 471); soup `soup: 3000 cases, seed 20261222,
+  0 hits, 0 timeouts` (FRESH - 20261221 is burned); `size build/host/kiln`
+  `.bss` **69880 UNMOVED** (checker logic, not data - the phase-15 law
+  held); `root/bin/editk.bin` sha256 `227f09f8...` 37865 B UNCHANGED;
+  `git diff 03eeee7 -- src/kiln/emit.c` 0 lines. Board legs NOT run at
+  this close-out (a NO-BOARD close-out, by the plan): the controller
+  runs them afterwards, and `--selfhost` re-baselines `root/bin/kiln.bin`
+  to **`e690f0bf...` 270347 B** on the board there (checker code moved,
+  +636 B over phase 15's `b5746556...` 269711 B).
+- **SUITE AND GOLDEN GROWTH, exact**: suite 455 -> **470** (Task 1, +15:
+  13 error pins + 2 accept pins; the flipped pin counts as an error
+  case) -> **471** (this close-out, the join-revive pin); goldens 194 ->
+  **195** (one `D` - the flip's golden `git rm`'d - and two `A` -
+  `movedalive_doors.s` and `movedrebirth_write.s` earning their first
+  goldens at Task 1's bless; ZERO pre-existing golden moved, re-measured
+  at this bless); 471 = 195 accepting + 276 error.
+- **DEFERRED, UPDATED**: the read-doors entry (phase 15: "the read doors
+  ignore the moved flag the write doors enforce") is **CLOSED** - this
+  phase IS that entry. CARRIED, precisely: the dead PLACE at M speaks
+  TWICE (move+form) - what survives is REAL PLACES at M/B:
+  `write(1, s.n, 4)` with moved `s` still speaks move+form on BOTH
+  builds (spec 3b, measured old-vs-new); the NBorrow dead-NAME twin
+  does NOT belong to this entry any more - it lost its stacked form
+  sentence with law 3b and speaks the move ALONE; per-use double-speak
+  (a dead name used twice in one statement refuses twice, identically)
+  - gained nothing new this phase; join-slot unification (same-tether
+  join survival waits on it); same-line loop rebirth (aliases the newer
+  object, no dangling - recorded); the pre-14 `rebind_region`
+  depth-compare family; the b2a ONE-ARM leniency; table capacity
+  economy; `check_telnetd.py`'s count-and-continue exposure; the
+  twice-spoken string-fill refusal; `check_edit.py --board`'s reclaim
+  cannot close a `>` continuation prompt; AND the phase-15 watch item
+  intact: a mut+guard row's guard bit rides SOLELY on `mv_pop`'s
+  verbatim column copy - any change to the stash/pop machinery must
+  keep it verbatim or re-derive the bit.
+- **PROCESS LESSONS worth keeping**: sweep DENOMINATORS must be cross-
+  checked - the review's differential sweep counted 457 UNTOUCHED files
+  + 1 flip and the implementer's counted 458 TOTAL: they AGREE, and
+  `git show --name-status` is what proves it (report the denominator
+  shape, not just the count); `R077` golden PAIRINGS in `git show`
+  output are rename DISPLAY, not disk state - verify goldens with `ls`
+  before believing a pairing; and the two `rc=127` receipts in this
+  phase's A/B runs show per-file rc capture pays (a missing file
+  masquerading as a verdict is caught the same way as a masked pipe).
+- **What a newcomer must know** (the laws in one place): the byte-doors
+  are the contract loop's B/S/M NAME arms, and their order is
+  REGION -> MOVE -> FORM/FLAVOUR with the region question asked
+  EXPLICITLY and SILENTLY there (the walk's `region_open` has already
+  spoken it - the gate must not speak it twice); `mv_dead_plain_s`
+  EXCLUDES borrow rows on purpose (the phase-14/15 gate owns them -
+  don't "unify" the two gates); the move sentence has TWO print sites
+  (`mv_use` name + `mv_use_place` place) but is ONE sentence and the
+  literal multiset is frozen BOTH directions; `read` is an M door
+  (`read:34:iMi` - the spec paper said B, the pin records the truth);
+  and law 4's WALK-THEN-TEST shape - the contract loop tests slots only
+  after the WHOLE argument walk has run, which is exactly why a move in
+  a co-argument condemns a slot that precedes it in the source.

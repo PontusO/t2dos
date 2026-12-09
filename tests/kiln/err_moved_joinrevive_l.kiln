@@ -1,0 +1,22 @@
+## error: use of 'b' after it was moved (moved at line 18)
+## once: moved at line 18
+## never: B contract
+# The join-revive shape (review 1's close-out pin): eat(b) moves b, the ONE-
+# arm if (t) { b = z; } would revive it, but at runtime t is 0 and the row is
+# still MOVED on the untaken arm - the carried MOVED-on-any-join law. Only
+# the door was blind: the parent COMPILES this and write PRINTS THE MOVED
+# BYTES (A/B: rc 0 there). Under the widened byte-door the join-dead row
+# refuses with the move sentence, once; the B form sentence never.
+fn mkb() -> buf { return "hey"; }
+fn eat(q buf) -> int {
+  return len q;
+}
+fn main() -> int {
+  let b = mkb();
+  let z = mkb();
+  let t = 0;
+  eat(b);
+  if (t) { b = z; }
+  write(1, b, 1);
+  exit(0);
+}
