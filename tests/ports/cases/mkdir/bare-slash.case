@@ -1,0 +1,6 @@
+# The strip keeps a bare "/": the k > 1 guard means -p / keeps the slash,
+# stat / answers a directory, nothing is created - rc 0 and ZERO bytes. Both
+# runners resolve "/" to their guest root, so the legs share the oracle.
+## tool: mkdir
+## port: mkdirk
+## args: -p /

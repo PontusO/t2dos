@@ -1,0 +1,5 @@
+# The run "-px" sets pflag on 'p' and dies on 'x' in the SAME run: usage
+# line, rc 1. The sticky pflag never gets to matter - the return beats it.
+## tool: mkdir
+## port: mkdirk
+## args: -px tmp/a

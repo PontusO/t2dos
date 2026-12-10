@@ -1,0 +1,6 @@
+# An option char that is neither r nor f: the fixed usage line rc 1; the
+# path argument is never touched and the good chars in the SAME run change
+# nothing observable (C returns at the first bad char).
+## tool: rm
+## port: rmk
+## args: -rz /data/short.txt

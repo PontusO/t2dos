@@ -1,0 +1,6 @@
+# A mixed run: an existing file (deleted, silent), a missing name (sentence),
+# another existing file (deleted after the failure - the loop keeps going
+# BOTH before and after the failing path) - one sentence, rc 1.
+## tool: rm
+## port: rmk
+## args: /data/short.txt /data/nope /data/two.txt

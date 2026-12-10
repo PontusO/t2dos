@@ -1,0 +1,7 @@
+# The deletion receipt: the SAME tree twice in one run - the -r pass is
+# silent and gone, so the second path stats nothing and answers
+# "rm: /data/subdir failed\n" rc 1. The golden existing PROVES the first
+# pass really removed the tree (both legs start from identical fresh copies).
+## tool: rm
+## port: rmk
+## args: -r /data/subdir /data/subdir

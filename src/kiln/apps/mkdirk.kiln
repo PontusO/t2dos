@@ -1,0 +1,123 @@
+# mkdirk - kiln port of src/userland/mkdir.c (phase 19, wave 2)
+# Contract: mkdir [-p] dir... : create each argument as a directory; -p
+# creates every parent and tolerates directories that already exist. Option
+# runs: a word starting with '-' AND longer than 1 char; every char must be
+# 'p' else "usage: mkdir [-p] dir...\n" rc 1 at once; a bare "-" is a PATH
+# (C's a[1] is the NUL). pflag is sticky from its word on. The FIRST failure
+# returns 1 - later names print nothing (C's `return 1` is kiln's exit(1)).
+# mkp's 200-byte cap is ARITHMETIC on the copied length, exactly where C
+# tests strlen(arg) before the strcpy; the working copy is a reserve+index
+# Buf (the writek scheme) that the walk NULs and restores at each interior
+# '/'. The failure sentence prints the FAILING PREFIX as C's %s sees it: the
+# bytes up to that first 0 (gap 2 - the scan is the hand-rolled strlen).
+# Both sentences carry a name INSIDE one printf record, so prefix, name and
+# suffix share the kernel's 1023-byte cap, greedy from the left (gap 1; the
+# rec chains re-derive it from mkdir.c's printfs). fb is reserved to the
+# runner's whole per-word budget: a 131071-byte word arrives, a 131072-byte
+# word dies at execve (E2BIG) on BOTH legs.
+buf fb;                                # every argv word, one at a time
+buf p;                                 # mkp's working copy, C's char p[200]
+
+fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
+  let n = arg(i, b);                   # copy argv[i] and terminate it; the
+  push b, 0;                           # S doors read Buf bytes as C strings
+  return n;                            # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p2, &n, &s) -> int {           # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p2, len p2, 1023);    # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}
+
+fn mkp(&a, int an) -> int {            # C's mkp: an is strlen(arg) - argv
+  if (an >= 200) {                     # words carry no NUL, so the argz
+    let room = rec("mkdir: path too long: ", 22, 1023);   # length IS the
+    room = rec(&a, an, room);          # C strlen; the whole word prints
+    rec("\n", 1, room);                # (printf "path too long: %s\n")
+    return 1;
+  }
+  clear p;                             # strcpy(p, arg): bytes and the 0
+  let q = 0;
+  while (q < an) { push p, a[q]; q = q + 1; }
+  push p, 0;
+  region t {
+    let st = [int; 3] in t;            # the stat target {size,isdir,mtime}
+    let k = an;
+    while (k > 1 && p[k - 1] == 47) { p[k - 1] = 0; k = k - 1; }   # trailing
+                                                     # slashes (a bare / stays)
+    k = 0;
+    while (p[k] != 0) {
+      if (p[k] == 47 && k > 0 && p[k + 1] != 0) {    # interior separator only
+        let c = p[k];
+        p[k] = 0;                      # NUL the prefix, create it unless
+        if (stat(p, &mut st) < 0 || st[1] == 0) {    # stat says it is a dir
+          if (mkdir(p) < 0) {          # ONE record, and the name is the
+            let room = rec("mkdir: ", 7, 1023);      # PREFIX: C's %s stops
+            let z = 0;                 # at the NUL just written - the
+            while (z < len p && p[z] != 0) { z = z + 1; }   # hand-rolled
+            room = rec(&p, z, room);   # strlen (gap 2), then the suffix
+            rec(" failed\n", 8, room);
+            return 1;
+          }
+        }
+        p[k] = c;                      # restore the separator
+      }
+      k = k + 1;
+    }
+    if (stat(p, &mut st) < 0 || st[1] == 0) {        # the final component
+      if (mkdir(p) < 0) {
+        let room2 = rec("mkdir: ", 7, 1023);
+        let z2 = 0;                    # strlen again: the strip may have
+        while (z2 < len p && p[z2] != 0) { z2 = z2 + 1; }   # ended p early
+        room2 = rec(&p, z2, room2);
+        rec(" failed\n", 8, room2);
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);            # the whole argv word budget + the
+  let n = argc();                      # argz terminator
+  let pflag = 0;
+  let i = 1;
+  while (i < n) {
+    argz(i, &mut fb);                  # len fb - 1 is C's strlen(a)
+    if (fb[0] == 45 && len fb > 2) {   # a[0] == '-' && a[1]: option run
+      let bad = 0;
+      let j = 1;
+      while (j < len fb - 1) {         # C returns at the first bad char;
+        if (fb[j] != 112) { bad = 1; } # the usage line is fixed, so the
+        j = j + 1;                     # bytes are the same either way
+      }
+      if (bad) {
+        rec("usage: mkdir [-p] dir...\n", len "usage: mkdir [-p] dir...\n", 1023);
+        exit(1);
+      }
+      pflag = 1;
+    }
+    else {
+      if (pflag) {
+        if (mkp(&fb, len fb - 1)) { exit(1); }       # C: if (mkp(a)) return 1
+      }
+      else {
+        if (mkdir(fb) < 0) {
+          msg("mkdir: ", &fb, " failed\n");          # one record, full word
+          exit(1);
+        }
+      }
+    }
+    i = i + 1;
+  }
+  exit(0);
+}

@@ -1,0 +1,7 @@
+# -r over a nested EMPTY subtree (git cannot store it, ## mkdir: stages
+# tmp/x/y/z on both legs): the rescan finds no entries, rmdir eats z, then y,
+# then x - rc 0 and ZERO bytes. The recursion bottom is what this grades.
+## mkdir: tmp/x/y/z
+## tool: rm
+## port: rmk
+## args: -r tmp/x

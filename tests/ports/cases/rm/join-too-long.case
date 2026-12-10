@@ -1,0 +1,13 @@
+# join's 200-byte cap, by ARITHMETIC: the staged dir data/<131 a's>
+# (136 bytes) holds a 63-byte entry (a dirent name is 64 bytes, NUL-terminated
+# - this one uses all 63), and 136 + 63 + 2 = 201 > 200: the rescan takes the
+# entry and join answers "rm: path too long: data/<131a>/<63z>\n" (ONE record,
+# 19 + 136 + 1 + 63 + 1 = 220 bytes) and the walk aborts rc 1. Expressible under
+# the host's ~160-byte path resolution: the resolved path stays SHORTER than
+# what C's join adds up, so no door truncates. The whole word rides inside the
+# kernel spawn budget, so it grades on the CARD too - no board marker.
+## mkdir: data/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+## tool: rm
+## port: rmk
+## args: -r
+## arg: data/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

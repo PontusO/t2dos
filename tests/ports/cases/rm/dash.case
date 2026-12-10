@@ -1,0 +1,5 @@
+# A bare "-" is a PATH, not an option run (C's p[1] is the NUL): the stat
+# misses and the sentence carries the dash itself - "rm: - failed\n" rc 1.
+## tool: rm
+## port: rmk
+## args: -

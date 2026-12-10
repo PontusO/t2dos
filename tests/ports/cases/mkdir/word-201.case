@@ -1,0 +1,10 @@
+# The 200-byte cap is ARITHMETIC on the copied length (C tests
+# strlen(arg) >= 200 before the strcpy), so a 201-byte word answers
+# "mkdir: path too long: <the whole 201-byte word>\n" rc 1 WITHOUT the path
+# ever reaching a door - the cap face lives on the CARD too (the word plus -p
+# rides inside the kernel spawn budget), so NO board marker here. The 900/1100
+# cases are the same sentence past the spawn budget.
+## tool: mkdir
+## port: mkdirk
+## args: -p
+## arg: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq

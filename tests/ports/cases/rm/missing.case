@@ -1,0 +1,6 @@
+# A path that does not exist, without -f: no special "missing" wording -
+# the ONE sentence "rm: /data/nope failed\n" rc 1 (stat-first: force ? 0 :
+# this sentence).
+## tool: rm
+## port: rmk
+## args: /data/nope

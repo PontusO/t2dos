@@ -1,0 +1,7 @@
+# -p TOLERATES an existing directory: stat says isdir, so mkdir is skipped
+# and the run is rc 0 with ZERO bytes (the same staged dir as
+# mkdir/plain-existing, where plain mkdir refuses it).
+## mkdir: tmp/void
+## tool: mkdir
+## port: mkdirk
+## args: -p tmp/void

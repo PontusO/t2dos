@@ -1,0 +1,7 @@
+# The empty-name face: an empty argv word is a PATH (a[0] is not '-'), and
+# both runners resolve "" to the guest root - mkdir of the root fails like
+# any existing dir, printing the sentence with an EMPTY name: "mkdir:  failed\n"
+# (two spaces) rc 1.
+## tool: mkdir
+## port: mkdirk
+## arg:

@@ -1,0 +1,8 @@
+# mkdir success: create a fresh dir inside a staged parent - rc 0 and ZERO
+# bytes (the success receipt of mkdir is silence; each leg runs in its OWN
+# fresh tree, so the golden is the same for both). tmp/ arrives via ## mkdir:
+# (git cannot store an empty dir); /data/tmp-x would need data staged too.
+## mkdir: tmp
+## tool: mkdir
+## port: mkdirk
+## args: tmp/new

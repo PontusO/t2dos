@@ -1,0 +1,8 @@
+# -r on a directory named WITH a trailing slash: join inserts its '/' only
+# when the dir does not already end in one, so the child is named
+# "/data/subdir/note.txt", not "...subdir//note.txt" - the tree IS removed
+# (rc 1 comes from the second path, which then stats nothing: the receipt
+# that the slashed first pass really deleted it).
+## tool: rm
+## port: rmk
+## args: -r /data/subdir/ /data/subdir

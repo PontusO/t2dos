@@ -1,0 +1,5 @@
+# rm success: unlink an existing fixture file - rc 0 and ZERO bytes (the
+# success receipt of rm is silence; each leg runs in its OWN fresh tree).
+## tool: rm
+## port: rmk
+## args: /data/short.txt
