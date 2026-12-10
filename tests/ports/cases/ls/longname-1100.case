@@ -1,0 +1,18 @@
+# A 1100-byte argv name at the word budget's cap. On THIS runner it does NOT
+# reach the "ls: %s: not found" sentence: host_linux's resolve() drops path
+# components longer than its 160-byte scratch, so the name resolves to "/" -
+# stat succeeds and reports a DIRECTORY (the gap doc's documented host face,
+# "past ~200 bytes stat reports long paths as DIRECTORIES and open reports
+# them as OPENABLE"), stat's !isdir test fails, and opendir answers a walk of
+# the GUEST ROOT instead of failing. So the printf("ls: %s: not found\n") cap
+# face (name >= ~1007 bytes) is NOT expressible on PC - any name long enough
+# to outgrow the 1023-byte fmtbuf is exactly a name the host resolves to "/"
+# (the same reason the rm/wc long-name goldens' suffixes are invisible), and
+# on the card the word never even spawns. What this case DOES grade is ls's
+# long-name root-face itself, byte-identical both legs under the ls-mtime
+# mask (the root's dates are the checkout's).
+# board: UNSUPPORTED - argv word exceeds the kernel spawn budget (MAX_ARGS 15 / ARG_BYTES 256)
+## tool: ls
+## port: lsk
+## mask: ls-mtime
+## arg: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq

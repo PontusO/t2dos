@@ -1,0 +1,19 @@
+# The carry-over pin: one directory holding a 62-byte entry name and a much
+# shorter one, listed together. The RULE this documents: a port must stop the
+# dirent name at its FIRST NUL (gap 2) - the bytes past it are stale dirent
+# data. Controller's finding, recorded verbatim: host_linux fills the dirent
+# name with strncpy(..., 63) + explicit NUL, which ZERO-FILLS the rest of the
+# 64-byte field, while the kernel uses strlcpy, which leaves the PREVIOUS
+# entry's bytes past the new name. So on the PC harness a port that wrongly
+# reads past the first NUL is INVISIBLE here (it sees zeros), and this pin
+# cannot grade the carry-over on PC - the real grader is the wave's --board
+# A/B (Task 6), where both legs read the same card directory in the same
+# order. lsk stops at the first NUL regardless (the nl scan in the entry
+# loop), which makes the carry-over structurally impossible in the port. The
+# two mtimes are pinned so the listing is graded unmasked.
+# board: UNSUPPORTED - no clock or mtime knob on the card (the --board leg must SKIP this case)
+## tool: ls
+## port: lsk
+## mtime: carried/carry_over_pin_long_entry_name_padded_to_fill_most_of_the6.t 1600000000
+## mtime: carried/b.txt 946684800
+## args: carried

@@ -1,0 +1,7 @@
+# The not-found sentence: a missing path fails stat, then opendir answers < 0,
+# and printf("ls: %s: not found\n") prints with rc 1 - the message goes to
+# STDOUT (the C never writes fd 2). With ONE argument there is no "NAME:"
+# prefix line (that only appears from the third argv slot on, argc > 2).
+## tool: ls
+## port: lsk
+## args: nowhere

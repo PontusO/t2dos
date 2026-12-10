@@ -1,0 +1,11 @@
+# The masked listing of the staged tree root: ls with NO argument runs
+# list("."), which lists every fixture path (data/, dates/, mixed/, carried/,
+# bin/, hello.txt and the bin/ both legs get). These mtimes are the checkout's
+# - unpinnable without touching every fixture file - so this is the ONE masked
+# ls case: the ls-mtime mask is cased with a REAL port, and the argc < 2 ->
+# "." face and the bare-listing totals ride along unmasked (names, sizes and
+# the "%d files, %d bytes" line are stable bytes; only the date fields mask).
+# NO board marker: no mtime staging and a tiny argv, so the board leg runs it.
+## tool: ls
+## port: lsk
+## mask: ls-mtime

@@ -1,0 +1,10 @@
+# Multi-arg with a missing path in the middle: from TWO arguments on (C's
+# argc > 2) every argument gets its own printf("%s:\n") prefix record, the
+# missing one prints the not-found sentence, and the rc ACCUMULATES to 1 without stopping
+# the loop - emptyB after the failure still lists. The two dirs are empty
+# (## mkdir:) so no date bytes enter the golden and no mask is needed.
+## tool: ls
+## port: lsk
+## mkdir: emptyA
+## mkdir: emptyB
+## args: emptyA nowhere2 emptyB

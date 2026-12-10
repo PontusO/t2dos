@@ -1,0 +1,19 @@
+# The headline graded listing: a directory whose every file mtime is pinned
+# with ## mtime:, so the golden carries REAL date strings (no mask) and grades
+# lsk's Hinnant civil-from-days chain byte for byte. The spread: 1700000000
+# (post-2000, the controller's UTC receipt 2023-11-14 22:13), 473385600
+# (pre-1990: 1985-01-01), 951782400 (century-year LEAP DAY 2000-02-29 - the
+# m <= 2 year-adjust AND the mp - 9 branch), 1709251200 (March 1 - the mp + 3
+# == 0 month), 1703462700 (December, and 00:05 grades the %02d zero padding of
+# hour AND minute), and 0 (the FAT-floor sentinel - "----------  " on the
+# DIRENT face, not just the stat face). Files-only totals follow.
+# board: UNSUPPORTED - no clock or mtime knob on the card (the --board leg must SKIP this case)
+## tool: ls
+## port: lsk
+## mtime: dates/alpha.txt 1700000000
+## mtime: dates/beta.txt 473385600
+## mtime: dates/gamma.txt 951782400
+## mtime: dates/delta.txt 1709251200
+## mtime: dates/epsilon.txt 1703462700
+## mtime: dates/z.txt 0
+## args: dates

@@ -1,0 +1,8 @@
+# The empty-directory face: ## mkdir: stages a dir git cannot store, and the
+# listing is ONLY the totals line - "%d files, %d bytes\n" prints even when
+# nothing was read ("0 files, 0 bytes"), rc 0. No mtime printed, no mask:
+# every golden byte is fixed.
+## tool: ls
+## port: lsk
+## mkdir: emptydir
+## args: emptydir
