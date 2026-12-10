@@ -13,9 +13,13 @@ in kiln's table, `src/kiln/main.c`'s `builtins` string).
 
 Recon (this phase, all claims executed or read in place, not assumed):
 
-  - All seven syscalls exist and agree between the two runners (`sys.h` 38–44;
-    `kernel.ino:815-826`, `host_linux.c:362-390`). `readdir` writes a FIXED 76-byte
-    `dirent_t` (name[64] + size + isdir + mtime, `sys.h:104`) into the caller's buffer.
+  - All seven syscalls exist and agree between the two runner, `kernel.ino:815-826`, `host_linux.c:362-390`). `readdir` writes a FIXED
+    76-byte `dirent_t` (name[64] + size + isdir + mtime, `sys.h:104`) into the
+    caller's buffer. Two runner differences hide in those cases and neither reaches
+    this wave's tools: the kernel does NOT skip dot entries where `host_linux` does
+    (LittleFS has none, so the trees agree), and `host_linux`'s `opendir` succeeds on
+    a FILE where the kernel answers -1 (unreachable here: `ls` and `rm` both `stat`
+    before opening).
   - kiln's checker has a compile-time fit rule for exactly this shape — a builtin whose
     `M` position is the LAST argument writes a fixed number of bytes — and it is
     hardcoded to stat's 12 (`check.c:1286-1317`, its own comment: "stat is the only
@@ -43,7 +47,21 @@ Recon (this phase, all claims executed or read in place, not assumed):
     renders the zone-adjusted stamp, the port renders the UTC one; where those differ
     is EXACTLY the date field the pre-registered `ls-mtime` mask replaces on BOTH legs
     (`check_ports.py` MASKS, reason "...follow when the fixture tree was written;
-    wave 2"). The sentinel `----------` and every other byte are unmasked and graded.
+    wave 2"). The sentinel `----------` and every other byte are unmasked and graded —
+    and grading the sentinel (or `rmdir`'s rc-0 silence, or `ls` of an empty dir) needs
+    NEW case vocabulary: git stores neither empty directories nor mtimes (checkout
+    stamps everything "now"), so no fixture can produce either today. Two directives
+    land in this wave, `check_kiln.py`'s `## mkdir:` being the precedent, applied to
+    BOTH legs' fresh trees so nothing is graded on one leg alone:
+
+        ## mkdir: PATH     make an empty directory in the fresh tree
+        ## mtime: PATH N   set that path's mtime to N seconds after staging
+
+    so the sentinel's two faces (`N <= MTIME_UNKNOWN`, and the int ceiling) are
+    GRADED. Neither is stageable on hardware — no syscall or tool sets a file's mtime
+    and `date` only reads the clock — so `mtime:` cases carry the loud `# board:`
+    skip, while an empty directory IS stageable on the card (with `mkdir` itself) and
+    needs no skip.
 
 ## The law
 
@@ -57,8 +75,17 @@ toolchain binaries not ported). This phase adds three:
    refusal rides the ALREADY-EXISTING `%d byte target` sentence (`check.c:1329`),
    byte-for-byte render-identical to today's for stat. No pin that quotes the fit
    message moves. REJECTED: rewriting the hardcoded-12 sentence to the `%d` form —
-   it would DELETE a literal the frozen multiset counts and churn ~10 quoting pins for
-   zero byte change in what users see.
+   it would DELETE a literal the frozen multiset counts and churn the 9 quoting pins
+   for zero byte change in what users see.
+
+   The gate is STRICTER than "no new sentence", and this is a trap that passes every
+   pin: the audit is a SORTED MULTISET md5 of extracted literals
+   (`docs/NOTES-kiln.md:2490,2551-2554`) — duplicates count, and a `"` even inside a
+   comment counts. So (a) the generalized arm funnels into the ONE existing print at
+   `check.c:1329`, the way phase 18's H1 close rode an existing print site: adding a
+   SECOND physical `sprintf` of that same string passes every pin and fails the
+   multiset anyway; (b) new checker comments carry NO `"` character; (c) the multiset
+   is checked AT THE FIT-ARM COMMIT, not discovered at close-out.
 
 7. **The ABI addition is a table entry, not an emitter feature.** New `builtins`
    entries, names exactly as `sys.h` spells them, contracts from the syscall shapes:
@@ -73,11 +100,19 @@ toolchain binaries not ported). This phase adds three:
    filesystem (ext4 here, LittleFS there), so a golden could bake an order the card
    never produces. The board leg therefore compares the C tool against its port ON
    THE BOARD — same fresh fixture tree, three receipts (stdout, stderr, rc) compared
-   byte-for-byte — and skips every case marked `# board:` (the spawn-budget and
-   host-quirk carve-outs phase 18 wrote: 18 of them) plus the cases whose determinism
-   is PC-only, each skip LOUD in the report with its reason. `check_edit --board`
-   (telnet, `tdsession`) is the harness precedent. The `--board` stub's
-   "UNSUPPORTED until the close-out phase-leg work lands it" is that landing.
+   byte-for-byte — over the WHOLE matrix (wave-1's 159 cases plus this wave's), with
+   the fixture tree re-staged before EVERY leg (`rm -r` the tree, `put` it back:
+   several tools mutate it, and A/B needs identical inputs). Skips are LOUD in the
+   report, each with its reason: the 18 spawn-budget/long-path cases marked `# board:`
+   (phase 18's carve-outs); every `## mtime:` case (no clock or mtime knob on the
+   card); and the STDIN family — a tool's stdin on the card is the console only, `sh`
+   redirects `>`/`>>` but not `<` (`sh.c:415`), and the binary/NUL-bearing fixtures
+   cannot be typed at all: replaying text fixtures as keystrokes would A/B the console
+   and the line discipline, not the tool, so the whole stdin family skips and the
+   gap is stated. `check_edit --board` (telnet, `tdsession`) is the harness precedent.
+   The `--board` stub's "UNSUPPORTED until the close-out phase-leg work lands it" is
+   that landing; should the session budget explode, the close-out states exactly
+   which subset ran rather than rounding up.
 
 ## Scope
 
@@ -112,15 +147,20 @@ language, not by ease:
     C-zone may differ.
 
 Cases: the wave adds its cases to `tests/ports/cases/<tool>/` under the existing
-harness, goldens blessed from the C legs; every case whose argv exceeds the kernel
-spawn budget (words past the 1022-byte family, >15 args, >256 total bytes —
+harness (plus the two new directives above, which the HDR grammar at
+`check_ports.py:97` must grow to accept), goldens blessed from the C legs; every case
+whose argv exceeds the kernel spawn budget (words past the 1022-byte family, >15 args,
+>256 total bytes —
 `kernel.ino:43`) carries the `# board:` marker from day one, and long-name probes that
 ride the host long-path quirk likewise. The wave-1 159 cases run untouched.
 
-Also in scope: the readdir fit arm + pins (below), the `--board` leg, and the gap doc
+Also in scope: the readdir fit arm + pins (below), the two case directives and the
+`--board` leg, and the gap doc
 (`docs/kiln-ports.md` grows a wave-2 section: per port, what kiln lacked and what the
 port paid, including what the six new copies of `argz`/`rec`/`msg` add to gap 4's
-tally — fifteen copies each by the close if nothing changes).
+tally — nine copies shipped in wave 1 (`echok` touches no door), five more from this
+wave's argv-reading ports, fourteen by the close; `freek` reads no argv at all and
+copies nothing, which is itself the tally's sharpest edge).
 
 Out of scope (recorded, not answered): wave 3 (`date tz`, `tzlocal`/`time`/`tzset`
 names, `lsk`'s zone — at which point the `ls-mtime` mask's zone half RETIRES and the
