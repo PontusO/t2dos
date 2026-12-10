@@ -1,0 +1,4 @@
+# usage is an ERROR for wc: rc 1 (grep's usage differs - the fight-list note).
+## tool: wc
+## port: wck
+## args:

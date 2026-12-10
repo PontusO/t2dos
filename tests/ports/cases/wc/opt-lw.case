@@ -1,0 +1,4 @@
+# options combine per letter within one word.
+## tool: wc
+## port: wck
+## args: -lw /data/lorem.txt

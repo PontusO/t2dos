@@ -1,0 +1,2 @@
+/data/lines.txt:AAA
+grep: /data/nope.txt: not found

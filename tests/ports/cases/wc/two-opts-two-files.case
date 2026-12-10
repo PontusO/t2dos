@@ -1,0 +1,4 @@
+# -l -c over two files: the total line appears whenever nfiles > 1.
+## tool: wc
+## port: wck
+## args: -l -c /data/lorem.txt /data/lines.txt

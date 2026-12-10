@@ -1388,7 +1388,11 @@ int check_call(struct Node *nd) {
           } else {                                // family, like every mismatch
             arg->val = 1;                         // emit: lend a header over the
           }                                       // literal's bytes (litarg)
-        } else if (!is_compound_name(a2) && !place_root_dead_s(a2)) {   // SIM D
+        } else if ((!is_compound_name(a2) || (p->kind == KBuf && !p->ismut
+                    && a2->sym && a2->sym->kind == KBuf && a2->sym->isstatic))
+                   && !place_root_dead_s(a2)) {   // SIM H1: a bare STATIC Buf name
+                                                  // pushes word 0, never the header:
+                                                  // the door is the ampersand
           sprintf(m, "argument %d of '%s': this parameter borrows, pass & or &mut",
                   i + 1, nd->s);                  // moves) the caller's name, but
           kerr(nd->line, m);                      // mutation asks for the sigil

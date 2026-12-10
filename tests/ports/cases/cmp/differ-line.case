@@ -1,0 +1,5 @@
+# The cmp differ line carries NO cmp: prefix (fight list, measured): the args
+# appear bare - "a b differ: byte N, line M" - and rc 1 means DIFFER, not error.
+## tool: cmp
+## port: none
+## args: /data/two.txt /data/lines.txt

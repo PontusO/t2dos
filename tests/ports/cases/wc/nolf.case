@@ -1,0 +1,4 @@
+# no final newline: bytes and words still count, lines do not see the tail.
+## tool: wc
+## port: wck
+## args: /data/nolf.txt

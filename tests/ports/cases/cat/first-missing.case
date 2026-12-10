@@ -1,0 +1,5 @@
+# The cat fight-list rule, C behavior pinned verbatim: cat STOPS at the first
+# missing file - the readable third file never prints. Port rides in Task 2.
+## tool: cat
+## port: none
+## args: /data/lines.txt /data/nope.txt /data/two.txt

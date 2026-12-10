@@ -1,0 +1,23 @@
+## args: /tmp/kilntest/h2_arg_nul_l.data_tail_of_the_long_word_survives /tmp/kilntest/h2_arg_nul_l.data
+## expect: -1\n
+# Law 3, pinned as law (phase 18): the bare arg builtin copies an argv word's bytes
+# into the buf but does NOT terminate it. The S doors read a buf as a C string, so a
+# LONG path followed through the same bare arg by a SHORTER EXISTING path still shows
+# the long word's tail: stat sees the joined bytes and answers -1 for a file that
+# EXISTS. Both binaries answer identically - quoted from the run: stdout -1, rc 0.
+# The broken behavior is pinned, not hidden (the fillstrlit pattern): arg itself
+# gaining termination is REJECTED - it would silently lengthen every existing arg pin,
+# edit.kiln and any program that already pushes its own terminator. The rule ports
+# live by: copy every argv word through a per-port inline argz (arg + push 0, see
+# src/kiln/apps/wck.kiln) and print the length IT returns, not len b.
+buf fb;
+fn main() -> int {
+  region r {
+    let st = [int; 3] in r;
+    arg(1, fb);
+    arg(2, fb);
+    put_int(stat(fb, &mut st));
+    putchar(10);
+  }
+  exit(0);
+}

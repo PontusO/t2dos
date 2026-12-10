@@ -1,0 +1,18 @@
+# echok - kiln port of src/userland/echo.c (phase 18, wave 1)
+# Contract: print argv[1..] joined by a single space, then a newline; rc 0.
+# echo has no options (-n x prints -n x) and reads no stdin. No path door is
+# reached, so the bare arg copy is the whole argv contract here (law 3 keeps
+# argz for the ports whose words become paths - see wck.kiln).
+buf fb;
+fn main() -> int {
+  let n = argc();
+  let i = 1;
+  while (i < n) {
+    if (i > 1) { putchar(32); }
+    arg(i, fb);
+    print(&fb);
+    i = i + 1;
+  }
+  putchar(10);
+  exit(0);
+}

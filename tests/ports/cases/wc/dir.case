@@ -1,0 +1,4 @@
+# a directory is an error line, and it still counts toward nfiles (the total).
+## tool: wc
+## port: wck
+## args: /data/subdir

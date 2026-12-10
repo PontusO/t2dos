@@ -1,0 +1,3 @@
+## tool: wc
+## port: wck
+## args: -l /data/lorem.txt

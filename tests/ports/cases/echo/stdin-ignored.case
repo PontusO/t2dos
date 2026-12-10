@@ -1,0 +1,5 @@
+# echo reads no stdin: the piped fixture must change nothing.
+## tool: echo
+## port: echok
+## stdin: data/lines.txt
+## args: piped

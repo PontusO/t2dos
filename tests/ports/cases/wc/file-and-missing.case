@@ -1,0 +1,5 @@
+# The wc failed-file width rule (fight list): the total line counts nfiles even
+# though one failed, and the column width comes from the sizes that EXIST.
+## tool: wc
+## port: wck
+## args: /data/lorem.txt /data/nope.txt

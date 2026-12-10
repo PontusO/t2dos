@@ -1,0 +1,7 @@
+# The ONE masked case of wave 1 (mask: free-digits, see the harness MASKS table):
+# both legs run the C binary, proving the mask holds between two runs of the SAME
+# bytes-producing program before any free port rides it (wave 2).
+## tool: free
+## port: none
+## args:
+## mask: free-digits

@@ -1,0 +1,4 @@
+# echo has no options: -n is a WORD, printed as given (the fight-list sentence).
+## tool: echo
+## port: echok
+## args: -n x
