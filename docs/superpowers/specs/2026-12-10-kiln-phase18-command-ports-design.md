@@ -142,6 +142,40 @@ table grows by exactly the one `argz` name if (and only if) the builder-check sh
 prelude needs a builtin slot rather than a kiln-language function; a fresh soup seed;
 board legs at close-out one at a time.
 
+## Builder-check amendment (measured at `9748363`, controller-verified)
+
+**The H1 close is REAL, and NARROWER than the arm as drafted.** Instruction-level
+diagnosis: at the ref-param arm a `&fb` argument is MARKED (`a2->off = 1`) so emit pushes
+the HEADER address; a bare `fb` arrives unmarked and emit loads word 0 of the slot —
+DATA — into a header slot the callee dereferences (rc 139). But only STATIC bufs are
+broken: an OWNED or region-born buf's slot word 0 already HOLDS the header, so the bare
+form of those compiles AND RUNS correctly today — measured, parent and sim, byte-identical
+output. Refusing those would break working programs, so the predicate is
+`KBuf && !ismut param && arg is a STATIC KBuf name` riding the existing
+`this parameter borrows, pass & or &mut` condition — controller re-ran: the crash shape
+refuses with that cited sentence, the `&fb` twin still compiles+runs, owned-bare still
+runs, 487-file sweep ZERO verdict/stderr/bin diffs (own run), `editk.bin` rebuilds
+byte-IDENTICAL, literals 290=290, `.bss` 69880, committed cc builds the sim (kiln.bin
+moves +180 B: the close-out re-baselines selfhost).
+
+**The prelude cliff is REAL: `argz` does NOT ride the prelude; it is a per-port inline
+fn, ruled.** Measured with a full corpus rebuild: adding it to `prelude.kiln` moves
+**191 of 196 goldens** (controller re-counted: 191) and 192 of 198 accepted binaries.
+The mechanism is a landmine worth its own record: `needsargs` is set when `arg` is named
+ANYWHERE in the checked unit, and every prelude function is checked, so naming `arg` in
+the prelude pays EVERY kiln program an argv-save preamble it may never use. Blessing
+that avalanche is not this phase's to take; the six-line inline `argz` (proven on the
+real `wck` vehicle, 12/12 byte-green) is the home, and the per-port repetition IS the
+gap-table entry: what kiln lacks is a way to SHARE source between programs. The pinned
+hazard stays as law: long-then-short through bare `arg` answers `-1` (quoted, rc 0);
+through `argz` the same program answers `0`.
+
+Wave-1 contract capture, harness prototype (24/24 green on the two proven vehicles),
+and the accounting (932,350 B headroom today; the ten ports ≈59–93 KB) are at
+`/tmp/opencode/sdd-kiln-18-bc/REPORT.md`; the harness fight-list (all diagnostics on
+stdout, `cat` stops at first failure, `grep` rc 2 beats found, `cmp` prefix-less differ
+line, `write` spins on EOF without `.`, wc failed-file width rule) rides into the plan.
+
 ## Out of scope (recorded with reasons)
 
 The seven file-mutating/directory names and the clock-zone names (wave 2 and 3: an ABI
