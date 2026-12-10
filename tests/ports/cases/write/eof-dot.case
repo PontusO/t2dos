@@ -1,0 +1,7 @@
+# The write tool's EOF rule (fight list): the line with a single . ends the run
+# and is NOT written; a fixture that never says . would SPIN FOREVER, so every
+# write fixture ends with the dot line. The file lands in this leg's fresh tree.
+## tool: write
+## port: writek
+## stdin: data/wscript.txt
+## args: /out.txt

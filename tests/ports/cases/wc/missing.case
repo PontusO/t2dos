@@ -1,0 +1,4 @@
+# wc's error exit: a missing file answers on STDOUT, rc 1 (the C printf, fd 1).
+## tool: wc
+## port: wck
+## args: /data/nope.txt

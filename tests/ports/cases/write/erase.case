@@ -1,0 +1,6 @@
+# backspace on a non-empty line erases and echoes "\b \b"; the
+# script still ends with the dot line and drops the tail.
+## tool: write
+## port: writek
+## args: /o3.txt
+## stdin: data/werase.txt

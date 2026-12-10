@@ -1,0 +1,4 @@
+# fewer lines than N: the whole file, rc 0.
+## tool: head
+## port: headk
+## args: /data/two.txt

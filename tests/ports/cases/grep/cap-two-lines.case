@@ -1,0 +1,6 @@
+# two full records, zero newlines: the second line RUNS ONTO the
+# first (2046 bytes, no separator anywhere).
+## tool: grep
+## port: grepk
+## arg: k
+## arg: /data/line2x1023.dat

@@ -1,0 +1,218 @@
+# grepk - kiln port of src/userland/grep.c (phase 18, wave 1)
+# Contract: grep [-i] [-v] [-n] [-c] pattern file... . The pattern is the C
+# tool's SMALL REGEX, not a substring: literal bytes, '.' any char, x*/.*
+# (also mid-pattern), '^' anchored only at pattern position 0, '$' only as
+# the final pair; leftmost search. Options combine per letter. Lines: '\r'
+# skipped, >1023 chars truncated, a final line without '\n' still matched,
+# and a 0 byte ENDS the line's content (C's strlen world: bytes from a NUL
+# on are unmatchable AND unprinted, though they still spend the 1023-cap).
+# -n prefixes a per-file line number; -c prints per-file counts instead of
+# lines; nfiles > 1 prefixes "file:". rc 0 any line selected, 1 none, 2 on
+# usage, unknown option or ANY file error - even after hits (fight list).
+# Every print C does is one printf record: the kernel's fmtbuf is 1024
+# bytes, so a record prints at most 1023 (a full line LOSES its newline,
+# consecutive full lines run together; each prefix is its own record).
+# The matcher is a hand-rolled recursive descent over Bufs: kiln has no
+# regex, no strcmp, and arrays cannot borrow (only Bufs carry their length).
+buf fb;                                # the current argv word (paths via argz)
+buf re;                                # the pattern: live bytes, no terminator
+buf ln;                                # the line under construction
+
+fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
+  let n = arg(i, b);                   # copy argv[i] and terminate it; the
+  push b, 0;                           # S doors read Buf bytes as C strings
+  return n;                            # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record (fmtbuf 1024 -> at most 1023
+  if (n > 0) { write(1, s, n); }       # bytes print): write what fits,
+  return room - n;                     # return the room the record has left
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), then the
+  rec(s, len s, room);                 # suffix - a long name eats the whole
+  return 0;                            # suffix, separator and newline
+}
+
+fn low(int c) -> int {
+  if (c >= 65 && c <= 90) { return c + 32; }
+  return c;
+}
+
+fn same(int p, int c, int ic) -> int {
+  if (p == 46) { return 1; }           # '.' matches any char
+  if (ic) {
+    if (low(p) == low(c)) { return 1; }
+    return 0;
+  }
+  if (p == c) { return 1; }
+  return 0;
+}
+
+fn mh(&r, int ri, &s, int si, int e, int ic) -> int {  # C match_here; `e` is
+  if (ri == len r) { return 1; }                       # the line's C-string
+  if (ri + 1 < len r && r[ri + 1] == 42) {             # end: its length or
+    return ms(&r, ri + 2, &s, si, e, r[ri], ic);       # the first stored 0,
+  }                                                    # whichever comes
+  if (r[ri] == 36 && ri + 1 == len r) {                # first ('$' only as
+    if (si == e) { return 1; }                         # the last byte
+    return 0;
+  }
+  if (si < e && same(r[ri], s[si], ic)) {
+    return mh(&r, ri + 1, &s, si + 1, e, ic);
+  }
+  return 0;
+}
+
+fn ms(&r, int ri, &s, int si, int e, int c, int ic) -> int {  # C match_star:
+  let k = si;                            # try the rest after 0, 1, 2 ... c's
+  while (1) {
+    if (mh(&r, ri, &s, k, e, ic)) { return 1; }
+    if (k >= e) { return 0; }
+    if (!same(c, s[k], ic)) { return 0; }
+    k = k + 1;
+  }
+  return 0;
+}
+
+fn mch(&r, &s, int e, int ic) -> int {  # C match: '^' anchors only at pos 0
+  if (len r > 0 && r[0] == 94) { return mh(&r, 1, &s, 0, e, ic); }
+  let i = 0;
+  while (1) {                           # leftmost search
+    if (mh(&r, 0, &s, i, e, ic)) { return 1; }
+    if (i == e) { return 0; }
+    i = i + 1;
+  }
+  return 0;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);            # the runner's whole per-word budget:
+  reserve(&mut re, 131072);            # a 131071-byte argv word arrives,
+  let n = argc();                      # 131072 dies at exec (E2BIG) both
+  let ic = 0; let inv = 0; let num = 0; let cnt = 0;
+  let i = 1;                           # the ceiling is shared: measured
+  while (i < n) {                              # per-letter option clusters
+    arg(i, fb);
+    if (len fb < 2 || fb[0] != 45) { break; }
+    let o = 1;
+    while (o < len fb) {
+      let c = fb[o];
+      if (c == 105) { ic = 1; }
+      else {
+        if (c == 118) { inv = 1; }
+        else {
+          if (c == 110) { num = 1; }
+          else {
+            if (c == 99) { cnt = 1; }
+            else {
+              write(1, "grep: unknown option -", 22);
+              putchar(c);
+              putchar(10);
+              exit(2);
+            }
+          }
+        }
+      }
+      o = o + 1;
+    }
+    i = i + 1;
+  }
+  if (n - i < 2) {
+    write(1, "usage: grep [-i] [-v] [-n] [-c] pattern file...\n", 48);
+    exit(2);
+  }
+  arg(i, re);                                  # the pattern: bare copy, the
+  i = i + 1;                                   # matcher reads len re
+  let nfiles = n - i;
+  let found = 0;
+  let err = 0;
+  region s {
+    let chunk = [byte; 2048] in s;
+    let st = [int; 3] in s;
+    let j = i;
+    while (j < n) {
+      argz(j, &mut fb);
+      if (stat(fb, &mut st) != 0) {
+        msg("grep: ", &fb, ": not found\n"); err = 1;
+      }
+      else {
+        if (st[1] != 0) {
+          msg("grep: ", &fb, ": is a directory\n"); err = 1;
+        }
+        else {
+          let fd = open(fb, 0);
+          if (fd < 0) {
+            msg("grep: ", &fb, ": cannot open\n"); err = 1;
+          }
+          else {
+            clear ln;
+            let lineno = 0;
+            let sel = 0;
+            let rd = read(fd, &mut chunk, 2048);
+            let stop = 0;
+            while (stop == 0) {
+              if (rd < 0) {
+                msg("grep: ", &fb, ": read error\n"); err = 1;
+                stop = 1;
+              }
+              else {
+                let k = 0;
+                while (k < rd || (rd == 0 && len ln > 0)) {
+                  let c = 10;                  # the synthesized final newline
+                  if (rd > 0) { c = chunk[k]; }
+                  k = k + 1;
+                  if (c == 13) { }             # '\r' skipped everywhere
+                  else {
+                    if (c != 10 && len ln < 1023) { push ln, c; }
+                    else {                     # past 1023: the rest unseen
+                      if (c == 10) {
+                        lineno = lineno + 1;
+                        let ze = 0;                  # C's strlen: a stored 0
+                        while (ze < len ln && ln[ze] != 0) { ze = ze + 1; }
+                        let hit = mch(&re, &ln, ze, ic);   # ends the content
+                        if (hit != inv) {
+                          sel = sel + 1;
+                          if (!cnt) {
+                            if (nfiles > 1) {        # printf("%s:"): ONE
+                              let room = rec(&fb, len fb - 1, 1023);
+                              if (room > 0) { putchar(58); }  # record
+                            }
+                            if (num) { put_int(lineno); putchar(58); }
+                            let rooml = rec(&ln, ze, 1023);   # printf("%s\n"):
+                            if (rooml > 0) { putchar(10); }   # a full 1023
+                          }                          # eats the newline
+                        }
+                        clear ln;
+                        if (rd == 0) { break; }
+                      }
+                    }
+                  }
+                }
+                if (rd == 0) { stop = 1; }
+              }
+              if (stop == 0) { rd = read(fd, &mut chunk, 2048); }
+            }
+            close(fd);
+            if (cnt) {
+              if (nfiles > 1) {          # printf("%s:") again one record
+                let roomc = rec(&fb, len fb - 1, 1023);
+                if (roomc > 0) { putchar(58); }
+              }
+              put_int(sel);
+              putchar(10);
+            }
+            if (sel > 0) { found = 1; }
+          }
+        }
+      }
+      j = j + 1;
+    }
+  }
+  if (err != 0) { exit(2); }
+  if (found != 0) { exit(0); }
+  exit(1);
+}

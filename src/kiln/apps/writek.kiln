@@ -1,0 +1,74 @@
+# writek - kiln port of src/userland/write.c (phase 18, wave 1)
+# Contract: write name : type lines into a file, end with a single "." on a
+# line (that line is echoed as a newline but NOT written). usage rc 1 with no
+# arg; open failure "write: cannot write NAME" rc 1; extra args ignored.
+# Line rules, byte for byte: CR/LF end a line (always echoes '\n'); 8/127
+# erase a NON-EMPTY line and echo "\b \b" - DEL on an EMPTY line falls
+# through to the accept branch and is STORED (C quirk, pinned); accepted
+# chars are c >= 32 || c == 9, capped at 254 (dropped silently past the cap);
+# every completed line is written with '\n' appended; EOF without "." never
+# ends the loop (the C tool spins, the harness times the leg out).
+buf fb;
+buf line;
+
+fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
+  let n = arg(i, b);                       # copy argv[i] and terminate it; the
+  push b, 0;                               # S doors read Buf bytes as C strings
+  return n;                                # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
+  if (n > room) { n = room; }              # record (fmtbuf 1024 -> at most
+  if (n > 0) { write(1, s, n); }           # 1023 bytes print): write what
+  return room - n;                         # fits, return the room that is left
+}
+
+fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
+  let room = rec(p, len p, 1023);          # record through the cap: a long
+  room = rec(n, len n - 1, room);          # name eats the suffix and even
+  rec(s, len s, room);                     # the newline
+  return 0;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);                # the runner's whole per-word budget
+  if (argc() < 2) { write(1, "usage: write name\n", 18); exit(1); }
+  argz(1, &mut fb);
+  let fd = open(fb, 1);
+  if (fd < 0) {
+    msg("write: cannot write ", &fb, "\n");
+    exit(1);
+  }
+  write(1, "enter text, end with a single . on a line\n", 42);
+  reserve(line, 256);                      # index-writes: the erase backs
+  let ln = 0;                             # `len` up, push could not
+  while (1) {
+    let c = getchar();
+    if (c == 13 || c == 10) {
+      putchar(10);
+      if (ln == 1 && line[0] == 46) { break; }
+      line[ln] = 10;
+      ln = ln + 1;
+      write(fd, &line, ln);
+      ln = 0;
+    }
+    else {
+      if ((c == 8 || c == 127) && ln > 0) {
+        ln = ln - 1;
+        putchar(8); putchar(32); putchar(8);
+      }
+      else {
+        if (ln < 254 && (c >= 32 || c == 9)) {
+          line[ln] = c;
+          ln = ln + 1;
+          putchar(c);
+        }
+      }
+    }
+  }
+  if (close(fd) < 0) {
+    msg("write: cannot write ", &fb, "\n");
+    exit(1);
+  }
+  exit(0);
+}

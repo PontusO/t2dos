@@ -1,0 +1,4 @@
+# missing file: "tail: NAME: not found", rc 1.
+## tool: tail
+## port: tailk
+## args: /data/nope.txt

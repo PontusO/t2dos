@@ -1,0 +1,4 @@
+# empty file: total 0, skip negative, nothing prints; rc 0.
+## tool: tail
+## port: tailk
+## args: /data/empty.txt

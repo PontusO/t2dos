@@ -1,0 +1,6 @@
+# The grep fight-list rule: ANY file error answers rc 2 EVEN IF matches were
+# found - the hits print, the missing-file line prints, the rc is 2, not 0.
+# The grepk port rides it (Task 3), same golden, same quirk.
+## tool: grep
+## port: grepk
+## args: AAA /data/lines.txt /data/nope.txt

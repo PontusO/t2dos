@@ -1,0 +1,4 @@
+# two readable files concatenate, in argv order, rc 0.
+## tool: cat
+## port: catk
+## args: /data/two.txt /data/lines.txt

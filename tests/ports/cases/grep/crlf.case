@@ -1,0 +1,4 @@
+# '\r' is skipped while building lines: CRLF text matches clean.
+## tool: grep
+## port: grepk
+## args: AAA /data/crlf.txt

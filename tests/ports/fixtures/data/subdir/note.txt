@@ -1,0 +1,1 @@
+nested file: keeps data/subdir in git and gives the dir case a real directory

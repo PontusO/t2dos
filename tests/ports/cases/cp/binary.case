@@ -1,0 +1,5 @@
+# a 256-value binary file copies through the 4096-byte buffer,
+# silent rc 0.
+## tool: cp
+## port: cpk
+## args: /data/bin.dat /obin.dat

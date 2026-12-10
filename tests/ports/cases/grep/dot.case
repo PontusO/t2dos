@@ -1,0 +1,4 @@
+# '.' matches any single char: b.b finds beta.
+## tool: grep
+## port: grepk
+## args: b.b /data/two.txt

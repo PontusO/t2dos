@@ -1,0 +1,6 @@
+# a 1023-char line: printf("%s\n") builds 1024 into fmtbuf[1024],
+# the record prints 1023 bytes and the NEWLINE IS EATEN.
+## tool: grep
+## port: grepk
+## arg: TAIL
+## arg: /data/line1023.dat

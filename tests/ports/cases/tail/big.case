@@ -1,0 +1,5 @@
+# 3 lines from a 6600-byte file: the restart point lands mid-chunk,
+# exercising the seek-back and the slice write.
+## tool: tail
+## port: tailk
+## args: -n 3 /data/big.txt

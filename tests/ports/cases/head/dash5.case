@@ -1,0 +1,4 @@
+# the -N short form: count glued to the dash.
+## tool: head
+## port: headk
+## args: -5 /data/lines.txt

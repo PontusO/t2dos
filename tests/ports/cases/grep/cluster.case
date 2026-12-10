@@ -1,0 +1,4 @@
+# option letters cluster in one word: -iv.
+## tool: grep
+## port: grepk
+## args: -iv b.b /data/lines.txt

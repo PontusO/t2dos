@@ -1,0 +1,6 @@
+# a 260-char line: only the first 254 chars are stored and echoed,
+# the rest are silently dropped; the dot line then ends the run.
+## tool: write
+## port: writek
+## args: /o4.txt
+## stdin: data/wlong.txt

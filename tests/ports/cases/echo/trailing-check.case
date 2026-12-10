@@ -1,0 +1,4 @@
+# The single trailing newline after the last word (echo always prints one).
+## tool: echo
+## port: echok
+## args: x

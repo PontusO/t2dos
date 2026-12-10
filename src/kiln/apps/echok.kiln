@@ -1,0 +1,35 @@
+# echok - kiln port of src/userland/echo.c (phase 18, wave 1)
+# Contract: print argv[1..] joined by a single space, then a newline; rc 0.
+# echo has no options (-n x prints -n x) and reads no stdin. No path door is
+# reached, so the bare arg copy is the whole argv contract here (law 3 keeps
+# argz for the ports whose words become paths - see wck.kiln).
+# C prints EVERY arg through the kernel's printf, whose fmtbuf holds 1024
+# bytes: one record prints at most 1023 (measured: a 1024-byte arg answers
+# 1023 + newline; in a later arg the leading space rides the same record and
+# eats the arg's last byte). The final newline is its own printf record and
+# always survives. fb is reserved to the runner's whole per-word budget: a
+# 131071-byte argv word arrives, 131072 dies at exec (E2BIG) on BOTH legs.
+buf fb;
+
+fn rec(&s, int n, int room) -> int {    # one segment of a capped printf
+  if (n > room) { n = room; }           # record: write at most `room` bytes,
+  if (n > 0) { write(1, s, n); }        # return the room the record has left
+  return room - n;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);             # the whole argv word budget (see fb
+  let n = argc();                       # comment); arg resets len every word
+  let i = 1;
+  while (i < n) {
+    arg(i, fb);
+    if (i > 1) {                        # printf(" %s"): ONE record, so the
+      let room = rec(" ", 1, 1023);     # cap costs the arg one byte
+      rec(&fb, len fb, room);
+    }
+    else { rec(&fb, len fb, 1023); }    # printf("%s")
+    i = i + 1;
+  }
+  putchar(10);                          # printf("\n"): a record of its own
+  exit(0);
+}

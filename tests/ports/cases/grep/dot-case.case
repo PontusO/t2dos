@@ -1,0 +1,4 @@
+# without -i the dot does not fold case: B.B finds nothing, rc 1.
+## tool: grep
+## port: grepk
+## args: B.B /data/two.txt

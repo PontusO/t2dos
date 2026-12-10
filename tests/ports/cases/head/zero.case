@@ -1,0 +1,4 @@
+# -n 0 prints no lines but is NOT usage (rc 0, silent).
+## tool: head
+## port: headk
+## args: -n 0 /data/lines.txt

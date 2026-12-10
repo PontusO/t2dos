@@ -1,0 +1,5 @@
+# plain file copy: silent, rc 0 (bytes land in this leg's own fresh
+# root; the receipts graded are stdout/stderr/rc).
+## tool: cp
+## port: cpk
+## args: /data/two.txt /o5.txt

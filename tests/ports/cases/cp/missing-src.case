@@ -1,0 +1,4 @@
+# unreadable source: "cp: SRC: not found", rc 1.
+## tool: cp
+## port: cpk
+## args: /data/nope.txt /o.txt

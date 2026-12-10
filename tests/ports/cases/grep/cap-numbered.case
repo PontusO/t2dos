@@ -1,0 +1,7 @@
+# -n: the "%d:" prefix is its OWN record (2 bytes survive); the
+# line record still loses its newline.
+## tool: grep
+## port: grepk
+## arg: -n
+## arg: TAIL
+## arg: /data/line1023.dat

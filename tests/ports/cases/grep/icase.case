@@ -1,0 +1,4 @@
+# -i folds ASCII case (A-Z only): aaa finds AAA.
+## tool: grep
+## port: grepk
+## args: -i aaa /data/lines.txt

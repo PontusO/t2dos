@@ -1,0 +1,5 @@
+# empty against nonempty: zero compared bytes - "cmp: EOF on A
+# which is empty", rc 1.
+## tool: cmp
+## port: cmpk
+## args: /data/empty.txt /data/two.txt

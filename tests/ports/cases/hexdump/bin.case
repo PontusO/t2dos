@@ -1,0 +1,5 @@
+# all 256 byte values: lowercase hex, control bytes and 0x80+ print
+# as '.' in the pane.
+## tool: hexdump
+## port: hexdumpk
+## args: /data/bin.dat

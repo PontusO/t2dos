@@ -1,0 +1,5 @@
+# the empty pattern (a real empty argv word) matches every line.
+## tool: grep
+## port: grepk
+## arg:
+## arg: /data/two.txt

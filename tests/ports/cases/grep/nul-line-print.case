@@ -1,0 +1,6 @@
+# a match BEFORE the NUL prints: printf("%s\n") stops at the NUL
+# BUT the newline is part of the format - C emits "ab\n".
+## tool: grep
+## port: grepk
+## arg: a
+## arg: /data/nul-mid.dat

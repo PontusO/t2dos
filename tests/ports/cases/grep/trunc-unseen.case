@@ -1,0 +1,5 @@
+# lines past 1023 chars are NOT seen: ZEBRA at column 1050 of the
+# 1090-char line finds nothing, rc 1.
+## tool: grep
+## port: grepk
+## args: ZEBRA /data/long.txt

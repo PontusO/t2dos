@@ -1,0 +1,5 @@
+# a final line WITHOUT a newline is synthesized and matched, and
+# prints without a newline of its own.
+## tool: grep
+## port: grepk
+## args: end /data/nolf.txt

@@ -1,0 +1,6 @@
+# a path whose directory does not exist: "write: cannot write NAME",
+# rc 1, before any prompt.
+## tool: write
+## port: writek
+## args: /nodir/out.txt
+## stdin: data/wscript.txt

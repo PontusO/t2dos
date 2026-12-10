@@ -1,0 +1,7 @@
+# line "ab\x00cd": C strlen ends the line at the 0, so "cd" can
+# NEVER match - C answers rc 1 and prints nothing (the length-based
+# port saw the cd and answered rc 0 - the HIGH-2 divergence).
+## tool: grep
+## port: grepk
+## arg: cd
+## arg: /data/nul-mid.dat

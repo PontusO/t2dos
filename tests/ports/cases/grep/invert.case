@@ -1,0 +1,4 @@
+# -v prints the non-matching lines, rc 0 (lines were selected).
+## tool: grep
+## port: grepk
+## args: -v AAA /data/lines.txt

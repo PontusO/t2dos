@@ -1,0 +1,7 @@
+# -v: the line does NOT match (cd is invisible) so it is selected
+# and printed - again only the bytes up to the NUL.
+## tool: grep
+## port: grepk
+## arg: -v
+## arg: cd
+## arg: /data/nul-mid.dat

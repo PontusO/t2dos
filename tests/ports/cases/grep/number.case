@@ -1,0 +1,4 @@
+# -n prefixes the per-file line number.
+## tool: grep
+## port: grepk
+## args: -n JJJ /data/lines.txt

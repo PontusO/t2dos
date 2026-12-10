@@ -1,0 +1,4 @@
+# binary vs text differ at byte 1, line 1.
+## tool: cmp
+## port: cmpk
+## args: /data/bin.dat /data/big.txt

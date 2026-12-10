@@ -1,0 +1,4 @@
+# an unknown option is usage, rc 1.
+## tool: head
+## port: headk
+## args: -x /data/two.txt

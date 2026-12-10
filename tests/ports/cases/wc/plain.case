@@ -1,0 +1,5 @@
+# Columns are as wide as the TOTAL byte count (lorem.txt is fixed at 121 B so
+# the width rule is exercised on a single file: 3-wide columns).
+## tool: wc
+## port: wck
+## args: /data/lorem.txt

@@ -1,0 +1,4 @@
+# missing file: "grep: NAME: not found", rc 2.
+## tool: grep
+## port: grepk
+## args: AAA /data/nope.txt

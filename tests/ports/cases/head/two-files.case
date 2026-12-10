@@ -1,0 +1,5 @@
+# several files: "==> name <==" header each, a blank line between,
+# default 10 lines per file, rc 0.
+## tool: head
+## port: headk
+## args: /data/two.txt /data/lines.txt

@@ -1,0 +1,4 @@
+# identical files: silent, rc 0.
+## tool: cmp
+## port: cmpk
+## args: /data/two.txt /data/two.txt

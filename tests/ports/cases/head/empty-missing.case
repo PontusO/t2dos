@@ -1,0 +1,5 @@
+# the header prints even for the empty file, and a failed file among
+# several keeps the headers of the others; rc 1 for the failure.
+## tool: head
+## port: headk
+## args: -n 2 /data/empty.txt /data/nope.txt

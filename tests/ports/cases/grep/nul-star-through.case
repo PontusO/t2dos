@@ -1,0 +1,5 @@
+# ".*" cannot cross the NUL either: the string C matches is "ab".
+## tool: grep
+## port: grepk
+## arg: a.*d
+## arg: /data/nul-mid.dat

@@ -1,0 +1,5 @@
+# 17 bytes: a full 16-byte line, then a partial second line at
+# offset 000010 with the 15 pads and a one-char pane.
+## tool: hexdump
+## port: hexdumpk
+## args: /data/two.txt

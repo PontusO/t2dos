@@ -1,0 +1,4 @@
+# the same fixture's short second line still matches normally.
+## tool: grep
+## port: grepk
+## args: tail /data/long.txt

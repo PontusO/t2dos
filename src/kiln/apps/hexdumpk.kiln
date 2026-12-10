@@ -1,0 +1,86 @@
+# hexdumpk - kiln port of src/userland/hexdump.c (phase 18, wave 1)
+# Contract: hexdump file : usage rc 1 with no arg; "hexdump: NAME: not found"
+# rc 1 when the open fails (ONE printf record: fmtbuf is 1024 bytes, so at
+# most 1023 print and a long name eats its own suffix); rc 0 otherwise (an
+# empty file, or a directory, prints nothing). The DATA lines are many tiny
+# printf records ("%06x ", " %02x", the pane bytes) - none can reach 1023,
+# which is why the 1.1 MB sweep was already byte-faithful. Per <=16-byte chunk: "%06x " offset (lowercase, at least 6
+# digits), 16 fields of " %02x" for the bytes and THREE spaces past the
+# count, TWO spaces, then the ASCII pane (32..126 print, everything else
+# '.') and a newline. kiln has no printf: %06x/%02x are a hand-rolled
+# lowercase digit table, and the pad widths are plain counters.
+buf fb;
+
+fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
+  let n = arg(i, b);                       # copy argv[i] and terminate it; the
+  push b, 0;                               # S doors read Buf bytes as C strings
+  return n;                                # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
+  if (n > room) { n = room; }              # record (fmtbuf 1024 -> at most
+  if (n > 0) { write(1, s, n); }           # 1023 bytes print): write what
+  return room - n;                         # fits, return the room that is left
+}
+
+fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
+  let room = rec(p, len p, 1023);          # record through the cap: prefix,
+  room = rec(n, len n - 1, room);          # a name Buf (WITHOUT its argz 0),
+  rec(s, len s, room);                     # suffix (a long name eats it whole)
+  return 0;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);                # the whole argv word budget + the
+  if (argc() < 2) { write(1, "usage: hexdump file\n", 20); exit(1); }
+  argz(1, &mut fb);
+  let fd = open(fb, 0);
+  if (fd < 0) {
+    msg("hexdump: ", &fb, ": not found\n");
+    exit(1);
+  }
+  region s {
+    let b = [byte; 16] in s;
+    let dt = [byte; 16] in s;              # the lowercase hex digit table
+    dt[0] = 48; dt[1] = 49; dt[2] = 50; dt[3] = 51;
+    dt[4] = 52; dt[5] = 53; dt[6] = 54; dt[7] = 55;
+    dt[8] = 56; dt[9] = 57; dt[10] = 97; dt[11] = 98;
+    dt[12] = 99; dt[13] = 100; dt[14] = 101; dt[15] = 102;
+    let off = 0;
+    let n = read(fd, &mut b, 16);
+    while (n > 0) {
+      let div = 1048576;                   # %06x: >= 6 digits, more when the
+      while (off >= div * 16) { div = div * 16; }   # offset outgrows them
+      while (div > 0) {
+        putchar(dt[(off / div) % 16]);
+        div = div / 16;
+      }
+      putchar(32);
+      let i = 0;
+      while (i < 16) {
+        if (i < n) {
+          putchar(32);
+          putchar(dt[b[i] / 16]);
+          putchar(dt[b[i] % 16]);
+        }
+        else {
+          putchar(32); putchar(32); putchar(32);
+        }
+        i = i + 1;
+      }
+      putchar(32); putchar(32);
+      i = 0;
+      while (i < n) {
+        let c = b[i];
+        if (c >= 32 && c < 127) { putchar(c); }
+        else { putchar(46); }
+        i = i + 1;
+      }
+      putchar(10);
+      off = off + n;
+      n = read(fd, &mut b, 16);
+    }
+  }
+  close(fd);
+  exit(0);
+}

@@ -1,0 +1,4 @@
+# negative count: usage rc 1.
+## tool: tail
+## port: tailk
+## args: -n -1 /data/two.txt

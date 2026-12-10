@@ -1,0 +1,4 @@
+# directory: "tail: NAME: is a directory", rc 1.
+## tool: tail
+## port: tailk
+## args: /data/subdir

@@ -1,0 +1,4 @@
+# $ anchors at line end.
+## tool: grep
+## port: grepk
+## args: CCC$ /data/lines.txt

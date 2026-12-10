@@ -1,0 +1,4 @@
+# .* mid-pattern: a.*a spans alpha and gamma.
+## tool: grep
+## port: grepk
+## args: a.*a /data/two.txt

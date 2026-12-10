@@ -1,0 +1,4 @@
+# -c with several files: each count line carries the file: prefix.
+## tool: grep
+## port: grepk
+## args: -c KKK /data/two.txt /data/lines.txt

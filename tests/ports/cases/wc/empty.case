@@ -1,0 +1,4 @@
+# empty file: zeroes, width 1 for the single-file single-column... all three shown.
+## tool: wc
+## port: wck
+## args: /data/empty.txt

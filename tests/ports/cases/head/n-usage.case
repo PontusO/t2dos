@@ -1,0 +1,4 @@
+# -n with nothing after it is usage, rc 1 (the -n match needs i+1 < argc).
+## tool: head
+## port: headk
+## args: -n

@@ -1,0 +1,4 @@
+# -s suppresses the differ line; rc 1 (DIFFER) still answers.
+## tool: cmp
+## port: cmpk
+## args: -s /data/two.txt /data/lines.txt

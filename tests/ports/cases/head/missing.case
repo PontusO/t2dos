@@ -1,0 +1,4 @@
+# a missing file: "head: NAME: not found", rc 1.
+## tool: head
+## port: headk
+## args: /data/nope.txt

@@ -1,0 +1,19 @@
+## once: this parameter borrows
+# Law 2 + the builder-check amendment (phase 18): a bare STATIC buf name at a user fn
+# borrowing (non-&mut) parameter REFUSES. Mechanism: say(&fb) arrives marked and emit
+# pushes the header address; bare fb arrived unmarked and emit loaded word 0 of the
+# static's header slot - DATA - into the header slot the callee dereferences (NOTES).
+# At the parent this exact file COMPILED CLEAN and the binary DIED at run, rc 139
+# (qemu: uncaught target signal 11 (Segmentation fault)) - the pin's A/B is a crash.
+# Head answers with the arm's own reused sentence, line counted from this file:
+#   tests/kiln/h1_static_buf_borrow_l.kiln:16: argument 1 of 'say': this parameter borrows, pass & or &mut
+# The scope is STATIC-BUF-ONLY: the say(&fb) twin, an owned let-bound buf and a region
+# buf at the same bare door all still compile AND run (amendment probe table).
+buf fb;
+fn say(&s) -> int { return write(1, &s, len s); }
+fn main() -> int {
+  arg(1, fb);
+  say(fb);
+  putchar(10);
+  exit(0);
+}

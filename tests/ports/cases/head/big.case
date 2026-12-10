@@ -1,0 +1,5 @@
+# 197 lines of a 200-line, 6600-byte file: the cutoff lands INSIDE a
+# 2048-byte chunk (68 lines per chunk), pinning the partial-chunk write.
+## tool: head
+## port: headk
+## args: -n 197 /data/big.txt

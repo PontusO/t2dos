@@ -1,0 +1,6 @@
+# a line that STARTS with the NUL is the empty string for C: "a"
+# cannot match, rc 1 silent (the port printed "\x00a\n").
+## tool: grep
+## port: grepk
+## arg: a
+## arg: /data/nul-first.dat

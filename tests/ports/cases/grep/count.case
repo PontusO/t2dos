@@ -1,0 +1,4 @@
+# -c prints the count INSTEAD of the lines.
+## tool: grep
+## port: grepk
+## args: -c CCC /data/lines.txt

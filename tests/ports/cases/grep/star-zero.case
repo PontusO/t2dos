@@ -1,0 +1,5 @@
+# the zero-repetition quirk: x* matches EVERY line (star of an
+# absent char succeeds at position 0).
+## tool: grep
+## port: grepk
+## args: x* /data/lines.txt

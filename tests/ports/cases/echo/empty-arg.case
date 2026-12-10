@@ -1,0 +1,4 @@
+# A real EMPTY argv word - the ## arg: form is what ## args: cannot say.
+## tool: echo
+## port: echok
+## arg:

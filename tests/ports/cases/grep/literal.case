@@ -1,0 +1,4 @@
+# plain literal hit, single file: no prefix, rc 0.
+## tool: grep
+## port: grepk
+## args: AAA /data/lines.txt

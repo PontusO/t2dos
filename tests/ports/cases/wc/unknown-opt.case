@@ -1,0 +1,4 @@
+# an unknown option: "wc: unknown option -z", rc 1.
+## tool: wc
+## port: wck
+## args: -z /data/lorem.txt
