@@ -1,0 +1,7 @@
+# The second-run face of mv/rename-ok: the destination name that case just
+# produced does NOT exist in a fresh tree, so moving it again prints exactly
+# "mv failed" rc 1 - together the pair proves the rename happened and the
+# source name is gone (the name never appears in the sentence).
+## tool: mv
+## port: mvk
+## args: /data/renamed.txt /data/twice.txt

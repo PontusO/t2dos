@@ -1,0 +1,7 @@
+# rename ONTO AN EXISTING DIRECTORY: the fixture's data/subdir exists, and
+# rename(file, dir) fails (ENOTDIR-family) - "mv failed" rc 1, both legs, each
+# in its own fresh tree. mv does no destination surgery of its own: the door
+# says no and the fixed sentence prints.
+## tool: mv
+## port: mvk
+## args: /data/two.txt /data/subdir

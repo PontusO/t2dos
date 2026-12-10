@@ -1,0 +1,7 @@
+# mv success: rename an existing file to a fresh name - rc 0 and ZERO output
+# (the success receipt of mv is silence; each leg runs in its OWN fresh tree,
+# so the golden is the same for both. That /data/renamed.txt did NOT exist
+# beforehand is pinned by mv/moved-name-gone on the same pristine fixtures).
+## tool: mv
+## port: mvk
+## args: /data/two.txt /data/renamed.txt

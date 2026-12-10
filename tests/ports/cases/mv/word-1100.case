@@ -1,0 +1,10 @@
+# mv with a 1100-byte SRC word - past the 1023-byte record: the C twin still
+# answers exactly "mv failed\n" (the failure sentence is a FIXED string with
+# no %s, so the record holds 10 bytes and the cap never bites), and the long
+# word travels argz -> rename untouched on both legs. The record-cap face is
+# "nothing to cap" - mv's name-free contract is what this pins.
+# board: UNSUPPORTED - argv word exceeds the kernel spawn budget (MAX_ARGS 15 / ARG_BYTES 256)
+## tool: mv
+## port: mvk
+## arg: pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp
+## arg: /data/renamed.txt

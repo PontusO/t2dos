@@ -1,0 +1,9 @@
+# Two EMPTY dirs removed in one run: rc 0 and ZERO bytes. The ## mkdir:
+# directives stage both dirs into each leg's fresh copy (git cannot store an
+# empty dir), so this grades the loop advancing past a SUCCESS - the silent
+# counterpart of rmdir/multi-stop.
+## tool: rmdir
+## port: rmdirk
+## mkdir: tmp/a
+## mkdir: tmp/b
+## args: tmp/a tmp/b

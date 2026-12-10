@@ -1,0 +1,42 @@
+# mvk - kiln port of src/userland/mv.c (phase 19, wave 2)
+# Contract: mv old new : argc must be EXACTLY 3 (program + 2 words), else the
+# fixed usage line, rc 1; otherwise rename(old, new), and a negative answer
+# prints the fixed "mv failed" and exits 1 - the name NEVER prints, so neither
+# sentence can ever meet the kernel's 1023-byte printf-record cap (mv is the
+# echok of this wave: no names ever print). The paths still ride through argz
+# because rename's S doors read Buf bytes as C strings (H2 law). Both words
+# must be live at once (C holds both argv pointers across the call), so the
+# port carries two Bufs, each reserved to the runner's whole per-word budget:
+# 131071-byte words arrive, 131072-byte execs die at execve (E2BIG) on BOTH
+# legs. A 1100-byte name prints exactly the fixed sentence - the cap face is
+# "nothing to cap", graded by mv/word-1100.
+buf src;                               # argv[1], terminated for the S door
+buf dst;                               # argv[2], terminated for the S door
+
+fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
+  let n = arg(i, b);                   # copy argv[i] and terminate it; the
+  push b, 0;                           # S doors read Buf bytes as C strings
+  return n;                            # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn main() -> int {
+  reserve(&mut src, 131072);           # one whole runner word + argz 0
+  reserve(&mut dst, 131072);
+  if (argc() != 3) {                   # printf("usage: mv old new\n"): one
+    rec("usage: mv old new\n", len "usage: mv old new\n", 1023);
+    exit(1);                           # fixed record, rc 1
+  }
+  argz(1, &mut src);
+  argz(2, &mut dst);
+  if (rename(src, dst) < 0) {          # printf("mv failed\n"): one fixed
+    rec("mv failed\n", len "mv failed\n", 1023);
+    exit(1);                           # record - NO name in it
+  }
+  exit(0);
+}

@@ -1,0 +1,5 @@
+# rmdir a path that does not exist: no special "missing" message - the ONE
+# sentence, "rmdir: /data/nope failed (not empty?)\n", rc 1, name and all.
+## tool: rmdir
+## port: rmdirk
+## args: /data/nope

@@ -4,7 +4,7 @@ PROGS = $(patsubst src/userland/%.c,root/bin/%.bin,$(wildcard src/userland/*.c))
 BINUTILS = nm ar objdump
 BIN_BINS = $(patsubst %,root/bin/%.bin,$(BINUTILS))
 HOST_BINS = $(patsubst %,build/host/%,$(BINUTILS))
-all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/bin/catk.bin root/bin/headk.bin root/bin/tailk.bin root/bin/cmpk.bin root/bin/writek.bin root/bin/hexdumpk.bin root/bin/grepk.bin root/bin/cpk.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
+all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/bin/catk.bin root/bin/headk.bin root/bin/tailk.bin root/bin/cmpk.bin root/bin/writek.bin root/bin/hexdumpk.bin root/bin/grepk.bin root/bin/cpk.bin root/bin/mvk.bin root/bin/rmdirk.bin root/bin/freek.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
 # Board binaries: src/compiler/cc compiles to assembly and runs build/host/as and build/host/ld
 # itself (temporary files in /tmp). TOOLS is what every such build needs.
 TOOLS = $(CC_HOST) build/host/as build/host/ld sys.h
@@ -110,6 +110,16 @@ root/bin/grepk.bin: src/kiln/apps/grepk.kiln src/kiln/prelude.kiln build/host/ki
 root/bin/cpk.bin: src/kiln/apps/cpk.kiln src/kiln/prelude.kiln build/host/kiln
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/cpk.kiln
+# the wave-2 filesystem ports (phase 19): the same ride as the wave-1 ports
+root/bin/mvk.bin: src/kiln/apps/mvk.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/mvk.kiln
+root/bin/rmdirk.bin: src/kiln/apps/rmdirk.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/rmdirk.kiln
+root/bin/freek.bin: src/kiln/apps/freek.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/freek.kiln
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
 root/lib/t2obj.c: src/lib/t2obj.c

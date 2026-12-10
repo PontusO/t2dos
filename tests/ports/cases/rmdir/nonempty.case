@@ -1,0 +1,7 @@
+# rmdir a NON-EMPTY dir: the fixture's data/subdir holds note.txt, so the
+# door says no and the full named sentence prints - "rmdir: /data/subdir
+# failed (not empty?)\n" - rc 1. The name rides INSIDE the printf record;
+# rmdir/longname-1100 is the same sentence at the cap face.
+## tool: rmdir
+## port: rmdirk
+## args: /data/subdir

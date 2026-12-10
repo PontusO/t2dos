@@ -1,0 +1,46 @@
+# freek - kiln port of src/userland/free.c (phase 19, wave 2)
+# Contract: free reads NO argv and reaches NO path door: five sysinfo calls
+# and three printf lines, rc 0, nothing else. So it carries no argz (the gap
+# doc counts it that way) and no record pair: the three lines are fixed text
+# around one or two numbers, no argument can reach them, and no argument can
+# push one over the kernel's 1023-byte record (the longest line is under 40
+# bytes - gap 1's "capped wherever the input can reach it" says nothing to do).
+# The labels, the %8d widths and the plain %d fields are copied byte for byte
+# from free.c: "sram free" + 3 spaces, "psram" + 7, "disk" + 8, then the
+# shared %8d column, so all three numbers land in the same column.
+# The digits themselves move between runs of the SAME binary on the card
+# (law 1's mask rule, harness mask free-digits); under host_linux every
+# sysinfo kind answers the constant 8 << 20, which is what lets free/strict
+# grade the digits byte for byte on this runner.
+# INFO_* from sys.h: SRAM_FREE 0, PSRAM_TOTAL 1, PSRAM_FREE 2,
+# DISK_TOTAL_KB 3, DISK_USED_KB 4.
+
+fn digits(int v) -> int {              # as in wck: decimal width of v
+  let d = 1;
+  while (v >= 10) { v = v / 10; d = d + 1; }
+  return d;
+}
+
+fn pad(int v, int w) -> int {          # as in wck: right-align v in w columns
+  let k = w - digits(v);
+  while (k > 0) { putchar(32); k = k - 1; }
+  put_int(v);
+  return 0;
+}
+
+fn main() -> int {                     # the three printf lines of free.c,
+  write(1, "sram free   ", len "sram free   ");
+  pad(sysinfo(0), 8);                  # printf("sram free   %8d bytes\n", ...)
+  write(1, " bytes\n", len " bytes\n");
+  write(1, "psram       ", len "psram       ");
+  pad(sysinfo(1), 8);                  # printf("psram       %8d bytes, %d free\n", ...)
+  write(1, " bytes, ", len " bytes, ");
+  put_int(sysinfo(2));
+  write(1, " free\n", len " free\n");
+  write(1, "disk        ", len "disk        ");
+  pad(sysinfo(3), 8);                  # printf("disk        %8d KB, %d KB used\n", ...)
+  write(1, " KB, ", len " KB, ");
+  put_int(sysinfo(4));
+  write(1, " KB used\n", len " KB used\n");
+  exit(0);
+}

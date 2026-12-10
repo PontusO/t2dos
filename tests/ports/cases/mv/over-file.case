@@ -1,0 +1,7 @@
+# rename OVER AN EXISTING FILE: rename(2) replaces the destination - rc 0 and
+# silence (the two files exist in the same fresh tree on both legs; the
+# replaced name's content is /data/two.txt's afterwards, which is exactly what
+# rename's contract says and what both doors do).
+## tool: mv
+## port: mvk
+## args: /data/two.txt /data/short.txt

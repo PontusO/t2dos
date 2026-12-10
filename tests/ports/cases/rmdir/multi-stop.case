@@ -1,0 +1,8 @@
+# MULTI-PATH STOPS AT THE FIRST FAILURE: two missing names - C's `return 1`
+# inside the loop means the SECOND name never prints, so the golden is ONE
+# sentence (/data/nope's) and rc 1. A port that kept looping would print
+# /data/alsonope's sentence too and fail the byte compare - this is what the
+# case grades, not the sentence itself.
+## tool: rmdir
+## port: rmdirk
+## args: /data/nope /data/alsonope

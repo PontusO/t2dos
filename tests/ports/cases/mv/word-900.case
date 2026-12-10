@@ -1,0 +1,9 @@
+# mv with a 900-byte SRC word: the word rides argz into rename's S door and
+# fails as the missing name it is - and the answer is still the 10-byte fixed
+# "mv failed\n": mv prints NO name, so nothing here can reach the 1023-byte
+# record (the face the rmdir longname case grades WITH a name). Normalcy only.
+# board: UNSUPPORTED - argv word exceeds the kernel spawn budget (MAX_ARGS 15 / ARG_BYTES 256)
+## tool: mv
+## port: mvk
+## arg: pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp
+## arg: /data/renamed.txt
