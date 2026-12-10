@@ -1,4 +1,4 @@
-# mv with NO words (argc 2): the usage line, rc 1. mv demands EXACTLY 3 argv
+# mv with NO words (argc 1): the usage line, rc 1. mv demands EXACTLY 3 argv
 # words, so both directions off the count are usage - this is the too-few face.
 # The usage line is a fixed string: 18 bytes, no %s, so no record cap pressure.
 ## tool: mv

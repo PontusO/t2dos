@@ -1,4 +1,5 @@
 ## error: a Buf is not a read target
+## once: argument 2 of 'readdir': a Buf is not a read target: the M contract wants a &mut array (a Buf keeps its own length)
 # read's Buf door guards readdir's M position too: a live Buf lends no read
 # target - the syscall would scribble a dirent_t over nothing while the Buf
 # keeps its own length (the M contract wants a &mut array).

@@ -26,7 +26,7 @@ rule, and every argv Buf is reserved to the runner's whole per-word budget
 | hexdump | **printf formats** (`%06x`, `%02x`): no formatting builtin at all | `hexdumpk` 86 vs 18; `argz`, `rec`+`msg` (only the not-found sentence is a record worth capping - see gap 1 for why the data pane is not), the 16-byte lowercase digit table (recon's `hex2.kiln` shape), the >= 6-digit width loop, the 3-space pad counters, the ASCII pane | byte-green on 10 cases; the contract receipt (5-byte file, 11 pads, `alph.`) byte-exact, the 1.1 MB pane unmoved |
 | grep | **the whole matcher**: no regex, no strcmp, no string borrows for arrays (only Bufs carry length); `icase` cannot be a global (top level is `buf` only, so the flag threads as a parameter); then the NUL rule (gap 2) and the record cap (gap 1) | `grepk` 218 vs 101; `argz`, `rec`+`msg`, `low`/`same`/`mh`/`ms`/`mch` — mutual recursion over `&`Buf parameters (recon's `matchbuf.kiln` extended to `. * ^ $`) now carrying the line's C-string END past every `len`, the per-line NUL scan, line building with the 1023 cap, the `\r` skip, the synthesized final line, per-record capped prints (line, `file:` prefix, count) | byte-green on 43 cases; the rc-2-beats-found and 1023-truncation quirks are the two no-paper-port would survive, plus 8 NUL cases and the record-cap family (eaten newline, two full lines running together, independent per-record caps) |
 | cp | argv paths; **no strchr, no sprintf** — the directory join (`"%s/%s"`) is a manual basename walk + `push` into a Buf; the S doors need the joined name re-terminated | `cpk` 102 vs 19; `argz`, `rec`+`msg`, `keep`-Buf rebuild of `dst`, the byte-wise basename scan; `dst` reserved to the doubled word budget (join = word + '/' + word + 0) | byte-green on 9 cases; see the deviation note below on C's 160-byte join buffer |
-| free | heap numbers vary run to run (law 1's mask rule), and the useful names (`sysinfo` fields beyond the mock) are wave 2's | not ported in wave 1; one masked case (`free/digits`, `mask: free-digits`) runs the C binary on both legs — the mask's reason lives in the harness's MASKS table | honest gap, shipped as the wave's ONE masked case: the mask is proven on same-binary bytes before any port rides it |
+| free | heap numbers vary run to run (law 1's mask rule), and the useful names (`sysinfo` fields beyond the mock) are wave 2's | not ported in wave 1; one masked case (`free/digits`, `mask: free-digits`) runs the C binary on both legs — the mask's reason lives in the harness's MASKS table | honest gap, shipped as the wave's ONE masked case: the mask is proven on same-binary bytes before any port rides it (wave 2 ports `free` for real — see below) |
 | statp | not a tool: no source has ever existed in the repository, no consumer | not ported — ruled out of scope by the spec | left alone (an unreferenced binary is nobody's problem to fix in a language phase) |
 
 Twelve rows: the ten wave-1 ports, `free` as the masked-nondeterminism case,
@@ -175,3 +175,116 @@ law, they are not to be "fixed" away.
     loops as guarded `if/else` chains (kiln has both keywords, but the C
     loop heads carry `let` state kiln would re-declare); the shapes differ,
     the bytes do not - every such loop is graded against the blessed golden.
+
+---
+
+# kiln ports, wave 2 — the filesystem tools (phase 19)
+
+Wave 1's table ended with "waiting on names, not syntax". Phase 19 shipped
+the names: seven filesystem syscalls entered kiln's FFI table
+(`unlink:38:S rename:39:SS mkdir:40:S rmdir:41:S opendir:42:S readdir:43:iM
+closedir:44:i` — every one an existing call-shape (S/SS/iM/i) from the
+`getxy` precedent, no new calling convention), and with them the ports of
+`ls rm mkdir mv rmdir free`. The laws are unchanged (byte-identical or it
+is not a port; awkwardness is absorbed IN KILN); what changed around the
+ports is the harness, because the tools now MUTATE the tree: every case
+re-stages its fixture before each leg, receipts come from the card's FILES
+mechanism rather than console capture, `## mkdir:` lets the fixture-maker
+create directories, `## mtime:` declares a case whose dates come from the
+runner's clock, and `check_ports.py --board` became the whole-matrix on-card
+A/B (spec `2026-12-12-kiln-phase19-filesystem-ports-design.md`). Corpus:
+228 cases, all green (227 byte-exact, the one `free` case under its mask),
+every pre-war wave-1 golden byte-unmoved.
+
+| tool | kiln lacked / was awkward at | the port paid (kiln L vs C L) | verdict |
+|---|---|---|---|
+| ls | the directory doors, and `readdir`'s `struct dirent *` return — kiln FFI returns ints, so the name travels as BYTES into a caller-owned Buf, length-capped like everything else; then the date (`time`/`localtime`/`strftime`), the sorted listing (no strcmp, names live in Bufs), and three separate printf records each under its own cap | `lsk` 195 vs 46; `argz rec msg digits pad zpad stamp file_line dir_line list` — `list` is scandir (fill, insertion sort, `closedir` on every exit path), `stamp`/`zpad` is the `strftime` chain (the days-from-civil date math mirrors Hinnant's algorithm token for token), `dir_line`/`file_line`/`msg` are the three caps C has as three `printf`s | byte-green on 15 cases incl. five pinned-mtime date stamps graded value-exact and both 1023-byte cap faces (dir line truncated inside the name, not-found capped rc 1); see "what a golden's dates mean" below |
+| rm | `unlink`; then `lstat`+`S_ISDIR` for the `-r` gate and the recursion — deleting while reading a directory is UB, and C's twin gets away with it by REOPENING after every delete, which the port must follow exactly | `rmk` 165 vs 59; `argz rec msg scmp cpys joinf rm1` — `rm1` is the walk (scan, sort, unlink-or-recurse, the slash-check after a failed unlink), `scmp`/`cpys` the name helpers the sorted walk needs; a SINGLE rescan buffer: a second readdir into a full buffer hands back the just-freed entry and the walk spins forever (60 s timeout both legs until it was single-buffer) | byte-green on 19 cases incl. the full-tree teardown with sorted messages, the refused directory, and both cap faces (the message, and a name that stops at the `: ` separator — the cap lives in the SEPARATOR's loop, not the prefix's); root is `/`+name like C's join, and the `//` name refuses like C's lstat does |
+| mkdir | `mkdir` — and no MODE argument is not a naming problem: the syscall is `mkdir(path)`, exactly as C's tool calls it; then the `-p` parent walk kiln must spell by hand | `mkdirk` 123 vs 47; `argz rec msg mkp` — `mkp` is the walk: trailing-slash strip (empty after the strip means usage, in C's exact order), `strrchr`-style parent split, recursive ensure-parent, EEXIST-tolerant mkdir; C's fixed `char path[1024]` is a Buf `reserve`d to 1024 and the fit rule is a length check with byte-identical outcomes | byte-green on 17 cases: the usage-argv quirk (below), the 1023-byte name that fits C's buffer but not the print cap (truncated name, same rc), both long-parent faces, bare-`/` and `-p` + `''` |
+| mv | `rename` — that was all | `mvk` 42 vs 6; `argz rec` | byte-green on 9 cases; the smallest port in the corpus, and still the full contract (argv copy, record cap on the usage line, three rc classes) |
+| rmdir | `rmdir`; otherwise as mv | `rmdirk` 47 vs 6; `argz rec msg` | byte-green on 8 cases; a non-empty dir is SILENT (C prints nothing, rc as stat'd), first failure wins and stops the loop, `-p` is a bad option like C's switch default |
+| free | the `sysinfo` KINDS (wave 1 shipped `free/digits` masked against the C binary); plus no width formatting for the `%8d` columns | `freek` 46 vs 7; `digits pad` (shared shape with `wck`) — five `sysinfo(kind)` reads and the three lines spelled with `write`+`put_int`, no argz, no record pair (fixed text around numbers; the longest line is under 40 bytes — gap 1's rule says nothing to do) | byte-green: `free/digits` (wave 1, unmoved), `free/port-masked` (the port under the `free-digits` mask, numbers pattern-checked), `free/strict` (LITERAL commas only: both legs answer `total used free\n 8 8 0` under the mock); the kind mapping is a BOARD-only proof — gap 6 |
+
+`write` keeps the stdin family (10 `## stdin:` cases, PC-only by
+construction). With wave 2 every rootfs tool but the clock pair has a
+kiln twin; `date tz` wait on the clock/zone names, and `statp` stays the
+ruled-out entry.
+
+## What a golden's dates mean on each leg
+
+`ls` prints mtime through `localtime`+`strftime`; kiln has no `tzlocal`
+(that is wave 3's naming), so `lsk` renders UTC. On the PC that is not a
+divergence — it is the grader: `host_linux` gives BOTH legs the same clock
+(the fixture's real mtime), and `check_ports.py` scrubs `TZ` from its whole
+process at import, so the C leg's `localtime` is UTC too and the five
+pinned-mtime cases (`ls/dir-dates`, `ls/carried-dates`, `ls/dir-mixed`)
+grade the date chain VALUE-EXACT — `1970-01-01 00:00`, `2022-02-24 04:21`,
+the 2021 sentinel, the future stamp, the mixed list — each cross-checked
+byte-exact against an independent UTC computation. On the card the two
+legs never share a clock (the FILES stamp lands at 1970 — the loader has no
+mtime to give; the card's clock reads ~2022; the kernel `stat` answers
+`st_mtime = 0`), so `--board` LOUDLY SKIPS every `## mtime:` case: what is
+graded on the card is the sentinel behavior, never the date pane.
+
+Two consequences, both handled where they bite. (1) The goldens are
+host-dependent by construction — blessed under the scrub, they carry UTC
+date bytes; `check_ports.py` scrubs its own process env before anything
+runs, so bless and run share exactly the rendering the goldens hold, and a
+bless on a TZ-set host cannot drift them. (2) The TZ bug the scrub closes
+was demonstrated, not assumed: pre-scrub, `TZ=CET-1CEST,M3.5.0,M10.5.0/3
+python3 tools/check_ports.py --bless ls/dir-dates` silently rewrites the
+golden on disk (04:21 becomes 05:21); post-scrub the same command leaves
+the file byte-identical.
+
+## Deviations and hazards wave 2 added (stated, not hidden)
+
+  - `mkdir`'s usage string is a C quirk the port KEEPS: C checks `argv[1]`
+    before parsing anything, so `mkdir -p` alone prints
+    `usage: mkdir [-p] <dirname>` and exits 1 — a valid option printed as
+    an error. Pinned as law by `mkdir/bad-option-after-p`.
+  - host `readdir` zero-fills names (`strncpy`), the kernel does not
+    (`strlcpy`) — a known runner difference below the visible surface: no
+    case can see it (a short name in a sorted listing is read only to its
+    own bytes) and each leg shares its own runner's fill, so the on-card
+    A/B is the only grader of any future reliance on it.
+  - host `opendir` succeeds on regular files where the kernel answers -1;
+    `ls`/`rm` (both legs) `stat` first, so the difference is unreachable
+    through any port.
+  - Long path COMPONENTS (>= ~160 bytes) `stat`/`open` oddly on both
+    runners (wave 1's note), and multi-component names containing `/.`
+    walk C's component loop up to the 1023-byte cap — `mv/moved-name-gone`
+    lands exactly there and PC-grades it. These cap faces live in the ARGV
+    print, not the filesystem: the PC expresses them, the card cannot (the
+    spawn budget is 15 args in 256 bytes), so the affected cases carry
+    `# board: UNSUPPORTED` and skip loudly on `--board`.
+  - `freek`'s five-kind `sysinfo` mapping is verified ONLY on the board
+    (gap 6): the mapping shipped after a byte-check of the kernel's
+    `INFO_*` wiring against `free.bin`, because no PC run can see a wrong
+    kind.
+
+**Gap 4 after wave 2 — the same gap, bigger numbers.** `argz` now ships in
+14 of 16 ports (five copies added this wave: `lsk rmk mkdirk mvk rmdirk`;
+`freek` reads no argv), the record-cap pair in 15 (`rec`) / 14 (`msg`), and
+`digits`/`pad` a second time beside `wck`'s. The new helpers mostly do NOT
+repeat — `scmp cpys joinf mkp rm1` are each one-offs shaped by their C
+twins — but `lsk`'s sorted directory read and `rmk`'s sorted walk want the
+same scandir, and `lsk`'s `stamp` chain is a hand-written `strftime` that
+every future tool printing a date will want verbatim. What sharing would
+save is now ~16 identical-shape bodies across 16 programs, and the prelude
+is still not a home for them (the `needsargs` tax is unchanged — anything
+named there recomputes every program's preamble). Library linkage remains
+the corpus's clearest named gap.
+
+**6. `sysinfo` has no kind argument — in the oracle.** The syscall carries
+a kind on both runners, but `host_linux`'s handler answers `8 << 20` for
+EVERY kind except `INFO_CONSOLE`/`INFO_PREEMPTS` (`host_linux.c:299`):
+SRAM free, PSRAM total, PSRAM free, disk KB total and disk KB used are the
+same number under the mock. A port that maps the kinds wrong — prints the
+disk KB where the SRAM bytes belong — passes `--pc` byte-green; only the
+card, where the kinds differ, can grade the mapping. `freek` shipped with
+its mapping verified against `free.bin` on the board for exactly this
+reason, and it is the pattern: any future port that reads more than one
+sysinfo kind carries a board leg as part of its definition of done. The
+gap is the shared oracle's silence, the same family as the record cap and
+the mock clock — the PC grades everything the mock can see, and the wave's
+job is to know which numbers the mock cannot see.
