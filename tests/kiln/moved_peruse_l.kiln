@@ -1,0 +1,16 @@
+## error: use of 'b' after it was moved
+# RULING 4 executes here: per-use speaking IS the law - one mistake is one
+# illegal USE, and this statement contains TWO illegal uses of the dead b
+# (the B slot and the len), so the move sentence speaks TWICE and this pin
+# deliberately carries NO ## once:. Identical text on one line is an
+# artifact of two uses sharing a line, not double-speech about one
+# mistake. The same per-mistake reading governs the fill: fillstrlit
+# refuses once per wrongly-filled owning field and says so itself.
+fn mkb() -> buf { return "hey"; }
+fn eatB(q buf) -> int { return len q; }
+fn main() -> int {
+  let b = mkb();
+  eatB(b);                           # b MOVED
+  write(1, b, len b);                # TWO illegal uses, TWO sentences
+  exit(0);
+}

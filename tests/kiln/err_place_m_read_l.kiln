@@ -1,0 +1,17 @@
+## error: use of 's' after it was moved (moved at line 13)
+## once: use of 's' after it was moved (moved at line 13)
+## never: M contract wants &mut
+# Phase 17 law 1 at read's M slot (phase 16 measured read:34:iMi): a moved
+# struct, then its buf FIELD bare there. Head stacked the move death with
+# the &mut form; the ride keeps the death ALONE (read's M form for LIVE
+# bare bufs is untouched - place_live_parity_a guards the living side).
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn main() -> int {
+  region r {
+    let s = G { 1, mkb() } in r;
+    let z = s;                       # the struct MOVED
+    read(0, s.b, 4);                 # dead PLACE at read's M door
+  }
+  exit(0);
+}

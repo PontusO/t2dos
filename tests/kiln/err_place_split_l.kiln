@@ -1,0 +1,18 @@
+## error: use of 'p.b' after it was moved (moved at line 14)
+## once: use of 'p.b' after it was moved (moved at line 14)
+## never: a field lends through a borrow
+# Phase 17 law 1 at the SPLIT-poison terminal: the ROOT stays LIVE, the
+# place's OWN row died (let q = p.b; moved the field out). The walk speaks
+# that death at the NDot arm; head still stacked the LEND advice behind it
+# at write. The ride reads the terminal's own row (SIM A2's first test) -
+# the use of 'p.b' death speaks ALONE, the unfollowable advice never.
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn main() -> int {
+  region r {
+    let p = G { 1, mkb() } in r;
+    let q = p.b;                     # split: p.b's OWN row poisoned
+    write(1, p.b, 4);                # split poison at the B door
+  }
+  exit(0);
+}

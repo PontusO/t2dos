@@ -1,0 +1,16 @@
+## error: use of 's' after it was moved (moved at line 12)
+## once: use of 's' after it was moved (moved at line 12)
+## never: the M contract wants a live Buf name
+# Phase 17 law 1 at the generic M arm: a moved struct, then its buf FIELD
+# bare at reserve. Head stacked the move death with the M form; the ride
+# place_root_dead_s keeps the death ALONE at the pseudo-builtin's copy slot.
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn main() -> int {
+  region r {
+    let s = G { 1, mkb() } in r;
+    let z = s;                       # the struct MOVED
+    reserve(s.b, 4);                 # dead PLACE at the generic M arm
+  }
+  exit(0);
+}

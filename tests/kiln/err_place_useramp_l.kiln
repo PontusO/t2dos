@@ -1,0 +1,19 @@
+## error: use of 's' after it was moved (moved at line 15)
+## once: use of 's' after it was moved (moved at line 15)
+## never: borrows a Buf
+# Phase 17 law 1 at the &-borrow-param form (the :1405 buf-borrow family):
+# a moved struct, then its buf FIELD taken with the sigil at a & parameter.
+# Head stacked the move death with a borrowing parameter borrows a Buf;
+# the ride nborrow_target_dead_s asks the question of the borrow's TARGET
+# (a dead root aborts the walk before the field-stamp) and keeps death alone.
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn bufp(&b) -> int { return len b; }
+fn main() -> int {
+  region r {
+    let s = G { 1, mkb() } in r;
+    let z = s;                       # the struct MOVED
+    put_int(bufp(&s.b));             # sigil at a & param, TARGET root dead
+  }
+  exit(0);
+}

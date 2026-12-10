@@ -2372,3 +2372,207 @@ this head):
   and law 4's WALK-THEN-TEST shape - the contract loop tests slots only
   after the WHOLE argument walk has run, which is exactly why a move in
   a co-argument condemns a slot that precedes it in the source.
+
+## Current state (Phase 17 complete)
+
+One mistake, one sentence - now at PLACES: **when the ROOT of a place is
+dead - a field like `s.n` whose `s` was moved, or a field met through a
+dead borrow - the place speaks its DEATH sentence ALONE at every contract
+door: every type-shape sentence that would also fit RIDES the silent
+predicate and never stacks behind the death, and nothing is removed
+anywhere - the type sentence still speaks, ALONE, for a LIVE place.**
+(branch `kiln-17`, spec
+`2026-12-09-kiln-phase17-one-sentence-at-places-design.md` at `3039a5e`
++ the builder-check amendment and plan `67f36ee`; commit `abe4960`
+(Task 1: the rides, 13 error pins + 1 accept pin, both ruling pins, the
+builder-check STOP raised and RULED) + this close-out - review 1 found
+NO holes and left ONE accepted observation, the content SWAP below;
+records ride ONE commit on top, every number re-measured at this head):
+
+- **THE LAW AS BUILT**: the fix is entirely on the contract loop's FORM
+  side - the walk already speaks the death once; the loop was the one
+  still stacking. ONE silent predicate family rides NINE conditions in
+  `mv_check_contracts`: `mv_bgate_dead_s` (NEW - derived
+  condition-for-condition from `mv_borrow_gate`'s THREE refusal arms,
+  arm-for-arm, over the SAME rows; its silent half `bth_alive` already
+  existed; reads EXISTING state only - zero storage, zero literals),
+  `place_root_dead_s` (root moved or region-dead; its BORROW arm
+  delegates to `mv_bgate_dead_s`) and `nborrow_target_dead_s` (the same
+  question asked of the borrow node's TARGET). The rides carry the tags
+  in the code: `// SIM A`, the four builtin-loop rides - the LEND door
+  (`a field lends through a borrow`), the S form, the B form, the
+  generic M (`the M contract wants a live Buf name`) - and `// SIM D`,
+  the five user-param rides - `this parameter borrows, pass & or &mut`,
+  the user `&mut` arm, the buf-borrow `&mut only`, the kind mismatch
+  (`wants a G, this is a S`) and `a borrowing parameter borrows a Buf`.
+  NINE, not the four the reference sim carried, for two measured
+  reasons: silencing the user-param BARE-FORM condition ALONE lets the
+  `&mut` condition speak INSTEAD (measured - a dead place at a `&mut`
+  param stacked `this parameter is &mut, pass &mut` after its death),
+  and the buf-borrow family must ask the question of the borrow's
+  TARGET, never the parameter's shape - a dead root ABORTS the argument
+  walk BEFORE the field stamp lands, so asking the stamp there would
+  ask nothing (the node is UNSTAMPED). The bare-name door needs NO ride
+  (`mv_use` already short-circuits bare names). `mv_bgate_dead_s`
+  mirrors the gate and stays SILENT and SEPARATE; `mv_dead_plain_s` and
+  BOTH gates stay SEPARATE too - do not unify them: each owns its own
+  rows (plain names / the phase-14/15 tether gate / the phase-17
+  borrow-arm question). The move sentence keeps its exactly TWO print
+  sites; the literal multiset of `check.c` stays frozen BOTH directions.
+- **TWO RULINGS, measured, EXECUTED by pins - do not re-open them as
+  bugs**: (1) FILL - one string literal wrongly filled into N owning
+  fields speaks `assigned here (field fills once)` ONCE PER FIELD, and
+  that IS once per mistake: N wrongly-filled fields are N mistakes;
+  `fillstrlit` UNCHANGED - the phase-16 "twice-spoken string-fill
+  refusal" entry is CLOSED BY RULING, not by code. (2) PER-USE - the
+  same moved name used twice in one statement (`write(1, b, len b)`
+  with moved `b`) refuses with the move sentence ONCE PER USE, and that
+  IS once per mistake: the illegal USE is the mistake. A per-STATEMENT
+  memory was REJECTED with evidence - two SEPARATE move statements on
+  ONE line move the name TWICE and each is its own mistake, so a
+  statement-granular memory would UNDER-speak real doubles; the walk
+  has no per-statement identity and one is ruled OUT, not deferred.
+  `tests/kiln/moved_peruse_l.kiln` executes the ruling: two illegal
+  uses, two sentences, DELIBERATELY no `## once:` - identical text on
+  one line is an artifact of two uses sharing a line, not double-speech
+  about one mistake.
+- **THE DEFECT/FINDING LEDGER** (every entry with its disposition):
+  RECON found the door x place-shape matrix and ONE new leak (the bare
+  STRUCT BORROW at a user `&mut` param - carried below, not this law's
+  disease). BUILDER-CHECK earned its keep - the reference sim was
+  INCOMPLETE: it missed the TWO user-param doors, the `&mut`
+  SPEAK-INSTEAD cell (the reason the ride list is nine), the
+  kind-mismatch cell (a dead twin at `wants a G` must ride, the live
+  twin keeps its line - `err_place_kind_l`) and the generic-M ride; it
+  raised the `dbor2` STOP, which the controller RULED. THE STOP RULING
+  (`dbor2`): `let cs = held(g, &mut s);` with a BY-VALUE `g`, then
+  `let z = g;`, then `write(1, cs.b, 4)` speaks TWO lines and STAYS
+  TWO - NOT a double-speak: the lines cite different lines about
+  DIFFERENT mistakes (use-after-move of `g`; and the LEND advice for a
+  borrow that is ALIVE - verified: the gate answers `cs` LIVE there,
+  bare `write(1, cs, 4)` speaks only the B form, and that sentence is
+  byte-identical to the frozen live-row advice, pinned as
+  `place_live_leindoor_l`). REVIEW 1: NO holes; ONE accepted
+  OBSERVATION - at a dead BORROW met BARE at a user `&mut` param the
+  one-line CONTENT SWAPS: the parent spoke only the unfollowable `this
+  parameter is &mut, pass &mut`, the branch speaks only the gate's
+  death (exactly the door the SIM D ride covers); rc 1 both,
+  law-conformant, NO pin asserts the old text. Review 1 also listed
+  `match`/`clone` as doors that DO NOT EXIST - wrong for `clone`, and
+  the controller measured it instead: `clone s in r` on a moved `s`
+  answers with CLONE's OWN death sentence alone (`clone wants a live
+  value: 's' was moved (line N)` - a THIRD literal with its own
+  wording, outside the audited two-site move sentence), and
+  `clone s.b in r` on a moved ROOT answers the MOVE sentence alone -
+  ONE line at both, parent and branch. So clone needed no ride
+  because it already obeys the law: a door with its own death
+  sentence stacks no form sentence at all. For the auditors: this
+  clone literal is its OWN sentence with TWO print sites (:2295 and
+  :2300, struct and buf arms) - do not confuse it with the move
+  sentence's own two sites (`mv_use`/`mv_use_place`).
+- **GATES at head `abe4960` (2026-12-10, all green, MEASURED at this
+  close-out, every rc captured directly)**: `make clean && make` rc 0 -
+  the committed cc rebuilds `root/bin/kiln.bin` sha256 `1088b21b...`
+  **272143 B**, and the Makefile's OWN cc line reproduces it
+  byte-IDENTICALLY (`cmp` clean - the cc determinism receipt; note
+  `CC_HOST = src/compiler/cc`, there is NO `build/host/cc`); `make
+  host` rc 0 (`make clean` deletes `host_linux` - the phase-15 lesson,
+  re-paid); `make check` rc 0; `make ref` rc 0 and `check_ref.py`
+  `identical: 38, ... different: 0`; `check_kiln.py --pc` `ok: 485
+  case(s)` zero FAIL; the bless audit `check_kiln.py --pc --bless` then
+  `git status --porcelain tests/kiln/golden` **ZERO changes** (every
+  golden already committed at Task 1 - nothing may move); PARITY both
+  directions **196 accepting cases <-> 196 goldens, 0 missing, 0
+  orphaned**; `check_sh.py --pc` `ok: 9 cases`; `check_edit.py --pc`
+  `ok: 14 case(s)`; `size build/host/kiln` `.bss` **69880 EXACT**
+  (text 147664, dec 221597 - ZERO storage added); `git diff 03eeee7 --
+  src/kiln/emit.c` 0 lines; the literal multiset of `check.c` vs the
+  parent `main` diff-EMPTY BOTH directions, **290 = 290**, sorted-
+  multiset md5 equal; `san_kiln.sh` `san suite: 970 runs, hits: 0`
+  (2 x 485); soup `soup: 3000 cases, seed 20261223, 0 hits, 0
+  timeouts` (FRESH - 20261222 is burned); `root/bin/editk.bin` sha256
+  `227f09f8...` 37865 B UNCHANGED; `root/bin/kiln.bin` `1088b21b...`
+  272143 B EXACTLY Task 1's report - the NEW `--selfhost` baseline
+  (+1796 B over phase 16's `e690f0bf...` 270347 B, checker code
+  moved). Board legs NOT run at this close-out (a NO-BOARD close-out,
+  by the plan): the controller runs `check_toolchain.py --selfhost`
+  there - it re-baselines `root/bin/kiln.bin` to the hash above - and
+  `check_edit.py --board`, one at a time.
+- **SUITE AND GOLDEN GROWTH, exact**: suite 471 -> **485** (Task 1,
+  +14: 13 error pins - the place matrix `err_place_b_write_l`/
+  `err_place_s_open_l`/`err_place_m_read_l`/`err_place_m_reserve_l`/
+  `err_place_kind_l`/`err_place_split_l`/`err_place_region_l`/
+  `err_place_userparam_l`/`err_place_useramp_l`/`err_place_usermut_l`,
+  the borrow twins `err_borrowdead_b_l` + `place_live_leindoor_l`, and
+  the ruling pin `moved_peruse_l` - and 1 accept pin
+  `place_live_parity_a`); goldens 195 -> **196** (`place_live_parity_a.s`
+  NEW at Task 1's bless, ZERO pre-existing golden moved - re-measured
+  at this bless); 485 = 196 accepting + 289 error. The parent A/B of
+  the once-pins is UNUSUALLY CLEAN this phase: the parent refuses
+  TWICE where the branch refuses ONCE, so every `## once:` pin fails
+  at the parent by construction.
+- **DEFERRED, UPDATED**: the dead-PLACE-at-M/B double-speak (phase 16:
+  "`write(1, s.n, 4)` with moved `s` still speaks move+form on BOTH
+  builds") is **CLOSED** - this phase IS that entry. The twice-spoken
+  string-fill refusal is **CLOSED BY RULING** (fill speaks once per
+  FIELD = once per mistake, `fillstrlit` unchanged); the per-use
+  double-speak is **CLOSED BY RULING** (once per USE = once per
+  mistake, with the rejected-memory evidence recorded so the entry
+  does not re-accrue). NEW, carried WITH its ruling: a borrow RETURNED
+  from a BY-VALUE argument is not tethered to that argument's liveness
+  (the real question inside the `dbor2` STOP - a soundness/aliasing
+  question needing new per-row state; `mv_tether_capture` is
+  NBorrow-ONLY, a frozen capture law, do not widen it casually); the
+  `param_barestruct` family - a dead BARE compound name at a user
+  `&mut` param never hears the death sentence there (the form sentence
+  speaks alone; silencing it would SUBSTITUTE content, a different
+  law's work); and review 1's three UNDECIDEDs, all three CLOSED by
+  the controller's executed follow-ups: dead MIDDLE places (the
+  language refuses the split, so no shape exists to pin); the
+  guarded-row x all-doors matrix - there IS no guarded-row state
+  (rows are LIVE/MOVED plus the borrow flavour columns, no third
+  kind); and the 64-row table overflow interaction (MEASURED, 65
+  struct roots moved and place-used in one fn, both builds: the
+  overflow itself is parent-IDENTICAL - rows past 64 are refused
+  LOUDLY, one `too many owned values in one function to track
+  moves` per overflowing binding - and the new predicates are pure
+  READERS (`mv_find` only): tracked rows still die ONCE under the
+  pressure, and an UNTRACKED root answers NOTHING, so its FORM
+  sentence survives and the cell still REFUSES - the silence FAILS
+  OPEN and cannot open a hole). CARRIED untouched from phase 16: join-slot
+  unification; same-line loop rebirth (aliases the newer object, no
+  dangling - recorded); the pre-14 `rebind_region` depth-compare
+  family; the b2a ONE-ARM leniency; table capacity economy;
+  `check_telnetd.py`'s count-and-continue exposure; `check_edit.py
+  --board`'s reclaim cannot close a `>` continuation prompt; AND the
+  phase-15 watch item intact: a mut+guard row's guard bit rides SOLELY
+  on `mv_pop`'s verbatim column copy - any change to the stash/pop
+  machinery must keep it verbatim or re-derive the bit.
+- **PROCESS LESSONS worth keeping**: the literal-multiset audit counts
+  `"` characters INSIDE COMMENTS - the new predicates' comments carry
+  NO `"` at all, because the reference sim's `check.c` failed
+  291 != 290 exactly that way until its comments were reworded; a sim
+  or A/B build of the kiln needs `build/host/{as,ld,ar}` under its OWN
+  scratch root or EVERY corpus file false-DIFFs; `make clean` deletes
+  `host_linux` - run `make host` before `make check` (phase-15
+  lesson, re-paid); and audit greps belong at the TOP level - run
+  inside a double-quoted `$( )` the shell re-quotes the pattern and
+  this close-out measured a phantom `289` before the direct re-count
+  gave the true `290 = 290` with equal multiset hashes (the
+  diff-based audit itself was never affected).
+- **What a newcomer must know** (the laws in one place): the FORM
+  conditions go silent behind a dead place's DEATH by RIDE, never by
+  removal - a LIVE place keeps its exact form/flavour sentences
+  (`place_live_parity_a` compiles AND runs on both builds); there are
+  NINE rides, not four, and the two cells that teach why are the user
+  `&mut` SPEAK-INSTEAD and the TARGET question of the buf-borrow
+  family (the field stamp NEVER lands past a dead root);
+  `mv_bgate_dead_s` mirrors `mv_borrow_gate`'s refusal arms
+  arm-for-arm and must stay SILENT and SEPARATE from `mv_dead_plain_s`
+  and from the gate itself; the move sentence has exactly TWO print
+  sites and the `check.c` literal multiset is frozen BOTH directions
+  at 290; `.bss` is 69880 EXACTLY with ZERO storage behind this phase
+  - growth there means the gate question grew its own field, which the
+  law forbids (read EXISTING state only); and the two rulings (fill
+  once per FIELD, per-use once per USE) are LAWS, not bugs pending a
+  fix.

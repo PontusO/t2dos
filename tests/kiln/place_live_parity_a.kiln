@@ -1,0 +1,21 @@
+## expect: hey32\n
+# The live-parity accept: the SAME doors the dead-place pins refuse, with
+# LIVE places in their legal spellings, compile and RUN - write through
+# the sigil (the B door stays open for &p.b), the FIELD with the sigil at
+# a & parameter (the :1405 door), and the struct borrow at a &G parameter
+# (the :1394 door). The silence eats only the dead: every sentence these
+# three lines could earn is earned by the living exactly as before.
+struct G { int n; buf b; }
+fn mkb() -> buf { return "hey"; }
+fn bufp(&b) -> int { return len b; }
+fn lendb(&G s) -> int { return s.n; }
+fn main() -> int {
+  region r {
+    let p = G { 2, mkb() } in r;     # LIVE root, LIVE field
+    write(1, &p.b, 3);               # hey: the B door, sigil spelling
+    put_int(bufp(&p.b));             # 3: the :1405 door, live target
+    put_int(lendb(&p));              # 2: the :1394 door, live borrow
+    putchar(10);
+  }
+  exit(0);
+}

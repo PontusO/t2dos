@@ -839,6 +839,51 @@ char *mv_place_root(struct Node *nd) {
   return p ? p->s : 0;
 }
 
+
+
+// SIM A: silent: this argument is a place whose ROOT is dead (moved row or
+// closed region): the walk already spoke the death sentence at the root.
+// SIM D adds the tether gate's silent question for BORROW rows (see below).
+int mv_bgate_dead_s(char *nm) {
+  struct Bth *t;
+  int i;
+  i = mv_find(nm);
+  if (i < 0 || !mvbflag[i]) return 0;
+  if (mvstate[i] == MOVED) return 1;
+  if (mvblp[i] > chk_depth) return 1;
+  t = (struct Bth *)mvbteth[i];
+  while (t) { if (!bth_alive(t)) return 1; t = t->next; }
+  return 0;
+}
+
+int place_root_dead_s(struct Node *a) {
+  char *rk; struct Node *p; int i; char key[NAMEMAX + 32];
+  if (!a) return 0;
+  if (a->kind == NVar)
+    return (a->sym && a->sym->name) ? mv_bgate_dead_s(a->sym->name) : 0;
+  if (a->kind != NDot && a->kind != NIndex) return 0;
+  place_name(key, a);                        // SIM A2: the place's own row
+  i = mv_find(key);
+  if (i >= 0 && mvstate[i] != LIVE) return 1;
+  rk = mv_place_root(a);
+  if (rk) { i = mv_find(rk);
+            if (i >= 0 && mvbflag[i]) {
+              if (mv_bgate_dead_s(rk)) return 1;
+            } else if (i >= 0 && mvstate[i] != LIVE) return 1; }
+  p = a; while (p && p->kind != NVar) p = p->a;
+  if (p && p->sym && region_closed_s(p->sym)) return 1;
+  return 0;
+}
+
+int nborrow_target_dead_s(struct Node *a2) {
+  if (!a2) return 0;
+  if (place_root_dead_s(a2->a)) return 1;
+  if (a2->sym && mv_dead_plain_s(a2->sym)) return 1;
+  if (a2->sym && a2->sym->name && mv_bgate_dead_s(a2->sym->name)) return 1;
+  if (a2->sym && region_closed_s(a2->sym)) return 1;
+  return 0;
+}
+
 // how a type reads in a mismatch message: "a Point", "a Buf", "an array", "a
 // scalar". A name or parameter answers from its symbol; sdef says which struct.
 // a struct-array symbol. Kind 11 doubles as KConst (kiln.h), so kind alone
@@ -1112,14 +1157,14 @@ int check_call(struct Node *nd) {
                                          // borrowed G read a garbage path). One
                                          // shot still, the escape law covers the
                                          // referent, emit_args reads the word
-      if ((c == 'S' || c == 'B') && is_buf_place(arg->a)) {
+      if ((c == 'S' || c == 'B') && is_buf_place(arg->a) && !place_root_dead_s(arg->a)) {
         place_name(w1p, arg->a);              // a bare p.b at a contract position
         sprintf(m, "a field lends through a borrow: &%s", w1p);   // lends nothing
         kerr(nd->line, m);                    // sound (phase 10): the marked-name
       } else if (c == 'S' && arg->a && arg->a->kind != NStr &&
           !(arg->a->kind == NVar && arg->a->tk == KBuf) &&
           !(borrow_call(arg->a) && !borrow_call(arg->a)->retstruct) &&
-          !mv_dead_plain_s(arg->a->sym)) {   // phase 16 law 3: a dead plain
+          !mv_dead_plain_s(arg->a->sym) && !place_root_dead_s(arg->a)) {   // SIM A
                                          // row answered death at the gate
                                          // above, not form; a LIVE wrong-
                                          // type row keeps this exact
@@ -1155,7 +1200,7 @@ int check_call(struct Node *nd) {
       if (c == 'B' && arg->a && arg->a->tk != KStr && arg->a->tk != KRef &&
           arg->a->tk != KRefMut && !(arg->a->kind == NVar && arg->a->tk == KBuf)
           && !is_buf_place(arg->a) && !borrow_call(arg->a)
-          && !mv_dead_plain_s(arg->a->sym)) {  // phase 16 law 3: the move
+          && !mv_dead_plain_s(arg->a->sym) && !place_root_dead_s(arg->a)) {  // SIM A
                                           // sentence the gate above spoke
                                           // stands ALONE at a dead plain
                                           // row (a moved STRUCT at write
@@ -1226,7 +1271,7 @@ int check_call(struct Node *nd) {
                                      // untouched. Other builtins' M positions and
                                      // the exec/arg slots stay name-keyed: a bare
                                      // p.b lends nothing anywhere else.
-      if (c == 'M' && arg->a && !mbor) {
+      if (c == 'M' && arg->a && !mbor && !place_root_dead_s(arg->a)) {   // SIM A
         if (builtin_num(nd->s) >= 200) {
           if (!arg->val) {           // for a pseudo-builtin the marked name above is
             sprintf(m, "argument %d of '%s': the M contract wants a live Buf name"
@@ -1343,11 +1388,11 @@ int check_call(struct Node *nd) {
           } else {                                // family, like every mismatch
             arg->val = 1;                         // emit: lend a header over the
           }                                       // literal's bytes (litarg)
-        } else if (!is_compound_name(a2)) {       // a bare name reads (and never
+        } else if (!is_compound_name(a2) && !place_root_dead_s(a2)) {   // SIM D
           sprintf(m, "argument %d of '%s': this parameter borrows, pass & or &mut",
                   i + 1, nd->s);                  // moves) the caller's name, but
           kerr(nd->line, m);                      // mutation asks for the sigil
-        } else if (p->ismut) {                    // too: a bare name must not
+        } else if (p->ismut && !place_root_dead_s(a2)) {   // SIM D                    // too: a bare name must not
           sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
                   i + 1, nd->s);                  // mint &mut access it never
           kerr(nd->line, m);                      // took
@@ -1372,7 +1417,8 @@ int check_call(struct Node *nd) {
             }
           }
         }
-      } else if (p->ismut && a2->tk != KRefMut) {  // &mut only (the M contract's rule)
+      } else if (p->ismut && a2->tk != KRefMut   // &mut only (the M contract's rule)
+                 && !nborrow_target_dead_s(a2)) {  // SIM D
         sprintf(m, "argument %d of '%s': this parameter is &mut, pass &mut",
                 i + 1, nd->s);
         kerr(nd->line, m);
@@ -1391,7 +1437,7 @@ int check_call(struct Node *nd) {
                     && bs->sdef == p->sdef;
           sym_word(w1, bs);
         }
-        if ((d || bs) && !ok) {
+        if ((d || bs) && !ok && !nborrow_target_dead_s(a2)) {   // SIM D
           sym_word(w2, p);
           sprintf(m, "argument %d of '%s': wants %s, this is %s", i + 1, nd->s, w2, w1);
           kerr(nd->line, m);
@@ -1403,7 +1449,8 @@ int check_call(struct Node *nd) {
           kerr(nd->line, m);                         // the whole value either way
         }
       } else if (a2->sym && !is_buf_place(a2->a)
-          && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn) {
+          && a2->sym->kind != KBuf && a2->sym->kind != KBufOwn
+          && !nborrow_target_dead_s(a2)) {   // SIM D
         sprintf(m, "argument %d of '%s': a borrowing parameter borrows a Buf (an array's"
                    " length cannot travel yet)", i + 1, nd->s);   // Buf: its header
         kerr(nd->line, m);                                        // carries the length
