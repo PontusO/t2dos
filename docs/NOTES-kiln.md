@@ -2576,3 +2576,240 @@ records ride ONE commit on top, every number re-measured at this head):
   law forbids (read EXISTING state only); and the two rulings (fill
   once per FIELD, per-use once per USE) are LAWS, not bugs pending a
   fix.
+
+## Current state (Phase 18 complete)
+
+Ten real tools, byte for byte: **the OS ports its OWN command tools to
+kiln - `echo cat head tail wc hexdump cmp grep cp write` ship as
+`Xk.bin` twins that answer with the SAME stdout bytes, stderr bytes and
+exit code as the C tools on every case, and the goldens are BLESSED FROM
+THE C TOOLS, never hand-written - and the two hazards a port would have
+hit silently are CLOSED (H1, the bare STATIC Buf borrow) or PINNED AS
+LAW (H2, the unterminated argv word).** (branch `kiln-18`, spec
+`2026-12-10-kiln-phase18-command-ports-design.md` at `9748363` + the
+builder-check amendment `88099f1` + plan
+`2026-12-10-kiln-phase18-command-ports.md`; commits `d3303b1` (Task 1:
+the H1 close, the H2 pin, the `check_ports` harness, echo+wc ride it),
+`7d03403` (Task 2: cat head tail cmp write), `bf782a9` (Task 3: the
+three stressors hexdump grep cp + the gap doc), `b2ff38b` (review fix:
+the four HIGHs), `6cf7aa4` (review round 2: the death rule tells the
+runner's truth, the cp row tells C's) + this close-out (the 18 `# board:`
+carve-out comments + the records, a NO-BOARD close-out) - two adversarial
+review rounds found 4 HIGH + 2 MEDIUM, all fixed and re-proven; records
+ride ONE commit on top, every number re-measured at this head; the gap
+doc `docs/kiln-ports.md` carries the per-tool table and the named gaps
+with receipts):
+
+- **THE LAW AS BUILT - a port is byte-identical or it is not a port**:
+  the harness `tools/check_ports.py` runs the C tool to PRODUCE every
+  golden (cases under `tests/ports/cases/` = fixture tree + argv +
+  stdin; FRESH fixture copy per leg; stdout BYTES + stderr BYTES + rc
+  compared) - the `check_edit.py` golden model, NOT the hand-written
+  `## expect:` model; hand-writing a golden is the law-1 violation. The
+  C tools' conventions are CARRIED, not judged: every diagnostic on
+  stdout, `wc`'s and `grep`'s differing usage codes, `cmp` reserving 1
+  for "differ". Masks by NAME, exactly ONE ships: `free` (`free-digits`,
+  heap numbers vary run to run, reason in the harness's MASKS table; the
+  C binary runs on BOTH legs so the mask is proven on same-binary bytes
+  before any port rides it). Ports ride BESIDE the C tools (`Xk.bin`,
+  the `editk` naming); the C tools keep their names and bytes, and the
+  self-hosting toolchain is not ported at all. The fight-list is CASED,
+  not fixed: all diagnostics on stdout, `cat` stops at the first missing
+  file, `grep` rc 2 on usage beats found, `cmp`'s differ line has no
+  prefix, `write`'s EOF dot rule, `wc`'s failed-file width rule.
+- **H1, CLOSED STATIC-ONLY at the checker**: a bare Buf name at a user
+  fn's `&` parameter compiled clean and SEGFAULTED (rc 139) - a `&fb`
+  argument is MARKED so emit pushes the HEADER address, a bare `fb`
+  arrives unmarked and emit loads word 0 of the slot: DATA in a STATIC
+  Buf. The builder-check NARROWED the close: an OWNED or region-born
+  buf's slot word 0 already HOLDS the header, so their bare forms
+  COMPILE AND RUN today and stay legal. The predicate
+  (`KBuf && !ismut param && bare STATIC KBuf name`) rides the EXISTING
+  `this parameter borrows, pass & or &mut` condition - zero new compiler
+  sentences (the `check.c` literal multiset stays 290 = 290 BOTH
+  directions), zero emit change, `.bss` unmoved. The pin
+  `h1_static_buf_borrow_l` has the phase's most unusual parent A/B: it
+  PASSES (refuses) at head and the parent COMPILES IT AND DIES, rc 139.
+  The emitter-side question (make the bare STATIC form WORK) is recorded
+  as a FEATURE for a widening wave, not a soundness fix.
+- **H2 and the `argz` ruling**: `arg(i, b)` copies bytes and does NOT
+  terminate them, and the path doors read C strings - long-path-then-
+  shorter-existing through one bare `arg` answers `-1` for a file that
+  EXISTS (stale tail). The cure is the six-line inline fn per port
+  (copy, `push b, 0`, return the length; print the length `argz`
+  returns, never `len b`). The PRELUDE home was REJECTED with the
+  measured cost: `argz` in `prelude.kiln` moves **191 of 196 goldens**
+  (192 of 198 accepted binaries; builder-check, controller re-count).
+  The mechanism is a landmine: `needsargs` is set when `arg` is named
+  ANYWHERE in the checked unit (check.c:1051) and every prelude function
+  is checked, so naming `arg` in the prelude taxes EVERY kiln program
+  with an argv-save preamble it may never use. The per-port repetition
+  IS the gap-table entry: what kiln lacks is source sharing between
+  programs; `rec`/`msg` now ship ten times by the same law for the same
+  reason. The hazard itself stays pinned as law: `h2_arg_nul_l` quotes
+  the `-1` verbatim, rc 0, parent-identical (the `fillstrlit` pattern).
+- **THE fmtbuf LAW (the kernel printf RECORD)**: the kernel formats into
+  `char fmtbuf[1024]` and writes `min(l, 1023)` (kernel.ino:81,849;
+  host_linux.c:29,418, same rule both runners), so C's printf prints the
+  FIRST min(len, 1023) bytes of EVERY record and NOTHING else,
+  greedily from the left: a 1023-byte line loses the `"\n"` of its own
+  `printf("%s\n")` and two full lines run together (2046 bytes, zero
+  newlines); `printf("%d:")` and `printf("%s:")` are SEPARATE records
+  (`-n` costs 1025, not 1026); in `echo` the cap is PER ARGUMENT and the
+  leading space of `printf(" %s")` EATS the later arg's last byte;
+  `wc: %s: not found`-family messages lose the suffix, then the colon,
+  then name bytes. kiln's `write()` has no cap and no records, so EVERY
+  printf path whose bytes can reach 1023 EMULATES the record in the port
+  through a per-record `rec` helper (write what fits, return the room)
+  and a `msg` helper (prefix+name+suffix as one capped unit), re-derived
+  per tool from its C source; data paths that are `write`/`putchar` with
+  records that cannot reach the cap (`cat head tail write`, `hexdump`'s
+  pane of `"%06x "`-sized records) needed only their message sentences;
+  `cmp`'s digits ride INSIDE the capped sentence (`num` scratch).
+  `cp`'s `cannot write` banner is cap-IMMUNE: C's `dst` is sprintf'd
+  into a global `char dst[160]`, so names long enough to outgrow fmtbuf
+  are exactly the names whose overflow ABORTS C (rc 134) before any
+  banner prints - `cpk`'s capped banner there is a DISCLOSED
+  NON-CRASHING CHOICE over C's UB, not a contract, uncased like C's
+  join-UB itself.
+- **The strlen world vs the length world**: C's grep holds the line raw
+  but MATCHES and PRINTS it as a C string (`match` stops at `!*s`,
+  `printf("%s\n")` stops at the NUL) - a 0 byte ENDS the content, while
+  kiln Bufs COUNT. `grepk` threads the line's C-string END beside every
+  `len` (`mh`/`ms`/`mch` carry it past the match bound); the match line
+  prints through the NUL and nothing behind it, `$` sees the pre-NUL
+  end, `.*` cannot cross, `-v` counts the prefix; 8 NUL cases. This
+  generalizes H2: argv bytes un-terminated when they ENTER a Buf /
+  bytes the C twin treats as terminated wherever they meet a C-string
+  function - two faces of one missing thing, C strings as a type.
+- **THE argv budget, measured**: `host_linux` delivers argv words of
+  1023, 1024, 1025, 2047, 2048, 4095, 4096 and 131071 bytes
+  byte-identically to both twins; a 131072-byte word dies at `execve`
+  E2BIG BEFORE either binary runs (Linux MAX_ARG_STRLEN: the ceiling is
+  exactly 131071). Every argv-carrying Buf is reserved to 131072 (the
+  default 1024 made `argz`'s `push b, 0` answer the fit-trap prose ON
+  STDOUT where C answered normally; reserve SETS the length, so `clear`
+  first where `push` writes), `cpk`'s join target to 262144. The
+  board's own spawn budget is `MAX_ARGS 15` / `ARG_BYTES 256`
+  (kernel.ino:43), long words physically DROPPED - so 18 committed cases
+  that carry argv words >= 1022 bytes and whose goldens encode the
+  host_linux long-path quirks (stat of a >199-char path says "is a
+  directory", open SUCCEEDS empty, BOTH legs - the SHARED oracle behind
+  those cases) carry a `# board: UNSUPPORTED` comment each: a future
+  `--board` leg must SKIP them.
+- **THE harness tells the runner's truth**: under `subprocess` the ONLY
+  death channel is a NEGATIVE rc (measured: `exit(255)` arrives as 255,
+  `exit(124)` as 124, and a 255-answer case blesses and grades clean),
+  so a SIGNAL DEATH is `rc < 0` and ONLY that, and the harness's own 30s
+  kill marks its leg rc None, a value no exit code can forge; TIMEOUT is
+  its own loud category; bless REFUSES a dead or timed-out leg before
+  writing ANY golden; the goldens are the C leg POST-MASK and bless
+  records the real rc. `--board` is accepted and reported UNSUPPORTED
+  (the wave-leg work that implements it inherits the 18-case carve-out).
+- **THE DEFECT/FINDING LEDGER**: recon measured all 18 rootfs tools
+  against the language and found H1/H2; the CONTROLLER confirmed both
+  with its own programs before the phase opened (H1 as a soundness hole
+  in one arm of the reference-parameter rule, H2 as the contract the
+  project had fixed by idiom in `edit.kiln` but never NAMED). The
+  builder-check earned its keep TWICE: the H1 close is NARROWER than
+  drafted (static-only, the slot-word mechanism), and the prelude cliff
+  was REAL (191/196). REVIEW 1: FOUR HIGHs, each measured against C
+  before the fix - a signal-dead leg scored as a plain FAIL whose golden
+  bless still wrote; the record cap misread as a WHOLE-RUN cap with
+  printf RETURN values added instead of wire bytes; grep's length model
+  where C speaks strlen; argv words hitting the default-1024 fit trap.
+  REVIEW 2: TWO MEDIUMs, and BOTH overruled the fix round's own confident
+  reports - the death rule's `rc >= 128` arm was FORECLOSING legit 124/
+  255 VERDICTS (the runner's truth: only rc < 0, measured through the
+  harness's own subprocess call), and the fix round's cp REVERSAL (a
+  capped banner AND count line byte-identical both legs) was FALSE: `cp`
+  prints NO count line at all (six printfs: usage, not-found,
+  cannot-write) and its banner is cap-immune - the C binary denies the
+  probe. The lesson, kept: the C tool and the runner each overruled a
+  confident report; re-measure everything a review "proved".
+- **GATES at head `6cf7aa4` + these carve-out comments (2026-12-10, all
+  green, MEASURED at this close-out on CLEAN builds, every rc captured
+  directly)**: `make clean && make` rc 0 - the committed cc rebuilds
+  `root/bin/kiln.bin` sha256 `aa2280a154b0c5b3...` **272323 B** (+180 B
+  over the phase-17 baseline `1088b21b...` 272143 B: EXACTLY the
+  amendment's measured H1 close), and the Makefile's OWN
+  `src/compiler/cc` line reproduces it byte-IDENTICALLY (`cmp` clean -
+  the cc determinism receipt); `make host` / `make check` / `make ref`
+  rc 0; `check_ref.py` `identical: 38, ... different: 0`;
+  `check_kiln.py --pc` `ok: 487 case(s)` zero FAIL; `check_ports.py --pc`
+  **`ok: 159 case(s), 0 fail, 0 signal death(s), 0 timeout(s)`** (the 18
+  carve-out comments are harness-invisible: re-run after them, still
+  159); `check_sh.py --pc` `ok: 9 cases`; `check_edit.py --pc`
+  `ok: 14 case(s)` with `root/bin/editk.bin` sha256 `227f09f8...`
+  37865 B UNCHANGED; the bless audits on BOTH harnesses
+  (`check_kiln --pc --bless`, `check_ports --pc --bless`) leave
+  `git status --porcelain tests/` with ZERO golden `M` and ZERO adds;
+  PARITY both directions **197 accepting cases <-> 197 goldens, 0
+  missing, 0 orphaned**; `size build/host/kiln` `.bss` **69880 EXACT**
+  (text 147744); the `check.c` literal multiset vs `main` diff-EMPTY
+  BOTH directions, **290 = 290**, sorted md5 equal; `git diff 03eeee7 --
+  src/kiln/emit.c` 0 lines; `san_kiln.sh` `san suite: 974 runs, hits: 0`
+  (2 x 487); soup **seed 20261224** (FRESH - 20261223 is burned)
+  `soup: 3000 cases, seed 20261224, 0 hits, 0 timeouts`; ROOTFS
+  `du -sb root/` (test residue cleared from `root/tmp`, byte-sums; the
+  board-flash content): a scratch checkout of `main` built the same way
+  **1,386,507 B** -> this head **1,461,449 B**, the whole +74,942
+  accounted as the TEN new port bins **74,762 B** (echok 2354, wck
+  10430, catk 3258, headk 6558, tailk 8468, cmpk 11792, writek 5486,
+  hexdumpk 5230, grepk 13356, cpk 7830) plus the kiln.bin +180,
+  headroom **5,878,583 B** against the 7,340,032 B LittleFS partition
+  (on-flash overhead unmeasured, needs a board). Board legs NOT run at
+  this close-out (a NO-BOARD close-out, by the plan): the controller
+  runs `check_toolchain.py --selfhost` - it re-baselines
+  `root/bin/kiln.bin` to the hash above - and `check_edit.py --board`,
+  one at a time; a `check_ports --board` smoke SKIPS the 18 carved
+  cases.
+- **SUITE AND PORT GROWTH, exact**: suite 485 -> **487** (+2 pins: the
+  H1 refusal `h1_static_buf_borrow_l` and the H2 accept `h2_arg_nul_l`);
+  goldens 196 -> **197** (`h2_arg_nul_l.s` NEW; ZERO pre-existing golden
+  moved, re-measured at this bless); 487 = 197 accepting + 290 error.
+  The ports corpus was BORN this phase: 0 -> **159 cases**, all
+  byte-green (echo 16, wc 14, cat 11, head 16, tail 15, cmp 15, write 9,
+  hexdump 10, grep 43, cp 9, free 1 masked; 128 -> 159 through the fix
+  round's 31 new cap/NUL/budget cases). Port sizes in kiln lines over C
+  (the awkwardness price, per the gap doc): echok 35 vs 7, wck 174 vs
+  83, catk 55 vs 12, headk 122 vs 34, tailk 150 vs 43, cmpk 148 vs 49,
+  writek 74 vs 23, hexdumpk 86 vs 18, grepk 218 vs 101, cpk 102 vs 19.
+  `statp` was RULED NOT A TOOL (no source has ever existed, no
+  consumer; left alone - an unreferenced binary is nobody's problem to
+  fix in a language phase).
+- **DEFERRED, with rulings**: wave 2 the seven fs names (`rename
+  unlink mkdir rmdir opendir readdir closedir`), then `mv rm mkdir rmdir
+  ls`; wave 3 the clock/zone names, then `date tz` (`ls`'s timestamp
+  prefix is a SECOND blocker even in wave 2); the `free` port on wave
+  2's sysinfo path; H1's codegen alternative - make the bare STATIC form
+  WORK (a FEATURE, belongs with an intentional widening); `arg` gaining
+  termination (REJECTED: it would move every existing `arg` pin and
+  `edit.kiln` and touch the frozen emitter); source sharing between
+  programs (the gap the per-port `argz` and the ten `rec`/`msg` copies
+  repeat); `check_ports --board` unimplemented, with the 18-case
+  carve-out as its first law; the uncased C-UB shapes (`cp`'s
+  160-byte sprintf join, the `cmp`/`grep` read-error sentences no
+  `host_linux` fixture can make fail, `write`'s EOF-without-dot spin);
+  and the builder-check note that a bare Buf at a `&mut` param BEHIND a
+  dead root stays silent on BOTH sides (the phase-17 SIM D silence,
+  deliberately unchanged).
+- **What a newcomer must know** (the laws in one place): goldens are
+  GENERATED by `check_ports --bless` running the C tool - hand-writing
+  one is the law-1 violation, and bless REFUSES a dead or timed-out leg
+  before writing anything; a port never "improves" a message, padding
+  width, column order or exit code - where kiln is awkward the port
+  PAYS in kiln lines, where kiln is incapable the tool WAITS for its ABI
+  wave (`no such function NAME`); `argz` is the six-line inline fn in
+  every port that reads a path - NEVER touch the prelude (191 of 196
+  goldens move, and the needsargs preamble taxes the WHOLE checked unit
+  the moment `arg` is named anywhere); the pinned hazards stay pinned
+  (`h1_static_buf_borrow_l` refuses at head and compiled-and-crashed at
+  the parent; `h2_arg_nul_l` pins the stale-tail `-1` as law - they
+  document law, they are not to be fixed away); a harness death is
+  `rc < 0` and a harness-kill is rc None - every 0..255 is a gradable
+  verdict; the fmtbuf record cap is EMULATED per port through `rec`/
+  `msg` re-derived from the tool's OWN C source - a new port re-derives
+  it there, it is not a library function; the 18 `# board:`-carved cases
+  SKIP any future board leg; and ports ride BESIDE the C tools, the C
+  tools stay frozen.
