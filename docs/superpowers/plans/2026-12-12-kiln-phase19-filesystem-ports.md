@@ -105,9 +105,13 @@ Python 3 (harness), qemu-arm + `host_linux` (oracle runner), the RP2350 board (l
   keep the `num == 37` branch and its OWN sprintf exactly as-is; make the
   `num == 43` case compute `lim < 76` and reach the `%d byte target` print by
   SHARING it with the counted arm — restructure so the 1329 `sprintf` physically
-  moves to one tail both arms fall into (`ov, need` locals; counted sets
-  `ov = count, need = lim`; readdir sets `ov = lim, need = 76`; `if (ov != 0)`
-  prints). No new literal, no string duplicated, new comments quote-free.
+   moves to one tail both arms fall into (an overshoot value, a target size,
+   and a DEDICATED hit flag set ONLY when a violation fires - never a value
+   guard: `ov != 0` swallows the 0-byte borrow at readdir (overshoot 0, the
+   worst case) and `need != 0` would swallow the counted arm at a 0-byte
+   target; counted sets `ov = count, need = lim`; readdir sets `ov = lim,
+   need = 76`; the hit flag prints). No new literal, no string duplicated,
+   new comments quote-free.
 - [ ] **Step 4: Gate this commit before anything else.** Suite green at 490
   (487 + 3 pins; the accept pin blesses its golden via `check_kiln.py --bless` —
   bless audit names ONLY the new `_a` golden); multiset 290=290 both directions
