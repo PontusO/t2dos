@@ -93,16 +93,36 @@ the NUL-bearing fixtures), then the case's ## mkdir: dirs built by the
 card's own /bin/mkdir.bin, then cd into the run dir. Several tools mutate
 the tree (rm -r, mv), and the restage replays an IDENTICAL op sequence per
 leg, which is what lets the LittleFS dir order reproduce between the legs.
-The card run dir is /p/run (kernel resolve() caps full paths at 160 B); an
-argv word starting with '/' gets it prefixed - the PC legs' guest root is
-the card's /p/run - and a relative word rides the cd; a bare '/' stays '/'
-(the card root on both legs alike). Both binaries per case (root/bin/X.bin
-and Xk.bin) are refreshed into the card's /bin once per session, so a sweep
-grades exactly the bytes `make` built; --dry-run prints the list.
+Every staging command is typed as `cmd ; /bin/echo.bin rc $?` and must
+answer rc 0 (sh splits an unquoted ';' at parse time and expands $? per
+command at exec - sh.c:675,367): a failing staging op aborts ITS LEG
+naming the op, instead of running a leg on a partial tree and making the
+case wear the FAIL. The card run dir is /p/run; an argv word starting
+with '/' gets it prefixed - the PC legs' guest root is the card's /p/run
+- and a relative word rides the cd; a bare '/' stays '/' (the card root
+on both legs alike). The kernel resolves every path through a 160-byte
+buffer (kernel.ino:649) and kernel.ino:351 then SILENTLY TRUNCATES what-
+ever is longer, at the last component boundary that fits - it does not
+fail (a 205-B mkdir path creates its first 143 bytes and rc-0s). A case
+whose staging or typed paths reach that cap (rm/join-too-long's ## mkdir:
+and mkdir/word-201's word today) is NOT skipped - both legs see the same
+reduced face, so the A/B stays valid - but every leg prints a WARN
+disclosure naming the op and the summaries count them: the matrix never
+implies full staging. Both binaries per case (root/bin/X.bin and Xk.bin)
+- plus the four card tools the restage and receipt mechanism itself runs
+(rm, mkdir, echo, hexdump), which ride EVERY subset so a --board ls
+sweep cannot restage with the card's stale rm.bin - are refreshed into
+the card's /bin once per session, so a sweep grades exactly the bytes
+`make` built; --dry-run prints the list. A FAIL (A/B mismatch) dumps all
+four fetched receipts verbatim to
+/tmp/openseo-dashboards/ports-board/TOOL-NAME.{c,k}.{out,rc} (sanitized)
+and names them in the report: the retry restages the tree, and a
+listing-ORDER divergence is nowhere near a fixed byte window.
 
 Skips are LOUD with their reason class (the classifier: `# board:` carve-
 outs, ## stdin:, ## mtime:, ## port: none, expect pins, argv a typed line
-cannot carry) and the rc convention mirrors check_edit --board: exit 0 when
+cannot carry - a >=160-B card path is NOT one of them: it is a disclosure,
+not a skip) and the rc convention mirrors check_edit --board: exit 0 when
 every non-skipped A/B matched, nonzero otherwise; skips never fail a run,
 and a leg that never answers is a FAILURE with reason, never a hang.
 
@@ -302,15 +322,46 @@ def gold_paths(case):
 # this module and running --pc / --dry-run never opens a port and never needs
 # pyserial.
 
-RUNDIR = '/p/run'                     # the card run dir (kernel resolve() caps
-                                      # full paths at 160 B: the PC's longer
-                                      # /tmp/portsrun will not do there)
+RUNDIR = '/p/run'                     # the card run dir (the PC's longer
+                                      # /tmp/portsrun will not fit the card's
+                                      # path resolution - see RESOLVE_CAP)
 OUTF = '/p/out'                       # the receipts sit OUTSIDE the staged
 RCF = '/p/rc'                         # tree, as the PC pipes sit outside the guest
 ECHO_RC = '/bin/echo.bin $? > ' + RCF # sh expands $? to the last program's rc -
                                       # UNQUOTED, an echoed '$?' never re-expands
 STAGE_WAIT = 10.0                     # board.run() waits: staging ops / a leg
 LEG_WAIT = 30.0                       # (the PC legs kill a spin at 30s too)
+
+RESOLVE_CAP = 160                     # the kernel resolves every path through
+                                      # char path[160] (kernel.ino:649) and
+                                      # kernel.ino:351 appends component by
+                                      # component, `if (n + l + 1 >= outsz)
+                                      # break;` STOPPING at the last boundary
+                                      # that fits: silent TRUNCATION, not an
+                                      # error. long_card_paths discloses the
+                                      # cases that reach it (both legs see the
+                                      # same reduced face, so the A/B holds)
+STAGE_PROBE = ' ; /bin/echo.bin rc $?'  # tacked onto every staging command
+                                        # (N4): sh splits an unquoted ';' at
+                                        # parse time (sh.c:675) and expands $?
+                                        # per command AT EXEC (sh.c:367), so
+                                        # the echo prints ITS command's own rc
+                                        # - and rm/mkdir/cd are silent when
+                                        # they work, so 'rc 0' is the only
+                                        # answer board_stage accepts
+STAGE_BINS = ('echo', 'hexdump', 'mkdir', 'rm')
+                                      # the card tools the restage and the
+                                      # receipt mechanism themselves run: every
+                                      # leg stages with rm+mkdir, fetch decodes
+                                      # through hexdump and $? lands through
+                                      # echo - they ride EVERY subset (M2), or
+                                      # a --board ls sweep silently restages
+                                      # with the card's stale rm.bin
+FAILDUMP = '/tmp/openseo-dashboards/ports-board'
+                                      # a FAIL's receipts are the evidence (N3):
+                                      # the retry restages the tree and the
+                                      # divergence is gone. Local files only,
+                                      # never the card
 
 BOARD_SKIP_CLASSES = ('carve-out', 'expect-pin', 'stdin', 'mtime', 'port-none',
                       'argv-unsafe')  # fixed order: the ONE class a skip reports
@@ -370,18 +421,67 @@ def shq(w):
     return "'" + w + "'"
 
 
+def card_word(a):
+    """a PC argv word as the card sees it: a tree-absolute word gets the run
+    dir prefixed (the PC legs' guest root is the card's /p/run), a relative
+    word rides the cd, a bare '/' stays the card root on both legs alike"""
+    w = a.decode('latin-1')
+    if w.startswith('/') and w != '/':
+        return RUNDIR + w
+    return w
+
+
+def card_effective(w):
+    """the path resolve() computes for a typed word: a '/'-prefixed word IS
+    it; a relative word's is the /p/run the leg cd'd into, plus it"""
+    return w if w.startswith('/') else RUNDIR + '/' + w
+
+
 def card_cmd(binary, case):
-    """this leg's command line: every word quoted, and a tree-absolute argv
-    word gets the run dir prefixed - the PC legs' guest root is the card's
-    /p/run - while a relative word rides the cd and a bare '/' stays the card
-    root on both legs alike"""
-    words = [shq(binary)]
+    """this leg's command line: every word quoted, and the argv words land on
+    the card as card_word sees them (see there)"""
+    return ' '.join([shq(binary)] + [shq(card_word(a)) for a in case.args])
+
+
+def long_card_paths(case):
+    """(source, resolved card path) for every staging op or typed argv word of
+    this case reaching RESOLVE_CAP - kernel.ino:351 then truncates it at the
+    component boundary SILENTLY, so the card stages and grades a REDUCED face.
+    Both legs see the same truncated tree, so the A/B stays valid: this is a
+    DISCLOSURE (law 8: state exactly what ran), never a skip or a failure.
+    The shared fixture dirs/files stay far below the cap and are checked once
+    per sweep, not per case (fixture_long_paths)."""
+    out = []
+    for p in case.mkdir:
+        cp = RUNDIR + '/' + p
+        if len(cp) >= RESOLVE_CAP:
+            out.append(('## mkdir: %s' % p, cp))
     for a in case.args:
-        w = a.decode('latin-1')
-        if w.startswith('/') and w != '/':
-            w = RUNDIR + w
-        words.append(shq(w))
-    return ' '.join(words)
+        w = card_effective(card_word(a))
+        if w != '/' and len(w) >= RESOLVE_CAP:
+            out.append(('argv %r' % a[:32], w))
+    return out
+
+
+def fixture_long_paths():
+    """the shared restage ops' long paths (fixture dirs and puts, every case
+    stages them) - same disclosure law as long_card_paths"""
+    dirs, files = fixture_tree()
+    return [RUNDIR + '/' + d for d in dirs + files
+            if len(RUNDIR) + 1 + len(d) >= RESOLVE_CAP]
+
+
+def disclose(tag, paths):
+    """print one WARN line per >=RESOLVE_CAP card path (M1) and return how
+    many were disclosed: LOUD on the PC console before the leg runs, counted
+    in the summary like the skips are - but never a skip or a FAIL: the case
+    still grades whatever the card can express, symmetrically on both legs"""
+    for src, path in paths:
+        print('WARN %s: %s -> card path %d B >= %d: kernel.ino:351 truncates '
+              'it at the component boundary, so the card stages the REDUCED '
+              'face and grades it, both legs alike (A/B valid; disclosure, '
+              'not a failure): %s' % (tag, src, len(path), RESOLVE_CAP, path))
+    return len(paths)
 
 
 def fixture_tree():
@@ -401,18 +501,20 @@ def fixture_tree():
 def restage_plan(case):
     """the EXACT op sequence one card leg stages before it runs, mirroring
     fresh_tree(): ('run', cmd) / ('put', local, remote). The receipts are rm'd
-    with the tree so a fetch can never read a previous leg's stale bytes."""
+    with the tree so a fetch can never read a previous leg's stale bytes.
+    Every run op carries STAGE_PROBE, so this is exactly the line the console
+    sees - the dry-run artifact budgets the typed length with it."""
     dirs, files = fixture_tree()
-    ops = [('run', 'cd /'),
-           ('run', '/bin/rm.bin -rf %s %s %s' % (RUNDIR, OUTF, RCF)),
-           ('run', '/bin/mkdir.bin -p ' + shq(RUNDIR))]
+    ops = [('run', 'cd /' + STAGE_PROBE),
+           ('run', '/bin/rm.bin -rf %s %s %s%s' % (RUNDIR, OUTF, RCF, STAGE_PROBE)),
+           ('run', '/bin/mkdir.bin -p ' + shq(RUNDIR) + STAGE_PROBE)]
     if dirs:
         ops.append(('run', '/bin/mkdir.bin -p '
-                    + ' '.join(shq(RUNDIR + '/' + d) for d in dirs)))
+                    + ' '.join(shq(RUNDIR + '/' + d) for d in dirs) + STAGE_PROBE))
     ops += [('put', os.path.join(FIX, f), RUNDIR + '/' + f) for f in files]
-    ops += [('run', '/bin/mkdir.bin -p ' + shq(RUNDIR + '/' + p))
+    ops += [('run', '/bin/mkdir.bin -p ' + shq(RUNDIR + '/' + p) + STAGE_PROBE)
             for p in case.mkdir]
-    ops.append(('run', 'cd ' + RUNDIR))
+    ops.append(('run', 'cd ' + RUNDIR + STAGE_PROBE))
     return ops
 
 
@@ -424,20 +526,33 @@ def plan_text(plan):
 
 
 def board_stage(brd, cmd):
-    """one staging command, once more on a garbled echo (check_edit's stage_run
-    precedent: every staged op is idempotent or preceded by a wipe, so one
-    retry is safe)"""
+    """one staging command (a restage_plan run op, so it carries STAGE_PROBE):
+    its answer must END in 'rc 0'. rc is NOT discarded (N4) - anything else
+    (mkdir's or rm's own error line, an rc other than 0, no answer line) is a
+    restage that did not stage, and running the leg on that partial tree would
+    make the CASE wear a harness FAIL. Raised as a BoardError naming the op it
+    travels the existing path: one retry before the FAIL is believed, then a
+    loud abort of that leg. The retry-on-BoardError is the check_edit stage_run
+    precedent (every staged op is idempotent or preceded by a wipe); a real
+    card failure is deterministic and the retry reports it with its reason."""
     try:
-        brd.run(cmd, STAGE_WAIT)
+        out = brd.run(cmd, STAGE_WAIT)
     except board.BoardError:
         time.sleep(0.5)
-        brd.run(cmd, STAGE_WAIT)
+        out = brd.run(cmd, STAGE_WAIT)
+    if not out or out[-1] != 'rc 0':
+        raise board.BoardError('restage op failed (answered %r, not rc 0): %s'
+                               % (out[-1:] or 'no output', cmd))
 
 
 def board_restage(brd, plan):
     for op in plan:
         if op[0] == 'put':
-            brd.put(op[1], op[2])
+            try:                        # board.py's put already reports its
+                brd.put(op[1], op[2])   # handshake (N4): name the failed op
+            except board.BoardError as e:   # too, so the FAIL says WHERE the
+                raise board.BoardError('restage put %s -> %s failed: %s'
+                                       % (op[1], op[2], e))   # leg died
         else:
             board_stage(brd, op[1])
 
@@ -452,7 +567,10 @@ def board_leg(brd, binary, case):
     board_restage(brd, restage_plan(case))
     brd.run(card_cmd(binary, case) + ' > ' + OUTF, LEG_WAIT)
     brd.run(ECHO_RC, STAGE_WAIT)
-    rc = brd.fetch(RCF)
+    try:
+        rc = brd.fetch(RCF)             # the completion proof (N4): a fetch
+    except board.BoardError as e:       # failure here says WHICH receipt died
+        raise board.BoardError('receipt fetch %s failed: %s' % (RCF, e))
     try:
         out = brd.fetch(OUTF)
     except board.BoardError as e:
@@ -463,36 +581,66 @@ def board_leg(brd, binary, case):
 
 
 def first_diff(want, got):
-    """(offset, window of each side from there) - the check_edit report,
-    squeezed into one FAIL line"""
+    """(offset, first 200 B of each side) - the FAIL line's context shows the
+    whole front of both receipts, not a fixed window that could miss the very
+    entry names an ORDER divergence swapped (N3); the FULL receipts go to
+    dump_receipts, and the byte counts ride in the FAIL report itself"""
     n = min(len(want), len(got))
     o = 0
     while o < n and want[o] == got[o]:
         o += 1
-    lo = max(0, o - 24)
-    return o, want[lo:o + 24], got[lo:o + 24]
+    return o, want[:200], got[:200]
+
+
+def dump_receipts(case, cout, crc, pout, prc):
+    """all four fetched receipts, verbatim, under FAILDUMP as
+    TOOL-NAME.{c,k}.{out,rc} with TOOL-NAME sanitized for filenames, and the
+    {leg.kind: path} map for the FAIL report (N3): the retry restages the
+    tree, so this is the only chance to keep the evidence. Local files only;
+    the pass path writes nothing."""
+    os.makedirs(FAILDUMP, exist_ok=True)
+    stem = re.sub(r'[^A-Za-z0-9._-]+', '-', '%s-%s' % (case.tool, case.name))
+    paths = {}
+    for leg, out, rc in (('c', cout, crc), ('k', pout, prc)):
+        for kind, data in (('out', out), ('rc', rc)):
+            p = os.path.join(FAILDUMP, '%s.%s.%s' % (stem, leg, kind))
+            open(p, 'wb').write(data)
+            paths[leg + '.' + kind] = p
+    return paths
 
 
 def board_ab(brd, case):
     """(ok, why): the C twin, then the port, each on its freshly restaged
     tree; receipts byte-for-byte. The case's mask (the one on the card today
     is free-digits) applies to both stdout receipts; the rc receipt compares
-    RAW - echo's text of each rc, parsed by nobody."""
+    RAW - echo's text of each rc, parsed by nobody. A mismatch dumps the
+    receipts first and names the two that diverged: the FAIL is judged after
+    the fact, on files, not on a console window (N3)."""
     cout, crc = board_leg(brd, '/bin/%s.bin' % case.tool, case)
     pout, prc = board_leg(brd, '/bin/%s.bin' % case.port, case)
     if apply_mask(cout, case.mask) != apply_mask(pout, case.mask):
         o, w, g = first_diff(apply_mask(cout, case.mask), apply_mask(pout, case.mask))
+        p = dump_receipts(case, cout, crc, pout, prc)
         return False, ('stdout differs at byte %d (C %d B, port %d B): '
-                       'C %r | port %r' % (o, len(cout), len(pout), w, g))
+                       'C %r | port %r | receipts dumped: %s vs %s'
+                       % (o, len(cout), len(pout), w, g,
+                          p['c.out'], p['k.out']))
     if crc != prc:
-        return False, 'rc differs: C %r, port %r' % (crc.strip(), prc.strip())
+        p = dump_receipts(case, cout, crc, pout, prc)
+        return False, ('rc differs: C %r, port %r | receipts dumped: %s vs %s'
+                       % (crc.strip(), prc.strip(), p['c.rc'], p['k.rc']))
     return True, ''
 
 
 def board_bins(cases):
-    """every card binary the run list needs - the C twin and the port of each
-    case - each exactly once"""
-    return sorted({b for c in cases for b in (c.tool, c.port) if b})
+    """every card binary the run list needs: the C twin and the port of each
+    case, plus STAGE_BINS - the restage engines ride whatever subset was
+    chosen (M2: a --board ls sweep that grades with the card's stale rm.bin
+    grades bytes `make` did not build). A subset naming rm just dedups:
+    these are C tools, their ports ride only when the tool is in the subset,
+    via its cases as always. Each exactly once."""
+    return sorted({b for c in cases for b in (c.tool, c.port) if b}
+                  | set(STAGE_BINS))
 
 
 def board_main(cases):
@@ -507,15 +655,16 @@ def board_main(cases):
         if sk:                        # touched: they belong to the matrix, not
             print('SKIP %s/%s (%s: %s)' % (c.tool, c.name, sk[0], sk[1]))
     run = [c for c, sk in decisions if sk is None]
-    bins = board_bins(run)
+    if not run:                         # an all-skip subset exits 0 WITHOUT
+        print('ok: 0 case(s) A/B, %d skipped' % (len(decisions)))
+        return 0                        # ever constructing Board() or bins
+    bins = board_bins(run)              # (M2): the STAGE_BINS union rides even
+                                        # when the subset names no staging tool
     missing = [b for b in bins if not os.path.exists(
         os.path.join(ROOT, 'root', 'bin', b + '.bin'))]
     if missing:
         print('no root/bin/%s.bin, run `make`' % ', root/bin/'.join(missing))
         return 1
-    if not run:
-        print('ok: 0 case(s) A/B, %d skipped' % (len(decisions)))
-        return 0
     try:
         brd = board.Board()
     except board.BoardError as e:
@@ -535,8 +684,11 @@ def board_main(cases):
     print('board %s: %d case(s), %d skipped' % (brd.port, len(run),
                                                 len(decisions) - len(run)))
     bad = []
+    disclosed = disclose('fixtures', [('shared fixture staging', p)
+                                      for p in fixture_long_paths()])
     for c in run:
         tag = '%s/%s' % (c.tool, c.name)
+        disclosed += disclose(tag, long_card_paths(c))
         dead = None
         ok, why = False, ''
         for attempt in (1, 2):              # one retry before a divergence is
@@ -562,10 +714,13 @@ def board_main(cases):
                   'and run again' % tag)
             return 1
     if bad:
-        print('FAIL: %d of %d A/B case(s), %d skipped'
-              % (len(bad), len(run), len(decisions) - len(run)))
+        print('FAIL: %d of %d A/B case(s), %d skipped, %d card-path '
+              'disclosure(s); FAIL receipts are dumped under %s'
+              % (len(bad), len(run), len(decisions) - len(run), disclosed,
+                 FAILDUMP))
         return 1
-    print('ok: %d A/B case(s), %d skipped' % (len(run), len(decisions) - len(run)))
+    print('ok: %d A/B case(s), %d skipped, %d card-path disclosure(s)'
+          % (len(run), len(decisions) - len(run), disclosed))
     return 0
 
 
@@ -579,6 +734,8 @@ def board_dry_run(cases):
     run_n = 0
     per_tool = {}
     tools = set()
+    disclosed = disclose('fixtures', [('shared fixture staging', p)
+                                      for p in fixture_long_paths()])
     for c in cases:
         tag = '%s/%s' % (c.tool, c.name)
         sk = board_skip(c)
@@ -586,6 +743,7 @@ def board_dry_run(cases):
         if sk is None:
             run_n += 1
             per_tool[c.tool] = per_tool.get(c.tool, 0) + 1
+            disclosed += disclose(tag, long_card_paths(c))
             cmd = card_cmd('/bin/%s.bin' % c.tool, c) + ' > ' + OUTF
             print('RUN   %-28s %s' % (tag, cmd))   # never truncated: this is
             # the artifact a board session is budgeted against, and the longest
@@ -596,13 +754,21 @@ def board_dry_run(cases):
     dirs, files = fixture_tree()
     fix_bytes = sum(os.path.getsize(os.path.join(FIX, f)) for f in files)
     run_cases = [c for c in cases if board_skip(c) is None]
-    bins = board_bins(run_cases)
+    bins = board_bins(run_cases) if run_cases else []
+                                        # (M2): the staging engines ride every
+                                        # non-empty subset; an all-skip one
+                                        # stages nothing, so list nothing
     missing = [b for b in bins if not os.path.exists(
         os.path.join(ROOT, 'root', 'bin', b + '.bin'))]
     print('\nmatrix: %d case(s): %d run, %d skipped'
           % (len(cases), run_n, len(cases) - run_n))
     print('skips by class: ' + ', '.join('%s %d' % (k, counts[k])
                                          for k in BOARD_SKIP_CLASSES))
+    print('card-path disclosures: %d op(s) reaching the %d-B resolve cap '
+          '(kernel.ino:351 silently truncates them at the component boundary: '
+          'those legs stage and grade the REDUCED face on the card, the A/B '
+          'still holds - the WARN lines name each one)'
+          % (disclosed, RESOLVE_CAP))
     print('run cases per tool: ' + ', '.join('%s %d' % (t, per_tool.get(t, 0))
                                              for t in sorted(tools)))
     print('card run dir %s (cd before each leg; argv words starting with / '
