@@ -193,17 +193,17 @@ mechanism rather than console capture, `## mkdir:` lets the fixture-maker
 create directories, `## mtime:` declares a case whose dates come from the
 runner's clock, and `check_ports.py --board` became the whole-matrix on-card
 A/B (spec `2026-12-12-kiln-phase19-filesystem-ports-design.md`). Corpus:
-228 cases, all green (227 byte-exact, the one `free` case under its mask),
-every pre-war wave-1 golden byte-unmoved.
+228 cases, all green (224 byte-exact, 4 riding masks: `free-digits` x2 and
+`ls-mtime` x2), every pre-war wave-1 golden byte-unmoved.
 
 | tool | kiln lacked / was awkward at | the port paid (kiln L vs C L) | verdict |
 |---|---|---|---|
-| ls | the directory doors, and `readdir`'s `struct dirent *` return — kiln FFI returns ints, so the name travels as BYTES into a caller-owned Buf, length-capped like everything else; then the date (`time`/`localtime`/`strftime`), the sorted listing (no strcmp, names live in Bufs), and three separate printf records each under its own cap | `lsk` 195 vs 46; `argz rec msg digits pad zpad stamp file_line dir_line list` — `list` is scandir (fill, insertion sort, `closedir` on every exit path), `stamp`/`zpad` is the `strftime` chain (the days-from-civil date math mirrors Hinnant's algorithm token for token), `dir_line`/`file_line`/`msg` are the three caps C has as three `printf`s | byte-green on 15 cases incl. five pinned-mtime date stamps graded value-exact and both 1023-byte cap faces (dir line truncated inside the name, not-found capped rc 1); see "what a golden's dates mean" below |
-| rm | `unlink`; then `lstat`+`S_ISDIR` for the `-r` gate and the recursion — deleting while reading a directory is UB, and C's twin gets away with it by REOPENING after every delete, which the port must follow exactly | `rmk` 165 vs 59; `argz rec msg scmp cpys joinf rm1` — `rm1` is the walk (scan, sort, unlink-or-recurse, the slash-check after a failed unlink), `scmp`/`cpys` the name helpers the sorted walk needs; a SINGLE rescan buffer: a second readdir into a full buffer hands back the just-freed entry and the walk spins forever (60 s timeout both legs until it was single-buffer) | byte-green on 19 cases incl. the full-tree teardown with sorted messages, the refused directory, and both cap faces (the message, and a name that stops at the `: ` separator — the cap lives in the SEPARATOR's loop, not the prefix's); root is `/`+name like C's join, and the `//` name refuses like C's lstat does |
-| mkdir | `mkdir` — and no MODE argument is not a naming problem: the syscall is `mkdir(path)`, exactly as C's tool calls it; then the `-p` parent walk kiln must spell by hand | `mkdirk` 123 vs 47; `argz rec msg mkp` — `mkp` is the walk: trailing-slash strip (empty after the strip means usage, in C's exact order), `strrchr`-style parent split, recursive ensure-parent, EEXIST-tolerant mkdir; C's fixed `char path[1024]` is a Buf `reserve`d to 1024 and the fit rule is a length check with byte-identical outcomes | byte-green on 17 cases: the usage-argv quirk (below), the 1023-byte name that fits C's buffer but not the print cap (truncated name, same rc), both long-parent faces, bare-`/` and `-p` + `''` |
-| mv | `rename` — that was all | `mvk` 42 vs 6; `argz rec` | byte-green on 9 cases; the smallest port in the corpus, and still the full contract (argv copy, record cap on the usage line, three rc classes) |
-| rmdir | `rmdir`; otherwise as mv | `rmdirk` 47 vs 6; `argz rec msg` | byte-green on 8 cases; a non-empty dir is SILENT (C prints nothing, rc as stat'd), first failure wins and stops the loop, `-p` is a bad option like C's switch default |
-| free | the `sysinfo` KINDS (wave 1 shipped `free/digits` masked against the C binary); plus no width formatting for the `%8d` columns | `freek` 46 vs 7; `digits pad` (shared shape with `wck`) — five `sysinfo(kind)` reads and the three lines spelled with `write`+`put_int`, no argz, no record pair (fixed text around numbers; the longest line is under 40 bytes — gap 1's rule says nothing to do) | byte-green: `free/digits` (wave 1, unmoved), `free/port-masked` (the port under the `free-digits` mask, numbers pattern-checked), `free/strict` (LITERAL commas only: both legs answer `total used free\n 8 8 0` under the mock); the kind mapping is a BOARD-only proof — gap 6 |
+| ls | the directory doors, and `readdir`'s `struct dirent *` return — kiln FFI returns ints, so the name travels as BYTES into a caller-owned Buf, length-capped like everything else; then the date (`time`/`localtime`/`strftime`), and three separate printf records each under its own cap | `lsk` 195 vs 46; `argz rec msg digits pad zpad stamp file_line dir_line list` — `list` is C's `list` walk (readdir CREATION order — C's twin never sorted either, and the goldens prove it), `stamp`/`zpad` is the `strftime` chain (the days-from-civil date math mirrors Hinnant's algorithm token for token, out-of-range stamps rendering the `----------` sentinel), `dir_line`/`file_line`/`msg` are the three caps C has as three `printf`s | byte-green on 15 cases incl. the pinned date stamps graded value-exact (`2023-12-25 00:05`, `2023-11-14 22:13`, `2000-02-29 00:00`, the 2020 carried name nearly filling the line, ...) and both 1023-byte cap FACES C CAN PRESENT (the file line truncating inside the name via a `/.`-padded real path, the not-found sentence capped at 1023 rc 1); the dir-line face is STRUCTURALLY capped below the record by the 64-byte dirent name; see "what a golden's dates mean" below |
+| rm | `unlink`; then `lstat`+`S_ISDIR` for the `-r` gate and the recursion — deleting while reading a directory is UB, and C's twin gets away with it by REOPENING after every delete, which the port must follow exactly | `rmk` 165 vs 59; `argz rec msg scmp cpys joinf rm1` — `rm1` is the walk (rescan, unlink-or-recurse in CREATION order, the slash-check after a failed unlink), `scmp` the full-word compare that is the SPIN GUARD (the just-freed entry handed back by a second readdir would loop forever), `cpys` strcpy-through-the-NUL, `joinf` the 200-byte join arithmetic | byte-green on 18 cases incl. the full-tree teardown with C's messages in directory order, the refused directory, and both cap faces (the message, and a name that stops at the `: ` separator — the cap lives in the SEPARATOR's loop, not the prefix's); root is `/`+name like C's join, and the `//` name refuses like C's lstat does |
+| mkdir | `mkdir` — and no MODE argument is not a naming problem: the syscall is `mkdir(path)`, exactly as C's tool calls it; then the `-p` parent walk kiln must spell by hand | `mkdirk` 123 vs 47; `argz rec msg mkp` — `mkp` is C's function: the 200-BYTE ARITHMETIC cap first (`mkdir: path too long: NAME`, fires BEFORE any door), trailing-slash strip (empty after strip → usage, C's exact order), `strrchr`-style parent split, recursive ensure-parent, EEXIST-tolerant mkdir; C's `char p[200]` is a Buf reserved to the argv law's 131072 with the 200-cap as a length check, byte-identical outcomes | byte-green on 17 cases: the fused `-px` usage quirk and bare `-p` answering SILENT rc 0 (below), the word-900 sentence riding 948 bytes UNDER the record cap and the word-1100 one CAPPED at 1023, both long-parent faces, bare-`/` and `-p` + `''` |
+| mv | `rename` — that was all | `mvk` 42 vs 6; `argz rec` | byte-green on 10 cases; the smallest port in the corpus, and still the full contract (argv copy, record cap on the usage line, three rc classes) |
+| rmdir | `rmdir`; otherwise as mv | `rmdirk` 47 vs 6; `argz rec msg` | byte-green on 7 cases; a non-empty dir prints `rmdir: NAME failed (not empty?)` rc 1 and the FIRST failure stops the loop; silence means success; there is NO option parsing at all — `-p` is just a path that fails to remove, printing the same sentence |
+| free | the `sysinfo` KINDS (wave 1 shipped `free/digits` masked against the C binary); plus no width formatting for the `%8d` columns | `freek` 46 vs 7; `digits pad` (shared shape with `wck`) — five `sysinfo(kind)` reads and the three lines spelled with `write`+`put_int`, no argz, no record pair (fixed text around numbers; the longest line is 40 bytes — gap 1's rule says nothing to do) | byte-green: `free/digits` (wave 1, unmoved), `free/port-masked` (the port under the `free-digits` mask, numbers pattern-checked), `free/strict` (LITERAL commas only — under the mock both legs answer `sram free    8388608 bytes` and the two sibling lines with `8388608` in every field); the kind mapping is a BOARD-only proof — gap 6 |
 
 `write` keeps the stdin family (10 `## stdin:` cases, PC-only by
 construction). With wave 2 every rootfs tool but the clock pair has a
@@ -216,15 +216,20 @@ ruled-out entry.
 (that is wave 3's naming), so `lsk` renders UTC. On the PC that is not a
 divergence — it is the grader: `host_linux` gives BOTH legs the same clock
 (the fixture's real mtime), and `check_ports.py` scrubs `TZ` from its whole
-process at import, so the C leg's `localtime` is UTC too and the five
-pinned-mtime cases (`ls/dir-dates`, `ls/carried-dates`, `ls/dir-mixed`)
-grade the date chain VALUE-EXACT — `1970-01-01 00:00`, `2022-02-24 04:21`,
-the 2021 sentinel, the future stamp, the mixed list — each cross-checked
-byte-exact against an independent UTC computation. On the card the two
-legs never share a clock (the FILES stamp lands at 1970 — the loader has no
-mtime to give; the card's clock reads ~2022; the kernel `stat` answers
-`st_mtime = 0`), so `--board` LOUDLY SKIPS every `## mtime:` case: what is
-graded on the card is the sentinel behavior, never the date pane.
+process at import, so the C leg's `localtime` is UTC too and the nine
+`## mtime:` cases grade the date chain VALUE-EXACT: the stamp cases print
+`2023-12-25 00:05`, `2023-11-14 22:13`, `2000-02-29 00:00` (leap),
+`2024-03-01 00:00`, `1985-01-01 00:00`, `2000-01-01 00:00`,
+`2020-09-13 12:26`, `2009-02-13 23:31` — each cross-checked byte-exact
+against an independent UTC computation — while out-of-range stamps
+(2100-era future, 1970-era stale, the exact bound at 315532800) render the
+`----------` sentinel UNMASKED, one second inside that bound renders the
+real earliest date under `mask: ls-mtime`. On the card the two legs never
+share a clock (the FILES stamp lands at 1970 — the loader has no mtime to
+give; the card's clock reads ~2022; the kernel `stat` answers
+`st_mtime = 0`), so every `## mtime:` case is ALSO `# board:` — the whole
+date family LOUDLY SKIPS on `--board`: no date face is graded there, by
+design.
 
 Two consequences, both handled where they bite. (1) The goldens are
 host-dependent by construction — blessed under the scrub, they carry UTC
@@ -232,31 +237,46 @@ date bytes; `check_ports.py` scrubs its own process env before anything
 runs, so bless and run share exactly the rendering the goldens hold, and a
 bless on a TZ-set host cannot drift them. (2) The TZ bug the scrub closes
 was demonstrated, not assumed: pre-scrub, `TZ=CET-1CEST,M3.5.0,M10.5.0/3
-python3 tools/check_ports.py --bless ls/dir-dates` silently rewrites the
-golden on disk (04:21 becomes 05:21); post-scrub the same command leaves
-the file byte-identical.
+python3 tools/check_ports.py --bless ls/carried-dates` silently rewrites
+the golden on disk (`2023-11-14 22:13` becomes `2023-11-14 23:13`);
+post-scrub the same command leaves the file byte-identical.
 
 ## Deviations and hazards wave 2 added (stated, not hidden)
 
-  - `mkdir`'s usage string is a C quirk the port KEEPS: C checks `argv[1]`
-    before parsing anything, so `mkdir -p` alone prints
-    `usage: mkdir [-p] <dirname>` and exits 1 — a valid option printed as
-    an error. Pinned as law by `mkdir/bad-option-after-p`.
+  - `mkdir`'s option quirks are C's, KEEPT: the option loop walks every
+    char of a fused word, so `-px` sets `-p` on `p` and dies on `x` in the
+    SAME scan — usage line `usage: mkdir [-p] dir...`, rc 1, pinned by
+    `mkdir/bad-option-after-p`; and a bare `mkdir -p` is SILENT rc 0 (the
+    flag is set, no dir word follows, the loop ends). There is no
+    argv[1]-precheck quirk and `-p` is never itself an error.
+  - `ls`'s root-listing golden (`ls/root-listing`) prints the rootfs in
+    readdir (CREATION) order: adding ANY fixture under the listed root
+    re-orders it and it must be re-blessed then — the corpus's only
+    order-dependent golden, and the reason it carries `mask: ls-mtime`.
   - host `readdir` zero-fills names (`strncpy`), the kernel does not
     (`strlcpy`) — a known runner difference below the visible surface: no
-    case can see it (a short name in a sorted listing is read only to its
+    case can see it (a short name in a directory listing is read only to its
     own bytes) and each leg shares its own runner's fill, so the on-card
     A/B is the only grader of any future reliance on it.
   - host `opendir` succeeds on regular files where the kernel answers -1;
     `ls`/`rm` (both legs) `stat` first, so the difference is unreachable
     through any port.
-  - Long path COMPONENTS (>= ~160 bytes) `stat`/`open` oddly on both
-    runners (wave 1's note), and multi-component names containing `/.`
-    walk C's component loop up to the 1023-byte cap — `mv/moved-name-gone`
-    lands exactly there and PC-grades it. These cap faces live in the ARGV
-    print, not the filesystem: the PC expresses them, the card cannot (the
-    spawn budget is 15 args in 256 bytes), so the affected cases carry
-    `# board: UNSUPPORTED` and skip loudly on `--board`.
+  - Long path COMPONENTS resolve oddly, and the two runners differ in the
+    oddity: `host_linux`'s `stat`/`open` report long paths as directories/
+    openables (wave 1's note, which is why one path COMPONENT caps at 255
+    for the corpus), while the kernel SILENTLY TRUNCATES the resolved path
+    at a component boundary (`kernel.ino:351`, 160-byte path buffer) - it
+    does not resolve them to `/`. Multi-component names containing `/.`
+    walk C's component loop up to the 1023-byte record cap -
+    `mv/moved-name-gone` lands exactly there and PC-grades it. These cap
+    faces live in the ARGV print, not the filesystem; the card excludes
+    them by its spawn budget (15 args in 256 bytes), so the affected cases
+    carry `# board: UNSUPPORTED` and skip loudly on `--board`. One case's
+    FIXTURE, not its argv, is card-inexpressible: `rm/join-too-long`'s
+    207-byte `## mkdir:` path trips the CARD's `mkdir.bin` own 200-byte
+    cap (`mkdir.c:11`) before resolve even matters, so `--board` skips it
+    with class `restage-cap` - the tree cannot be staged there at all, and
+    the face stays PC-graded.
   - `freek`'s five-kind `sysinfo` mapping is verified ONLY on the board
     (gap 6): the mapping shipped after a byte-check of the kernel's
     `INFO_*` wiring against `free.bin`, because no PC run can see a wrong
@@ -264,11 +284,14 @@ the file byte-identical.
 
 **Gap 4 after wave 2 — the same gap, bigger numbers.** `argz` now ships in
 14 of 16 ports (five copies added this wave: `lsk rmk mkdirk mvk rmdirk`;
-`freek` reads no argv), the record-cap pair in 15 (`rec`) / 14 (`msg`), and
-`digits`/`pad` a second time beside `wck`'s. The new helpers mostly do NOT
-repeat — `scmp cpys joinf mkp rm1` are each one-offs shaped by their C
-twins — but `lsk`'s sorted directory read and `rmk`'s sorted walk want the
-same scandir, and `lsk`'s `stamp` chain is a hand-written `strftime` that
+`freek` reads no argv), `rec` in 15 and `msg` in 13 ports (plus `edit.kiln`
+carrying `msg` since wave 1), and `digits`/`pad` a second and third time
+beside `wck`'s - where `lsk`'s copy now DIVERGES on purpose (its sizes can
+int-wrap negative and `%8d` counts the sign; `wck`'s byte counts and
+`freek`'s sysinfo kinds never can). The new helpers mostly do NOT repeat —
+`scmp cpys joinf mkp rm1` are each one-offs shaped by their C
+twins — but `lsk`'s directory walk and `rmk`'s rescan walk want the same
+readdir-fill, and `lsk`'s `stamp` chain is a hand-written `strftime` that
 every future tool printing a date will want verbatim. What sharing would
 save is now ~16 identical-shape bodies across 16 programs, and the prelude
 is still not a home for them (the `needsargs` tax is unchanged — anything
