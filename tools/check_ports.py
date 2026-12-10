@@ -36,6 +36,9 @@ A case is tests/ports/cases/TOOL/NAME.case; '#' comments document what it pins:
   ## expect: BYTES   hazard pin: run the port leg alone and compare stdout against
                      these bytes (C escapes), stderr empty, rc 0 - for a behavior
                      pinned WITHOUT a C twin (the H2 arg hazard shape)
+  # board: WHY       not a ## header: a prose comment to the PC harness AND a skip
+                     DIRECTIVE to --board (the spawn-budget and host-quirk carve-
+                     outs) - the board classifier lists every marked case by it
 
 Every case, every leg, gets a FRESH copy of tests/ports/fixtures/ as the guest root:
 ports mutate the filesystem (cp, write), so no leg may see another's writes. The
@@ -54,6 +57,55 @@ writing its golden. The harness's own 30-second timeout on a spun leg (run_leg
 returns rc None for it - no exit code, since it never answered) is the other
 non-verdict: its own loud category, and bless refuses it too.
 
+TZ determinism law (the lsk review, ruling I3): host_linux reads getenv("TZ")
+ONCE at startup and its tz offset defaults to UTC (unset), and every date-
+bearing golden is blessed under that default. A host that exports a POSIX TZ
+string would shift the C leg's date bytes and quietly poison goldens through
+--bless (measured: bless ls/dir-dates under TZ=CET-1CEST,... bakes 22:13 ->
+23:13 into the golden file), so BOTH PC legs spawn with TZ REMOVED from the
+subprocess env (PC_ENV). A zone-NAME value ("Europe/Stockholm") never parses
+there and shifts nothing, and until tzlocal reaches the frozen kiln table the
+ports render UTC whatever the host says - the scrub protects --bless today
+and the ports the moment tzlocal lands.
+
+The --board leg (phase 19). Law 8 of the spec: ON HARDWARE THE BLESSED PC
+GOLDENS ARE NOT THE ORACLE - directory iteration order follows the filesystem
+(ext4 here, LittleFS there), so a golden could pin an order the card never
+produces. The card leg therefore A/Bs: the C tool and its port run against
+the same freshly restaged fixture tree and their receipts must match byte
+for byte. A listing case whose legs diverge on ORDER is reported as a
+failure for a ruling - never papered over with sorting or masking.
+
+Receipts are FILES, never console capture (check_edit --board captures the
+console because the editor DRAWS there; nothing here draws): a leg runs
+`X <args> > /p/out` then `echo $? > /p/rc`, and both files are fetched raw.
+These tools NEVER write fd 2 - every diagnostic is a printf to stdout, the
+C convention this project ports unjudged - so card stderr is definitionally
+empty and out+rc is the complete receipt set. File fetch dodges the cooked
+console entirely: no 0a->0d 0a folding, no glued prompt, and sh prints its
+own [exit N, T ms] line only after restoring stdout, so it can never land
+inside the redirected bytes.
+
+Per-leg restaging: the fixture tree is re-staged before EVERY leg - cd /,
+rm -rf the run dir and the receipts, mkdir the run dir and every fixture
+dir, put EVERY fixture file (board.py's put protocol is binary-safe for
+the NUL-bearing fixtures), then the case's ## mkdir: dirs built by the
+card's own /bin/mkdir.bin, then cd into the run dir. Several tools mutate
+the tree (rm -r, mv), and the restage replays an IDENTICAL op sequence per
+leg, which is what lets the LittleFS dir order reproduce between the legs.
+The card run dir is /p/run (kernel resolve() caps full paths at 160 B); an
+argv word starting with '/' gets it prefixed - the PC legs' guest root is
+the card's /p/run - and a relative word rides the cd; a bare '/' stays '/'
+(the card root on both legs alike). Both binaries per case (root/bin/X.bin
+and Xk.bin) are refreshed into the card's /bin once per session, so a sweep
+grades exactly the bytes `make` built; --dry-run prints the list.
+
+Skips are LOUD with their reason class (the classifier: `# board:` carve-
+outs, ## stdin:, ## mtime:, ## port: none, expect pins, argv a typed line
+cannot carry) and the rc convention mirrors check_edit --board: exit 0 when
+every non-skipped A/B matched, nonzero otherwise; skips never fail a run,
+and a leg that never answers is a FAILURE with reason, never a hang.
+
   check_ports.py --pc             the full matrix under qemu-arm/host_linux
   check_ports.py --pc NAME ...    only these cases: bare NAME, TOOL/NAME, or TOOL
                                   for the whole tool's directory
@@ -70,11 +122,20 @@ non-verdict: its own loud category, and bless refuses it too.
   check_ports.py --port X         run the port leg with root/bin/X.bin instead of the
                                   case's port: one case set grades two candidate
                                   binaries against the same C goldens
-  check_ports.py --board          accepted and DECLARED UNSUPPORTED until the
-                                  close-out's phase-leg work lands the console leg
-                                  (check_edit --board's precedent).
+  check_ports.py --board          the on-card A/B leg (the section above): every
+                                  case the classifier runs goes C twin vs port
+                                  on fresh card state with their receipts equal;
+                                  goldens are NEITHER read NOR written here, so
+                                  --bless and --port refuse against --board
+  check_ports.py --board --dry-run
+                                  print the FULL run/skip decision matrix for
+                                  every case plus the restage plan, and touch
+                                  NOTHING: no serial, no qemu, no writes. This
+                                  is the artifact a close-out board session is
+                                  budgeted against.
 
-Exit status 0 when every case matched its golden bytes.
+Exit status 0 when every case matched its golden bytes (on --board: when every
+non-skipped A/B matched; on --board --dry-run: whenever the matrix is complete).
 """
 import glob
 import os
@@ -82,6 +143,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORTS = os.path.join(ROOT, 'tests', 'ports')
@@ -92,6 +154,12 @@ WORK = os.path.join(ROOT, 'root', 'tmp', 'portsrun')   # the fresh per-leg guest
 HOST = os.path.join(ROOT, 'host_linux')
 TIMEOUT_RC = None                   # run_leg's rc for a leg IT killed at 30s:
                                     # None, a value no exit code can forge
+PC_ENV = {k: v for k, v in os.environ.items() if k != 'TZ'}
+                                    # the TZ determinism law (docstring): every
+                                    # PC leg spawns with TZ REMOVED, so a host
+                                    # exporting a POSIX zone cannot shift date
+                                    # bytes out from under the UTC-blessed
+                                    # goldens (or poison new ones via --bless)
 
 MASKS = {                            # name -> (regex, replacement, reason): each is
     'free-digits': (                 # ONE field, applied to BOTH legs before compare
@@ -205,7 +273,8 @@ def run_leg(host_bin, guest, case):
     try:
         r = subprocess.run(['qemu-arm', HOST, '-r', WORK, guest] + case.args,
                            stdin=stdin, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, cwd=ROOT, timeout=30)
+                           stderr=subprocess.PIPE, cwd=ROOT, timeout=30,
+                           env=PC_ENV)
     except subprocess.TimeoutExpired:           # a spin (write with an EOF the tool
         return b'', b'', TIMEOUT_RC             # cannot answer): rc None, no verdict
     finally:
@@ -226,18 +295,344 @@ def gold_paths(case):
     return base + '.stdout', base + '.stderr', base + '.rc'
 
 
-def main():
-    argv = sys.argv[1:]
-    if not argv or ('-h' in argv or '--help' in argv):
-        sys.exit(__doc__)
-    if '--board' in argv:               # accepted, unsupported: the console leg is
-        print('check_ports --board: UNSUPPORTED until the close-out phase-leg work '
-              'lands it (check_edit --board is the precedent); run --pc')
-        sys.exit(2)                     # the close-out decides its board leg
-    bless = '--bless' in argv
-    port_override = None
-    if '--port' in argv:
-        port_override = argv[argv.index('--port') + 1]
+# ------------------------------------------------------------------ board leg
+# The A/B model is in the docstring (law 8): C twin vs port on an identically
+# restaged card tree, receipts fetched from FILES, goldens not in the loop.
+# board.py/tdsession are imported ONLY on the live --board path, so importing
+# this module and running --pc / --dry-run never opens a port and never needs
+# pyserial.
+
+RUNDIR = '/p/run'                     # the card run dir (kernel resolve() caps
+                                      # full paths at 160 B: the PC's longer
+                                      # /tmp/portsrun will not do there)
+OUTF = '/p/out'                       # the receipts sit OUTSIDE the staged
+RCF = '/p/rc'                         # tree, as the PC pipes sit outside the guest
+ECHO_RC = '/bin/echo.bin $? > ' + RCF # sh expands $? to the last program's rc -
+                                      # UNQUOTED, an echoed '$?' never re-expands
+STAGE_WAIT = 10.0                     # board.run() waits: staging ops / a leg
+LEG_WAIT = 30.0                       # (the PC legs kill a spin at 30s too)
+
+BOARD_SKIP_CLASSES = ('carve-out', 'expect-pin', 'stdin', 'mtime', 'port-none',
+                      'argv-unsafe')  # fixed order: the ONE class a skip reports
+board = None                          # tools/board.py, bound by board_main
+                                      # (check_edit's pattern: lazy, so --pc and
+                                      # --dry-run never need pyserial or a port)
+
+
+def board_carve_out(case):
+    """the case's `# board:` marker lines - prose to the PC harness, a skip
+    DIRECTIVE to the board leg (spawn budget, host-only quirk, no card clock)"""
+    return [ln.rstrip('\n') for ln in open(case.file) if ln.startswith('# board:')]
+
+
+def console_unsafe(case):
+    """argv bytes a TYPED console line cannot carry: ' closes the quote the
+    runner wraps every word in; NUL/CR/LF end (or are eaten from) the line;
+    Tab and ESC drive readline's completion/cursor keys and 127 is its
+    Backspace - all silently rewrite the argv under test.
+    None in today's corpus - the guard exists so a future case can never turn
+    the console into a silent argv rewriter under test."""
+    return [a for a in case.args if b"'" in a
+            or any(b < 32 or b == 127 for b in a)]   # 127: readline's Backspace
+
+
+def board_skip(case):
+    """the classifier, a PURE read of the case file: (reason class, detail)
+    when the card cannot A/B this case, None when it can. The fixed order
+    picks the one class a multiply-marked case reports - the author's own
+    `# board:` marker is an explicit voice and wins over an inferred one."""
+    mark = board_carve_out(case)
+    if mark:
+        return ('carve-out', ' '.join(ln[len('# board:'):].strip() for ln in mark))
+    if case.expect is not None:
+        return ('expect-pin', 'a hazard pin graded WITHOUT a C twin - the card '
+                'leg IS the C-vs-port A/B, so there is nothing to A/B')
+    if case.stdin is not None:
+        return ('stdin', 'stdin on the card is the console and sh has no "<": '
+                'replaying keys would A/B the console, not the tool (and the '
+                'binary fixtures are untypeable anyway)')
+    if case.mtime:
+        return ('mtime', 'no clock or mtime knob on the card: the ## mtime: '
+                'stamps cannot be staged there')
+    if case.port is None:
+        return ('port-none', '## port: none (or no port at all): two C legs '
+                'prove a mask on the PC; there is no port to A/B on the card')
+    bad = console_unsafe(case)
+    if bad:
+        return ('argv-unsafe', 'argv bytes a typed console line cannot carry: %r'
+                % bad[0][:32])
+    return None
+
+
+def shq(w):
+    """a word for the card sh: '...' is literal there - no $ expansion, no * ?
+    globbing - over the console-safe bytes board_skip has proven quote-free"""
+    return "'" + w + "'"
+
+
+def card_cmd(binary, case):
+    """this leg's command line: every word quoted, and a tree-absolute argv
+    word gets the run dir prefixed - the PC legs' guest root is the card's
+    /p/run - while a relative word rides the cd and a bare '/' stays the card
+    root on both legs alike"""
+    words = [shq(binary)]
+    for a in case.args:
+        w = a.decode('latin-1')
+        if w.startswith('/') and w != '/':
+            w = RUNDIR + w
+        words.append(shq(w))
+    return ' '.join(words)
+
+
+def fixture_tree():
+    """(dirs, files) of tests/ports/fixtures/ as tree-relative sorted paths:
+    the dirs a card restage must mkdir before any put lands, and the files
+    every restage replays in exactly this order - the identical op sequence
+    per leg is what lets the LittleFS dir order reproduce between legs"""
+    dirs, files = [], []
+    for base, sub, names in os.walk(FIX):
+        rel = os.path.relpath(base, FIX).replace(os.sep, '/')
+        if rel != '.':
+            dirs.append(rel)
+        files += [rel + '/' + n if rel != '.' else n for n in names]
+    return sorted(dirs), sorted(files)
+
+
+def restage_plan(case):
+    """the EXACT op sequence one card leg stages before it runs, mirroring
+    fresh_tree(): ('run', cmd) / ('put', local, remote). The receipts are rm'd
+    with the tree so a fetch can never read a previous leg's stale bytes."""
+    dirs, files = fixture_tree()
+    ops = [('run', 'cd /'),
+           ('run', '/bin/rm.bin -rf %s %s %s' % (RUNDIR, OUTF, RCF)),
+           ('run', '/bin/mkdir.bin -p ' + shq(RUNDIR))]
+    if dirs:
+        ops.append(('run', '/bin/mkdir.bin -p '
+                    + ' '.join(shq(RUNDIR + '/' + d) for d in dirs)))
+    ops += [('put', os.path.join(FIX, f), RUNDIR + '/' + f) for f in files]
+    ops += [('run', '/bin/mkdir.bin -p ' + shq(RUNDIR + '/' + p))
+            for p in case.mkdir]
+    ops.append(('run', 'cd ' + RUNDIR))
+    return ops
+
+
+def plan_text(plan):
+    """a plan as printable lines (the dry-run artifact); puts show their
+    repo-relative source, not a 90-char absolute path"""
+    return ['put %s %s' % (os.path.relpath(op[1], ROOT), op[2])
+            if op[0] == 'put' else op[1] for op in plan]
+
+
+def board_stage(brd, cmd):
+    """one staging command, once more on a garbled echo (check_edit's stage_run
+    precedent: every staged op is idempotent or preceded by a wipe, so one
+    retry is safe)"""
+    try:
+        brd.run(cmd, STAGE_WAIT)
+    except board.BoardError:
+        time.sleep(0.5)
+        brd.run(cmd, STAGE_WAIT)
+
+
+def board_restage(brd, plan):
+    for op in plan:
+        if op[0] == 'put':
+            brd.put(op[1], op[2])
+        else:
+            board_stage(brd, op[1])
+
+
+def board_leg(brd, binary, case):
+    """one card leg: restage, `binary <args> > /p/out`, `echo $? > /p/rc`,
+    fetch both raw. Returns (stdout bytes, rc bytes). The rc file is the
+    completion proof: sh opened (and so CREATED) the out file before exec,
+    so once the rc answers, a fetch 'no data' on out means EMPTY, not
+    missing. A board.BoardError - the leg never answered within LEG_WAIT -
+    propagates: a timeout is a failure with a reason, never a hang."""
+    board_restage(brd, restage_plan(case))
+    brd.run(card_cmd(binary, case) + ' > ' + OUTF, LEG_WAIT)
+    brd.run(ECHO_RC, STAGE_WAIT)
+    rc = brd.fetch(RCF)
+    try:
+        out = brd.fetch(OUTF)
+    except board.BoardError as e:
+        if 'no data' not in str(e):
+            raise
+        out = b''
+    return out, rc
+
+
+def first_diff(want, got):
+    """(offset, window of each side from there) - the check_edit report,
+    squeezed into one FAIL line"""
+    n = min(len(want), len(got))
+    o = 0
+    while o < n and want[o] == got[o]:
+        o += 1
+    lo = max(0, o - 24)
+    return o, want[lo:o + 24], got[lo:o + 24]
+
+
+def board_ab(brd, case):
+    """(ok, why): the C twin, then the port, each on its freshly restaged
+    tree; receipts byte-for-byte. The case's mask (the one on the card today
+    is free-digits) applies to both stdout receipts; the rc receipt compares
+    RAW - echo's text of each rc, parsed by nobody."""
+    cout, crc = board_leg(brd, '/bin/%s.bin' % case.tool, case)
+    pout, prc = board_leg(brd, '/bin/%s.bin' % case.port, case)
+    if apply_mask(cout, case.mask) != apply_mask(pout, case.mask):
+        o, w, g = first_diff(apply_mask(cout, case.mask), apply_mask(pout, case.mask))
+        return False, ('stdout differs at byte %d (C %d B, port %d B): '
+                       'C %r | port %r' % (o, len(cout), len(pout), w, g))
+    if crc != prc:
+        return False, 'rc differs: C %r, port %r' % (crc.strip(), prc.strip())
+    return True, ''
+
+
+def board_bins(cases):
+    """every card binary the run list needs - the C twin and the port of each
+    case - each exactly once"""
+    return sorted({b for c in cases for b in (c.tool, c.port) if b})
+
+
+def board_main(cases):
+    """the live session: serial staging, serial run, raw fetch - the console
+    stream itself is never captured, so tdsession is not needed here at all.
+    Unreachable board: LOUD exit 1, never a hang (check_edit's convention)."""
+    global board
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import board                      # lazy: only the live leg needs the port
+    decisions = [(c, board_skip(c)) for c in cases]
+    for c, sk in decisions:           # the skips print before any hardware is
+        if sk:                        # touched: they belong to the matrix, not
+            print('SKIP %s/%s (%s: %s)' % (c.tool, c.name, sk[0], sk[1]))
+    run = [c for c, sk in decisions if sk is None]
+    bins = board_bins(run)
+    missing = [b for b in bins if not os.path.exists(
+        os.path.join(ROOT, 'root', 'bin', b + '.bin'))]
+    if missing:
+        print('no root/bin/%s.bin, run `make`' % ', root/bin/'.join(missing))
+        return 1
+    if not run:
+        print('ok: 0 case(s) A/B, %d skipped' % (len(decisions)))
+        return 0
+    try:
+        brd = board.Board()
+    except board.BoardError as e:
+        print('board.py: %s' % e)
+        return 1
+    # the deterministic binary refresh (the dry-run plan states it too): the
+    # card's rootfs twins are replaced from the PC's root/bin once per session,
+    # so a sweep grades exactly the bytes `make` just built.
+    for b in bins:
+        local = os.path.join(ROOT, 'root', 'bin', b + '.bin')
+        print('refresh /bin/%s.bin (%d B)' % (b, os.path.getsize(local)))
+        try:
+            brd.put(local, '/bin/%s.bin' % b)
+        except board.BoardError as e:
+            print('board.py: refreshing /bin/%s.bin failed: %s' % (b, e))
+            return 1
+    print('board %s: %d case(s), %d skipped' % (brd.port, len(run),
+                                                len(decisions) - len(run)))
+    bad = []
+    for c in run:
+        tag = '%s/%s' % (c.tool, c.name)
+        dead = None
+        ok, why = False, ''
+        for attempt in (1, 2):              # one retry before a divergence is
+            try:                            # believed (flaky serial or one
+                ok, why = board_ab(brd, c)  # garbled staging retry), logged
+            except board.BoardError as e:   # either way; a leg that never
+                ok, why = False, 'board: %s' % e    # answered is a FAILURE
+            if ok or attempt == 2:          # with its reason, never a hang
+                break
+            try:                            # the retry runs only on a console
+                brd.run('pwd', 3.0)         # proven alive: a ghost aborts the
+            except board.BoardError as e:   # sweep instead of feeding it 100
+                dead = 'console stopped answering (%s): reset the board' % e
+                break
+            print('RETRY %s (%s)' % (tag, why))
+        print('%s %s%s%s' % ('PASS' if ok else 'FAIL', tag,
+                             '' if ok else ' (%s)' % why,
+                             '' if not dead else ' - ' + dead))
+        if not ok:
+            bad.append((tag, why))
+        if dead:
+            print('check_ports --board: aborting after %s: reset the board '
+                  'and run again' % tag)
+            return 1
+    if bad:
+        print('FAIL: %d of %d A/B case(s), %d skipped'
+              % (len(bad), len(run), len(decisions) - len(run)))
+        return 1
+    print('ok: %d A/B case(s), %d skipped' % (len(run), len(decisions) - len(run)))
+    return 0
+
+
+def board_dry_run(cases):
+    """--board --dry-run: the full decision matrix and the restage plan, built
+    from the case files ALONE - board.py is never imported, no port opened, no
+    qemu spawned, no file written. The artifact the close-out session budgets
+    against, so it prints the per-leg byte and op counts too."""
+    print('check_ports --board --dry-run: the full matrix (nothing touched)')
+    counts = dict.fromkeys(BOARD_SKIP_CLASSES, 0)
+    run_n = 0
+    per_tool = {}
+    tools = set()
+    for c in cases:
+        tag = '%s/%s' % (c.tool, c.name)
+        sk = board_skip(c)
+        tools.add(c.tool)
+        if sk is None:
+            run_n += 1
+            per_tool[c.tool] = per_tool.get(c.tool, 0) + 1
+            cmd = card_cmd('/bin/%s.bin' % c.tool, c) + ' > ' + OUTF
+            print('RUN   %-28s %s' % (tag, cmd))   # never truncated: this is
+            # the artifact a board session is budgeted against, and the longest
+            # command line is exactly the number it must see (256-B typed lines)
+        else:
+            counts[sk[0]] += 1
+            print('SKIP  %-28s %s: %s' % (tag, sk[0], sk[1]))
+    dirs, files = fixture_tree()
+    fix_bytes = sum(os.path.getsize(os.path.join(FIX, f)) for f in files)
+    run_cases = [c for c in cases if board_skip(c) is None]
+    bins = board_bins(run_cases)
+    missing = [b for b in bins if not os.path.exists(
+        os.path.join(ROOT, 'root', 'bin', b + '.bin'))]
+    print('\nmatrix: %d case(s): %d run, %d skipped'
+          % (len(cases), run_n, len(cases) - run_n))
+    print('skips by class: ' + ', '.join('%s %d' % (k, counts[k])
+                                         for k in BOARD_SKIP_CLASSES))
+    print('run cases per tool: ' + ', '.join('%s %d' % (t, per_tool.get(t, 0))
+                                             for t in sorted(tools)))
+    print('card run dir %s (cd before each leg; argv words starting with / '
+          'prefixed with it; a bare / stays the card root)' % RUNDIR)
+    print('receipts: %s and %s, outside the staged tree, fetched raw; card '
+          'stderr is definitionally empty (no tool writes fd 2)' % (OUTF, RCF))
+    n_run_ops = 4 + (1 if dirs else 0)   # cd /, rm, mkdir run dir, mkdir fixture
+    print('restage before EVERY leg: %d + per-case ## mkdir: ops, %d puts '
+          '(%d B of fixtures, same order per leg), then cd %s'
+          % (n_run_ops, len(files), fix_bytes, RUNDIR))
+    print('binaries refreshed into /bin once per session (%d): %s'
+          % (len(bins), ', '.join('%s.bin (%d B)'
+                                  % (b, os.path.getsize(os.path.join(
+                                      ROOT, 'root', 'bin', b + '.bin')))
+                                  for b in bins if b not in missing)))
+    if missing:
+        print('note: the board session REFUSES to start until make has built: %s'
+              % ', '.join('root/bin/%s.bin' % b for b in missing))
+    if run_cases:                     # one full example plan, the richest
+        ex = max(run_cases, key=lambda c: (len(restage_plan(c)), c.tool, c.name))
+        print('\nfull restage plan of the richest run case %s/%s:' % (ex.tool, ex.name))
+        for line in plan_text(restage_plan(ex)):
+            print('  ' + line)
+    return 0
+
+
+def select_cases(argv, port_override=None):
+    """the case files named on the command line (bare NAME, TOOL/NAME or TOOL;
+    none = the whole corpus), sorted - the SAME selection for --pc, --board
+    and --dry-run, so the dry-run matrix is exactly what a --board sweep runs"""
     cases = sorted(glob.glob(os.path.join(CASES, '*', '*.case')))
     names = [a for a in argv if not a.startswith('--')
              and a != (port_override or '\0')]
@@ -248,6 +643,32 @@ def main():
                        or os.path.basename(os.path.dirname(c)) == n
                        for n in names)
         cases = [c for c in cases if picked(c)]
+    return cases
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or ('-h' in argv or '--help' in argv):
+        sys.exit(__doc__)
+    dry = '--dry-run' in argv
+    if '--board' in argv and ('--bless' in argv or '--port' in argv):
+        sys.exit('check_ports --board: the card leg is the C-vs-port A/B - it '
+                 'has no goldens to bless and no single port to override')
+    if '--board' in argv:
+        cases = [Case(c) for c in select_cases(argv)]
+        if not cases:
+            sys.exit('check_ports: no case matched (see --help)')
+        sys.exit(board_dry_run(cases) if dry else board_main(cases))
+    if dry:
+        sys.exit('check_ports: --dry-run is the --board decision matrix - run '
+                 '--board --dry-run (the PC legs are --pc)')
+    bless = '--bless' in argv
+    port_override = None
+    if '--port' in argv:
+        port_override = argv[argv.index('--port') + 1]
+    cases = select_cases(argv, port_override)
+    names = [a for a in argv if not a.startswith('--')
+             and a != (port_override or '\0')]
     if not cases:
         sys.exit('check_ports: no case matched %s' % ' '.join(names))
     ok = 0
