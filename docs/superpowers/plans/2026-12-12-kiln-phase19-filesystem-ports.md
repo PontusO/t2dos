@@ -170,10 +170,12 @@ Python 3 (harness), qemu-arm + `host_linux` (oracle runner), the RP2350 board (l
   (fixture dir), missing, multi-path stops at first fail (rc + partial receipts),
   the named sentence over a 1100-byte word → cap face + `# board:` marker, `-p`-is
   -not-an-option face (C rmdir has no options: `-p` is a path → fails).
-- [ ] **Step 3:** Cases for free — the masked case UPGRADES to `## port: freek`;
-  one UNMASKED case is impossible on the board but REQUIRED here under host (mocks
-  constant): drop the mask on a SECOND case `free/strict` proving byte-identity of
-  the digits themselves on this runner; keep `digits` masked for the card.
+- [ ] **Step 3:** Cases for free — `free/digits.case` is PRE-EXISTING and FROZEN (it
+  stays the C-on-both-legs mask proof): add a NEW masked case `free/port-masked`
+  (`## port: freek`, `## mask: free-digits` — the mask's first ride by a port) and
+  one UNMASKED case `free/strict`, REQUIRED here (impossible on the board) because
+  host mocks the numbers constant: it proves byte-identity of the digits themselves
+  on this runner.
 - [ ] **Step 4:** `make`; bless ONLY the new tools' goldens; bless audit: wave-1
   159 goldens cmp CLEAN; full ports suite green with the count stated; three ports
   each pass the record-cap spot probe (900-byte argv word A/B byte-identical).
