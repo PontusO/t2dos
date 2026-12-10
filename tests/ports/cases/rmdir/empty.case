@@ -1,0 +1,9 @@
+# rmdir's silent success: removing an EMPTY dir is rc 0 with ZERO output - the
+# silence is exactly what this grades. ## mkdir: stages the empty dir the fresh
+# tree needs (git cannot store one). No rmdir port yet: ## port: none runs the C
+# binary on both legs, so this pin lands green ahead of the port's wave and
+# re-grades unchanged when it arrives.
+## tool: rmdir
+## port: none
+## mkdir: tmp/void
+## args: tmp/void

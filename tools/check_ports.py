@@ -20,6 +20,17 @@ A case is tests/ports/cases/TOOL/NAME.case; '#' comments document what it pins:
                      value may contain spaces - what ## args: cannot say
   ## stdin: PATH     file under tests/ports/fixtures/ piped to stdin, or 'empty'
                      for /dev/null (default: empty)
+  ## mkdir: PATH     repeatable: create this tree-relative directory in the leg's
+                     fresh copy before the run - git cannot store an empty dir, so
+                     this is how an rmdir-silence case gets one. An existing dir is
+                     fine (idempotent); an existing FILE in the way, an empty PATH
+                     or a path outside the tree is a LOUD harness error, never a
+                     silent skip
+  ## mtime: PATH S   repeatable: os.utime the tree-relative PATH (which must exist
+                     AFTER the mkdir: staging) to epoch stamp S, both legs - git
+                     cannot store an mtime, so this is how the ls sentinel cases
+                     drive one. A PATH that is not in the staged tree, or one
+                     outside it, is a LOUD harness error, never a silent skip
   ## mask: NAME      a named field mask (see MASKS, each with its reason) applied to
                      BOTH legs' stdout before the compare; stderr and rc never mask
   ## expect: BYTES   hazard pin: run the port leg alone and compare stdout against
@@ -28,6 +39,8 @@ A case is tests/ports/cases/TOOL/NAME.case; '#' comments document what it pins:
 
 Every case, every leg, gets a FRESH copy of tests/ports/fixtures/ as the guest root:
 ports mutate the filesystem (cp, write), so no leg may see another's writes. The
+## mkdir:/## mtime: directives then stage what git cannot store - empty dirs and
+mtimes - into that fresh copy, identically on every leg, before the run. The
 leg's binary is copied into that root's bin/, so the case's data lives at its
 /data/... paths and the program runs as /bin/NAME.bin. The rc is captured directly
 from the process, never through a pipe. A signal death is rc < 0 and ONLY that:
@@ -94,7 +107,7 @@ MASKS = {                            # name -> (regex, replacement, reason): eac
         'every clock field moves per second; wave 3 (the clock names)'),
 }
 
-HDR = re.compile(r'^##\s*(tool|port|args|arg|stdin|mask|expect)\s*:\s?(.*)$')
+HDR = re.compile(r'^##\s*(tool|port|args|arg|stdin|mkdir|mtime|mask|expect)\s*:\s?(.*)$')
 
 
 def unescape(s):
@@ -110,6 +123,8 @@ class Case:
         self.port = None              ## port: (## tool: defaults to the directory)
         self.args = []                ## args:/## arg:, in file order
         self.stdin = None             ## stdin: fixture-relative, or 'empty'
+        self.mkdir = []               ## mkdir: dirs staged into the fresh tree
+        self.mtime = []               ## mtime: (path, seconds) stamps, staged after
         self.mask = None              ## mask: a MASKS name
         self.expect = None            ## expect: hazard-pin bytes, no C twin
         for ln in open(path):
@@ -128,24 +143,63 @@ class Case:
                 self.args.append(unescape(val))
             elif key == 'stdin':
                 self.stdin = val
+            elif key == 'mkdir':
+                self.mkdir.append(val)
+            elif key == 'mtime':
+                w = val.split()
+                if len(w) != 2:
+                    sys.exit('check_ports: %s: ## mtime: wants PATH SECONDS, got %r'
+                             % (path, val))
+                try:
+                    secs = int(w[1])
+                except ValueError:
+                    sys.exit('check_ports: %s: ## mtime: SECONDS must be an integer, '
+                             'got %r' % (path, w[1]))
+                self.mtime.append((w[0], secs))
             elif key == 'mask':
                 self.mask = val
             elif key == 'expect':
                 self.expect = unescape(val)
 
 
-def fresh_tree(host_bin, guest):
-    """a pristine copy of fixtures/ as the guest root, this leg's binary in bin/"""
+def staged_path(case, key, p):
+    """a ## mkdir:/## mtime: PATH resolved INSIDE this leg's fresh tree, or a LOUD
+    exit: the directives may never stage outside (or escape) the guest root"""
+    if not p:
+        sys.exit('check_ports: %s/%s: ## %s: empty PATH' % (case.tool, case.name, key))
+    full = os.path.normpath(os.path.join(WORK, p))
+    if full != WORK and not full.startswith(WORK + os.sep):
+        sys.exit('check_ports: %s/%s: ## %s: %s is outside the fresh tree'
+                 % (case.tool, case.name, key, p))
+    return full
+
+
+def fresh_tree(host_bin, guest, case):
+    """a pristine copy of fixtures/ as the guest root, this leg's binary in bin/,
+    then the case's own staging: the ## mkdir: dirs (git cannot store an empty one)
+    and the ## mtime: stamps (git cannot store an mtime), identically on every leg"""
     if os.path.exists(WORK):
         shutil.rmtree(WORK)
     shutil.copytree(FIX, WORK)
     os.makedirs(os.path.join(WORK, 'bin'), exist_ok=True)
     shutil.copyfile(host_bin, os.path.join(WORK, guest.lstrip('/')))
+    for p in case.mkdir:
+        try:                                # an existing DIR is fine (idempotent);
+            os.makedirs(staged_path(case, 'mkdir', p), exist_ok=True)
+        except (FileExistsError, NotADirectoryError):
+            sys.exit('check_ports: %s/%s: ## mkdir: %s: a FILE is in the way'
+                     % (case.tool, case.name, p))
+    for p, secs in case.mtime:              # after ALL staging: mtime: may name a
+        f = staged_path(case, 'mtime', p)   # mkdir: dir just created
+        if not os.path.exists(f):
+            sys.exit('check_ports: %s/%s: ## mtime: %s: not in the staged tree'
+                     % (case.tool, case.name, p))
+        os.utime(f, (secs, secs))
 
 
 def run_leg(host_bin, guest, case):
     """one leg, rc captured directly (a piped echo $? would measure the pipe)"""
-    fresh_tree(host_bin, guest)
+    fresh_tree(host_bin, guest, case)
     stdin = (open(os.path.join(FIX, case.stdin), 'rb')
              if case.stdin and case.stdin != 'empty' else open(os.devnull, 'rb'))
     try:
