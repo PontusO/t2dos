@@ -1,0 +1,12 @@
+## error: a Buf is not a read target
+# read's Buf door guards readdir's M position too: a live Buf lends no read
+# target - the syscall would scribble a dirent_t over nothing while the Buf
+# keeps its own length (the M contract wants a &mut array).
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    readdir(0, &mut b);
+  }
+  exit(0);
+}

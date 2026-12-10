@@ -1035,6 +1035,9 @@ int check_call(struct Node *nd) {
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
   struct SDef *d;
   char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim; int slf;
+  int ov; int need;                 // the shared fit tail below (phase 19): the
+                                    // count that overshoots and the target size
+                                    // it misses; ov 0 means no arm found one
   char w1p[NAMEMAX + 16];             // the phase 10 lend-law wording: the place
   char fk[NAMEMAX + 32]; int fl;      // law 6's travel guard: the dead door
   struct Node *rn; struct Sym *rs;    // under a place, and its root
@@ -1292,11 +1295,15 @@ int check_call(struct Node *nd) {
           kerr(nd->line, m);      // read cannot grow or re-length a Buf: the bytes it
         }                         // took would stay unreachable behind len == 0
       }
+      ov = 0; need = 0;               // every argument starts clean: whichever
+                                      // fit arm finds an overshoot fills these
+                                      // and the shared print below speaks once
       if (c == 'M' && builtin_num(nd->s) < 200 && !arg->b
           && arg->a && (m_is_arr_borrow(arg->a) || m_is_place_borrow(arg->a))) {
         // the M position is the last argument: no count rides the stack, so the
-        // syscall's write is fixed - stat is the only such builtin today and the
-        // kernel writes its stat_t, 3 ints (sys.h). an array that lends fewer bytes
+        // syscall's write is fixed - stat and, since phase 19, readdir: the
+        // kernel writes its stat_t (3 ints) or its dirent_t (a char name[64]
+        // plus three ints, 76 bytes; sys.h). an array that lends fewer bytes
         // fails here, at compile time, where read's counted fit trap cannot reach.
         // A &place borrow joins the rule lending the PLACE's bytes (fix round):
         // the kernel cannot write stat_t into a field that owns fewer than 12.
@@ -1309,7 +1316,10 @@ int check_call(struct Node *nd) {
           if (bs->kind == KArrInt) lim = lim * 4;    // the same lend as emit's check
           if (is_arr_struct(bs)) lim = bs->size * bs->sdef->size;   // elements x bytes
         }
-        if (lim < 12) {
+        if (builtin_num(nd->s) == 43) {         // readdir: the fixed write is a
+          if (lim < 76) { ov = lim; need = 76; }    // dirent_t, 76 bytes - it rides
+        }                                       // the shared print below, one
+        else if (lim < 12) {                    // sentence for both fit shapes
           sprintf(m, "argument %d of '%s': %d bytes does not fit the 12 byte target",
                   i + 1, nd->s, lim);
           kerr(nd->line, m);
@@ -1326,10 +1336,13 @@ int check_call(struct Node *nd) {
         lim = place_bytes(arg->a->a);       // the terminal's bytes: a field's size,
                                             // or one element's (Task 3)
         if (arg->b->a && arg->b->a->kind == NInt && arg->b->a->val > lim) {
-          sprintf(m, "argument %d of '%s': %d bytes does not fit the %d byte target",
-                  i + 1, nd->s, arg->b->a->val, lim);
-          kerr(nd->line, m);
+          ov = arg->b->a->val; need = lim;  // the count rides the shared print
         }
+      }
+      if (ov != 0) {                        // the shared fit print: the counted
+        sprintf(m, "argument %d of '%s': %d bytes does not fit the %d byte target",
+                i + 1, nd->s, ov, need);    // arm above and readdir fixed-write
+        kerr(nd->line, m);                  // arm both reach it through ov/need
       }
       if (c != 'S' && c != 'B' && c != 'M' && arg->a && arg->a->kind == NStr) {
         sprintf(m, "argument %d of '%s': the i contract wants an int, "

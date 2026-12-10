@@ -1,0 +1,13 @@
+## error: does not fit the 76 byte target
+## once: argument 2 of 'readdir': 72 bytes does not fit the 76 byte target
+# readdir is the second fixed write at an M-last position: the kernel fills a
+# dirent_t - char name[64] plus three ints, 76 bytes (sys.h). An [int; 18]
+# lends 72 bytes, so the ride to the shared fit print answers with the 76
+# byte target; stat keeps its own 12-byte sentence exactly where it lived.
+fn main() -> int {
+  region r {
+    let a = [int; 18] in r;             # 72 bytes: readdir writes 76
+    readdir(0, &mut a);
+  }
+  exit(0);
+}
