@@ -33,7 +33,11 @@
 # mtime, the same word discipline as rmk. gap 3: fb is reserved to the
 # runner's whole per-word budget. gap 4: argz, rec, msg, digits, pad (the
 # %8d space pad) and zpad (the %0Nd ZERO pad wck's pad is not) all live
-# INLINE in this file - kiln cannot share source.
+# INLINE in this file - kiln cannot share source. digits here DIVERGES from
+# wck's and freek's same-shape copies ON PURPOSE: it counts the sign the way
+# %d does, and those two need no such fix because their values (wc's byte
+# counts, sysinfo's kinds) are never negative on either leg - only a file
+# size can wrap int at >= 2 GiB and render a sign through %8d.
 buf fb;                                # every argv word, one at a time
 
 fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
@@ -55,17 +59,33 @@ fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
   return 0;
 }
 
-fn digits(int v) -> int {              # as in wck: decimal width of v
-  let d = 1;
-  while (v >= 10) { v = v / 10; d = d + 1; }
-  return d;
+fn digits(int v) -> int {              # the TRUE width C's %d prints for v:
+  let w = 1;                           # 1 + digits(|v|), the sign COUNTED as
+  let t = v;                           # one column - ls.c:29,35 print the
+  while (t <= -1 || t >= 10) {         # size with printf("%8d  %s\n", size,
+    w = w + 1;                         # name/dir): the 8 counts the sign and
+    t = t / 10;                        # a wider number prints UNwidened, so
+  }                                    # the int-wrapped 2 GiB size,
+  return w;                            # -2147483648, is 11 columns with NO
+                                       # pad. The walk NEVER negates (0 -
+                                       # INT_MIN wraps back to INT_MIN) and
+                                       # truncating division drives every
+                                       # negative to 0 (-9/10 = 0, and the
+                                       # INT_MIN walk starts -214748364,
+                                       # -21474836, ...), so it terminates;
+                                       # a -10 threshold would stop one
+                                       # short and DROP the sign column.
+                                       # 0->1, 999->3, -9->2, INT_MIN->11.
 }
 
-fn pad(int v, int w) -> int {          # as in wck: right-align v in w columns
-  let k = w - digits(v);               # with SPACES - C's %8d
-  while (k > 0) { putchar(32); k = k - 1; }
-  put_int(v);
-  return 0;
+fn pad(int v, int w) -> int {          # right-align v in w columns with
+  let k = w - digits(v);               # SPACES - C's %8d. digits is the
+  while (k > 0) { putchar(32); k = k - 1; }   # TRUE width now, so k <= 0
+  put_int(v);                          # exactly where %8d pads nothing, and
+  return 0;                            # put_int prints v's own sign like %d
+                                       # (the prelude's append_int keeps the
+                                       # magnitude non-positive: INT_MIN and
+                                       # all renders whole)
 }
 
 fn zpad(int v, int w) -> int {         # C's %0Nd: right-align v in w columns
@@ -113,13 +133,13 @@ fn stamp(int e) -> int {               # C's stamp: the as-if-UTC date line,
 
 fn file_line(int size, &nm) -> int {   # C printf("%8d  %s\n", size, name):
   let w = digits(size);                # ONE record. %8d prints max(8,
-  if (w < 8) { w = 8; }                # digits) bytes, then two spaces, then
-  pad(size, 8);                        # the name, then the newline - under a
-  write(1, "  ", 2);                   # long name the newline dies first and
-  let room = rec(&nm, len nm - 1, 1023 - w - 2);   # then the name bytes
-  if (room > 0) { putchar(10); }
-  return 0;
-}
+  if (w < 8) { w = 8; }                # digits) bytes - digits counts the
+  pad(size, 8);                        # sign, so the int-wrapped 2 GiB size
+  write(1, "  ", 2);                   # budgets its true 11, not 8 - then
+  let room = rec(&nm, len nm - 1, 1023 - w - 2);   # two spaces, then the
+  if (room > 0) { putchar(10); }       # name, then the newline - under a
+  return 0;                            # long name the newline dies first
+}                                      # and then the name bytes
 
 fn dir_line(&nm) -> int {              # C printf("   <dir>  %s/\n", name):
   let room = rec("   <dir>  ", 10, 1023);          # ONE record, greedy from
