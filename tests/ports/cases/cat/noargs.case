@@ -1,0 +1,4 @@
+# cat with no arguments reads NOTHING (no stdin, no usage): rc 0, silent.
+## tool: cat
+## port: catk
+## args:

@@ -1,0 +1,5 @@
+# the no-newline final line COUNTS (last != '\n' bumps total), so the
+# whole partial line prints.
+## tool: tail
+## port: tailk
+## args: /data/nolf.txt

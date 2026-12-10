@@ -1,0 +1,4 @@
+# a file with no trailing newline cats byte-exact.
+## tool: cat
+## port: catk
+## args: /data/nolf.txt

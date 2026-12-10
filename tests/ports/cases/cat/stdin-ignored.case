@@ -1,0 +1,6 @@
+# cat never reads stdin: with piped input and no file args it still
+# answers with nothing, rc 0.
+## tool: cat
+## port: catk
+## args:
+## stdin: data/two.txt

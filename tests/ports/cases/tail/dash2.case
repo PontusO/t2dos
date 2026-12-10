@@ -1,0 +1,4 @@
+# -2 short form.
+## tool: tail
+## port: tailk
+## args: -2 /data/lines.txt

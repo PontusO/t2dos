@@ -1,0 +1,126 @@
+# cmpk - kiln port of src/userland/cmp.c (phase 18, wave 1)
+# Contract: cmp [-s] a b : byte-wise compare. rc 0 same, 1 differ or EOF,
+# 2 error or usage (EXACTLY two files after an optional leading -s). The
+# differ line carries NO cmp: prefix (fight-list rule): "a b differ: byte N,
+# line L" with 1-based byte and line counted over the equal prefix. EOF on a
+# shorter prefix answers "cmp: EOF on X which is empty" at zero bytes, else
+# "... after byte N, in line L". -s: rc only, silent.
+buf fb;
+buf aname;
+buf bname;
+
+fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
+  let n = arg(i, b);                       # copy argv[i] and terminate it; the
+  push b, 0;                               # S doors read Buf bytes as C strings
+  return n;                                # EXCLUDING the 0 the caller prints
+}
+
+fn say(&nm) -> int {                       # a name, without the argz 0
+  write(1, &nm, len nm - 1);
+  return 0;
+}
+
+fn open_file(&nm, int quiet) -> int {      # cmp's open_file: stat, dir, open
+  let bad = 0;
+  region t {
+    let st = [int; 3] in t;
+    if (stat(nm, &mut st) != 0) {
+      if (!quiet) { write(1, "cmp: ", 5); say(&nm); write(1, ": not found\n", 12); }
+      bad = 1;
+    }
+    if (!bad && st[1] != 0) {
+      if (!quiet) { write(1, "cmp: ", 5); say(&nm); write(1, ": is a directory\n", 17); }
+      bad = 1;
+    }
+  }
+  if (bad) { return -1; }
+  let fd = open(nm, 0);
+  if (fd < 0 && !quiet) { write(1, "cmp: ", 5); say(&nm); write(1, ": cannot open\n", 14); }
+  return fd;
+}
+
+fn main() -> int {
+  let n = argc();
+  let quiet = 0;
+  let base = 1;
+  if (n > 1) {                             # "-s" ONLY as the first argument
+    arg(1, fb);
+    if (len fb == 2 && fb[0] == 45 && fb[1] == 115) { quiet = 1; base = 2; n = n - 1; }
+  }
+  if (n != 3) { write(1, "usage: cmp [-s] a b\n", 20); exit(2); }
+  argz(base, &mut aname);
+  argz(base + 1, &mut bname);
+  let fa = open_file(&aname, quiet);
+  if (fa < 0) { exit(2); }
+  let fbk = open_file(&bname, quiet);
+  if (fbk < 0) { close(fa); exit(2); }
+  let r = 0;
+  region s {
+    let ba = [byte; 2048] in s;
+    let bb = [byte; 2048] in s;
+    let ca = 0;                            # bytes held in each buffer
+    let cb = 0;
+    let ia = 0;                            # next unread byte in each buffer
+    let ib = 0;
+    let pos = 0;                           # equal bytes so far
+    let line = 1;                          # 1 + '\n' seen in the prefix
+    while (1) {
+      if (ia == ca) {
+        ca = read(fa, &mut ba, 2048); ia = 0;
+        if (ca < 0) {
+          if (!quiet) { write(1, "cmp: ", 5); say(&aname); write(1, ": read error\n", 13); }
+          r = 2;
+        }
+      }
+      if (r == 0 && ib == cb) {
+        cb = read(fbk, &mut bb, 2048); ib = 0;
+        if (cb < 0) {
+          if (!quiet) { write(1, "cmp: ", 5); say(&bname); write(1, ": read error\n", 13); }
+          r = 2;
+        }
+      }
+      if (r != 0) { break; }
+      if (ca == 0 && cb == 0) { break; }   # same length, same bytes
+      if (ca == 0 || cb == 0) {            # EOF on the shorter side
+        if (!quiet) {
+          write(1, "cmp: EOF on ", 12);
+          if (ca == 0) { say(&aname); } else { say(&bname); }
+          if (pos == 0) { write(1, " which is empty\n", 16); }
+          else {
+            write(1, " after byte ", 12);
+            put_int(pos);
+            write(1, ", in line ", 10);
+            put_int(line);
+            putchar(10);
+          }
+        }
+        r = 1;
+        break;
+      }
+      while (ia < ca && ib < cb) {
+        if (ba[ia] != bb[ib]) {
+          if (!quiet) {
+            say(&aname);
+            putchar(32);
+            say(&bname);
+            write(1, " differ: byte ", 14);
+            put_int(pos + 1);
+            write(1, ", line ", 7);
+            put_int(line);
+            putchar(10);
+          }
+          r = 1;
+          break;
+        }
+        if (ba[ia] == 10) { line = line + 1; }
+        ia = ia + 1;
+        ib = ib + 1;
+        pos = pos + 1;
+      }
+      if (r != 0) { break; }
+    }
+  }
+  close(fa);
+  close(fbk);
+  exit(r);
+}

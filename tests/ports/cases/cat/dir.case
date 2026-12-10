@@ -1,0 +1,5 @@
+# a directory has no stat guard in cat: open succeeds and the read
+# yields nothing - empty output, rc 0 (measured).
+## tool: cat
+## port: catk
+## args: /data/subdir

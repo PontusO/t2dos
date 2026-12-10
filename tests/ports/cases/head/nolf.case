@@ -1,0 +1,4 @@
+# a one-line file without a newline: the line counts once, prints whole.
+## tool: head
+## port: headk
+## args: /data/nolf.txt

@@ -1,0 +1,4 @@
+# head of a 12-line file prints the first 10 lines, single file no header.
+## tool: head
+## port: headk
+## args: /data/lines.txt

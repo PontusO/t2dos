@@ -1,0 +1,4 @@
+# three files: usage rc 2 (EXACTLY two are needed).
+## tool: cmp
+## port: cmpk
+## args: /data/two.txt /data/two.txt /data/lines.txt

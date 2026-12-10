@@ -1,0 +1,4 @@
+# -n 3 takes the count from the NEXT word.
+## tool: head
+## port: headk
+## args: -n 3 /data/lines.txt

@@ -1,0 +1,4 @@
+# a negative count is usage, rc 1.
+## tool: head
+## port: headk
+## args: -n -5 /data/two.txt

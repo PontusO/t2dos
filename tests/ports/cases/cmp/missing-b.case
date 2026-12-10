@@ -1,0 +1,5 @@
+# second file missing: the FIRST file opens fine, only B's line
+# prints, and the rc is still 2.
+## tool: cmp
+## port: cmpk
+## args: /data/two.txt /data/nope.txt

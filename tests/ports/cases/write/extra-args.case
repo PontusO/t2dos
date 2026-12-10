@@ -1,0 +1,5 @@
+# only argv[1] is a name - extra words are ignored (measured).
+## tool: write
+## port: writek
+## args: /ow.txt extra words here
+## stdin: data/wscript.txt

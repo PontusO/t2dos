@@ -4,7 +4,7 @@ PROGS = $(patsubst src/userland/%.c,root/bin/%.bin,$(wildcard src/userland/*.c))
 BINUTILS = nm ar objdump
 BIN_BINS = $(patsubst %,root/bin/%.bin,$(BINUTILS))
 HOST_BINS = $(patsubst %,build/host/%,$(BINUTILS))
-all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
+all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/bin/catk.bin root/bin/headk.bin root/bin/tailk.bin root/bin/cmpk.bin root/bin/writek.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
 # Board binaries: src/compiler/cc compiles to assembly and runs build/host/as and build/host/ld
 # itself (temporary files in /tmp). TOOLS is what every such build needs.
 TOOLS = $(CC_HOST) build/host/as build/host/ld sys.h
@@ -86,6 +86,21 @@ root/bin/echok.bin: src/kiln/apps/echok.kiln src/kiln/prelude.kiln build/host/ki
 root/bin/wck.bin: src/kiln/apps/wck.kiln src/kiln/prelude.kiln build/host/kiln
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/wck.kiln
+root/bin/catk.bin: src/kiln/apps/catk.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/catk.kiln
+root/bin/headk.bin: src/kiln/apps/headk.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/headk.kiln
+root/bin/tailk.bin: src/kiln/apps/tailk.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/tailk.kiln
+root/bin/cmpk.bin: src/kiln/apps/cmpk.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/cmpk.kiln
+root/bin/writek.bin: src/kiln/apps/writek.kiln src/kiln/prelude.kiln build/host/kiln
+	@mkdir -p root/bin
+	build/host/kiln -o $@ src/kiln/apps/writek.kiln
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
 root/lib/t2obj.c: src/lib/t2obj.c

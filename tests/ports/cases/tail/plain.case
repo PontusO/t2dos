@@ -1,0 +1,4 @@
+# tail of a 12-line file prints the last 10 lines (skip = total - 10).
+## tool: tail
+## port: tailk
+## args: /data/lines.txt

@@ -1,0 +1,4 @@
+# -n 3: the last three lines.
+## tool: tail
+## port: tailk
+## args: -n 3 /data/lines.txt

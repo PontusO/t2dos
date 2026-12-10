@@ -1,0 +1,4 @@
+# -n 0: no lines, rc 0.
+## tool: tail
+## port: tailk
+## args: -n 0 /data/two.txt

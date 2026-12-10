@@ -1,0 +1,4 @@
+# cat one readable file: the whole file, rc 0.
+## tool: cat
+## port: catk
+## args: /data/two.txt

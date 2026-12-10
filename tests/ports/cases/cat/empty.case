@@ -1,0 +1,4 @@
+# an empty file cats as empty, rc 0.
+## tool: cat
+## port: catk
+## args: /data/empty.txt

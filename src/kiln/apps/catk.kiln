@@ -1,0 +1,38 @@
+# catk - kiln port of src/userland/cat.c (phase 18, wave 1)
+# Contract: cat file... : write each file to stdout in order; on the FIRST
+# unopenable file print "cat: NAME: not found" and exit 1 - the remaining
+# arguments are never reached (fight-list rule, pinned by the C golden).
+# No stdin, no options; a directory opens and reads nothing (rc 0, measured).
+buf fb;
+
+fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
+  let n = arg(i, b);                       # copy argv[i] and terminate it; the
+  push b, 0;                               # S doors read Buf bytes as C strings
+  return n;                                # EXCLUDING the 0 the caller prints
+}
+
+fn main() -> int {
+  let n = argc();
+  let i = 1;
+  region s {
+    let chunk = [byte; 4096] in s;
+    while (i < n) {
+      argz(i, &mut fb);
+      let fd = open(fb, 0);
+      if (fd < 0) {
+        write(1, "cat: ", 5);
+        write(1, &fb, len fb - 1);
+        write(1, ": not found\n", 12);
+        exit(1);
+      }
+      let rd = read(fd, &mut chunk, 4096);
+      while (rd > 0) {
+        write(1, &chunk, rd);
+        rd = read(fd, &mut chunk, 4096);
+      }
+      close(fd);
+      i = i + 1;
+    }
+  }
+  exit(0);
+}

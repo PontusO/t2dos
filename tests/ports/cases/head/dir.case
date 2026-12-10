@@ -1,0 +1,4 @@
+# a directory: "head: NAME: is a directory", rc 1.
+## tool: head
+## port: headk
+## args: /data/subdir

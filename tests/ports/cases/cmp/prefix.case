@@ -1,0 +1,5 @@
+# a 11-byte true prefix of the 17-byte file: "cmp: EOF on A after
+# byte 11, in line 3", rc 1.
+## tool: cmp
+## port: cmpk
+## args: /data/pre.txt /data/two.txt

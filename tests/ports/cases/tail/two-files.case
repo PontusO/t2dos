@@ -1,0 +1,4 @@
+# headers and blank line between, per-file tails.
+## tool: tail
+## port: tailk
+## args: -n 2 /data/two.txt /data/lines.txt

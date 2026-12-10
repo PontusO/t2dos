@@ -1,0 +1,6 @@
+# the DEL quirk: 127 on an EMPTY line falls through to the accept
+# branch - it is stored AND echoed; the next line is written with it.
+## tool: write
+## port: writek
+## args: /o2.txt
+## stdin: data/wdel.txt

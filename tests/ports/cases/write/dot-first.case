@@ -1,0 +1,6 @@
+# "." as the very first line ends the run immediately: the file stays
+# empty, stdout is the prompt plus the echoed newline only.
+## tool: write
+## port: writek
+## args: /o0.txt
+## stdin: data/wdot.txt

@@ -1,0 +1,4 @@
+# -n 250 of a 200-line file: skip is negative, the whole file prints.
+## tool: tail
+## port: tailk
+## args: -n 250 /data/big.txt

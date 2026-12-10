@@ -1,0 +1,4 @@
+# a missing file prints "cat: NAME: not found" once and exits 1.
+## tool: cat
+## port: catk
+## args: /data/nope.txt

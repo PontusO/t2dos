@@ -1,0 +1,4 @@
+# -s keeps quiet even for the error and answers rc 2.
+## tool: cmp
+## port: cmpk
+## args: -s /data/two.txt /data/nope.txt

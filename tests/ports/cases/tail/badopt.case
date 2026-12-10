@@ -1,0 +1,4 @@
+# unknown option: usage rc 1.
+## tool: tail
+## port: tailk
+## args: -q /data/two.txt
