@@ -142,22 +142,35 @@ law, they are not to be "fixed" away.
     bytes, and past ~200 bytes `host_linux`'s `stat` reports long paths as
     DIRECTORIES and its `open` reports them as OPENABLE (both legs, both
     legs' runners — the shared oracle, so no divergence hides behind it).
-    The paths that would exercise a capped count line, banner, or cmp
-    differ/EOF line therefore cannot live in `tests/ports/fixtures`; the
-    emulation there is PROBED instead (a 1209-byte deep path, a capped
-    banner, the `wc` message: byte-identical both legs) and stands on
-    those receipts.
+    The capped records over EXISTING names therefore cannot live in
+    `tests/ports/fixtures`; they are PROBED over argv names instead and
+    stand on those receipts: the `head` banner (`==> name <==` with a
+    1200-byte argv name answering 1051 bytes CAPPED, byte-identical both
+    legs), the `wc`/`cp` not-found messages and the `cmp` EOF record over
+    long argv names. What has NO capped shape in C: `cp` prints no count
+    line at all (its six printfs are usage, not-found and cannot-write),
+    and its `cannot write` banner is cap-IMMUNE - `dst` is built by
+    `sprintf` into C's global `char dst[160]`, so the names long enough
+    to outgrow fmtbuf are exactly the names whose OVERFLOW aborts C
+    (measured: rc 134/-6) before any banner prints. `cpk` answers a
+    capped banner and rc 1 there - a disclosed NON-CRASHING CHOICE over
+    C's UB, not a contract, uncased for the same reason as the join
+    bullet above. (An earlier receipt here claimed a capped `cp` banner
+    and count line byte-identical both legs; the C binary denies both -
+    corrected by the review round that caught it.)
   - The `cmp`/`grep` `read error` sentences compile and carry C's bytes but
     cannot be cased under `host_linux`: no fixture makes `read(2)` fail on a
     successfully-opened regular file.
   - `write`'s EOF-without-dot spin is the documented C behavior; casing it
     would burn two 30-second harness timeouts to pin a hang, so the pin
     stays in the comment of `write/eof-dot.case` ("a fixture that never
-    says . would SPIN FOREVER") and the harness's TIMEOUT rc stands behind
-    it if anyone ever tries — the harness now refuses to BLESS a timed-out
-    or signal-dead leg and counts a timeout as its own loud non-verdict
-    category (a segfaulted child reports rc < 0 through `subprocess`, never
-    the shell-shaped 139, so a death is `rc < 0 or rc >= 128`).
+    says . would SPIN FOREVER") and the harness's TIMEOUT category stands
+    behind it if anyone ever tries — the harness now refuses to BLESS a
+    timed-out or signal-dead leg and counts a timeout as its own loud
+    non-verdict category (a segfaulted child reports rc < 0 through
+    `subprocess`, never the shell-shaped 139, so a death is `rc < 0` and
+    ONLY that: `exit(255)` and `exit(124)` arrive as plain verdicts and
+    are gradable, measured through the harness's own subprocess call).
   - `headk tailk cmpk grepk writek` re-express C's `break`/`continue`-heavy
     loops as guarded `if/else` chains (kiln has both keywords, but the C
     loop heads carry `let` state kiln would re-declare); the shapes differ,

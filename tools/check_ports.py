@@ -30,12 +30,15 @@ Every case, every leg, gets a FRESH copy of tests/ports/fixtures/ as the guest r
 ports mutate the filesystem (cp, write), so no leg may see another's writes. The
 leg's binary is copied into that root's bin/, so the case's data lives at its
 /data/... paths and the program runs as /bin/NAME.bin. The rc is captured directly
-from the process, never through a pipe. A signal death is rc < 0 or rc >= 128:
+from the process, never through a pipe. A signal death is rc < 0 and ONLY that:
 subprocess.run reports a signal-killed child as -N (NEVER the shell-shaped 139 -
-that number is how a SHELL prints the death), so both arms are checked; a segfault
-is a HOLE escaping the checker, not a verdict, and fails LOUDLY even if both legs
+that number is how a SHELL prints the death) and the runners pass every guest
+exit(n) through as a plain verdict, 124 and 255 included (measured: exit(255)
+arrives as 255, exit(124) as 124), so >= 128 is verdict territory, not death.
+A segfault is a HOLE escaping the checker and fails LOUDLY even if both legs
 died identically - and --bless REFUSES a case whose C or port leg died, never
-writing its golden. A killed timeout (rc 124, see run_leg) is the same class of
+writing its golden. The harness's own 30-second timeout on a spun leg (run_leg
+returns rc None for it - no exit code, since it never answered) is the other
 non-verdict: its own loud category, and bless refuses it too.
 
   check_ports.py --pc             the full matrix under qemu-arm/host_linux
@@ -74,7 +77,8 @@ FIX = os.path.join(PORTS, 'fixtures')
 GOLDEN = os.path.join(PORTS, 'golden')
 WORK = os.path.join(ROOT, 'root', 'tmp', 'portsrun')   # the fresh per-leg guest root
 HOST = os.path.join(ROOT, 'host_linux')
-TIMEOUT_RC = 124                    # the rc a killed spin records (see run_leg)
+TIMEOUT_RC = None                   # run_leg's rc for a leg IT killed at 30s:
+                                    # None, a value no exit code can forge
 
 MASKS = {                            # name -> (regex, replacement, reason): each is
     'free-digits': (                 # ONE field, applied to BOTH legs before compare
@@ -149,7 +153,7 @@ def run_leg(host_bin, guest, case):
                            stdin=stdin, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, cwd=ROOT, timeout=30)
     except subprocess.TimeoutExpired:           # a spin (write with an EOF the tool
-        return b'', b'TIMEOUT', TIMEOUT_RC      # cannot answer): a loud fail, below
+        return b'', b'', TIMEOUT_RC             # cannot answer): rc None, no verdict
     finally:
         stdin.close()
     return r.stdout, r.stderr, r.returncode
@@ -226,15 +230,15 @@ def main():
             want = (apply_mask(cout, case.mask), cerr, crc)
         void = None
         for rc in (got[2], want[2]):
-            if isinstance(rc, int) and (rc < 0 or rc >= 128):
+            if rc is TIMEOUT_RC:               # the harness killed a spun leg: no
+                void = (timeouts, 'leg timed out (30s)')   # answer arrived, so there
+                break                                    # is nothing to grade
+            if isinstance(rc, int) and rc < 0:
                 # a signal death is never a verdict, even if both legs died
                 # identically: subprocess reports -N for signal N (the shell
-                # prints 128+N), so the negative arm is the live one
+                # prints 128+N); every 0..255 the guest exits with IS a verdict
                 void = (deaths, 'leg died rc=%r' % rc)
                 break
-            if rc == TIMEOUT_RC:               # a killed spin is no verdict
-                void = (timeouts, 'leg timed out (rc 124)')
-                break                          # either (see run_leg)
         if void is not None:
             void[0].append(tag)
             if bless:                          # a dead leg blesses NOTHING:
@@ -268,10 +272,11 @@ def main():
     for tag, why in fails:
         print('  FAIL %s\n       %s' % (tag, why))
     for tag in deaths:
-        print('  SIGNAL DEATH in %s: rc < 0 or rc >= 128 is a hole, not a '
-              'verdict (subprocess reports -N for signal N)' % tag)
+        print('  SIGNAL DEATH in %s: a negative rc is a hole, not a verdict '
+              '(subprocess reports -N for signal N)' % tag)
     for tag in timeouts:
-        print('  TIMEOUT in %s: rc 124 is a killed spin, not a verdict' % tag)
+        print('  TIMEOUT in %s: a leg the harness killed at 30s never answered, '
+              'so it is no verdict' % tag)
     if bless:
         print('blessed: %d case(s) from the C leg -> %s (%d refused)'
               % (ok, os.path.relpath(GOLDEN, ROOT), len(fails)))
