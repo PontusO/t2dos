@@ -2457,7 +2457,19 @@ records ride ONE commit on top, every number re-measured at this head):
   one-line CONTENT SWAPS: the parent spoke only the unfollowable `this
   parameter is &mut, pass &mut`, the branch speaks only the gate's
   death (exactly the door the SIM D ride covers); rc 1 both,
-  law-conformant, NO pin asserts the old text.
+  law-conformant, NO pin asserts the old text. Review 1 also listed
+  `match`/`clone` as doors that DO NOT EXIST - wrong for `clone`, and
+  the controller measured it instead: `clone s in r` on a moved `s`
+  answers with CLONE's OWN death sentence alone (`clone wants a live
+  value: 's' was moved (line N)` - a THIRD literal with its own
+  wording, outside the audited two-site move sentence), and
+  `clone s.b in r` on a moved ROOT answers the MOVE sentence alone -
+  ONE line at both, parent and branch. So clone needed no ride
+  because it already obeys the law: a door with its own death
+  sentence stacks no form sentence at all. For the auditors: this
+  clone literal is its OWN sentence with TWO print sites (:2295 and
+  :2300, struct and buf arms) - do not confuse it with the move
+  sentence's own two sites (`mv_use`/`mv_use_place`).
 - **GATES at head `abe4960` (2026-12-10, all green, MEASURED at this
   close-out, every rc captured directly)**: `make clean && make` rc 0 -
   the committed cc rebuilds `root/bin/kiln.bin` sha256 `1088b21b...`
@@ -2514,10 +2526,20 @@ records ride ONE commit on top, every number re-measured at this head):
   `param_barestruct` family - a dead BARE compound name at a user
   `&mut` param never hears the death sentence there (the form sentence
   speaks alone; silencing it would SUBSTITUTE content, a different
-  law's work); and review 1's three UNDECIDEDs: dead MIDDLE places
-  (the language refuses the split, so no shape exists to pin), the
-  guarded-row x all-doors matrix, and the 64-row table overflow
-  interaction. CARRIED untouched from phase 16: join-slot
+  law's work); and review 1's three UNDECIDEDs, all three CLOSED by
+  the controller's executed follow-ups: dead MIDDLE places (the
+  language refuses the split, so no shape exists to pin); the
+  guarded-row x all-doors matrix - there IS no guarded-row state
+  (rows are LIVE/MOVED plus the borrow flavour columns, no third
+  kind); and the 64-row table overflow interaction (MEASURED, 65
+  struct roots moved and place-used in one fn, both builds: the
+  overflow itself is parent-IDENTICAL - rows past 64 are refused
+  LOUDLY, one `too many owned values in one function to track
+  moves` per overflowing binding - and the new predicates are pure
+  READERS (`mv_find` only): tracked rows still die ONCE under the
+  pressure, and an UNTRACKED root answers NOTHING, so its FORM
+  sentence survives and the cell still REFUSES - the silence FAILS
+  OPEN and cannot open a hole). CARRIED untouched from phase 16: join-slot
   unification; same-line loop rebirth (aliases the newer object, no
   dangling - recorded); the pre-14 `rebind_region` depth-compare
   family; the b2a ONE-ARM leniency; table capacity economy;
