@@ -103,12 +103,18 @@ with '/' gets it prefixed - the PC legs' guest root is the card's /p/run
 on both legs alike). The kernel resolves every path through a 160-byte
 buffer (kernel.ino:649) and kernel.ino:351 then SILENTLY TRUNCATES what-
 ever is longer, at the last component boundary that fits - it does not
-fail (a 205-B mkdir path creates its first 143 bytes and rc-0s). A case
-whose staging or typed paths reach that cap (rm/join-too-long's ## mkdir:
-and mkdir/word-201's word today) is NOT skipped - both legs see the same
-reduced face, so the A/B stays valid - but every leg prints a WARN
-disclosure naming the op and the summaries count them: the matrix never
-implies full staging. Both binaries per case (root/bin/X.bin and Xk.bin)
+fail (a path that fits its tool but not the buffer creates what fits and
+rc-0s). A TYPED argv word reaching that cap is a DISCLOSURE, not a skip
+(mkdir/word-201 today): both legs are handed the SAME bytes, so the A/B
+stays valid - but WHICH face the card grades is per case (kernel resolution
+vs the tool capping the word by arithmetic before any door, mkdir.c:11) and
+the case comment names it; every leg prints the WARN and the summaries
+count them. A STAGING op the card cannot express at all - a ## mkdir:
+argument at the card mkdir.bin's own 200-byte cap, or a fixture put at the
+resolve cap (restage_caps) - is a restage-cap SKIP with its reason, decided
+at PLAN time, because N4 turns it into an aborted leg, never a reduced
+face. Either way the matrix never implies more was staged than was.
+Both binaries per case (root/bin/X.bin and Xk.bin)
 - plus the four card tools the restage and receipt mechanism itself runs
 (rm, mkdir, echo, hexdump), which ride EVERY subset so a --board ls
 sweep cannot restage with the card's stale rm.bin - are refreshed into
@@ -121,8 +127,9 @@ listing-ORDER divergence is nowhere near a fixed byte window.
 
 Skips are LOUD with their reason class (the classifier: `# board:` carve-
 outs, ## stdin:, ## mtime:, ## port: none, expect pins, argv a typed line
-cannot carry - a >=160-B card path is NOT one of them: it is a disclosure,
-not a skip) and the rc convention mirrors check_edit --board: exit 0 when
+cannot carry, and a staging op the card cannot express (restage-cap) - a
+>=160-B TYPED card path is NOT one of them: it is a disclosure, not a
+skip) and the rc convention mirrors check_edit --board: exit 0 when
 every non-skipped A/B matched, nonzero otherwise; skips never fail a run,
 and a leg that never answers is a FAILURE with reason, never a hang.
 
@@ -157,6 +164,7 @@ and a leg that never answers is a FAILURE with reason, never a hang.
 Exit status 0 when every case matched its golden bytes (on --board: when every
 non-skipped A/B matched; on --board --dry-run: whenever the matrix is complete).
 """
+import atexit
 import glob
 import os
 import re
@@ -170,7 +178,15 @@ PORTS = os.path.join(ROOT, 'tests', 'ports')
 CASES = os.path.join(PORTS, 'cases')
 FIX = os.path.join(PORTS, 'fixtures')
 GOLDEN = os.path.join(PORTS, 'golden')
-WORK = os.path.join(ROOT, 'root', 'tmp', 'portsrun')   # the fresh per-leg guest root
+WORK = os.path.join(ROOT, 'root', 'tmp', 'portsrun-%d' % os.getpid())
+                            # the fresh per-leg guest root, PID-UNIQUE (MINOR-4):
+                            # two check_ports runs in one worktree share root/tmp,
+                            # and a shared run dir means one run's fresh_tree
+                            # rmtree pulls the tree out from under the other's
+                            # leg - an rmtree crash and spurious cat deaths were
+                            # both seen that way while an isolated rerun passed
+                            # 228/0 twice. cleanup_work() removes THIS run's dir
+                            # (and the empty parent it created), nothing else
 HOST = os.path.join(ROOT, 'host_linux')
 TIMEOUT_RC = None                   # run_leg's rc for a leg IT killed at 30s:
                                     # None, a value no exit code can forge
@@ -266,8 +282,12 @@ def fresh_tree(host_bin, guest, case):
     """a pristine copy of fixtures/ as the guest root, this leg's binary in bin/,
     then the case's own staging: the ## mkdir: dirs (git cannot store an empty one)
     and the ## mtime: stamps (git cannot store an mtime), identically on every leg"""
+    os.makedirs(os.path.dirname(WORK), exist_ok=True)   # root/tmp is gitignored
+                                        # scratch another checker may have made
+                                        # (or not made) before us
     if os.path.exists(WORK):
-        shutil.rmtree(WORK)
+        shutil.rmtree(WORK)             # only ever THIS run's pid-suffixed dir
+                                        # (MINOR-4): never a sibling's tree
     shutil.copytree(FIX, WORK)
     os.makedirs(os.path.join(WORK, 'bin'), exist_ok=True)
     shutil.copyfile(host_bin, os.path.join(WORK, guest.lstrip('/')))
@@ -283,6 +303,21 @@ def fresh_tree(host_bin, guest, case):
             sys.exit('check_ports: %s/%s: ## mtime: %s: not in the staged tree'
                      % (case.tool, case.name, p))
         os.utime(f, (secs, secs))
+
+
+def cleanup_work():
+    """MINOR-4: this run leaves NOTHING of its guest root behind. Only WORK -
+    the pid-suffixed dir this process created - is ever removed (a concurrent
+    check_ports in the same worktree owns its own portsrun-<pid>), and then the
+    parent root/tmp if and only if it is empty now: rmdir refuses a non-empty
+    one (another checker's scratch is not ours to touch) and a missing one, so
+    both are silently left as they are. Registered with atexit so every exit
+    path of the PC legs, the failed ones included, cleans up."""
+    shutil.rmtree(WORK, ignore_errors=True)
+    try:
+        os.rmdir(os.path.dirname(WORK))
+    except OSError:
+        pass
 
 
 def run_leg(host_bin, guest, case):
@@ -338,9 +373,22 @@ RESOLVE_CAP = 160                     # the kernel resolves every path through
                                       # component, `if (n + l + 1 >= outsz)
                                       # break;` STOPPING at the last boundary
                                       # that fits: silent TRUNCATION, not an
-                                      # error. long_card_paths discloses the
-                                      # cases that reach it (both legs see the
-                                      # same reduced face, so the A/B holds)
+                                      # error. long_card_paths discloses a TYPED
+                                      # word that reaches it (both legs get the
+                                      # same bytes, so the A/B holds); restage_-
+                                      # caps SKIPS a staging op the card cannot
+                                      # express at all
+MKDIR_ARG_CAP = 200                   # src/userland/mkdir.c:11 (and the join in
+                                      # rm.c:8, the same cap family) caps the path
+                                      # ARGUMENT by arithmetic - `strlen(arg) >=
+                                      # 200` prints "mkdir: path too long" and
+                                      # returns 1 - BEFORE any path reaches the
+                                      # kernel's resolve, so a staging ## mkdir:
+                                      # word this long is not a REDUCED face: the
+                                      # card's own mkdir.bin refuses it, N4 (the
+                                      # rc probe) aborts the leg, and the tree
+                                      # never stages. restage_caps turns that into
+                                      # a loud skip instead of a board-session FAIL
 STAGE_PROBE = ' ; /bin/echo.bin rc $?'  # tacked onto every staging command
                                         # (N4): sh splits an unquoted ';' at
                                         # parse time (sh.c:675) and expands $?
@@ -364,7 +412,8 @@ FAILDUMP = '/tmp/openseo-dashboards/ports-board'
                                       # never the card
 
 BOARD_SKIP_CLASSES = ('carve-out', 'expect-pin', 'stdin', 'mtime', 'port-none',
-                      'argv-unsafe')  # fixed order: the ONE class a skip reports
+                      'argv-unsafe', 'restage-cap')
+                                      # fixed order: the ONE class a skip reports
 board = None                          # tools/board.py, bound by board_main
                                       # (check_edit's pattern: lazy, so --pc and
                                       # --dry-run never need pyserial or a port)
@@ -380,18 +429,24 @@ def console_unsafe(case):
     """argv bytes a TYPED console line cannot carry: ' closes the quote the
     runner wraps every word in; NUL/CR/LF end (or are eaten from) the line;
     Tab and ESC drive readline's completion/cursor keys and 127 is its
-    Backspace - all silently rewrite the argv under test.
+    Backspace - all silently rewrite the argv under test. So does any byte
+    >= 128 (N1): the console is a cooked, latin-1-ish line discipline, so a
+    high byte comes back mangled (and, since board.run sends its command as
+    UTF-8, goes out as TWO bytes for one) - the leg would A/B a different argv
+    than the case names, silently and identically wrong on both legs.
     None in today's corpus - the guard exists so a future case can never turn
     the console into a silent argv rewriter under test."""
     return [a for a in case.args if b"'" in a
-            or any(b < 32 or b == 127 for b in a)]   # 127: readline's Backspace
+            or any(b < 32 or b > 126 for b in a)]   # 127 (readline Backspace)
+                                                    # rides the >= 128 test
 
 
 def board_skip(case):
-    """the classifier, a PURE read of the case file: (reason class, detail)
-    when the card cannot A/B this case, None when it can. The fixed order
-    picks the one class a multiply-marked case reports - the author's own
-    `# board:` marker is an explicit voice and wins over an inferred one."""
+    """the classifier, a PURE read of the case file and the fixture tree it
+    stages (no hardware, no writes): (reason class, detail) when the card
+    cannot A/B this case, None when it can. The fixed order picks the one class
+    a multiply-marked case reports - the author's own `# board:` marker is an
+    explicit voice and wins over an inferred one."""
     mark = board_carve_out(case)
     if mark:
         return ('carve-out', ' '.join(ln[len('# board:'):].strip() for ln in mark))
@@ -412,6 +467,16 @@ def board_skip(case):
     if bad:
         return ('argv-unsafe', 'argv bytes a typed console line cannot carry: %r'
                 % bad[0][:32])
+    caps = restage_caps(case)
+    if caps:
+        src, path, why = caps[0]
+        return ('restage-cap', 'the card cannot stage this tree: %s is a %d-B '
+                'card path and %s - every live leg must run that op, so N4 '
+                'aborts both legs instead of a reduced face being graded, and '
+                'the case is skipped, not failed (its face stays PC-graded)'
+                '%s: %s' % (src, len(path), why,
+                            '' if len(caps) == 1 else ' (+%d more such op(s))'
+                            % (len(caps) - 1), path))
     return None
 
 
@@ -444,18 +509,26 @@ def card_cmd(binary, case):
 
 
 def long_card_paths(case):
-    """(source, resolved card path) for every staging op or typed argv word of
-    this case reaching RESOLVE_CAP - kernel.ino:351 then truncates it at the
-    component boundary SILENTLY, so the card stages and grades a REDUCED face.
-    Both legs see the same truncated tree, so the A/B stays valid: this is a
-    DISCLOSURE (law 8: state exactly what ran), never a skip or a failure.
-    The shared fixture dirs/files stay far below the cap and are checked once
-    per sweep, not per case (fixture_long_paths)."""
+    """(source, resolved card path) for this case's TYPED argv words (and the
+    ## mkdir: words that still fit the card's mkdir cap) reaching RESOLVE_CAP.
+    kernel.ino:351 truncates path RESOLUTION at the component boundary and does
+    NOT fail; both legs are typed the SAME bytes, so the A/B stays valid and
+    this is a DISCLOSURE (law 8: state exactly what ran), never a skip or a
+    failure. WHICH face the card grades is the case's own business and its
+    comment names it: a word that reaches a door gets the kernel's reduced
+    resolution, while a tool that caps the word by ARITHMETIC before any door
+    (mkdir.c:11 / rm.c:8 - mkdir/word-201 is that case: the 201-byte word trips
+    C's own 200-byte cap on BOTH runners, so the FULL face grades) sees no
+    truncation at all. A staging op the card cannot express is not here:
+    restage_caps skips that case instead of disclosing it."""
     out = []
     for p in case.mkdir:
         cp = RUNDIR + '/' + p
-        if len(cp) >= RESOLVE_CAP:
-            out.append(('## mkdir: %s' % p, cp))
+        if RESOLVE_CAP <= len(cp) < MKDIR_ARG_CAP:
+            out.append(('## mkdir: %s' % p, cp))   # the expressible band: the
+            # card's mkdir.bin takes the word and resolve() shortens it - the
+            # same reduced tree on both legs. Past MKDIR_ARG_CAP there is no
+            # tree at all, which is a skip (restage_caps), not a disclosure
     for a in case.args:
         w = card_effective(card_word(a))
         if w != '/' and len(w) >= RESOLVE_CAP:
@@ -463,24 +536,73 @@ def long_card_paths(case):
     return out
 
 
-def fixture_long_paths():
-    """the shared restage ops' long paths (fixture dirs and puts, every case
-    stages them) - same disclosure law as long_card_paths"""
+def restage_caps(case):
+    """(src, path, why) for every op of THIS case's restage plan (the very ops
+    restage_plan emits, so the answer is decided at PLAN time and --dry-run
+    prints it) that a live board leg MUST execute but the card CANNOT express:
+
+      - a ## mkdir: word, or a shared fixture dir, whose prefixed card path
+        reaches the card mkdir.bin's own MKDIR_ARG_CAP: mkdir.c:11 caps the
+        argument by arithmetic and answers "mkdir: path too long" rc 1 before
+        resolve is ever reached, so nothing stages, N4's rc probe aborts the
+        leg and the case would wear a board-session FAIL for a limit the card
+        can never lift (B1: rm/join-too-long's 207-B staging word);
+      - a fixture put whose prefixed card path reaches RESOLVE_CAP: resolve()
+        truncates it at the component boundary, so the bytes land at a name the
+        case never asked for and the A/B would grade a tree that is not the
+        fixture.
+
+    A TYPED argv word is not one of these - it goes to the tool, both legs get
+    the same bytes, and long_card_paths discloses it."""
+    mkdir_why = ("the card's own /bin/mkdir.bin caps its argument at %d B by "
+                 'arithmetic (src/userland/mkdir.c:11) and refuses it rc 1 '
+                 'before the %d-B resolve is reached'
+                 % (MKDIR_ARG_CAP, RESOLVE_CAP))
+    out = []
+    for p in case.mkdir:
+        cp = RUNDIR + '/' + p
+        if len(cp) >= MKDIR_ARG_CAP:
+            out.append(('## mkdir: %s' % p, cp, mkdir_why))
     dirs, files = fixture_tree()
-    return [RUNDIR + '/' + d for d in dirs + files
-            if len(RUNDIR) + 1 + len(d) >= RESOLVE_CAP]
+    out += [('fixture dir %s' % d, RUNDIR + '/' + d, mkdir_why) for d in dirs
+            if len(RUNDIR) + 1 + len(d) >= MKDIR_ARG_CAP]
+    out += [('fixture put %s' % f, RUNDIR + '/' + f,
+             'kernel.ino:351 truncates the resolution at the component '
+             'boundary, so the bytes land at a name the case never named')
+            for f in files if len(RUNDIR) + 1 + len(f) >= RESOLVE_CAP]
+    return out
+
+
+def fixture_long_paths():
+    """the SHARED restage ops in the EXPRESSIBLE long band - fixture dirs whose
+    prefixed card path reaches RESOLVE_CAP but stays under the mkdir cap (every
+    case stages them): the same disclosure law as long_card_paths. Fixture puts
+    are not here, because a put at the resolve cap stages nothing the case
+    named: restage_caps skips every case that stages it (loudly, and there are
+    no such fixture paths in the corpus today)"""
+    dirs, _ = fixture_tree()
+    return [RUNDIR + '/' + d for d in dirs
+            if RESOLVE_CAP <= len(RUNDIR) + 1 + len(d) < MKDIR_ARG_CAP]
 
 
 def disclose(tag, paths):
-    """print one WARN line per >=RESOLVE_CAP card path (M1) and return how
-    many were disclosed: LOUD on the PC console before the leg runs, counted
-    in the summary like the skips are - but never a skip or a FAIL: the case
-    still grades whatever the card can express, symmetrically on both legs"""
+    """print one WARN line per >=RESOLVE_CAP card path (M1) and return how many
+    were disclosed: LOUD on the console before the leg runs, counted in the
+    summary like the skips are - never a skip or a FAIL. The claim is exactly
+    this (B2): kernel.ino:351 truncates path RESOLUTION at the component
+    boundary, and both legs are handed the SAME typed bytes, so the A/B stays
+    valid; WHICH face the card grades - the reduced resolution, or the tool's
+    own cap firing on the word before any door - is named in the case comment.
+    Ops the card cannot express at all never get here: restage_caps skipped the
+    case first."""
     for src, path in paths:
         print('WARN %s: %s -> card path %d B >= %d: kernel.ino:351 truncates '
-              'it at the component boundary, so the card stages the REDUCED '
-              'face and grades it, both legs alike (A/B valid; disclosure, '
-              'not a failure): %s' % (tag, src, len(path), RESOLVE_CAP, path))
+              'path RESOLUTION at the component boundary; both legs are typed '
+              'the SAME bytes, so the A/B holds, and which face the card '
+              'grades - its reduced resolution, or the tool capping the word '
+              'itself before any door - is named in the case comment '
+              '(disclosure, not a failure): %s'
+              % (tag, src, len(path), RESOLVE_CAP, path))
     return len(paths)
 
 
@@ -525,6 +647,21 @@ def plan_text(plan):
             if op[0] == 'put' else op[1] for op in plan]
 
 
+class Latin1Cmd(str):
+    """a command (or a put's remote path) for board.py as the BYTES the console
+    must see (N1): board.run and board.put do `cmd.encode()`, which is UTF-8,
+    so a latin-1 character from card_word's decode - a byte >= 0x80 - would go
+    out as TWO bytes and the leg would A/B an argv, or land a put at a path,
+    the case never named. This str answers encode() with the raw latin-1 bytes
+    the command was built from, so the wire carries exactly the plan's bytes.
+    The argv-unsafe guard screens every byte >= 128 out of argv and every
+    fixture/dir name in the corpus is ASCII, so a corpus command is pure ASCII
+    and the two encodings agree - this is the belt, not the guard."""
+
+    def encode(self, encoding='utf-8', errors='strict'):
+        return str.encode(self, 'latin-1')
+
+
 def board_stage(brd, cmd):
     """one staging command (a restage_plan run op, so it carries STAGE_PROBE):
     its answer must END in 'rc 0'. rc is NOT discarded (N4) - anything else
@@ -536,10 +673,10 @@ def board_stage(brd, cmd):
     precedent (every staged op is idempotent or preceded by a wipe); a real
     card failure is deterministic and the retry reports it with its reason."""
     try:
-        out = brd.run(cmd, STAGE_WAIT)
+        out = brd.run(Latin1Cmd(cmd), STAGE_WAIT)
     except board.BoardError:
         time.sleep(0.5)
-        out = brd.run(cmd, STAGE_WAIT)
+        out = brd.run(Latin1Cmd(cmd), STAGE_WAIT)
     if not out or out[-1] != 'rc 0':
         raise board.BoardError('restage op failed (answered %r, not rc 0): %s'
                                % (out[-1:] or 'no output', cmd))
@@ -549,10 +686,12 @@ def board_restage(brd, plan):
     for op in plan:
         if op[0] == 'put':
             try:                        # board.py's put already reports its
-                brd.put(op[1], op[2])   # handshake (N4): name the failed op
-            except board.BoardError as e:   # too, so the FAIL says WHERE the
+                brd.put(op[1], Latin1Cmd(op[2]))   # handshake (N4): name the
+            except board.BoardError as e:   # failed op too, so the FAIL says
                 raise board.BoardError('restage put %s -> %s failed: %s'
-                                       % (op[1], op[2], e))   # leg died
+                                       % (op[1], op[2], e))   # WHERE the leg
+                                        # died (Latin1Cmd: the bytes on the
+                                        # wire are the plan's bytes, N1)
         else:
             board_stage(brd, op[1])
 
@@ -565,8 +704,8 @@ def board_leg(brd, binary, case):
     missing. A board.BoardError - the leg never answered within LEG_WAIT -
     propagates: a timeout is a failure with a reason, never a hang."""
     board_restage(brd, restage_plan(case))
-    brd.run(card_cmd(binary, case) + ' > ' + OUTF, LEG_WAIT)
-    brd.run(ECHO_RC, STAGE_WAIT)
+    brd.run(Latin1Cmd(card_cmd(binary, case) + ' > ' + OUTF), LEG_WAIT)
+    brd.run(Latin1Cmd(ECHO_RC), STAGE_WAIT)
     try:
         rc = brd.fetch(RCF)             # the completion proof (N4): a fetch
     except board.BoardError as e:       # failure here says WHICH receipt died
@@ -764,10 +903,13 @@ def board_dry_run(cases):
           % (len(cases), run_n, len(cases) - run_n))
     print('skips by class: ' + ', '.join('%s %d' % (k, counts[k])
                                          for k in BOARD_SKIP_CLASSES))
-    print('card-path disclosures: %d op(s) reaching the %d-B resolve cap '
-          '(kernel.ino:351 silently truncates them at the component boundary: '
-          'those legs stage and grade the REDUCED face on the card, the A/B '
-          'still holds - the WARN lines name each one)'
+    print('card-path disclosures: %d op(s) with a card path reaching the %d-B '
+          'resolve cap (kernel.ino:351 truncates path RESOLUTION at the '
+          'component boundary; both legs are typed the SAME bytes, so the A/B '
+          'holds, and which face the card grades - the reduced resolution or '
+          'the tool capping the word itself before any door - is named in the '
+          'case comment; a staging op the card cannot express is a restage-cap '
+          'skip above, not a disclosure: the WARN lines name each disclosure)'
           % (disclosed, RESOLVE_CAP))
     print('run cases per tool: ' + ', '.join('%s %d' % (t, per_tool.get(t, 0))
                                              for t in sorted(tools)))
@@ -837,6 +979,10 @@ def main():
              and a != (port_override or '\0')]
     if not cases:
         sys.exit('check_ports: no case matched %s' % ' '.join(names))
+    atexit.register(cleanup_work)       # MINOR-4: the pid-suffixed guest root is
+                                        # this process's own scratch, and it goes
+                                        # with it - every exit path, failures and
+                                        # bless refusals included
     ok = 0
     fails = []
     deaths = []
