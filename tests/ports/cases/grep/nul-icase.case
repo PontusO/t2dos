@@ -1,0 +1,6 @@
+# -i over the NUL-truncated prefix: "ab" matches case-insensitively.
+## tool: grep
+## port: grepk
+## arg: -i
+## arg: AB
+## arg: /data/nul-mid.dat

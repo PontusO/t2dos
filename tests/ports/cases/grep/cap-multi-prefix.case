@@ -1,0 +1,7 @@
+# the "file:" prefix is a third record kind - each of the three
+# per-record caps bites independently.
+## tool: grep
+## port: grepk
+## arg: TAIL
+## arg: /data/line1023.dat
+## arg: /data/line1023.dat

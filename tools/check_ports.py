@@ -30,17 +30,27 @@ Every case, every leg, gets a FRESH copy of tests/ports/fixtures/ as the guest r
 ports mutate the filesystem (cp, write), so no leg may see another's writes. The
 leg's binary is copied into that root's bin/, so the case's data lives at its
 /data/... paths and the program runs as /bin/NAME.bin. The rc is captured directly
-from the process, never through a pipe. rc >= 128 is a signal death - a segfault is
-a HOLE escaping the checker, not a verdict - and fails LOUDLY even if both legs died
-identically.
+from the process, never through a pipe. A signal death is rc < 0 or rc >= 128:
+subprocess.run reports a signal-killed child as -N (NEVER the shell-shaped 139 -
+that number is how a SHELL prints the death), so both arms are checked; a segfault
+is a HOLE escaping the checker, not a verdict, and fails LOUDLY even if both legs
+died identically - and --bless REFUSES a case whose C or port leg died, never
+writing its golden. A killed timeout (rc 124, see run_leg) is the same class of
+non-verdict: its own loud category, and bless refuses it too.
 
   check_ports.py --pc             the full matrix under qemu-arm/host_linux
   check_ports.py --pc NAME ...    only these cases: bare NAME, TOOL/NAME, or TOOL
                                   for the whole tool's directory
   check_ports.py --pc --bless     rewrite the goldens from the C leg into
-                                  tests/ports/golden/TOOL/NAME.{stdout,stderr,rc}
-                                  as RAW bytes. Goldens are BLESSED from C only -
-                                  hand-writing one is the law-1 violation.
+                                  tests/ports/golden/TOOL/NAME.{stdout,stderr,rc}:
+                                  stdout/stderr as the C leg's RAW bytes (a masked
+                                  case's golden stores the POST-mask stream - the
+                                  mask is idempotent, so the compare re-masks both
+                                  sides and the stored bytes are what bless wrote).
+                                  Goldens are BLESSED from C only -
+                                  hand-writing one is the law-1 violation. A case
+                                  whose C or port leg died on a signal or timed out
+                                  is REFUSED loudly, its golden left untouched.
   check_ports.py --port X         run the port leg with root/bin/X.bin instead of the
                                   case's port: one case set grades two candidate
                                   binaries against the same C goldens
@@ -185,6 +195,7 @@ def main():
     ok = 0
     fails = []
     deaths = []
+    timeouts = []
     for cf in cases:
         case = Case(cf)
         tag = '%s/%s' % (case.tool, case.name)
@@ -213,9 +224,24 @@ def main():
                                           os.path.basename(port_bin), case)
             got = (apply_mask(pout, case.mask), perr, prc)
             want = (apply_mask(cout, case.mask), cerr, crc)
+        void = None
         for rc in (got[2], want[2]):
-            if isinstance(rc, int) and rc >= 128:   # a signal death is never a
-                deaths.append(tag)                  # verdict, even if it matches
+            if isinstance(rc, int) and (rc < 0 or rc >= 128):
+                # a signal death is never a verdict, even if both legs died
+                # identically: subprocess reports -N for signal N (the shell
+                # prints 128+N), so the negative arm is the live one
+                void = (deaths, 'leg died rc=%r' % rc)
+                break
+            if rc == TIMEOUT_RC:               # a killed spin is no verdict
+                void = (timeouts, 'leg timed out (rc 124)')
+                break                          # either (see run_leg)
+        if void is not None:
+            void[0].append(tag)
+            if bless:                          # a dead leg blesses NOTHING:
+                fails.append((tag,             # no golden for a non-verdict
+                              'NOT BLESSED: %s - a hole, not a verdict'
+                              % void[1]))
+            continue
         if bless and case.expect is None:
             g = gold_paths(case)
             os.makedirs(os.path.dirname(g[0]), exist_ok=True)
@@ -242,14 +268,17 @@ def main():
     for tag, why in fails:
         print('  FAIL %s\n       %s' % (tag, why))
     for tag in deaths:
-        print('  SIGNAL DEATH in %s: rc >= 128 is a hole, not a verdict' % tag)
+        print('  SIGNAL DEATH in %s: rc < 0 or rc >= 128 is a hole, not a '
+              'verdict (subprocess reports -N for signal N)' % tag)
+    for tag in timeouts:
+        print('  TIMEOUT in %s: rc 124 is a killed spin, not a verdict' % tag)
     if bless:
-        print('blessed: %d case(s) from the C leg -> %s'
-              % (ok + len(fails), os.path.relpath(GOLDEN, ROOT)))
+        print('blessed: %d case(s) from the C leg -> %s (%d refused)'
+              % (ok, os.path.relpath(GOLDEN, ROOT), len(fails)))
     else:
-        print('ok: %d case(s), %d fail, %d signal death(s)'
-              % (ok, len(fails), len(deaths)))
-    sys.exit(0 if not fails and not deaths else 1)
+        print('ok: %d case(s), %d fail, %d signal death(s), %d timeout(s)'
+              % (ok, len(fails), len(deaths), len(timeouts)))
+    sys.exit(0 if not fails and not deaths and not timeouts else 1)
 
 
 main()

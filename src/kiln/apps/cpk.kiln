@@ -6,7 +6,12 @@
 # a failing close too. No verification of any kind. The C tool joins the
 # directory path through a 160-byte char array (a path-size bomb); the port
 # builds the same name in a growing Buf, so it is never worse - just silent
-# where C's sprintf would have truncated.
+# where C's sprintf would have truncated. Both messages are ONE C printf
+# record (kernel fmtbuf 1024 -> at most 1023 bytes print, so a long name
+# eats its own ": not found\n" / newline). The argv Bufs are reserved to
+# the runner's whole per-word budget: 131071-byte words arrive, 131072-byte
+# execs die at execve (E2BIG) on BOTH legs; the joined name can carry two
+# such words plus a '/', so dst gets the doubled budget.
 buf src;                               # argv[1], terminated for the S doors
 buf dst;                               # argv[2], then the joined name
 buf keep;                              # dst's words while the join rebuilds it
@@ -17,7 +22,24 @@ fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
   return n;                            # EXCLUDING the 0 the caller prints
 }
 
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}
+
 fn main() -> int {
+  reserve(&mut src, 131072);           # one whole runner word + argz 0
+  reserve(&mut keep, 131072);
+  reserve(&mut dst, 262144);           # the join: word + '/' + word + 0
+  clear src; clear keep; clear dst;    # reserve pre-lengths; argz starts
   if (argc() < 3) { write(1, "usage: cp src dst\n", 18); exit(1); }
   argz(1, &mut src);
   argz(2, &mut dst);
@@ -51,25 +73,19 @@ fn main() -> int {
     }
     let fi = open(src, 0);
     if (fi < 0) {
-      write(1, "cp: ", 4);
-      write(1, &src, len src - 1);
-      write(1, ": not found\n", 12);
+      msg("cp: ", &src, ": not found\n");
       exit(1);
     }
     let fo = open(dst, 1);
     if (fo < 0) {
-      write(1, "cp: cannot write ", 17);
-      write(1, &dst, len dst - 1);
-      putchar(10);
+      msg("cp: cannot write ", &dst, "\n");
       exit(1);
     }
     let blk = [byte; 4096] in s;
     let n = read(fi, &mut blk, 4096);
     while (n > 0) {
       if (write(fo, &blk, n) != n) {
-        write(1, "cp: cannot write ", 17);
-        write(1, &dst, len dst - 1);
-        putchar(10);
+        msg("cp: cannot write ", &dst, "\n");
         close(fi);
         close(fo);
         exit(1);
@@ -78,9 +94,7 @@ fn main() -> int {
     }
     close(fi);
     if (close(fo) < 0) {               # a /mnt/fs save can fail here
-      write(1, "cp: cannot write ", 17);
-      write(1, &dst, len dst - 1);
-      putchar(10);
+      msg("cp: cannot write ", &dst, "\n");
       exit(1);
     }
   }

@@ -1,0 +1,5 @@
+# a 1022-char line + "\n" is exactly 1023: the record fits whole.
+## tool: grep
+## port: grepk
+## arg: TAIL
+## arg: /data/line1022.dat

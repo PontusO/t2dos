@@ -17,14 +17,26 @@ fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
   return n;                                # EXCLUDING the 0 the caller prints
 }
 
+fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
+  if (n > room) { n = room; }              # record (fmtbuf 1024 -> at most
+  if (n > 0) { write(1, s, n); }           # 1023 bytes print): write what
+  return room - n;                         # fits, return the room that is left
+}
+
+fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
+  let room = rec(p, len p, 1023);          # record through the cap: a long
+  room = rec(n, len n - 1, room);          # name eats the suffix and even
+  rec(s, len s, room);                     # the newline
+  return 0;
+}
+
 fn main() -> int {
+  reserve(&mut fb, 131072);                # the runner's whole per-word budget
   if (argc() < 2) { write(1, "usage: write name\n", 18); exit(1); }
   argz(1, &mut fb);
   let fd = open(fb, 1);
   if (fd < 0) {
-    write(1, "write: cannot write ", 20);
-    write(1, &fb, len fb - 1);
-    putchar(10);
+    msg("write: cannot write ", &fb, "\n");
     exit(1);
   }
   write(1, "enter text, end with a single . on a line\n", 42);
@@ -55,9 +67,7 @@ fn main() -> int {
     }
   }
   if (close(fd) < 0) {
-    write(1, "write: cannot write ", 20);
-    write(1, &fb, len fb - 1);
-    putchar(10);
+    msg("write: cannot write ", &fb, "\n");
     exit(1);
   }
   exit(0);

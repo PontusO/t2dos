@@ -1,0 +1,5 @@
+# the synthesized final line (no "\n") carries the same NUL rule:
+## tool: grep
+## port: grepk
+## arg: a
+## arg: /data/nul-last.dat

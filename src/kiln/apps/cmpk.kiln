@@ -5,9 +5,15 @@
 # line L" with 1-based byte and line counted over the equal prefix. EOF on a
 # shorter prefix answers "cmp: EOF on X which is empty" at zero bytes, else
 # "... after byte N, in line L". -s: rc only, silent.
+# EVERY message here is ONE C printf record: the kernel's fmtbuf holds 1024
+# bytes, so at most 1023 print - a long name eats the suffix, the second
+# name, even the digits. The bytes compared travel raw (read/write), never
+# through printf. The argv Bufs are reserved to the runner's whole per-word
+# budget: a 131071-byte word arrives, 131072 dies at exec (E2BIG) both legs.
 buf fb;
 buf aname;
 buf bname;
+buf num;                               # digits travelling inside a record
 
 fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
   let n = arg(i, b);                       # copy argv[i] and terminate it; the
@@ -15,8 +21,16 @@ fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
   return n;                                # EXCLUDING the 0 the caller prints
 }
 
-fn say(&nm) -> int {                       # a name, without the argz 0
-  write(1, &nm, len nm - 1);
+fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
+  if (n > room) { n = room; }              # record (fmtbuf 1024 -> at most
+  if (n > 0) { write(1, s, n); }           # 1023 bytes print): write what
+  return room - n;                         # fits, return the room that is left
+}
+
+fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
+  let room = rec(p, len p, 1023);          # record through the cap: prefix,
+  room = rec(n, len n - 1, room);          # a name Buf (WITHOUT its argz 0),
+  rec(s, len s, room);                     # suffix (a long name eats it whole)
   return 0;
 }
 
@@ -25,21 +39,24 @@ fn open_file(&nm, int quiet) -> int {      # cmp's open_file: stat, dir, open
   region t {
     let st = [int; 3] in t;
     if (stat(nm, &mut st) != 0) {
-      if (!quiet) { write(1, "cmp: ", 5); say(&nm); write(1, ": not found\n", 12); }
+      if (!quiet) { msg("cmp: ", &nm, ": not found\n"); }
       bad = 1;
     }
     if (!bad && st[1] != 0) {
-      if (!quiet) { write(1, "cmp: ", 5); say(&nm); write(1, ": is a directory\n", 17); }
+      if (!quiet) { msg("cmp: ", &nm, ": is a directory\n"); }
       bad = 1;
     }
   }
   if (bad) { return -1; }
   let fd = open(nm, 0);
-  if (fd < 0 && !quiet) { write(1, "cmp: ", 5); say(&nm); write(1, ": cannot open\n", 14); }
+  if (fd < 0 && !quiet) { msg("cmp: ", &nm, ": cannot open\n"); }
   return fd;
 }
 
 fn main() -> int {
+  reserve(&mut fb, 131072);                # the runner's whole per-word budget
+  reserve(&mut aname, 131072);             # + the argz terminator, every
+  reserve(&mut bname, 131072);             # argv-carrying Buf
   let n = argc();
   let quiet = 0;
   let base = 1;
@@ -68,30 +85,33 @@ fn main() -> int {
       if (ia == ca) {
         ca = read(fa, &mut ba, 2048); ia = 0;
         if (ca < 0) {
-          if (!quiet) { write(1, "cmp: ", 5); say(&aname); write(1, ": read error\n", 13); }
+          if (!quiet) { msg("cmp: ", &aname, ": read error\n"); }
           r = 2;
         }
       }
       if (r == 0 && ib == cb) {
         cb = read(fbk, &mut bb, 2048); ib = 0;
         if (cb < 0) {
-          if (!quiet) { write(1, "cmp: ", 5); say(&bname); write(1, ": read error\n", 13); }
+          if (!quiet) { msg("cmp: ", &bname, ": read error\n"); }
           r = 2;
         }
       }
       if (r != 0) { break; }
       if (ca == 0 && cb == 0) { break; }   # same length, same bytes
       if (ca == 0 || cb == 0) {            # EOF on the shorter side
-        if (!quiet) {
-          write(1, "cmp: EOF on ", 12);
-          if (ca == 0) { say(&aname); } else { say(&bname); }
-          if (pos == 0) { write(1, " which is empty\n", 16); }
+        if (!quiet) {                      # one printf record, greedy from
+          let room = rec("cmp: EOF on ", 12, 1023);   # the left: a long name
+          if (ca == 0) { room = rec(&aname, len aname - 1, room); }   # eats
+          else { room = rec(&bname, len bname - 1, room); }           # what
+          if (pos == 0) { rec(" which is empty\n", 16, room); }       # follows
           else {
-            write(1, " after byte ", 12);
-            put_int(pos);
-            write(1, ", in line ", 10);
-            put_int(line);
-            putchar(10);
+            room = rec(" after byte ", 12, room);
+            clear num; append_int(&mut num, pos);
+            room = rec(&num, len num, room);
+            room = rec(", in line ", 10, room);
+            clear num; append_int(&mut num, line);
+            room = rec(&num, len num, room);
+            rec("\n", 1, room);
           }
         }
         r = 1;
@@ -99,15 +119,17 @@ fn main() -> int {
       }
       while (ia < ca && ib < cb) {
         if (ba[ia] != bb[ib]) {
-          if (!quiet) {
-            say(&aname);
-            putchar(32);
-            say(&bname);
-            write(1, " differ: byte ", 14);
-            put_int(pos + 1);
-            write(1, ", line ", 7);
-            put_int(line);
-            putchar(10);
+          if (!quiet) {                    # "%s %s differ: byte %d, line %d":
+            let room = rec(&aname, len aname - 1, 1023);   # one record again
+            room = rec(" ", 1, room);                      # - the first name
+            room = rec(&bname, len bname - 1, room);       # can eat ALL of
+            room = rec(" differ: byte ", 14, room);        # the rest
+            clear num; append_int(&mut num, pos + 1);
+            room = rec(&num, len num, room);
+            room = rec(", line ", 7, room);
+            clear num; append_int(&mut num, line);
+            room = rec(&num, len num, room);
+            rec("\n", 1, room);
           }
           r = 1;
           break;

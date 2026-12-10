@@ -3,6 +3,11 @@
 # unopenable file print "cat: NAME: not found" and exit 1 - the remaining
 # arguments are never reached (fight-list rule, pinned by the C golden).
 # No stdin, no options; a directory opens and reads nothing (rc 0, measured).
+# The error sentence is one C printf record: the kernel's fmtbuf holds 1024
+# bytes, so at most 1023 print and a long name eats its own suffix (under
+# host_linux it cannot be reached - long opens "succeed" - but the cap is
+# the contract). fb holds any word the runner delivers: 131071 bytes max
+# plus the argz 0 (131072-word execs die at execve, E2BIG, on both legs).
 buf fb;
 
 fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
@@ -11,8 +16,22 @@ fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
   return n;                                # EXCLUDING the 0 the caller prints
 }
 
+fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
+  if (n > room) { n = room; }              # record: write what fits, return
+  if (n > 0) { write(1, s, n); }           # the room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
+  let room = rec(p, len p, 1023);          # 1023-capped record: prefix, name
+  room = rec(n, len n - 1, room);          # Buf (WITHOUT its argz 0), suffix
+  rec(s, len s, room);
+  return 0;
+}
+
 fn main() -> int {
-  let n = argc();
+  reserve(&mut fb, 131072);                # the whole argv word budget + the
+  let n = argc();                          # argz terminator
   let i = 1;
   region s {
     let chunk = [byte; 4096] in s;
@@ -20,9 +39,7 @@ fn main() -> int {
       argz(i, &mut fb);
       let fd = open(fb, 0);
       if (fd < 0) {
-        write(1, "cat: ", 5);
-        write(1, &fb, len fb - 1);
-        write(1, ": not found\n", 12);
+        msg("cat: ", &fb, ": not found\n");
         exit(1);
       }
       let rd = read(fd, &mut chunk, 4096);

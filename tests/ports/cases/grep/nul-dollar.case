@@ -1,0 +1,5 @@
+# "$" sees the PRE-NUL end: nothing after the 0 exists for C.
+## tool: grep
+## port: grepk
+## arg: cd$
+## arg: /data/nul-mid.dat
