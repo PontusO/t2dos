@@ -1,0 +1,4 @@
+# unopenable file: "hexdump: NAME: not found" rc 1.
+## tool: hexdump
+## port: hexdumpk
+## args: /data/nope.txt

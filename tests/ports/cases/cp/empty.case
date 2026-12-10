@@ -1,0 +1,4 @@
+# an empty file copies to an empty file, rc 0.
+## tool: cp
+## port: cpk
+## args: /data/empty.txt /oempty.txt

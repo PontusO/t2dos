@@ -1,0 +1,4 @@
+# x*: AAA matches A*A (two stars after the A).
+## tool: grep
+## port: grepk
+## args: A*A /data/lines.txt

@@ -1,0 +1,4 @@
+# ^ anchors at line start.
+## tool: grep
+## port: grepk
+## args: ^KKK /data/lines.txt

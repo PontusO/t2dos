@@ -1,0 +1,4 @@
+# unknown option letter: "grep: unknown option -x", rc 2.
+## tool: grep
+## port: grepk
+## args: -x AAA /data/two.txt

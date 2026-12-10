@@ -1,0 +1,4 @@
+# a directory opens and reads nothing: silent, rc 0 (measured).
+## tool: hexdump
+## port: hexdumpk
+## args: /data/subdir

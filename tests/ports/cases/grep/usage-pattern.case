@@ -1,0 +1,4 @@
+# a pattern but no file is STILL usage rc 2 (argc - i < 2).
+## tool: grep
+## port: grepk
+## args: AAA

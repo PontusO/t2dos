@@ -1,0 +1,4 @@
+# directory operand: "grep: NAME: is a directory", rc 2.
+## tool: grep
+## port: grepk
+## args: AAA /data/subdir

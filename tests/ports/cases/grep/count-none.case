@@ -1,0 +1,4 @@
+# -c with no hits still prints 0, and the rc is 1.
+## tool: grep
+## port: grepk
+## args: -c ZZZ /data/lines.txt

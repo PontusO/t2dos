@@ -1,0 +1,5 @@
+# no-newline text: all printable, pane has no '.' from the missing 
+.
+## tool: hexdump
+## port: hexdumpk
+## args: /data/nolf.txt

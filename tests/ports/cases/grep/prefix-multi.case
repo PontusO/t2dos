@@ -1,0 +1,4 @@
+# nfiles > 1: every printed line starts with "file:".
+## tool: grep
+## port: grepk
+## args: AAA /data/two.txt /data/lines.txt

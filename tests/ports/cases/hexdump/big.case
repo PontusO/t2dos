@@ -1,0 +1,4 @@
+# 6600 bytes: 413 lines, the offset column runs 000000 to 0019b0.
+## tool: hexdump
+## port: hexdumpk
+## args: /data/big.txt

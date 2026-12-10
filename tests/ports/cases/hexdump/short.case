@@ -1,0 +1,6 @@
+# the contract receipt (5-byte file): offset column "000000 ", five
+# " %02x" fields, ELEVEN 3-space pads, TWO spaces, ASCII pane "alph.", 
+.
+## tool: hexdump
+## port: hexdumpk
+## args: /data/short.txt

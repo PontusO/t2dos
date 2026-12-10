@@ -1,0 +1,4 @@
+# an empty file prints NOTHING, rc 0 (no zeroth line).
+## tool: hexdump
+## port: hexdumpk
+## args: /data/empty.txt

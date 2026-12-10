@@ -1,0 +1,6 @@
+# an EXISTING directory destination: basename(src) is appended -
+# the strchr walk and "%s/%s" join, hand-rolled over Bufs (both legs write
+# into /data/subdir/two.txt in their OWN fresh tree).
+## tool: cp
+## port: cpk
+## args: /data/two.txt /data/subdir

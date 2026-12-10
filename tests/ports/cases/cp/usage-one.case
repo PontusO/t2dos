@@ -1,0 +1,4 @@
+# one word: usage rc 1.
+## tool: cp
+## port: cpk
+## args: /data/two.txt
