@@ -80,36 +80,36 @@ root/bin/editk.bin: src/kiln/apps/edit.kiln src/kiln/prelude.kiln build/host/kil
 # graded against the C tool's blessed goldens by tools/check_ports.py. A port
 # is a NEW rootfs entry beside its C tool (law 5): echo.bin and wc.bin keep
 # their names and their bytes.
-root/bin/echok.bin: src/kiln/apps/echok.kiln src/kiln/prelude.kiln build/host/kiln
+root/bin/echok.bin: src/kiln/apps/echok.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/echok.kiln
-root/bin/wck.bin: src/kiln/apps/wck.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/echok.kiln -lt2
+root/bin/wck.bin: src/kiln/apps/wck.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/wck.kiln
-root/bin/catk.bin: src/kiln/apps/catk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/wck.kiln -lt2
+root/bin/catk.bin: src/kiln/apps/catk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/catk.kiln
-root/bin/headk.bin: src/kiln/apps/headk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/catk.kiln -lt2
+root/bin/headk.bin: src/kiln/apps/headk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/headk.kiln
-root/bin/tailk.bin: src/kiln/apps/tailk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/headk.kiln -lt2
+root/bin/tailk.bin: src/kiln/apps/tailk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/tailk.kiln
-root/bin/cmpk.bin: src/kiln/apps/cmpk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/tailk.kiln -lt2
+root/bin/cmpk.bin: src/kiln/apps/cmpk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/cmpk.kiln
-root/bin/writek.bin: src/kiln/apps/writek.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/cmpk.kiln -lt2
+root/bin/writek.bin: src/kiln/apps/writek.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/writek.kiln
-root/bin/hexdumpk.bin: src/kiln/apps/hexdumpk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/writek.kiln -lt2
+root/bin/hexdumpk.bin: src/kiln/apps/hexdumpk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/hexdumpk.kiln
-root/bin/grepk.bin: src/kiln/apps/grepk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/hexdumpk.kiln -lt2
+root/bin/grepk.bin: src/kiln/apps/grepk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/grepk.kiln
-root/bin/cpk.bin: src/kiln/apps/cpk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/grepk.kiln -lt2
+root/bin/cpk.bin: src/kiln/apps/cpk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/cpk.kiln
+	build/host/kiln -o $@ src/kiln/apps/cpk.kiln -lt2
 # the wave-2 filesystem ports (phase 19): the same ride as the wave-1 ports
 # the first library-linked ports (phase 20 t8): -lt2 resolves build/lib/libt2.a
 # the way a user's build does, and the app face (full prelude + kargc/kargv)
@@ -135,8 +135,9 @@ root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln b
 # the shared kiln library (phase 20): src/kiln/lib/*.kiln through kiln -c, one
 # member per file, archived into build/lib/libt2.a - a BUILD artifact only,
 # nothing lands in root/ (the board's -l dir is /lib, filled when the
-# migration ships). Plain make builds it, and the four migrated ports (mvk,
-# rmdirk, rmk, mkdirk) list it as a build input: a stale or missing archive
+# migration ships). Plain make builds it, and all sixteen migrated ports
+# (every port but the deferred editk) list it as a build input: a stale or
+# missing archive
 # fails their builds loudly. The rebuild trigger
 # is every lib source, the compiler AND the prelude: a -c member references
 # the prelude's names (put_int) and the app face's argv slots (kargc/kargv),

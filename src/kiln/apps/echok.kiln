@@ -11,11 +11,12 @@
 # 131071-byte argv word arrives, 131072 dies at exec (E2BIG) on BOTH legs.
 buf fb;
 
-fn rec(&s, int n, int room) -> int {    # one segment of a capped printf
-  if (n > room) { n = room; }           # record: write at most `room` bytes,
-  if (n > 0) { write(1, s, n); }        # return the room the record has left
-  return room - n;
-}
+# rec is a libt2.a member (phase 20): make links this app with -lt2, ld
+# pulls the member, and the app image carries the full prelude and the
+# kargc/kargv slots the members resolve against (Task 5's face). Only rec
+# gets a declaration - main calls it four times; no argz/msg/digits/pad
+# here at all (law 3: echo reaches no path door).
+extern fn rec(&s, int n, int room) -> int;
 
 fn main() -> int {
   reserve(&mut fb, 131072);             # the whole argv word budget (see fb
