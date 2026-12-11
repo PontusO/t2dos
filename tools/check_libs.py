@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check kiln's library-linkage faces (phase 20) against the cases in tests/libs/.
 
-A case is a directory tests/libs/NAME/. This first version knows one case kind:
+A case is a directory tests/libs/NAME/. The case kind is the expected file:
 
   asm-diff    NAME.kiln + NAME.expected.s: compile the source with
               build/host/kiln -S into a scratch file and byte-compare it with
@@ -11,15 +11,33 @@ A case is a directory tests/libs/NAME/. This first version knows one case kind:
               compiles AND RUNS every non-## error case, and a program that
               CALLS an extern has an undefined symbol and cannot link or run.
 
+  -c symbols  NAME.kiln + NAME.expected.symbols whose lines are `T name` /
+              `U name`: compile the source with build/host/kiln -c into a
+              scratch object, read build/host/nm and compare the object's
+              defined (T) and undefined (U) symbols, sorted. This pins the
+              symbol table a library object exposes WITHOUT linking: the
+              non-prelude fns defined, the prelude's names and the argv slot
+              symbols left undefined, no main.
+
+  -c refusal  NAME.kiln + NAME.expected.symbols whose lines are not symbol
+              lines (the file is the exact stderr kiln -c must print, the
+              ## error: idiom's pin for a refusal compiled with -c): kiln -c
+              must exit nonzero, print EXACTLY that stderr and write no
+              object - the way a refused construct speaks once, proved.
+
   check_libs.py --pc [NAME]      check every case (or only the named one) as
                                  described above. Exit 0 when all pass; a
-                                 mismatch prints its unified diff.
+                                 mismatch prints its unified diff or its
+                                 want/got lines.
   check_libs.py --pc --bless-asm [NAME]
-                                 rewrite NAME.expected.s (or every case's)
-                                 from today's compiler - the way the asm
-                                 baselines move, mirroring check_ports.py.
+                                 rewrite NAME.expected.s (or every asm-diff
+                                 case's) from today's compiler - the way the
+                                 asm baselines move, mirroring check_ports.py.
+                                 The -c kinds are never blessed: their
+                                 expected files are written and reviewed by
+                                 hand, and a bless run checks them as usual.
 
-Later phases grow this harness with the run and error/link case kinds (the
+Later phases grow this harness with the run and link case kinds (the
 end-to-end proofs against built objects and archives); a directory whose
 shape this version does not know is a loud FAIL, never a silent skip.
 
@@ -34,6 +52,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KILN = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'kiln'), ROOT)
+NM = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'nm'), ROOT)
 LIBS = os.path.join(ROOT, 'tests', 'libs')
 
 
@@ -89,21 +108,85 @@ def asm_case(name, bless, tmp):
     return None
 
 
+def nm_symbols(obj):
+    """the (T, U) symbol lines build/host/nm prints for an object, sorted:
+    '<letter> <name>' per symbol; locals (the section symbols and the like)
+    drop out - the case pins the GLOBAL face the linker sees"""
+    r = subprocess.run([NM, obj], capture_output=True, text=True,
+                       cwd=ROOT, timeout=60)
+    if r.returncode != 0:
+        return None, 'nm exit %d: %s' % (r.returncode, r.stderr.strip())
+    syms = []
+    for ln in r.stdout.splitlines():
+        parts = ln.split()
+        if len(parts) == 2 and parts[0] in ('T', 'U'):
+            syms.append('%s %s' % (parts[0], parts[1]))
+        elif len(parts) == 3 and parts[1] in ('T', 'U'):
+            syms.append('%s %s' % (parts[1], parts[2]))
+    return sorted(syms), None
+
+
+def symbols_case(name, tmp):
+    """one -c case: kiln -c -o the source into the scratch dir. An expected
+    file that holds only symbol lines grades the nm face; one that holds any
+    other text grades the refusal face: kiln -c must fail, print exactly
+    those bytes on stderr and write no object."""
+    src = os.path.relpath(os.path.join(LIBS, name, name + '.kiln'), ROOT)
+    exp = os.path.join(LIBS, name, name + '.expected.symbols')
+    if not os.path.exists(exp):
+        return 'no %s' % os.path.relpath(exp, ROOT)
+    want = open(exp, 'r').read().strip()
+    want_lines = [ln for ln in want.split('\n') if ln]
+    is_symbols = all(len(ln.split(' ')) == 2 and ln.split(' ')[0] in ('T', 'U')
+                     for ln in want_lines)
+    out = os.path.join(tmp, name + '.o')
+    r = subprocess.run(
+        [KILN, '-c', '-o', out, src],
+        capture_output=True, text=True, cwd=ROOT, timeout=60)
+    if not is_symbols:                          # the refusal face
+        if r.returncode == 0:
+            return 'kiln -c exit 0, expected the refusal %r' % want[:60]
+        if os.path.exists(out):
+            return 'the refusal still wrote %s.o' % name
+        if r.stderr.strip() != want:
+            return 'refusal differs:\n       want: %s\n       got:  %s' % (
+                want.replace('\n', '\n             '), r.stderr.strip())
+        return None
+    if r.returncode != 0:
+        return 'kiln -c exit %d: %s' % (r.returncode, r.stderr.strip())
+    got, why = nm_symbols(out)
+    if why:
+        return why
+    if got != sorted(want_lines):
+        return 'symbols differ:\n       want: %s\n       got:  %s' % (
+            sorted(want_lines), got)
+    return None
+
+
 def main(bless, names):
     if not os.path.exists(KILN):
         sys.exit('check_libs: %s is not built (make)'
                  % os.path.relpath(KILN, ROOT))
     cases = case_names(names)
-    tmp = None
-    if not bless:                         # a bless writes straight onto the
-      tmp = os.path.join(ROOT, 'root', 'tmp', 'libs-%d' % os.getpid())   # case
-      os.makedirs(tmp, exist_ok=True)     # dir; root/tmp is scratch another
-                                          # checker may have made (or not)
+    tmp = os.path.join(ROOT, 'root', 'tmp', 'libs-%d' % os.getpid())
+    os.makedirs(tmp, exist_ok=True)   # root/tmp is scratch another checker
+                                      # may have made (or not); a bless
+                                      # writes straight onto the case dir,
+                                      # the -c kinds always compile into
+                                      # this one and never touch a baseline
     ok = 0
     fails = []
     try:
         for name in cases:
-            why = asm_case(name, bless, tmp)
+            exp_sym = os.path.join(LIBS, name, name + '.expected.symbols')
+            exp_asm = os.path.join(LIBS, name, name + '.expected.s')
+            if os.path.exists(exp_sym):
+                why = symbols_case(name, tmp)
+            elif os.path.exists(exp_asm) or bless:
+                why = asm_case(name, bless, tmp)
+            else:
+                why = ('unknown case shape (no %s.expected.s and no '
+                       '%s.expected.symbols)' % (name, name))
             if why:
                 fails.append((name, why))
             else:
@@ -122,7 +205,7 @@ def main(bless, names):
         print('blessed: %d case(s) -> tests/libs (%d refused)'
               % (ok, len(fails)))
     elif fails:
-        print('FAIL: %d of %d case(s) differ from their expected .s'
+        print('FAIL: %d of %d case(s) differ from their expected files'
               % (len(fails), len(cases)))
     else:
         print('ok: %d case(s)' % ok)

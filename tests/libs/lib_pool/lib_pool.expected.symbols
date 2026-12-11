@@ -1,0 +1,2 @@
+tests/libs/lib_pool/lib_pool.kiln:7: a library may not allocate: pool and reserve are refused
+tests/libs/lib_pool/lib_pool.kiln:12: a library may not allocate: pool and reserve are refused

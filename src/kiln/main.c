@@ -1,13 +1,17 @@
 // main.c - the kiln driver: arguments, the builtin table, and running as and ld the
 // way cc's driver does (docs/architecture.md "Toolchain").
 //
-//   kiln [-S] -o out file.kiln...
+//   kiln [-S|-c] -o out file.kiln...
 //
 // Without -S every source becomes a temporary .s, then a .o (as), and ld links the
 // objects into out; with -S the assembly goes to out, which is the review step: read
-// the .s before its code ever runs on a board. The temporaries live in root/tmp (build
-// output, created here if it is missing) and are removed again; the process id and the
-// source's index keep two kiln runs of a parallel make from colliding.
+// the .s before its code ever runs on a board. With -c the one source (plus the
+// implicit prelude, which the object never defines - its names stay undefined
+// references) becomes ONE library object: emit, as, and STOP: no main is needed,
+// no ld (phase 20: the app link pulls the member and resolves it against the app
+// image). The temporaries live in root/tmp (build output, created here if it is
+// missing) and are removed again; the process id and the source's index keep two
+// kiln runs of a parallel make from colliding.
 
 #include "kiln.h"
 
@@ -141,6 +145,9 @@ char *tmpdir;                 // where the temporaries go
 char *tmppre;                 // a temporary name is tmppre + index + _ + source + ext
 char *toolsdir;               // where as and ld are
 char *tmpf[32]; int ntmp;     // the temporaries, removed again when kiln ends
+int libmode;                  // the -c face, read by check.c and emit.c (kiln.h)
+struct Sym *libboundary;      // the prelude's last static, set before the user
+                              // pass: check_library refuses nothing before it
 
 #ifdef __T2CC__
 // the board: /bin/as.bin and /bin/ld.bin, run with exec, temporaries in /tmp
@@ -252,9 +259,24 @@ int assemble(char *src, char *obj) {
   return 0;
 }
 
+// -c without -o: NAME.kiln becomes NAME.o (cc's outfile shape: an object
+// named a.bin would misname what the archive member really is)
+char *objname(char *src) {
+  char *t; char *b; char *q; int n;
+  b = src; q = src;
+  while (*q) { if (*q == '/') b = q + 1; q = q + 1; }
+  n = strlen(b);
+  if (n > 5 && !strcmp(b + n - 5, ".kiln")) n = n - 5;
+  t = malloc(n + 3);
+  memcpy(t, b, n);
+  t[n] = '.'; t[n + 1] = 'o'; t[n + 2] = 0;
+  return t;
+}
+
 int main(int argc, char **argv) {
-  int i; int mode; int nin; int nav; int r; char **in; char **av; char *a; char *out; char *s; char *o;
-  out = 0; mode = 0; nin = 0; ntmp = 0; nerr = 0; needsargs = 0;
+  int i; int mode; int cmode; int nin; int nav; int r; struct Sym *p; char **in; char **av; char *a; char *out; char *s; char *o;
+  out = 0; mode = 0; cmode = 0; nin = 0; ntmp = 0; nerr = 0; needsargs = 0;
+  libmode = 0; libboundary = 0;
   amalloc_init();                       // the arena the AST is built in
   in = malloc(64 * sizeof(char *));
   i = 1;
@@ -265,15 +287,17 @@ int main(int argc, char **argv) {
       out = argv[i + 1]; i = i + 2;
     }
     else if (!strcmp(a, "-S")) { mode = 1; i = i + 1; }
+    else if (!strcmp(a, "-c")) { cmode = 1; i = i + 1; }
     else if (a[0] == '-' && a[1]) { printf("kiln: unknown option %s\n", a); return 1; }
     else {
       if (nin >= 64) { printf("kiln: too many sources\n"); return 1; }
       in[nin] = a; nin = nin + 1; i = i + 1;
     }
   }
-  if (!nin) { printf("usage: kiln [-S] -o out file.kiln...\n"); return 1; }
+  if (!nin) { printf("usage: kiln [-S|-c] -o out file.kiln...\n"); return 1; }
+  if (mode && cmode) { printf("kiln: -c and -S together: pick one (-S writes the .s, -c the .o)\n"); return 1; }
   if (nin != 1) { printf("kiln: one source file per program (no separate compilation)\n"); return 1; }
-  if (!out) out = "a.bin";
+  if (!out) { if (cmode) out = objname(in[0]); else out = "a.bin"; }
   init_tools(argv[0]);
   make_tmpdir();
   tmppre = malloc(strlen(tmpdir) + 32);
@@ -290,6 +314,14 @@ int main(int argc, char **argv) {
   lex();
   if (parse_program()) return 1;
   if (check_program()) return 1;
+  // -c begins its rules HERE, after the prelude passed: the prelude owns
+  // buf statics (pnum, wscratch) and the -c refusals must not speak for it,
+  // and libboundary marks where the user source's own statics start.
+  libmode = cmode;
+  if (cmode) {
+    p = statlist;
+    while (p) { if (!p->next) libboundary = p; p = p->next; }
+  }
   av = malloc((nin + 4) * sizeof(char *));
   nav = 3;
   i = 0;
@@ -300,6 +332,14 @@ int main(int argc, char **argv) {
     lex();
     if (parse_program()) { cleanup(); return 1; }       // kerr said where and why
     if (check_program()) { cleanup(); return 1; }
+    if (cmode) {
+      if (check_library()) { cleanup(); return 1; }     // the -c refusals (phase 20)
+      s = newtmp(i + 1, in[i], "s");                    // emit, assemble, STOP:
+      if (emit_program(s)) { unlink(s); cleanup(); return 1; }   // no main needed,
+      assemble(s, out);                                 // no ld: the app link
+      cleanup();                                        // resolves this member
+      return 0;                                         // (Task 6's driver)
+    }
     if (mode) {
       if (check_main()) { cleanup(); return 1; }        // -S is the pre-board review
       if (emit_program(out)) { unlink(out); cleanup(); return 1; }   // gate: it needs a

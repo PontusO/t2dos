@@ -1,0 +1,2 @@
+tests/libs/lib_alloc/lib_alloc.kiln:7: a library may not allocate: no region blocks and no buf declarations
+tests/libs/lib_alloc/lib_alloc.kiln:1: a library may not allocate: no region blocks and no buf declarations

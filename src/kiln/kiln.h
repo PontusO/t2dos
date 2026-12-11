@@ -238,6 +238,15 @@ extern char prelude_img[];            // prelude_img.c: src/kiln/prelude.kiln as
 // check.c: the error count (kerr prints and counts it)
 extern int nerr;
 extern int mainseen;
+extern int libmode;                 // main.c: the driver runs in -c library
+                                    // mode: check.c speaks its two refusal
+                                    // sentences, emit.c stamps no entry glue
+                                    // and aims every own-.Ldata reference at
+                                    // a relocation instead of a baked offset
+extern struct Sym *libboundary;     // main.c: the last file-scope name of the
+                                    // prelude (0: the prelude has none) - the
+                                    // -c refusal walk starts after it, so the
+                                    // prelude's own statics never speak
 extern int needsargs;               // a call named argc or arg: a NAMING gate, not
                                     // the mark walk's reachability - a defined-but-
                                     // unreached caller still pays the two words
@@ -280,6 +289,8 @@ int expr_kind(struct Node *nd);         // check.c: the K* of an expression (its
 int expr_depth(struct Node *nd);        // and the region depth it lives at (nd->td)
 int check_program(void);
 int check_main(void);
+int check_library(void);                // check.c: the -c refusals (phase 20) -
+                                        // a library may not allocate for itself
 struct Fn *fn_find(char *nm);
 struct Fn *sret_call(struct Node *nd);  // the RETStruct/RETBuf fn a call names
                                         // (check.c: the binding law's subject, emit.c)

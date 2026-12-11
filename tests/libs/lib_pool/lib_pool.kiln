@@ -1,0 +1,14 @@
+# Phase 20 t4: a -c refusal. pool and reserve are the pool's own arithmetic:
+# a library member may not re-anchor the cursors or move the grow cursor -
+# the caller already paid for the pool. The expected.symbols file pins the
+# exact stderr kiln -c must answer with.
+
+fn grow(&mut b, int n) -> int {
+  reserve(&mut b, n);           # moves DGROW: the app's cursor, refused
+  return len b;
+}
+
+fn resize(int n) -> int {
+  pool(n);                      # re-anchors DCUR/DGROW: refused
+  return n;
+}

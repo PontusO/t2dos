@@ -3621,3 +3621,40 @@ int check_main(void) {
   if (!mainseen) kerr(1, "no main function in this program");
   return nerr;
 }
+
+// the -c refusals (phase 20): a library member may not ALLOCATE FOR ITSELF.
+// One walk of the user source's own AST names every refused face: a region
+// block, a Buf-creating declaration (an NBufNew expression and a file-scope
+// buf static - the prelude's own statics sit before main.c's libboundary
+// and never speak), and the pool/reserve pseudo-builtins. push onto a
+// CALLER-OWNED Buf is deliberately NOT here: its growth rides the app
+// image's pool through the architectural DCUR/DGROW cursor words, which is
+// the caller's own payment - argz lifts verbatim (the spec's non-goal).
+// The driver skips check_main in this mode: the member defines a library,
+// not a program, and ld's existing undefined-symbol refusal is what later
+// proves the app image really has its entry.
+char *liballocmsg = "a library may not allocate: no region blocks and no buf declarations";
+char *libpoolmsg = "a library may not allocate: pool and reserve are refused";
+
+int libscan(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NRegion || nd->kind == NBufNew) kerr(nd->line, liballocmsg);
+  if (nd->kind == NCall && (builtin_num(nd->s) == 202 || builtin_num(nd->s) == 203))
+    kerr(nd->line, libpoolmsg);
+  libscan(nd->a);
+  libscan(nd->b);
+  libscan(nd->c);
+  return 0;
+}
+
+int check_library(void) {
+  struct Fn *f; struct Sym *s;
+  f = fnlist;                             // this source's own fns only (the
+  while (f) { libscan(f->body); f = f->next; }   // prelude's bodies reach the
+  s = libboundary ? libboundary->next : statlist;   // checker as CALLS, never
+  while (s) {                             // as this object's allocations: a
+    if (s->kind == KBuf) kerr(1, liballocmsg);   // file-scope buf is the one
+    s = s->next;                          // declaration with no body to
+  }                                       // name it from (kerr line 1 = the
+  return nerr;                            // file, check_main's precedent)
+}

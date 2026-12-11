@@ -1,0 +1,12 @@
+# Phase 20 t4: the digits.kiln face. pad reaches the prelude's put_int: the
+# -c object DEFINES pad and leaves put_int UNDEFINED - the app image owns
+# the prelude (spec item 4: one image, one prelude, always app-defined), so
+# no link ever meets ld's duplicate-symbol refusal on print/put_int, and
+# pnum stays out of this object: only the app's put_int body names it.
+
+fn pad(int v, int w) -> int {   # right-align v in w columns: the digit
+  let k = w;                    # count rides in from the caller here - the
+  while (k > 0) { putchar(32); k = k - 1; }
+  put_int(v);                   # case pins the prelude-reference face
+  return 0;
+}
