@@ -2470,6 +2470,13 @@ int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return
 // ------------------------------------------------------------------ a function
 int emit_fn(struct Fn *f) {
   int i;
+  if (f->isextern) {                                   // an extern is a reference,
+    ols("\t.global\t%s\n", f->name);                   // never a definition: the
+    return 0;                                          // name stays an undefined
+  }                                           // global text symbol the calls resolve
+                                              // against at link time (a definition
+                                              // here would be the silent stub the
+                                              // call lands in instead)
   ecurf = f;
   loop_brk = -1;
   loop_cont = -1;
