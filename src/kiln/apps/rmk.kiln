@@ -22,29 +22,18 @@
 # reserved to the runner's whole per-word budget (gap 3). Every string Buf
 # here is argz-style (bytes then one 0, no embedded NULs): len b - 1 is the
 # C strlen, so msg's name length is right and the hand-rolled strcmp (the
-# scmp helper) is a full-word compare to equality. gap 4: argz, rec, msg,
-# scmp, cpys (strcpy: copy through the NUL) and the join arithmetic all
-# live INLINE in this file - kiln cannot share source.
+# scmp helper) is a full-word compare to equality. gap 4 (phase 20): argz,
+# rec and msg are libt2.a members now; scmp, cpys (strcpy: copy through the
+# NUL) and the join arithmetic still live INLINE in this file.
 buf fb;                                # every argv word, one at a time
 
-fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
-  let n = arg(i, b);                   # copy argv[i] and terminate it; the
-  push b, 0;                           # S doors read Buf bytes as C strings
-  return n;                            # EXCLUDING the 0 the caller prints
-}
-
-fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
-  if (n > room) { n = room; }          # record: write what fits, return the
-  if (n > 0) { write(1, s, n); }       # room the record has left
-  return room - n;
-}
-
-fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
-  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
-  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
-  rec(s, len s, room);                 # (a long name eats it whole)
-  return 0;
-}
+# argz, rec and msg are libt2.a members (phase 20): make links this app with
+# -lt2, ld pulls the members, and the app image carries the full prelude
+# and the kargc/kargv slots the members resolve against (Task 5's face).
+# All three get a declaration: the record chains call rec directly.
+extern fn argz(int i, &mut b) -> int;
+extern fn rec(&s, int n, int room) -> int;
+extern fn msg(&p, &n, &s) -> int;
 
 fn scmp(&a, &b) -> int {               # C strcmp(a, b) == 0 over two
   if (len a != len b) { return 0; }    # argz-style Bufs: equal lengths and

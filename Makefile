@@ -123,21 +123,21 @@ root/bin/rmdirk.bin: src/kiln/apps/rmdirk.kiln src/kiln/prelude.kiln build/host/
 root/bin/freek.bin: src/kiln/apps/freek.kiln src/kiln/prelude.kiln build/host/kiln
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/freek.kiln
-root/bin/mkdirk.bin: src/kiln/apps/mkdirk.kiln src/kiln/prelude.kiln build/host/kiln
+root/bin/mkdirk.bin: src/kiln/apps/mkdirk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/mkdirk.kiln
-root/bin/rmk.bin: src/kiln/apps/rmk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/mkdirk.kiln -lt2
+root/bin/rmk.bin: src/kiln/apps/rmk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/rmk.kiln
+	build/host/kiln -o $@ src/kiln/apps/rmk.kiln -lt2
 root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/lsk.kiln
 # the shared kiln library (phase 20): src/kiln/lib/*.kiln through kiln -c, one
 # member per file, archived into build/lib/libt2.a - a BUILD artifact only,
 # nothing lands in root/ (the board's -l dir is /lib, filled when the
-# migration ships). Plain make builds it, but no port binary depends on it
-# yet (Task 8 starts consuming it): a stale or missing archive fails
-# check_libs' archive cases loudly, never a port build. The rebuild trigger
+# migration ships). Plain make builds it, and the four migrated ports (mvk,
+# rmdirk, rmk, mkdirk) list it as a build input: a stale or missing archive
+# fails their builds loudly. The rebuild trigger
 # is every lib source, the compiler AND the prelude: a -c member references
 # the prelude's names (put_int) and the app face's argv slots (kargc/kargv),
 # so a prelude change must recompile the members with it.
