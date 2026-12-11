@@ -3,7 +3,10 @@
 # 14 per-port argz bodies identical; this is the mvk spelling, comment column
 # included. Compiled with kiln -c: arg and push are builtins (the grow path
 # rides the app image's pool through the architectural r9+0/r9+4 words), so
-# the object defines argz and references NOTHING.
+# the object defines argz and references the app's argv slots and nothing
+# else: the arg builtin compiles to the kargc/kargv symbol pair (nm shows
+# U kargc U kargv on this member), filled by the app image when it links an
+# archive AND names argc/arg itself (the needsargs conjunction, t11b).
 
 fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
   let n = arg(i, b);                   # copy argv[i] and terminate it; the

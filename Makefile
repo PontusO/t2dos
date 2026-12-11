@@ -138,15 +138,19 @@ root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln b
 # migration ships). Plain make builds it, and all sixteen migrated ports
 # (every port but the deferred editk) list it as a build input: a stale or
 # missing archive fails their builds loudly. The rebuild trigger is every
-# lib source, the compiler AND the prelude: a -c member references
-# the prelude's names (put_int) and the app face's argv slots (kargc/kargv),
-# so a prelude change must recompile the members with it.
+# lib source, the compiler, the prelude AND as (kiln -c assembles through
+# it internally): a -c member references the prelude's names (put_int) and
+# the app face's argv slots (kargc/kargv), so a prelude change recompiles
+# the members with it and an as change must rebuild them. The recipe
+# removes the archive before ar rc: rc replaces members but never removes
+# one, so a retired src/kiln/lib/*.kiln must not survive as a ghost member.
 LIBT2_SRC = $(sort $(wildcard src/kiln/lib/*.kiln))
 LIBT2_OBJ = $(patsubst src/kiln/lib/%.kiln,build/lib/%.o,$(LIBT2_SRC))
-build/lib/libt2.a: $(LIBT2_SRC) src/kiln/prelude.kiln build/host/kiln build/host/ar
+build/lib/libt2.a: $(LIBT2_SRC) src/kiln/prelude.kiln build/host/kiln build/host/ar build/host/as
 	@mkdir -p build/lib
 	@for f in $(LIBT2_SRC); do b=$$(basename $$f .kiln); \
 	  build/host/kiln -c -o build/lib/$$b.o $$f || exit 1; done
+	rm -f $@
 	build/host/ar rc $@ $(LIBT2_OBJ)
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/

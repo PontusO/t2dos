@@ -313,8 +313,11 @@ built the missing mechanism (design `c5ec689`, plan `bd6f486`): `extern fn`
 `.global` and NO body, so a call can never land in a silent stub),
 `kiln -c` (member mode: no entry glue, no pool, allocation refused, the
 member's own data referenced through `.Ldata+off` relocations and the
-argv slots through the `kargc`/`kargv` symbols the APP image defines when
-it links), and a driver that links `.o`, `.a` and `-l` (the app face pulls
+argv slots through the `kargc`/`kargv` symbols the APP image exports when
+it links an archive AND names `argc`/`arg` itself (the `needsargs`
+conjunction: an app calling the library's `argz` must name argv -
+`argv_ok`/`argv_missing` pin both faces), and a driver that links
+`.o`, `.a` and `-l` (the app face pulls
 the FULL prelude so a member's `bl put_int` resolves against the app
 image). What sharing bought: all **48 inline copies** at `bd6f486`
 (`argz` 14, `rec` 15, `msg` 13 + `edit.kiln`, `digits` 3, `pad` 3) are
@@ -337,7 +340,7 @@ touched). What the collapse does NOT reach: `stamp` and the date chain,
 the `scmp cpys joinf mkp rm1` one-offs and the `lsk`/`rmk` readdir-fill
 walk — future members by the same route, whenever a second caller wants
 them. The price is recorded honestly in the close-out: per-bin rootfs
-bytes went UP (+2.3..4.6 KB per port, small ports up to 2.9x; rootfs
+bytes went UP (+2,177..+4,591 B per port, small ports up to 2.9x; rootfs
 total +70,746 B) — source dedup, not binary shrink, was the goal (the
 design corrected the draft's shrink claim).
 

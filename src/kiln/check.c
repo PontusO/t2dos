@@ -3659,7 +3659,10 @@ int libscan(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NRegion || nd->kind == NBufNew) kerr(nd->line, liballocmsg);
   if (nd->kind == NCall && (builtin_num(nd->s) == 202 || builtin_num(nd->s) == 203))
-    kerr(nd->line, libpoolmsg);
+    kerr(nd->line, libpoolmsg);     // pool (202) and reserve (203): the ids
+                                    // come from main.c's builtins string -
+                                    // an insert there shifts them, and this
+                                    // refusal silently shifts with them
   if (nd->sym && nd->sym->isstatic && !nd->sym->isconst && prelude_stat(nd->sym))
     kerr(nd->line, libstaticmsg);   // a node naming the app's scratch: the
   libscan(nd->a);                   // mark walk's isstatic shape (a KConst

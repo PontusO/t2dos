@@ -72,8 +72,13 @@ at the very bytes the baked `argcoff`/`argvoff` glue already refers to
 and refuses loudly — `ld: undefined symbol: kargc (in lib_ok.o)` — against
 one compiled without the flag). The app-side glue KEEPS its baked offsets:
 the label form is only needed where a name is referenced (the `-c` side),
-so the app's instruction bytes are identical with the flag on and off; the
-only additions are the four label/global lines in `.data`. Flag OFF (every
+so when the force-mark leaves the data layout alone the app's instruction
+bytes are identical with the flag on and off and the only additions are
+the four label/global lines in `.data`. Where the mark does change the
+layout the identity relaxes to the restated `.s` law's two wildcards -
+wck's case, the flag-on face restoring `wscratch`, shifts every `r9,#imm`
+data offset by the withdrawal (HANDOVER `0af.`: `kL\d+` renumbering AND
+`r9,#imm` shifts). Flag OFF (every
 existing invocation) is byte-identical by construction — probed: the same
 argv-naming app compiles identically to the pre-Task-5 binary.
 
@@ -161,8 +166,11 @@ DEFINES a prelude name; everything it reaches stays undefined for the app
 image) holds.
 
 **Force-mark cost of the archive face (Task 5 law, seen in the twin):** an
-app linked with an archive input pays the FULL prelude + kargc/kargv
-whether it reaches them or not: msg-only 3132/3383 code/data versus its
+app linked with an archive input pays the FULL prelude whether it reaches
+them or not - and the two `kargc`/`kargv` slot words only under Task 5's
+own `needsargs` conjunction (the app's own source naming `argc`/`arg`; the
+slots are not unconditional, `linkarchive` only labels slots that already
+exist): msg-only 3132/3383 code/data versus its
 inline twin's 1096/1192; the full twin 3664/3639 versus 2660/2240. stdout
 is byte-identical either way - that is the contract `tests/libs/twin`
 pins. Migrations (Tasks 8-11) will see per-port .bin sizes grow; rootfs

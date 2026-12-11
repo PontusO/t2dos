@@ -103,8 +103,12 @@ A case is a directory tests/libs/NAME/. The case kind is the expected file:
                                  files are written and reviewed by hand, and
                                  a bless run checks them as usual.
 
-A directory whose shape this version does not know is a loud FAIL, never a
-silent skip.
+Two directory shapes refuse before any grading, so a case kind is never
+picked by silent precedence: a tests/libs/ subdir without its NAME.kiln app
+source (a discovered dir is never silently skipped), and a case dir carrying
+BOTH NAME.expected (a run kind) and errors/NAME.expected (the error/link
+kind) - keep exactly one. A directory whose shape this version does not know
+is a loud FAIL, never a silent skip.
 
   --bless-asm without --pc, an unknown flag, or more than one NAME refuse.
 """
@@ -135,15 +139,23 @@ ARGS_RE = re.compile(r'^##\s*args\s*:\s*(.*)$')  # the run kind's ## args: line
 
 
 def case_names(names):
-    """the cases the leg grades: every tests/libs/NAME/ directory holding a
-    NAME.kiln, in sorted order; one optional name narrows the leg to that
-    single case. An unknown name is LOUD, never a silent empty run. Extra
-    *.kiln link inputs in a case dir (hello_lib's helper.kiln) do not make
-    a case: only a NAME.kiln named after the directory does."""
-    cases = sorted({os.path.basename(os.path.dirname(p))
-                    for p in glob.glob(os.path.join(LIBS, '*', '*.kiln'))
-                    if os.path.basename(p) ==
-                    os.path.basename(os.path.dirname(p)) + '.kiln'})
+    """the cases the leg grades: every tests/libs/NAME/ directory, in sorted
+    order; each must hold a NAME.kiln named after the directory, and one
+    without it is a LOUD FAIL, never a silent skip. Extra *.kiln link inputs
+    in a case dir (hello_lib's helper.kiln) do not make a case: only a
+    NAME.kiln named after the directory does. One optional name narrows the
+    leg to that single case. An unknown name is LOUD, never a silent empty
+    run."""
+    cases = []
+    for d in sorted(glob.glob(os.path.join(LIBS, '*'))):
+        if not os.path.isdir(d):
+            continue
+        name = os.path.basename(d)
+        if not os.path.exists(os.path.join(d, name + '.kiln')):
+            sys.exit('check_libs: tests/libs/%s holds no %s.kiln - a '
+                     'discovered case dir without its app source fails '
+                     'loudly, never a silent skip' % (name, name))
+        cases.append(name)
     if not names:
         return cases
     if len(names) > 1:
@@ -603,7 +615,12 @@ def main(bless, names):
             exp_err = os.path.join(LIBS, name, 'errors', name + '.expected')
             mem_in = os.path.join(LIBS, name, 'members_in')
             mem_out = os.path.join(LIBS, name, 'members_out')
-            if os.path.exists(exp_sym):
+            if os.path.exists(exp_run) and os.path.exists(exp_err):
+                why = ('tests/libs/%s holds both %s.expected (a run kind) '
+                       'and errors/%s.expected (error/link) - the kind must '
+                       'not be graded by silent precedence; keep exactly one'
+                       % (name, name, name))
+            elif os.path.exists(exp_sym):
                 why = symbols_case(name, tmp)
             elif os.path.exists(exp_run) and (os.path.exists(mem_in) or
                                               os.path.exists(mem_out)):
