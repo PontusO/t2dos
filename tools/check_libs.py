@@ -65,6 +65,30 @@ A case is a directory tests/libs/NAME/. The case kind is the expected file:
               pinned message names the staged object path as ld echoes it,
               so error/link inputs stage under the stable build/libs/NAME/.
 
+  run-archive  NAME.kiln + NAME.expected (the run kind's pin) plus a
+              members_in and/or members_out file listing build/lib/libt2.a
+              member names, one per line: the app links through the DRIVER
+              against the REAL archive with -lt2 - resolved exactly the way
+              a user's build resolves it (kiln's own library dir is
+              build/lib/ of this tree). The archive is a dependency, never
+              a silent skip: a missing libt2.a fails LOUD (run `make`),
+              and a STALE one fails too - the kind recompiles every
+              src/kiln/lib/*.kiln with kiln -c and byte-compares the fresh
+              objects against the members extracted with ar x before
+              linking anything. members_in names members whose CODE must
+              appear in the linked image, members_out names members whose
+              code must NOT: the .bin carries no symbol table, so the test
+              is the member's WHOLE text as a byte pattern with a wildcard
+              at each relocation site ld rewrites - a pulled member matches
+              it contiguously, and no boilerplate the app happens to share
+              (a prologue, an inlined builtin) can fake one. A
+              case dir may also hold
+              inline.kiln - the inline twin: a second app carrying the
+              library's helpers verbatim as private fns, compiled with NO
+              library input and run with the same ## args; BOTH runs are
+              graded against the one NAME.expected, which is the spec's
+              contract pinned: linked == inline, byte for byte.
+
   check_libs.py --pc [NAME]      check every case (or only the named one) as
                                  described above. Exit 0 when all pass; a
                                  mismatch prints its unified diff or its
@@ -74,10 +98,10 @@ A case is a directory tests/libs/NAME/. The case kind is the expected file:
                                  or asm-with-archive case's) from today's
                                  compiler - the way the asm baselines move,
                                  mirroring check_ports.py.
-                                 The -c, run and error/link kinds are never
-                                 blessed: their expected files are written
-                                 and reviewed by hand, and a bless run
-                                 checks them as usual.
+                                 The -c, run, run-archive and error/link
+                                 kinds are never blessed: their expected
+                                 files are written and reviewed by hand, and
+                                 a bless run checks them as usual.
 
 A directory whose shape this version does not know is a loud FAIL, never a
 silent skip.
@@ -97,8 +121,11 @@ KILN = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'kiln'), ROOT)
 NM = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'nm'), ROOT)
 AS = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'as'), ROOT)
 LD = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'ld'), ROOT)
+AR = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'ar'), ROOT)
 HOST = os.path.join(ROOT, 'host_linux')          # qemu-arm's runner (check_kiln.py)
 LIBS = os.path.join(ROOT, 'tests', 'libs')
+LIBT2 = os.path.join(ROOT, 'build', 'lib', 'libt2.a')   # the run-archive
+LIBSRC = os.path.join(ROOT, 'src', 'kiln', 'lib')       # kind's dependency
 WORK = os.path.join(ROOT, 'build', 'libs')       # the link kinds' stable staging
                                                  # dir: ld echoes the object
                                                  # paths it is given, so the
@@ -279,27 +306,50 @@ def case_args(name):
     return []
 
 
-def run_case(name, tmp):
-    """one run case: stage the objects, let the DRIVER link app+objects into
-    root/tmp/libs-<pid>/NAME.bin, run it under qemu-arm host_linux (guest
-    path /tmp/libs-<pid>/NAME.bin, the root mapping check_kiln.py runs with),
-    and compare stdout and the exit code with NAME.expected = the exact
-    stdout followed by the final exit N line."""
+def run_pin(name):
+    """NAME.expected split into (stdout bytes, exit code) the way the run
+    and run-archive kinds pin it: the exact stdout followed by a final
+    `exit N` line (check_link.py's run pin); (None, why) when the file is
+    missing or malformed."""
     exp = os.path.join(LIBS, name, name + '.expected')
     if not os.path.exists(exp):
-        return 'no %s' % os.path.relpath(exp, ROOT)
+        return None, 'no %s' % os.path.relpath(exp, ROOT)
     data = open(exp, 'rb').read()
     lines = data.split(b'\n')
     if lines and lines[-1] == b'':
         lines.pop()
     m = re.match(rb'^exit (\d+)$', lines[-1] if lines else b'')
     if not m:
-        return ('%s must end with an "exit N" line (check_link.py\'s run '
-                'pin), got %r' % (os.path.relpath(exp, ROOT), data[-30:]))
+        return None, ('%s must end with an "exit N" line (check_link.py\'s '
+                      'run pin), got %r' % (os.path.relpath(exp, ROOT),
+                                            data[-30:]))
     want_out = b'\n'.join(lines[:-1])
     if lines[:-1]:
         want_out += b'\n'
-    want_code = int(m.group(1))
+    return (want_out, int(m.group(1))), None
+
+
+def run_bin(name, binp):
+    """run a staged .bin under qemu-arm host_linux with the case's ## args
+    (the guest path through root/tmp, check_kiln.py's mapping): the run
+    kind's runner, shared with run-archive."""
+    guest = '/' + os.path.relpath(binp, os.path.join(ROOT, 'root'))
+    rb = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
+                         guest] + case_args(name),
+                        capture_output=True, cwd=ROOT, timeout=30)
+    return rb.stdout, rb.returncode
+
+
+def run_case(name, tmp):
+    """one run case: stage the objects, let the DRIVER link app+objects into
+    root/tmp/libs-<pid>/NAME.bin, run it under qemu-arm host_linux (guest
+    path /tmp/libs-<pid>/NAME.bin, the root mapping check_kiln.py runs with),
+    and compare stdout and the exit code with NAME.expected = the exact
+    stdout followed by the final exit N line."""
+    pin, why = run_pin(name)
+    if why:
+        return why
+    want_out, want_code = pin
     objs, why = stage_objs(name)
     if why:
         return why
@@ -310,14 +360,166 @@ def run_case(name, tmp):
     if r.returncode != 0:
         return 'kiln (driver link) exit %d: %s' % (
             r.returncode, (r.stdout + r.stderr).strip())
-    guest = '/' + os.path.relpath(binp, os.path.join(ROOT, 'root'))
-    rb = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
-                         guest] + case_args(name),
-                        capture_output=True, cwd=ROOT, timeout=30)
-    if rb.stdout != want_out or rb.returncode != want_code:
+    out, code = run_bin(name, binp)
+    if out != want_out or code != want_code:
         return ('run differs:\n       want: stdout %r exit %d\n       got:  '
                 'stdout %r exit %d' % (want_out, want_code,
-                                       rb.stdout, rb.returncode))
+                                       out, code))
+    return None
+
+
+def member_pattern(obj):
+    """a regex for a member object's whole text as ld copies it into the
+    image: verbatim between relocation sites, each text relocation's
+    4-byte word replaced by a wildcard (ld rewrites exactly those, and the
+    image is small enough for direct bl - no veneers shift anything). A
+    member ld pulled matches the FULL pattern, so no boilerplate shared
+    with the app - a function prologue, an inlined builtin sequence - can
+    fake a member's presence, and a member ld did not pull cannot hide:
+    this is the honest byte-level presence/absence test for a .bin that
+    carries no symbol table."""
+    import re
+    from check_asm import parse_t2obj
+    text, data, syms, rels = parse_t2obj(obj)
+    if not text:
+        return None
+    wins = sorted((off, off + 4) for sect, off, sym, typ, addend in rels
+                  if sect == 1)
+    merged = []
+    for lo, hi in wins:
+        if merged and lo <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], hi)
+        else:
+            merged.append([lo, hi])
+    parts, pos = [], 0
+    for lo, hi in merged:
+        parts.append(re.escape(text[pos:lo]))
+        parts.append(b'.' * (hi - lo))
+        pos = hi
+    parts.append(re.escape(text[pos:]))
+    return re.compile(b''.join(parts), re.DOTALL)
+
+
+def archive_fresh(wd):
+    """build/lib/libt2.a as a real dependency: it must EXIST (a missing
+    archive is a loud FAIL naming make - the case never silently skips),
+    its members, extracted with ar x into wd, must be exactly what today's
+    kiln -c builds from src/kiln/lib/*.kiln, byte for byte (a stale archive
+    fails the same way: the contract test must grade the artifact the
+    migration will link, not its ancestor). Returns ({member: path}, None)
+    or (None, why)."""
+    if not os.path.exists(LIBT2):
+        return None, ('%s is missing - run `make` (the run-archive kind '
+                      'links this artifact; it does not build it behind '
+                      'the Makefile\'s back)' % os.path.relpath(LIBT2, ROOT))
+    if not os.path.exists(os.path.join(ROOT, 'build', 'host', 'ar')):
+        return None, '%s is not built (make)' % AR
+    os.makedirs(wd, exist_ok=True)
+    # cwd is the extraction dir (ar x writes into its cwd), so the tool and
+    # the archive go in as absolute paths - the AR constant is ROOT-relative
+    r = subprocess.run([os.path.join(ROOT, 'build', 'host', 'ar'), 'x',
+                        LIBT2],
+                       capture_output=True, text=True, cwd=wd, timeout=60)
+    if r.returncode != 0:
+        return None, 'ar x %s exit %d: %s' % (
+            os.path.relpath(LIBT2, ROOT), r.returncode,
+            (r.stdout + r.stderr).strip())
+    members = {os.path.basename(p): p
+               for p in glob.glob(os.path.join(wd, '*.o'))}
+    fresh = os.path.join(wd, 'fresh')
+    os.makedirs(fresh, exist_ok=True)
+    want = {}
+    for f in sorted(glob.glob(os.path.join(LIBSRC, '*.kiln'))):
+        base = os.path.splitext(os.path.basename(f))[0] + '.o'
+        o = os.path.join(fresh, base)
+        rc = subprocess.run([KILN, '-c', '-o', o, os.path.relpath(f, ROOT)],
+                            capture_output=True, text=True, cwd=ROOT,
+                            timeout=60)
+        if rc.returncode != 0:
+            return None, 'kiln -c %s exit %d: %s' % (
+                os.path.relpath(f, ROOT), rc.returncode,
+                (rc.stdout + rc.stderr).strip())
+        want[base] = o
+    if set(want) != set(members):
+        return None, ('libt2.a holds members %s but src/kiln/lib builds %s '
+                      '- run `make`' % (sorted(members), sorted(want)))
+    for base in sorted(want):
+        if (open(want[base], 'rb').read() !=
+                open(members[base], 'rb').read()):
+            return None, ('libt2.a(%s) is not what today\'s kiln -c builds '
+                          'from src/kiln/lib - a stale archive, run `make`'
+                          % base)
+    return members, None
+
+
+def run_archive_case(name, tmp):
+    """one run-archive case (the docstring's contract face): the app links
+    through the driver against the REAL build/lib/libt2.a with -lt2, after
+    the archive is proved present and fresh; members_in/members_out pin the
+    pulled and NOT-pulled members by byte-searching the linked image for
+    their full relocation-wildcarded text patterns; an inline.kiln twin,
+    compiled with no library at all, and the archive app are BOTH graded
+    against the one NAME.expected - which is what makes linked == inline a
+    pinned fact."""
+    pin, why = run_pin(name)
+    if why:
+        return why
+    want_out, want_code = pin
+    wd = os.path.join(WORK, name)       # stable staging, like the other
+    shutil.rmtree(wd, ignore_errors=True)   # link kinds (ar x needs a fresh
+    os.makedirs(wd)                      # dir: it extracts into its cwd)
+    members, why = archive_fresh(os.path.join(wd, 'members'))
+    if why:
+        return why
+    src = os.path.relpath(os.path.join(LIBS, name, name + '.kiln'), ROOT)
+    binp = os.path.join(tmp, name + '.bin')
+    r = subprocess.run([KILN, '-o', binp, src, '-lt2'],
+                       capture_output=True, text=True, cwd=ROOT, timeout=60)
+    if r.returncode != 0:
+        return 'kiln (driver -lt2 link) exit %d: %s' % (
+            r.returncode, (r.stdout + r.stderr).strip())
+    out, code = run_bin(name, binp)
+    if out != want_out or code != want_code:
+        return ('archive run differs:\n       want: stdout %r exit %d\n'
+                '       got:  stdout %r exit %d'
+                % (want_out, want_code, out, code))
+    image = open(binp, 'rb').read()
+    for f, listed in ((os.path.join(LIBS, name, 'members_in'), True),
+                      (os.path.join(LIBS, name, 'members_out'), False)):
+        if not os.path.exists(f):
+            continue
+        kind = 'members_in' if listed else 'members_out'
+        for m in [ln.strip() for ln in open(f) if ln.strip()]:
+            if m not in members:
+                return ('%s lists %s, which is not a member of libt2.a '
+                        '(%s)' % (kind, m, ', '.join(sorted(members))))
+            pat = member_pattern(members[m])
+            if pat is None:
+                return 'member %s has an empty text section' % m
+            pulled = pat.search(image) is not None
+            if listed and not pulled:
+                return ('member %s is in members_in but its text does not '
+                        'appear in the linked image (ld did not pull a '
+                        'member the app names?)' % m)
+            if not listed and pulled:
+                return ('member %s is in members_out but its text appears '
+                        'in the linked image (ld pulled an unused member, '
+                        'all-or-nothing dead weight)' % m)
+    tw = os.path.join(LIBS, name, 'inline.kiln')
+    if os.path.exists(tw):              # the inline twin: same pin, no lib
+        binp2 = os.path.join(tmp, name + '-inline.bin')
+        r2 = subprocess.run([KILN, '-o', binp2, os.path.relpath(tw, ROOT)],
+                            capture_output=True, text=True, cwd=ROOT,
+                            timeout=60)
+        if r2.returncode != 0:
+            return 'kiln (inline twin) exit %d: %s' % (
+                r2.returncode, (r2.stdout + r2.stderr).strip())
+        out2, code2 = run_bin(name, binp2)
+        if out2 != want_out or code2 != want_code:
+            return ('inline twin differs from the archive app\'s pin:\n'
+                    '       pin:  stdout %r exit %d\n'
+                    '       twin: stdout %r exit %d (linked == inline is '
+                    'the contract)' % (want_out, want_code, out2, code2))
     return None
 
 
@@ -399,8 +601,13 @@ def main(bless, names):
             exp_asm = os.path.join(LIBS, name, name + '.expected.s')
             exp_run = os.path.join(LIBS, name, name + '.expected')
             exp_err = os.path.join(LIBS, name, 'errors', name + '.expected')
+            mem_in = os.path.join(LIBS, name, 'members_in')
+            mem_out = os.path.join(LIBS, name, 'members_out')
             if os.path.exists(exp_sym):
                 why = symbols_case(name, tmp)
+            elif os.path.exists(exp_run) and (os.path.exists(mem_in) or
+                                              os.path.exists(mem_out)):
+                why = run_archive_case(name, tmp)   # never blessed
             elif os.path.exists(exp_run):
                 why = run_case(name, tmp)      # never blessed: hand-reviewed
             elif os.path.exists(exp_err):

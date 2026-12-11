@@ -1,0 +1,26 @@
+# Phase 20 t7 (run-archive kind): the CONTRACT test of the spec. This app
+# calls argz, msg and pad through extern declarations and links against the
+# REAL artifact - the driver's -lt2 resolves build/lib/libt2.a exactly the
+# way a user's build does. Its twin, inline.kiln, carries verbatim inline
+# copies of the same helpers and links with no library at all; the kind
+# compiles both, runs both under qemu-arm host_linux with the same argv
+# from the ## args: line below, and grades BOTH against this one
+# twin.expected - so linked == inline is pinned and shared-library rot
+# shows on both sides at once. The argv trip proves the member's kargc/
+# kargv reads land in THIS image's save words; pad's put_int resolves to
+# this image's prelude (the member left it undefined).
+## args: twin
+buf fb;
+
+extern fn argz(int i, &mut b) -> int;
+extern fn msg(&p, &n, &s) -> int;
+extern fn pad(int v, int w) -> int;
+
+fn main() -> int {
+  let n = argc();                # names argv: the app pays the save words
+  let m = argz(1, &mut fb);      # the member copied "twin" into fb
+  msg("name[", &fb, "] count "); # rec+msg from the rec member, over kargv
+  pad(m, 6);                     # digits+pad, put_int from this image
+  putchar(10);
+  return m;                      # exit 4: the member's answer drives out
+}

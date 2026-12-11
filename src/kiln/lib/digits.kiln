@@ -1,0 +1,34 @@
+# libt2.a member: digits + pad (phase 20 t7). Lifted VERBATIM from lsk.kiln:
+# the sign-aware digits is the superset the audit proved identical to wck/
+# freek's loop for every non-negative input, so ONE member serves all three
+# ports. pad reaches digits (same member) and the prelude's put_int (the app
+# image's definition, left UNDEFINED here).
+
+fn digits(int v) -> int {              # the TRUE width C's %d prints for v:
+  let w = 1;                           # 1 + digits(|v|), the sign COUNTED as
+  let t = v;                           # one column - ls.c:29,35 print the
+  while (t <= -1 || t >= 10) {         # size with printf("%8d  %s\n", size,
+    w = w + 1;                         # name/dir): the 8 counts the sign and
+    t = t / 10;                        # a wider number prints UNwidened, so
+  }                                    # the int-wrapped 2 GiB size,
+  return w;                            # -2147483648, is 11 columns with NO
+                                       # pad. The walk NEVER negates (0 -
+                                       # INT_MIN wraps back to INT_MIN) and
+                                       # truncating division drives every
+                                       # negative to 0 (-9/10 = 0, and the
+                                       # INT_MIN walk starts -214748364,
+                                       # -21474836, ...), so it terminates;
+                                       # a -10 threshold would stop one
+                                       # short and DROP the sign column.
+                                       # 0->1, 999->3, -9->2, INT_MIN->11.
+}
+
+fn pad(int v, int w) -> int {          # right-align v in w columns with
+  let k = w - digits(v);               # SPACES - C's %8d. digits is the
+  while (k > 0) { putchar(32); k = k - 1; }   # TRUE width now, so k <= 0
+  put_int(v);                          # exactly where %8d pads nothing, and
+  return 0;                            # put_int prints v's own sign like %d
+                                       # (the prelude's append_int keeps the
+                                       # magnitude non-positive: INT_MIN and
+                                       # all renders whole)
+}

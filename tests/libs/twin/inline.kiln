@@ -1,0 +1,65 @@
+# Phase 20 t7 (run-archive kind): the INLINE twin of twin.kiln - byte-for-
+# byte the same main and main-visible behaviour, but the helpers are the
+# library's verbatim bodies inlined as private fns (exactly what every port
+# carries today), and this app links with NO library input. The kind runs
+# both apps on the same argv and grades both against twin.expected: the
+# archive path must produce what the inline path always did.
+## args: twin
+buf fb;
+
+fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
+  let n = arg(i, b);                   # copy argv[i] and terminate it; the
+  push b, 0;                           # S doors read Buf bytes as C strings
+  return n;                            # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}
+
+fn digits(int v) -> int {              # the TRUE width C's %d prints for v:
+  let w = 1;                           # 1 + digits(|v|), the sign COUNTED as
+  let t = v;                           # one column - ls.c:29,35 print the
+  while (t <= -1 || t >= 10) {         # size with printf("%8d  %s\n", size,
+    w = w + 1;                         # name/dir): the 8 counts the sign and
+    t = t / 10;                        # a wider number prints UNwidened, so
+  }                                    # the int-wrapped 2 GiB size,
+  return w;                            # -2147483648, is 11 columns with NO
+                                       # pad. The walk NEVER negates (0 -
+                                       # INT_MIN wraps back to INT_MIN) and
+                                       # truncating division drives every
+                                       # negative to 0 (-9/10 = 0, and the
+                                       # INT_MIN walk starts -214748364,
+                                       # -21474836, ...), so it terminates;
+                                       # a -10 threshold would stop one
+                                       # short and DROP the sign column.
+                                       # 0->1, 999->3, -9->2, INT_MIN->11.
+}
+
+fn pad(int v, int w) -> int {          # right-align v in w columns with
+  let k = w - digits(v);               # SPACES - C's %8d. digits is the
+  while (k > 0) { putchar(32); k = k - 1; }   # TRUE width now, so k <= 0
+  put_int(v);                          # exactly where %8d pads nothing, and
+  return 0;                            # put_int prints v's own sign like %d
+                                       # (the prelude's append_int keeps the
+                                       # magnitude non-positive: INT_MIN and
+                                       # all renders whole)
+}
+
+fn main() -> int {
+  let n = argc();                # same main as twin.kiln, inline helpers:
+  let m = argz(1, &mut fb);      # no extern, no -l, no archive - the way
+  msg("name[", &fb, "] count "); # the fourteen ports do it today
+  pad(m, 6);
+  putchar(10);
+  return m;
+}

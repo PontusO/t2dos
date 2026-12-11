@@ -1,0 +1,18 @@
+# libt2.a member: rec + msg (phase 20 t7). Lifted VERBATIM: rec from
+# mvk.kiln (all 15 per-port copies identical), msg from lsk.kiln (all 13
+# identical but mkdirk's parameter rename, which migrates onto this spelling
+# in Task 9). rec calls the write builtin; msg calls rec, same member - the
+# archive search never needs a second member for a msg user.
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}

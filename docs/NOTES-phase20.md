@@ -123,3 +123,47 @@ under `$T2_TOOLS`), `/lib` on the board. Resolution happens right after
 The removed driver string is `kiln: one source file per program (no
 separate compilation)`; the multiset DELTA (all main.c driver strings) is
 recorded in the Task 6 commit body.
+
+## Task 7: libt2.a - lifts, split decision, measurements
+
+**Lifts (raw line diffs all EMPTY - bytes and comment columns exact):**
+  - `argz` from `mvk.kiln` lines 16-20 (`src/kiln/lib/argz.kiln`)
+  - `rec` from `mvk.kiln` 22-26, `msg` from `lsk.kiln` 55-60 (`rec.kiln`)
+  - `digits` (the sign-aware `while (t <= -1 || t >= 10)` superset) and
+    `pad` from `lsk.kiln` 62-89 (`digits.kiln`)
+The audit's "byte-identical" holds for CODE across all copies; the port
+files differ only in comment COLUMNS (argz ships two column styles), so the
+lift names its source file and takes its bytes as-is. mkdirk's `p2` rename
+stays behind: `msg` ships the majority (lsk/cpk/rmdirk/rmk) spelling.
+
+**Split decision: `rec`+`msg` stay ONE member.** `msg` CALLS `rec`, so rec
+is live for every msg consumer - a msg-only user drags ZERO dead rec
+weight. Measured (bytes): members `argz.o` text 498 / data 119, `rec.o`
+424/119, `digits.o` 358/119. Simulating a split (`rec_split.o` text 272 +
+`msg_split.o` 152, two members): the msg-only app links to a 6655 B file
+(code 3132, data 3503) versus 6535 B (3132/3383) bundled - the split is
+120 B WORSE, because every extra -c member drags kiln's 119 B standard
+error-string statics plus alignment. `tests/libs/member_split` pins the
+law instead: the msg-only image holds `rec.o`'s text and NOT `argz.o`'s or
+`digits.o`'s (members_in/members_out), and `twin` holds all three.
+
+**Per-object standard statics (measured, NOT fixed - the compiler is
+done):** every `kiln -c` object emits the 119 B error-string data whether
+it names it or not; `digits.o` has NO relocation into it (119 B dead in
+every pull; `argz.o` references it 4x, `rec.o` 2x). A future -c face could
+emit it only when reached, like the prelude's fns. Recorded, untouched.
+
+**The archive's nm face:** `T argz` (argz.o), `T digits T pad` (digits.o),
+`T msg T rec` (rec.o); `U kargc U kargv` (argz's `arg` reads the app's
+argv slots) and `U put_int` (pad). `print/append_int/put_chunk` do NOT
+appear - no member references them; the contract that matters (no member
+DEFINES a prelude name; everything it reaches stays undefined for the app
+image) holds.
+
+**Force-mark cost of the archive face (Task 5 law, seen in the twin):** an
+app linked with an archive input pays the FULL prelude + kargc/kargv
+whether it reaches them or not: msg-only 3132/3383 code/data versus its
+inline twin's 1096/1192; the full twin 3664/3639 versus 2660/2240. stdout
+is byte-identical either way - that is the contract `tests/libs/twin`
+pins. Migrations (Tasks 8-11) will see per-port .bin sizes grow; rootfs
+budget takes that with them.

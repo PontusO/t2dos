@@ -1,0 +1,28 @@
+# Phase 20 t7 (run-archive kind): the INLINE twin of member_split.kiln -
+# the msg it names, plus the rec msg calls, inlined verbatim as private
+# fns (a msg-only port's helper set) with no library input at all. The
+# kind grades both runs against member_split.expected: the byte the app
+# prints is the contract; and comparing the two linked sizes is what
+# measures the rec-vs-msg member weight recorded in docs/NOTES-phase20.md.
+buf nb;
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}
+
+fn main() -> int {
+  push nb, 65;                         # same main as member_split.kiln
+  push nb, 66;
+  push nb, 0;
+  msg("split[", &nb, "]\n");
+  return 0;
+}
