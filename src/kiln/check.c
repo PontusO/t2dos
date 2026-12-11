@@ -3633,16 +3633,37 @@ int check_main(void) {
 // The driver skips check_main in this mode: the member defines a library,
 // not a program, and ld's existing undefined-symbol refusal is what later
 // proves the app image really has its entry.
+// Naming a PRELUDE static (pnum, wscratch) is refused too: -c would give the
+// member a private copy in its own .data (the mark walk marks a named static
+// used and stat_compact lays it down), silently diverging from the one-image-
+// one-prelude model where those scratch bufs are the app's. The library's
+// legal face is the prelude FNS, the kargc/kargv symbols and its own code
+// and data.
 char *liballocmsg = "a library may not allocate: no region blocks and no buf declarations";
 char *libpoolmsg = "a library may not allocate: pool and reserve are refused";
+char *libstaticmsg = "a library may not name the prelude's statics: the app image owns them";
+
+int prelude_stat(struct Sym *s) {   // is this static one of the prelude's
+  struct Sym *p;                    // (the statlist run from the head to
+  if (!libboundary) return 0;       // main.c's libboundary, inclusive)?
+  p = statlist;
+  while (p) {
+    if (p == s) return 1;
+    if (p == libboundary) return 0;
+    p = p->next;
+  }
+  return 0;
+}
 
 int libscan(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NRegion || nd->kind == NBufNew) kerr(nd->line, liballocmsg);
   if (nd->kind == NCall && (builtin_num(nd->s) == 202 || builtin_num(nd->s) == 203))
     kerr(nd->line, libpoolmsg);
-  libscan(nd->a);
-  libscan(nd->b);
+  if (nd->sym && nd->sym->isstatic && !nd->sym->isconst && prelude_stat(nd->sym))
+    kerr(nd->line, libstaticmsg);   // a node naming the app's scratch: the
+  libscan(nd->a);                   // mark walk's isstatic shape (a KConst
+  libscan(nd->b);                   // folds to a literal and stays legal)
   libscan(nd->c);
   return 0;
 }

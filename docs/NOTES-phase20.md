@@ -8,7 +8,9 @@ repo's own `build/host/{as,ld,nm}`.
 **Q1: does `ld` resolve an r9-relative cross-object DATA global?** YES.
 File A defines it (`kargc`/`kargv`), file B references it in cc's `lea_ext`
 form (src/compiler/emit.c:146-151 — the template cc uses for `extern` data
-under `-S`/`-c`, kiln copies it byte-for-byte):
+under `-S`/`-c`; kiln's `r9_sym` copies the `movw #:lower16:`/`movt
+#:upper16:` pair identically, its tail is kiln's own `adds rD, r9, rD`
+shape — cc uses `add.w r0, r9, r1`):
 
 ```
 	.data                          (A:)
@@ -58,3 +60,29 @@ on a caller `&mut` Buf lifts verbatim, hence it is NOT on the refusal list.
 (`ld: undefined symbol: helper (in c.o)`). So `-c` leaves prelude names as
 plain undefined references — no stamping emitted for them; the app defines
 them from its own image (Task 5's force-mark), not from the archive.
+
+## Task 5 — the app-side runtime face (flag `linkarchive`)
+
+An input path ending in `.o`/`.a` sets `linkarchive` (main.c scans, kiln.h
+carries, emit.c reads). Flag ON: emit force-marks the WHOLE prelude (all
+four fns; `pnum`/`wscratch` ride the marking of the fns that name them) so
+member `bl put_int`s resolve, and lays `kargc:`/`kargv:` labels — globals —
+at the very bytes the baked `argcoff`/`argvoff` glue already refers to
+(`nm`: `D kargc`/`D kargv`; `ld` links a `lib_ok.o` against such an app,
+and refuses loudly — `ld: undefined symbol: kargc (in lib_ok.o)` — against
+one compiled without the flag). The app-side glue KEEPS its baked offsets:
+the label form is only needed where a name is referenced (the `-c` side),
+so the app's instruction bytes are identical with the flag on and off; the
+only additions are the four label/global lines in `.data`. Flag OFF (every
+existing invocation) is byte-identical by construction — probed: the same
+argv-naming app compiles identically to the pre-Task-5 binary.
+
+`-c` refusal grown (review addendum A): naming a prelude file-scope static
+(`pnum`, `wscratch`) from a `-c` source is refused — it would silently give
+the member a private copy in its own `.data`. The legal library face is the
+prelude FNS + `kargc`/`kargv` + the member's own code and data
+(`tests/libs/lib_static` pins the exact refusal).
+
+The asm-with-archive fixture is a checked-in text `.s` assembled to `.o` by
+`check_libs.py` at test time (rebuilt from source every run; a checked-in
+binary object would be unreviewable and drift).

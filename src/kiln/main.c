@@ -148,6 +148,11 @@ char *tmpf[32]; int ntmp;     // the temporaries, removed again when kiln ends
 int libmode;                  // the -c face, read by check.c and emit.c (kiln.h)
 struct Sym *libboundary;      // the prelude's last static, set before the user
                               // pass: check_library refuses nothing before it
+int linkarchive;              // an input named *.o or *.a: this app links an
+                              // object/archive, so emit.c grows the app-side
+                              // runtime face (kiln.h). The driver reads the
+                              // suffix only here - handing the objects to ld
+                              // is Task 6's link step
 
 #ifdef __T2CC__
 // the board: /bin/as.bin and /bin/ld.bin, run with exec, temporaries in /tmp
@@ -274,9 +279,9 @@ char *objname(char *src) {
 }
 
 int main(int argc, char **argv) {
-  int i; int mode; int cmode; int nin; int nav; int r; struct Sym *p; char **in; char **av; char *a; char *out; char *s; char *o;
+  int i; int mode; int cmode; int nin; int nav; int r; int n; struct Sym *p; char **in; char **av; char *a; char *out; char *s; char *o;
   out = 0; mode = 0; cmode = 0; nin = 0; ntmp = 0; nerr = 0; needsargs = 0;
-  libmode = 0; libboundary = 0;
+  libmode = 0; libboundary = 0; linkarchive = 0;
   amalloc_init();                       // the arena the AST is built in
   in = malloc(64 * sizeof(char *));
   i = 1;
@@ -290,8 +295,15 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "-c")) { cmode = 1; i = i + 1; }
     else if (a[0] == '-' && a[1]) { printf("kiln: unknown option %s\n", a); return 1; }
     else {
-      if (nin >= 64) { printf("kiln: too many sources\n"); return 1; }
-      in[nin] = a; nin = nin + 1; i = i + 1;
+      n = strlen(a);
+      if (n > 2 && (!strcmp(a + n - 2, ".o") || !strcmp(a + n - 2, ".a"))) {
+        linkarchive = 1;        // an object/archive input: not a source - it
+        i = i + 1;              // sets the app-side runtime face (emit.c); the
+      }                         // link itself joins the ld line in Task 6
+      else {
+        if (nin >= 64) { printf("kiln: too many sources\n"); return 1; }
+        in[nin] = a; nin = nin + 1; i = i + 1;
+      }
     }
   }
   if (!nin) { printf("usage: kiln [-S|-c] -o out file.kiln...\n"); return 1; }

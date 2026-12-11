@@ -1,0 +1,15 @@
+# Phase 20 t5: the app-side runtime face. This app names argv (arg sets
+# needsargs) but reaches NO prelude fn: without the archive flag its image
+# holds only main. Compiled beside an object input (the flag) it must own the
+# whole prelude - print, append_int, put_int and put_chunk are all defined,
+# reached or not, because library members call them by name - and export the
+# two argv save slots as the symbols kargc/kargv the members resolve against.
+# Graded by tools/check_libs.py's asm-with-archive kind (tiny.s assembled to
+# an object at test time).
+
+buf fb;                        # arg's destination: a live Buf, static
+
+fn main() -> int {
+  let n = arg(0, fb);          # names argv: the entry save pays the two words
+  return n;
+}

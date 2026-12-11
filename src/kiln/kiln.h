@@ -247,6 +247,12 @@ extern struct Sym *libboundary;     // main.c: the last file-scope name of the
                                     // prelude (0: the prelude has none) - the
                                     // -c refusal walk starts after it, so the
                                     // prelude's own statics never speak
+extern int linkarchive;             // main.c: an input path ended in .o/.a, so
+                                    // this app links an object/archive: emit.c
+                                    // force-marks the WHOLE prelude (members
+                                    // call its fns by name) and exports the
+                                    // argv save slots as kargc/kargv. Flag off
+                                    // (every plain compile) emits as ever
 extern int needsargs;               // a call named argc or arg: a NAMING gate, not
                                     // the mark walk's reachability - a defined-but-
                                     // unreached caller still pays the two words

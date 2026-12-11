@@ -2112,9 +2112,16 @@ int emit_data(void) {
   }
   if (needsargs && !libmode) {            // the argc/argv save words close the
     if (argpad) emit_bytes(zeros, argpad);  // image: emit_arg_save overwrites them
-    emit_bytes(zeros, 8);                   // at entry, zero is their pre-run
-  }                                         // face (-c: the app's slots, never
-                                            // this member's bytes)
+    if (linkarchive) {                    // at entry, zero is their pre-run face.
+      oput("\t.global\tkargc\n");         // Linking an object/archive: the two
+      oput("kargc:\n");                   // slots join the image under the names
+      emit_bytes(zeros, 4);               // the members resolve - plain labels at
+      oput("\t.global\tkargv\n");         // the very bytes the baked argcoff/
+      oput("kargv:\n");                   // argvoff glue above already refers to,
+      emit_bytes(zeros, 4);               // so the app's own instruction bytes are
+    }                                     // identical with the flag on and off
+    else emit_bytes(zeros, 8);            // -c: the app's slots, never this
+  }                                       // member's bytes
   if (poolusers) {                          // pool() users append the two anchor
     if (poolpad) emit_bytes(zeros, poolpad);   // words (word-aligned by poolpad,
     emit_bytes(zeros, 8);                   // the prologue stores over the zeros
@@ -2703,7 +2710,12 @@ int emit_program(char *path) {
     f = fnlist;                           // is code - no reachability drop and
     while (f) { mark_fn(f); f = f->next; }   // no main to mark from; the
   }                                       // prelude's fns stay unmarked, which
-  else mark_fn(fn_find("main"));          // is exactly "not emitted" (below)
+  else if (linkarchive) {                 // linking an object/archive: the whole
+    f = prevfns;                          // prelude is code, not just what main
+    while (f) { mark_fn(f); f = f->next; }   // reaches - a member's bl put_int
+    mark_fn(fn_find("main"));             // resolves against THIS image, and its
+  }                                       // statics ride the marking of the fns
+  else mark_fn(fn_find("main"));          // that name them (pnum, wscratch)
   stat_compact();                           // and its data only what that walk names
   dataoff = statoff;                        // past DCUR/DGROW and the static slots
   oomoff = dataoff;

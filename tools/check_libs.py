@@ -11,6 +11,18 @@ A case is a directory tests/libs/NAME/. The case kind is the expected file:
               compiles AND RUNS every non-## error case, and a program that
               CALLS an extern has an undefined symbol and cannot link or run.
 
+  asm-with-archive  asm-diff with an object input: the case dir also holds
+              tiny.s, the fixture source, which this script assembles to a
+              tiny.o with build/host/as inside the case run - a text fixture,
+              never a checked-in binary object, so the object is rebuilt from
+              source every run and the case stays reproducible. kiln -S then
+              compiles NAME.kiln beside the object, whose suffix sets kiln's
+              archive flag: the face under test is the app image owning the
+              whole prelude and naming kargc/kargv (phase 20 Task 5). The
+              object is a real one (kiln reads only the suffix today; Task
+              6's link driver consumes it for real). Detection: a tiny.s in
+              the case dir.
+
   -c symbols  NAME.kiln + NAME.expected.symbols whose lines are `T name` /
               `U name`: compile the source with build/host/kiln -c into a
               scratch object, read build/host/nm and compare the object's
@@ -31,8 +43,9 @@ A case is a directory tests/libs/NAME/. The case kind is the expected file:
                                  want/got lines.
   check_libs.py --pc --bless-asm [NAME]
                                  rewrite NAME.expected.s (or every asm-diff
-                                 case's) from today's compiler - the way the
-                                 asm baselines move, mirroring check_ports.py.
+                                 or asm-with-archive case's) from today's
+                                 compiler - the way the asm baselines move,
+                                 mirroring check_ports.py.
                                  The -c kinds are never blessed: their
                                  expected files are written and reviewed by
                                  hand, and a bless run checks them as usual.
@@ -53,6 +66,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KILN = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'kiln'), ROOT)
 NM = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'nm'), ROOT)
+AS = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'as'), ROOT)
 LIBS = os.path.join(ROOT, 'tests', 'libs')
 
 
@@ -84,17 +98,30 @@ def asm_diff(want, got):
 
 
 def asm_case(name, bless, tmp):
-    """one asm-diff case: kiln -S the source; bless writes straight onto the
-    expected path, the check compiles into the scratch dir and byte-compares,
-    so --pc never touches a baseline byte. A kiln that fails to compile the
-    source is a FAIL naming stderr - an expected file only ever stores
-    assembly the compiler actually answered with."""
+    """one asm-diff (or asm-with-archive) case: kiln -S the source; bless
+    writes straight onto the expected path, the check compiles into the
+    scratch dir and byte-compares, so --pc never touches a baseline byte. A
+    case dir holding tiny.s is the asm-with-archive kind: the fixture is
+    assembled with build/host/as into the scratch dir first and joins the
+    kiln line, setting the archive flag under test. A kiln that fails to
+    compile the source is a FAIL naming stderr - an expected file only ever
+    stores assembly the compiler actually answered with."""
     src = os.path.relpath(os.path.join(LIBS, name, name + '.kiln'), ROOT)
     exp = os.path.join(LIBS, name, name + '.expected.s')
     out = exp if bless else os.path.join(tmp, name + '.s')
+    cmd = [KILN, '-S', '-o', out, src]
+    fix = os.path.join(LIBS, name, 'tiny.s')
+    if os.path.exists(fix):               # asm-with-archive: a real fixture
+        obj = os.path.join(tmp, 'tiny.o')  # object, built from text at test
+        ra = subprocess.run(               # time (docstring: the reproducible
+            [AS, '-o', obj, os.path.relpath(fix, ROOT)],
+            capture_output=True, text=True, cwd=ROOT, timeout=60)
+        if ra.returncode != 0:
+            return 'as tiny.s exit %d: %s' % (
+                ra.returncode, ra.stderr.strip())
+        cmd.append(os.path.relpath(obj, ROOT))
     r = subprocess.run(
-        [KILN, '-S', '-o', out, src],
-        capture_output=True, text=True, cwd=ROOT, timeout=60)
+        cmd, capture_output=True, text=True, cwd=ROOT, timeout=60)
     if r.returncode != 0:
         return 'kiln -S exit %d: %s' % (r.returncode, r.stderr.strip())
     if bless:
