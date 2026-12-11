@@ -1,0 +1,8 @@
+# mv with ONE word (argc 2): usage rc 1, byte-identical to mv/usage-none -
+# argc() counts the argv words INCLUDING the program path, so "no words" is
+# argc 1 and "one word" is argc 2: two different argc values, the same 18-byte
+# usage line and rc 1, because mv's exact-3 test fails on either side of the
+# count. The too-few side of the exact-3 rule, graded at two argv shapes.
+## tool: mv
+## port: mvk
+## args: onlyone

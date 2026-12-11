@@ -1,0 +1,165 @@
+# rmk - kiln port of src/userland/rm.c (phase 19, wave 2)
+# Contract: rm [-rf] file... : unlink each argument; -r removes trees, -f
+# tolerates missing paths. Option runs: a word starting with '-' AND longer
+# than 1 char, chars r/f fused, any other char prints "usage: rm [-rf]
+# file...\n" rc 1 at once; a bare "-" is a PATH. The flags are sticky from
+# their word on. Unlike rmdir/mkdir, a failing path only SETS rc 1 - later
+# paths still run (C accumulates into r and returns it at the end).
+# rm1 stats FIRST (the host lets opendir answer on a FILE where the kernel
+# says no - the C never opens a file as a dir, and neither does the port),
+# unlinks non-dirs, refuses dirs without -r, and with -r rescan-loops:
+# open, take the FIRST entry, close, recurse, so the directory is never
+# iterated while it mutates. The same-name guard backstops -f's
+# tolerate-missing (a child reporting gone without dying would spin the
+# loop): "rm: %s: stuck on %s\n". join carries C's 200-byte arithmetic and
+# its ONE-record "rm: path too long: %s/%s\n" - two names plus the literal
+# '/' in one 1023-byte cap, last argument dying first (gap 1).
+# Per-frame scratch (C's child[200], prev[64], dirent_t, stat_t) is a
+# region INSIDE the recursive rm1: a probe at this commit executed depth 40
+# of live frames and every frame kept its own bytes (region bump per call,
+# restore on return - grepk is the shipped recursion, cmpk's open_file the
+# shipped region-in-fn; this port is both at once). The argv Buf is
+# reserved to the runner's whole per-word budget (gap 3). Every string Buf
+# here is argz-style (bytes then one 0, no embedded NULs): len b - 1 is the
+# C strlen, so msg's name length is right and the hand-rolled strcmp (the
+# scmp helper) is a full-word compare to equality. gap 4: argz, rec, msg,
+# scmp, cpys (strcpy: copy through the NUL) and the join arithmetic all
+# live INLINE in this file - kiln cannot share source.
+buf fb;                                # every argv word, one at a time
+
+fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
+  let n = arg(i, b);                   # copy argv[i] and terminate it; the
+  push b, 0;                           # S doors read Buf bytes as C strings
+  return n;                            # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}
+
+fn scmp(&a, &b) -> int {               # C strcmp(a, b) == 0 over two
+  if (len a != len b) { return 0; }    # argz-style Bufs: equal lengths and
+  let z = 0;                           # equal bytes through the NUL, the
+  while (z < len a) {                  # full-word compare to equality
+    if (a[z] != b[z]) { return 0; }
+    z = z + 1;
+  }
+  return 1;
+}
+
+fn cpys(&mut d, &s) {                  # C strcpy(d, s): clear, then push
+  clear d;                             # s's bytes THROUGH its NUL - the
+  let z = 0;                           # copy is argz-style like the source
+  while (z < len s) { push d, s[z]; z = z + 1; }
+}
+
+fn joinf(&mut dst, &dir, &nm) -> int { # C's join: dst = dir/name, -1 when
+  let k = len dir - 1;                 # strlen(dir) + strlen(name) + 2
+  let m = len nm - 1;                  # does not fit the 200-byte child.
+  if (k + m + 2 > 200) {               # ONE record "rm: %s/%s\n"-family:
+    let room = rec("rm: path too long: ", 19, 1023);   # greedy from the
+    room = rec(&dir, k, room);         # left - the literal '/' rides in
+    room = rec("/", 1, room);          # order, the NAME dies before it,
+    room = rec(&nm, m, room);          # the newline before everything
+    rec("\n", 1, room);
+    return -1;
+  }
+  clear dst;                           # strcpy(dst, dir)
+  let z = 0;
+  while (z < k) { push dst, dir[z]; z = z + 1; }
+  if (k == 0 || dir[k - 1] != 47) { push dst, 47; }   # '/' only when the
+  z = 0;                               # dir does not already end in one
+  while (z < m) { push dst, nm[z]; z = z + 1; }
+  push dst, 0;
+  return 0;
+}
+
+fn rm1(&path, int force, int recf) -> int {   # C's rm1; kiln's record
+  region t {                           # helper is named rec, so C's `rec`
+    let child = buf in t;              # rides here as recf
+    let prev = buf in t;               # C's char prev[64]: empty is len 0
+    let nameb = buf in t;              # the dirent name, argz-style
+    let e = [byte; 76] in t;           # struct dirent_t (sys.h): name is
+    let st = [int; 3] in t;            # bytes 0..63, words at 64/68/72
+    if (stat(path, &mut st) < 0) {     # stat FIRST: the host opendir
+      if (force) { return 0; }         # answers on a FILE where the
+      msg("rm: ", &path, " failed\n"); # kernel says no - C never opens
+      return 1;                        # a file as a dir
+    }
+    if (st[1] == 0) {                  # not a directory: unlink it
+      if (unlink(path) < 0) { msg("rm: ", &path, " failed\n"); return 1; }
+      return 0;
+    }
+    if (!recf) { msg("rm: ", &path, " is a directory\n"); return 1; }
+    let d = 0;                         # the rescan loop: one entry per
+    let nl = 0;                        # open/close, never iterate while
+    let z = 0;                         # the directory mutates
+    while (1) {
+      d = opendir(path);
+      if (d < 0) { msg("rm: ", &path, " failed\n"); return 1; }
+      if (readdir(d, &mut e) == 0) { closedir(d); break; }
+      closedir(d);
+      nl = 0;                          # C's e.name: bytes to the first
+      while (nl < 64 && e[nl] != 0) { nl = nl + 1; }   # NUL (gap 2 - the
+      clear nameb;                     # bytes past it are stale dirent
+      z = 0;                           # data and are never read)
+      while (z < nl) { push nameb, e[z]; z = z + 1; }
+      push nameb, 0;
+      if (len prev > 0 && scmp(&prev, &nameb)) {       # the spin guard:
+        let room = rec("rm: ", 4, 1023);               # printf("rm: %s:
+        room = rec(&path, len path - 1, room);         # stuck on %s\n")
+        room = rec(": stuck on ", 11, room);           # is ONE record -
+        room = rec(&nameb, len nameb - 1, room);       # the entry name
+        rec("\n", 1, room);                            # dies first
+        return 1;
+      }
+      cpys(&mut prev, &nameb);         # strcpy(prev, e.name)
+      if (joinf(&mut child, &path, &nameb) < 0) { return 1; }
+      if (rm1(&child, force, recf)) { return 1; }      # any child error
+    }                                        # aborts the whole walk
+    if (rmdir(path) < 0) { msg("rm: ", &path, " failed\n"); return 1; }
+  }
+  return 0;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);            # the whole argv word budget + the
+  let n = argc();                      # argz terminator
+  let r = 0;
+  let force = 0;
+  let recf = 0;
+  let i = 1;
+  while (i < n) {
+    argz(i, &mut fb);                  # len fb - 1 is C's strlen(p)
+    if (fb[0] == 45 && len fb > 2) {   # p[0] == '-' && p[1]: option run
+      let bad = 0;                     # C returns at the first bad char;
+      let j = 1;                       # the usage line is fixed and the
+      while (j < len fb - 1) {         # exit is rc 1, so finishing the
+        if (fb[j] == 114) { recf = 1; }        # scan cannot change a byte
+        else {
+          if (fb[j] == 102) { force = 1; }
+          else { bad = 1; }
+        }
+        j = j + 1;
+      }
+      if (bad) {
+        rec("usage: rm [-rf] file...\n", len "usage: rm [-rf] file...\n", 1023);
+        exit(1);
+      }
+    }
+    else {
+      if (rm1(&fb, force, recf)) { r = 1; }    # ACCUMULATE: later paths
+    }                                 # still run (rmdir stops, rm does
+    i = i + 1;                        # not - rm/multi-accumulate pins it)
+  }
+  exit(r);
+}

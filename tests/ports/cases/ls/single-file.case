@@ -1,0 +1,10 @@
+# The single-file face: an argument that stats to a plain file prints
+# stamp(mtime) + "%8d  %s\n" with the path AS GIVEN ON THE COMMAND LINE - the
+# "dates/" prefix is part of the printed name, not the basename. The mtime is
+# pinned, so the golden grades the date bytes; the 2-byte file grades the %8d
+# space padding ("       2"). rc 0, no prefix line (argc == 2).
+# board: UNSUPPORTED - no clock or mtime knob on the card (the --board leg must SKIP this case)
+## tool: ls
+## port: lsk
+## mtime: dates/gamma.txt 1700000000
+## args: dates/gamma.txt

@@ -1,0 +1,7 @@
+# -p over TWO paths where the FIRST one fails: the prefix sentence prints
+# once and C's return 1 stops the run - the second name (tmp/x) is never
+# created and never prints. rc 1, one sentence (mkdir stops at the first
+# failure, the sibling of rmdir/multi-stop).
+## tool: mkdir
+## port: mkdirk
+## args: -p data/lines.txt/nope tmp/x

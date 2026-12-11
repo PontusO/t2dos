@@ -1,0 +1,7 @@
+# -p with an existing FILE on the path: the walk reaches the interior '/'
+# after "data/lines.txt", stat answers not-a-directory, mkdir of the FILE
+# fails - and the sentence names the FAILING PREFIX, not the whole argument:
+# "mkdir: data/lines.txt failed\n" rc 1.
+## tool: mkdir
+## port: mkdirk
+## args: -p data/lines.txt/deeper

@@ -1,0 +1,47 @@
+# rmdirk - kiln port of src/userland/rmdir.c (phase 19, wave 2)
+# Contract: rmdir dir... : remove each argument; on the FIRST failure print
+# "rmdir: NAME failed (not empty?)\n" and RETURN 1 - later names print nothing
+# (C's `return 1` is kiln's exit(1)). Success is silent; rc 0. No options:
+# "-p" is a path that fails like any other. No usage line: zero words removes
+# nothing, silently, rc 0.
+# The failure sentence carries the name INSIDE one printf call, so prefix,
+# name and suffix share the kernel's 1023-byte record: greedy from the left,
+# a name of 1016+ bytes eats " failed (not empty?)\n" whole, then the newline
+# (gap 1 - msg derives the order from rmdir.c's single printf). fb is reserved
+# to the runner's whole per-word budget: a 131071-byte word arrives, a
+# 131072-byte word dies at execve (E2BIG) on BOTH legs.
+buf fb;                                # every argv word, one at a time
+
+fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
+  let n = arg(i, b);                   # copy argv[i] and terminate it; the
+  push b, 0;                           # S doors read Buf bytes as C strings
+  return n;                            # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);            # the whole argv word budget + the
+  let n = argc();                      # argz terminator
+  let i = 1;
+  while (i < n) {
+    argz(i, &mut fb);
+    if (rmdir(fb) < 0) {               # one record: prefix + name + suffix
+      msg("rmdir: ", &fb, " failed (not empty?)\n");
+      exit(1);                         # C's return: later names never print
+    }
+    i = i + 1;
+  }
+  exit(0);
+}

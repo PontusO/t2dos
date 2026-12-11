@@ -1,0 +1,6 @@
+# Fused -rf: 'r' and 'f' set from one word; the missing path is silent and
+# the tree is removed - rc 0 and ZERO bytes (the flags are the same words'
+# flags for every LATER path too: sticky from their word on).
+## tool: rm
+## port: rmk
+## args: -rf /data/nope /data/subdir

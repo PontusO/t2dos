@@ -1,0 +1,20 @@
+# join's 200-byte cap, by ARITHMETIC: the staged dir data/<131 a's>
+# (136 bytes) holds a 63-byte entry (a dirent name is 64 bytes, NUL-terminated
+# - this one uses all 63), and 136 + 63 + 2 = 201 > 200: the rescan takes the
+# entry and join answers "rm: path too long: data/<131a>/<63z>\n" (ONE record,
+# 19 + 136 + 1 + 63 + 1 = 220 bytes) and the walk aborts rc 1. Expressible under
+# the host's ~160-byte path resolution: the resolved path stays SHORTER than
+# what C's join adds up, so no door truncates. The WORD rides inside the kernel
+# spawn budget; what does NOT fit the CARD is the FIXTURE - staging this tree is
+# one 207-byte ## mkdir: argument (/p/run + the 200-byte path), and the card's
+# own mkdir.bin caps its argument at 200 bytes by arithmetic (mkdir.c:11: the
+# named sentence, rc 1, before the kernel's 160-B resolve is ever reached), so
+# the card cannot stage this tree at all. check_ports --board therefore SKIPS
+# the case with class restage-cap (loud, with its reason; N4 would otherwise
+# abort both legs on that rc-1 op) and the join-cap face above stays PC-graded,
+# so no board marker is needed or wanted here.
+## mkdir: data/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+## tool: rm
+## port: rmk
+## args: -r
+## arg: data/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

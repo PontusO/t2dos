@@ -1,0 +1,6 @@
+# A directory without -r: "rm: /data/subdir is a directory\n" rc 1 - the
+# fixture's data/subdir holds note.txt, but the refusal is about the TYPE,
+# not the contents.
+## tool: rm
+## port: rmk
+## args: /data/subdir

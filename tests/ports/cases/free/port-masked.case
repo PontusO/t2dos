@@ -1,0 +1,9 @@
+# freek riding the wave-1 mask for the first time: ## mask: free-digits
+# replaces every digit run on BOTH legs, so the labels, widths and punctuation
+# are graded byte-exactly while the heap numbers - which move between runs of
+# the SAME binary on the card - are not. The unmasked digits themselves are
+# graded by free/strict on this runner (host mocks them constant).
+## tool: free
+## port: freek
+## args:
+## mask: free-digits

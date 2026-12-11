@@ -1,0 +1,6 @@
+# -f tolerates the missing path: rc 0 and ZERO bytes - the silence is what
+# this grades (the same path as rm/missing, where rc is 1 and the sentence
+# prints).
+## tool: rm
+## port: rmk
+## args: -f /data/nope

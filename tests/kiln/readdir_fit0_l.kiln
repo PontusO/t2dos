@@ -1,0 +1,13 @@
+## error: does not fit the 76 byte target
+## once: argument 2 of 'readdir': 0 bytes does not fit the 76 byte target
+# A zero-byte borrow is a region shape the language does allow, and a fixed
+# write has no runtime fit trap - the checker is the only gate. The hit flag
+# (not any value guard) makes the shared print answer even when the lent count
+# is 0: readdir still writes its 76-byte dirent_t over nothing.
+fn main() -> int {
+  region w {
+    let z = [byte; 0] in w;            # lends zero bytes
+    readdir(0, &mut z);
+  }
+  exit(0);
+}

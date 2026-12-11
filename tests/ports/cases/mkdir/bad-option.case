@@ -1,0 +1,5 @@
+# An option char that is not p: the fixed usage line, rc 1, and the path
+# argument is never touched.
+## tool: mkdir
+## port: mkdirk
+## args: -x tmp/a

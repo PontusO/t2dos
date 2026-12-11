@@ -1,0 +1,7 @@
+# -p on the empty name: the resolved root IS a directory, so the
+# stat-then-isdir skip eats it silently - rc 0, ZERO bytes (the counterpart
+# of mkdir/empty-name, grading that -p's tolerance runs on the empty path).
+## tool: mkdir
+## port: mkdirk
+## args: -p
+## arg:

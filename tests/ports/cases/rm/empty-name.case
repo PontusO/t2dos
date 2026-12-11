@@ -1,0 +1,6 @@
+# The empty-name face: an empty argv word is a PATH; both runners resolve
+# "" to the guest root, which IS a directory - "rm:  is a directory\n"
+# (two spaces) rc 1. The empty name prints through the same capped record.
+## tool: rm
+## port: rmk
+## arg:

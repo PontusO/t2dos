@@ -1,0 +1,7 @@
+# Plain mkdir of a directory that ALREADY exists fails (only -p tolerates
+# it): "mkdir: tmp/void failed\n" rc 1 - the name rides INSIDE the printf
+# record. The dir is staged empty by ## mkdir:, identical on both legs.
+## mkdir: tmp/void
+## tool: mkdir
+## port: mkdirk
+## args: tmp/void

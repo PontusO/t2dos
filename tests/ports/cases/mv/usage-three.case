@@ -1,0 +1,6 @@
+# mv with THREE words (argc 4): usage rc 1 - mv takes EXACTLY two, and the
+# surplus side answers the same fixed line as usage-none/usage-one (the C
+# usage printf is one record, 18 bytes, no %s: no cap face anywhere).
+## tool: mv
+## port: mvk
+## args: /data/two.txt /data/three.txt extra

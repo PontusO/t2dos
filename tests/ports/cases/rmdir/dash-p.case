@@ -1,0 +1,5 @@
+# rmdir has NO options: "-p" is just a path (and it does not exist), so the
+# named sentence prints and rc is 1 - no usage line, no option parser.
+## tool: rmdir
+## port: rmdirk
+## args: -p

@@ -1,0 +1,20 @@
+# A SINGLE-COMPONENT 1100-byte argv name. host_linux's resolve() drops path
+# components longer than its 160-byte scratch, so this name resolves to "/" -
+# stat succeeds and reports a DIRECTORY (the gap doc's documented host face,
+# "past ~200 bytes stat reports long paths as DIRECTORIES and open reports
+# them as OPENABLE"), stat's !isdir test fails, and opendir answers a walk of
+# the GUEST ROOT instead of failing. That is a resolve() limit on SINGLE
+# components only, NOT a limit on what the printfs can see: a MULTI-component
+# path of "/." pairs resolves cleanly past the scratch and prints the FULL raw
+# argument, so the capped "%8d  %s" and "ls: %s: not found" records ARE
+# expressible - fileline-cap and notfound-cap grade them. The dir-line
+# "   <dir>  %s/" record is the one structurally ungradeable face: it prints
+# the DIRENT name, and dirent_t.name is a 64-byte field (sys.h) - 54 bytes
+# short of even denting the 1023-byte fmtbuf. What THIS case grades is the
+# single-component root-face itself, byte-identical both legs under the
+# ls-mtime mask (the root's dates are the checkout's).
+# board: UNSUPPORTED - argv word exceeds the kernel spawn budget (MAX_ARGS 15 / ARG_BYTES 256)
+## tool: ls
+## port: lsk
+## mask: ls-mtime
+## arg: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq

@@ -1,0 +1,8 @@
+# MULTI-PATH ACCUMULATES: two missing names print TWO sentences and rc is 1.
+# This is the face where rm DIFFERS from rmdir: rmdir/multi-stop blesses
+# ONE sentence (its C returns at the first failure), rm's C keeps looping
+# (r |= rm1(...)) - a port that stopped at the first failure would print
+# half these bytes and fail the compare.
+## tool: rm
+## port: rmk
+## args: /data/nope /data/alsonope

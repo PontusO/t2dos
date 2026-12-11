@@ -1,0 +1,11 @@
+# One second INSIDE the lower bound: 315532801 = 1980-01-01 00:00:01 UTC
+# renders the date "1980-01-01 00:00  " (the C truncates seconds), NOT the
+# sentinel. The reverse-edge probe: a port that typed the bound as "<" (or
+# shifted it) sends this stamp down the "----------  " path and fails. NO
+# mask: the date bytes grade the civil-from-days chain at its earliest
+# in-range day. ## mtime: stages the stamp; port lsk since phase 19 task 5.
+# board: UNSUPPORTED - no clock or mtime knob on the card (the --board leg must SKIP this case)
+## tool: ls
+## port: lsk
+## mtime: hello.txt 315532801
+## args: hello.txt

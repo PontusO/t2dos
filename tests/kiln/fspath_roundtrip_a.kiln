@@ -1,0 +1,48 @@
+## expect: hello 4\n0 0 0 0 0 0\n
+# The seven filesystem names, round-tripped under the runner. The paths live
+# in a case-unique dir the program creates and removes again (rerunnable),
+# and the listing reads THE dedicated dir only: the nested second mkdir is
+# rmdired before opendir, so the listing holds exactly the one written file.
+# The name decodes as bytes until the first 0; the size is the little-endian
+# word at 64 (a dirent_t: char name[64] then size, isdir, mtime). The verdict
+# line prints the six return codes in order: mkdir, mkdir, rename, unlink,
+# rmdir of the nested path came first - the line is mkdir mkdir rmdir-nested
+# rename unlink rmdir-dedicated, all 0.
+fn main() -> int {
+  region w {
+    let src = buf in w;
+    let arr = [byte; 76] in w;
+    push src, 104;                       # h
+    push src, 101;                       # e
+    push src, 121;                       # y
+    push src, 10;                        # the newline: 4 bytes
+    let m1 = mkdir("/tmp/kilntest/fspathrt_a");
+    let m2 = mkdir("/tmp/kilntest/fspathrt_a/nest");
+    let fd = open("/tmp/kilntest/fspathrt_a/hello", 1);
+    write(fd, &src, len src);
+    close(fd);
+    let rdn = rmdir("/tmp/kilntest/fspathrt_a/nest");
+    let d = opendir("/tmp/kilntest/fspathrt_a");
+    let n = readdir(d, &mut arr);
+    while (n == 1) {
+      let k = 0;
+      while (arr[k] != 0) { k = k + 1; }
+      write(1, &arr, k);                 # the name: bytes before the 0
+      putchar(32);
+      put_int(arr[64] + arr[65] * 256 + arr[66] * 65536 + arr[67] * 16777216);
+      putchar(10);
+      n = readdir(d, &mut arr);
+    }
+    closedir(d);
+    let rn = rename("/tmp/kilntest/fspathrt_a/hello", "/tmp/kilntest/fspathrt_a/world");
+    let un = unlink("/tmp/kilntest/fspathrt_a/world");
+    let rd = rmdir("/tmp/kilntest/fspathrt_a");
+    put_int(m1); putchar(32);
+    put_int(m2); putchar(32);
+    put_int(rdn); putchar(32);
+    put_int(rn); putchar(32);
+    put_int(un); putchar(32);
+    put_int(rd); putchar(10);
+  }
+  exit(0);
+}

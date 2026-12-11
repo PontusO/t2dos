@@ -1,0 +1,8 @@
+# -r over the fixture tree: data/subdir holds note.txt; the rescan loop
+# unlinks the child (stat-first, one entry per open/close) and rmdirs the
+# now-empty directory - rc 0 and ZERO bytes. C's receipts for a successful
+# deletion are SILENCE, so the deletion itself is graded by rm/tree-gone,
+# which asks for the same tree twice.
+## tool: rm
+## port: rmk
+## args: -r /data/subdir

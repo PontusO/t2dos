@@ -1,0 +1,9 @@
+# -p with trailing slashes: mkp strips them down to "tmp/deep" (while k > 1)
+# and creates it - rc 0, ZERO bytes. A path that would fail WITH the slashes
+# must succeed stripped, so the bytes of the stripped name are what this
+# grades (via its absence: the success is silent, and mkdir/tmp-missing-ish
+# failure sentences would print).
+## mkdir: tmp
+## tool: mkdir
+## port: mkdirk
+## args: -p tmp/deep///

@@ -1,0 +1,6 @@
+# -f does NOT tolerate a directory: force only backstops the STAT miss, the
+# is-a-directory refusal prints anyway - "rm: /data/subdir is a directory\n"
+# rc 1, the same golden as rm/dir-no-r despite the different flag.
+## tool: rm
+## port: rmk
+## args: -f /data/subdir

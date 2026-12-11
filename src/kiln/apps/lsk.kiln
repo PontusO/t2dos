@@ -1,0 +1,215 @@
+# lsk - kiln port of src/userland/ls.c (phase 19, wave 2)
+# Contract: ls [dir...] : one argument that stats to a FILE prints
+# stamp(mtime) + "%8d  %s\n" with the path AS GIVEN; anything else (and no
+# argument at all -> ".") opendir's it and lists "   <dir>  %s/\n" lines for
+# dirs and stamp + "%8d  %s\n" lines for files, then "%d files, %d bytes\n"
+# over FILES ONLY; a closed dir answers "ls: %s: not found\n" rc 1. With two
+# or more arguments every name gets a "%s:\n" prefix line of its own; one
+# argument prints no prefix. Failures ACCUMULATE rc 1 - later arguments still
+# run (C's if (list(argv[i])) rc = 1).
+# stamp(): the Hinnant civil-from-days chain of date.c over the RAW dirent/
+# stat mtime. tzlocal is a wave-3 name (the kiln table is frozen at seven
+# this wave), so the port renders as-if-UTC - which is byte-identical on this
+# harness: host_linux's tz_now answers offset 0 unless something calls tzset,
+# and the C prints 2023-11-14 22:13 for 1700000000 on a CET machine. The
+# sentinel bounds are EXCLUSIVE on both ends: e <= 315532800 || e >=
+# 2147483647 prints "----------  " (ten hyphens + two spaces). The z >= 0
+# ternary is kept as C has it: with an offset-0 zone z is always positive
+# here, but faithfulness to the C chain is the point of this port.
+# The printf RECORD map (gap 1, re-derived from ls.c): stamp's 19-byte line
+# is one fixed-shape record (no name -> no cap pressure), the file line is
+# ONE record (%8d + two spaces + name + newline, the newline dies first), the
+# dir line is ONE record ("   <dir>  " + name + "/" + newline: the newline
+# dies before the "/"), the not-found sentence is one msg record and the
+# "%s:\n" prefix line one record per name - and a file entry writes stamp and
+# line as TWO records exactly like C's two printfs (a fused write would move
+# the cap boundary).
+# dirent decode: readdir fills the fixed 76-byte dirent_t (sys.h: name[64],
+# size, isdir, mtime); the name prints to its FIRST NUL (gap 2 - bytes past
+# it are stale on the kernel, zero-filled by host_linux, and are never read)
+# and the three ints are little-endian words at offsets 64/68/72; multiplication
+# by 256^k wraps exactly like C's signed int read of the same four bytes.
+# stat fills the 12-byte stat_t {size,isdir,mtime} - st[1] is isdir, st[2]
+# mtime, the same word discipline as rmk. gap 3: fb is reserved to the
+# runner's whole per-word budget. gap 4: argz, rec, msg, digits, pad (the
+# %8d space pad) and zpad (the %0Nd ZERO pad wck's pad is not) all live
+# INLINE in this file - kiln cannot share source. digits here DIVERGES from
+# wck's and freek's same-shape copies ON PURPOSE: it counts the sign the way
+# %d does, and those two need no such fix because their values (wc's byte
+# counts, sysinfo's kinds) are never negative on either leg - only a file
+# size can wrap int at >= 2 GiB and render a sign through %8d.
+buf fb;                                # every argv word, one at a time
+
+fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
+  let n = arg(i, b);                   # copy argv[i] and terminate it; the
+  push b, 0;                           # S doors read Buf bytes as C strings
+  return n;                            # EXCLUDING the 0 the caller prints
+}
+
+fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
+  if (n > room) { n = room; }          # record: write what fits, return the
+  if (n > 0) { write(1, s, n); }       # room the record has left
+  return room - n;
+}
+
+fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
+  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
+  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
+  rec(s, len s, room);                 # (a long name eats it whole)
+  return 0;
+}
+
+fn digits(int v) -> int {              # the TRUE width C's %d prints for v:
+  let w = 1;                           # 1 + digits(|v|), the sign COUNTED as
+  let t = v;                           # one column - ls.c:29,35 print the
+  while (t <= -1 || t >= 10) {         # size with printf("%8d  %s\n", size,
+    w = w + 1;                         # name/dir): the 8 counts the sign and
+    t = t / 10;                        # a wider number prints UNwidened, so
+  }                                    # the int-wrapped 2 GiB size,
+  return w;                            # -2147483648, is 11 columns with NO
+                                       # pad. The walk NEVER negates (0 -
+                                       # INT_MIN wraps back to INT_MIN) and
+                                       # truncating division drives every
+                                       # negative to 0 (-9/10 = 0, and the
+                                       # INT_MIN walk starts -214748364,
+                                       # -21474836, ...), so it terminates;
+                                       # a -10 threshold would stop one
+                                       # short and DROP the sign column.
+                                       # 0->1, 999->3, -9->2, INT_MIN->11.
+}
+
+fn pad(int v, int w) -> int {          # right-align v in w columns with
+  let k = w - digits(v);               # SPACES - C's %8d. digits is the
+  while (k > 0) { putchar(32); k = k - 1; }   # TRUE width now, so k <= 0
+  put_int(v);                          # exactly where %8d pads nothing, and
+  return 0;                            # put_int prints v's own sign like %d
+                                       # (the prelude's append_int keeps the
+                                       # magnitude non-positive: INT_MIN and
+                                       # all renders whole)
+}
+
+fn zpad(int v, int w) -> int {         # C's %0Nd: right-align v in w columns
+  let k = w - digits(v);               # padded with ZEROS, not spaces
+  while (k > 0) { putchar(48); k = k - 1; }
+  put_int(v);
+  return 0;
+}
+
+fn stamp(int e) -> int {               # C's stamp: the as-if-UTC date line,
+  if (e <= 315532800 || e >= 2147483647) {   # or the sentinel. The bounds
+    write(1, "----------  ", len "----------  ");   # are EXCLUSIVE
+    return 0;
+  }
+  let t = e;                           # tzlocal(e): wave 3's name; here the
+                                       # raw stamp, which host_linux's
+                                       # offset-0 zone renders identically
+  let days = t / 86400;
+  let z = days + 719468;
+  let era = 0;                         # C's (z >= 0 ? z : z - 146096) /
+  if (z >= 0) { era = z / 146097; }    # 146097, kept as the C has it even
+  else { era = (z - 146096) / 146097; }# though an offset-0 zone keeps z > 0
+  let doe = z - era * 146097;
+  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  let y = yoe + era * 400;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let d = doy - (153 * mp + 2) / 5 + 1;
+  let m = mp;
+  if (mp < 10) { m = mp + 3; }
+  else { m = mp - 9; }
+  if (m <= 2) { y = y + 1; }
+  zpad(y, 4);                          # printf("%04d-%02d-%02d %02d:%02d  ")
+  write(1, "-", 1);                    # - one fixed 19-byte record, no name,
+  zpad(m, 2);                          # so the cap cannot reach it (gap 1's
+  write(1, "-", 1);                    # nothing-to-do face, freek's shape)
+  zpad(d, 2);
+  write(1, " ", 1);
+  zpad(t / 3600 % 24, 2);
+  write(1, ":", 1);
+  zpad(t / 60 % 60, 2);
+  write(1, "  ", 2);
+  return 0;
+}
+
+fn file_line(int size, &nm) -> int {   # C printf("%8d  %s\n", size, name):
+  let w = digits(size);                # ONE record. %8d prints max(8,
+  if (w < 8) { w = 8; }                # digits) bytes - digits counts the
+  pad(size, 8);                        # sign, so the int-wrapped 2 GiB size
+  write(1, "  ", 2);                   # budgets its true 11, not 8 - then
+  let room = rec(&nm, len nm - 1, 1023 - w - 2);   # two spaces, then the
+  if (room > 0) { putchar(10); }       # name, then the newline - under a
+  return 0;                            # long name the newline dies first
+}                                      # and then the name bytes
+
+fn dir_line(&nm) -> int {              # C printf("   <dir>  %s/\n", name):
+  let room = rec("   <dir>  ", 10, 1023);          # ONE record, greedy from
+  room = rec(&nm, len nm - 1, room);   # the left - the newline dies before
+  room = rec("/", 1, room);            # the literal '/' and both before the
+  rec("\n", 1, room);                  # name bytes
+  return 0;
+}
+
+fn list(&dir) -> int {                 # C's list
+  region s {
+    let st = [int; 3] in s;            # stat_t {size,isdir,mtime}
+    let e = [byte; 76] in s;           # dirent_t: name bytes 0..63, words
+    let nm = buf in s;                 # the entry name, argz-style
+    if (stat(dir, &mut st) == 0 && st[1] == 0) {   # a plain FILE argument
+      stamp(st[2]);                    # two records, exactly as C's two
+      file_line(st[0], dir);           # printfs; the path AS GIVEN
+      return 0;
+    }
+    let d = opendir(dir);
+    if (d < 0) { msg("ls: ", &dir, ": not found\n"); return 1; }
+    let files = 0;
+    let bytes = 0;
+    while (1) {
+      if (readdir(d, &mut e) == 0) { break; }
+      let nl = 0;                      # C's e.name: bytes to the first NUL
+      while (nl < 64 && e[nl] != 0) { nl = nl + 1; }   # (gap 2 - the bytes
+      clear nm;                        # past it are stale dirent data and
+      let z = 0;                       # are never read)
+      while (z < nl) { push nm, e[z]; z = z + 1; }
+      push nm, 0;
+      let isdir = e[68] + e[69] * 256 + e[70] * 65536 + e[71] * 16777216;
+      if (isdir != 0) { dir_line(&nm); }
+      else {
+        let size = e[64] + e[65] * 256 + e[66] * 65536 + e[67] * 16777216;
+        let mtime = e[72] + e[73] * 256 + e[74] * 65536 + e[75] * 16777216;
+        stamp(mtime);                  # stamp and line: TWO records
+        file_line(size, &nm);
+        files = files + 1;
+        bytes = bytes + size;
+      }
+    }
+    closedir(d);
+    put_int(files);                    # printf("%d files, %d bytes\n"): a
+    write(1, " files, ", len " files, ");   # fixed-shape record, no name,
+    put_int(bytes);                    # and files/bytes accumulated over
+    write(1, " bytes\n", len " bytes\n");    # FILES only
+  }
+  return 0;
+}
+
+fn main() -> int {
+  reserve(&mut fb, 131072);            # the whole argv word budget + the
+  let n = argc();                      # argz terminator
+  if (n < 2) {                         # C: return list(".") - fb carries
+    clear fb;                          # the C string ".", and "." alone gets
+    push fb, 46;                       # no prefix line
+    push fb, 0;
+    exit(list(&fb));
+  }
+  let rc = 0;
+  let i = 1;
+  while (i < n) {
+    argz(i, &mut fb);                  # len fb - 1 is C's strlen(argv[i])
+    if (n > 2) {                       # printf("%s:\n"): ONE record, and
+      let room = rec(&fb, len fb - 1, 1023);   # only from the SECOND
+      rec(":\n", 2, room);             # argument on (argc > 2)
+    }
+    if (list(&fb)) { rc = 1; }         # ACCUMULATE: later args still run
+    i = i + 1;
+  }
+  exit(rc);
+}

@@ -1,0 +1,12 @@
+# freek WITHOUT the mask - possible only because this runner mocks every
+# sysinfo kind (console/preempts excepted) to the constant 8 << 20: the two
+# legs must answer the same 109 bytes INCLUDING the digits, so the %8d
+# padding, the plain %d fields and the three labels are graded byte-exact.
+# On the card the numbers move between runs of the same binary, so the card
+# grades only the masked case.
+# board: UNSUPPORTED - the heap numbers are runner constants only under
+# board: host_linux; on the card the digits differ between runs even of one
+# board: binary, so only free/port-masked can run there.
+## tool: free
+## port: freek
+## args:

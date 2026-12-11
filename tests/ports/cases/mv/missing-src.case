@@ -1,0 +1,5 @@
+# mv a source that does not exist: rename answers < 0 and the fixed sentence
+# "mv failed\n" prints - rc 1. Never the name, never an errno.
+## tool: mv
+## port: mvk
+## args: /data/nope.txt /data/anywhere.txt

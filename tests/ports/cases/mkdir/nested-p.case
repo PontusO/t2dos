@@ -1,0 +1,7 @@
+# mkdir -p over a deep fresh path: every parent is created on the walk and
+# the final component last - rc 0 and ZERO bytes. The walk is what this
+# grades: interior '/' NUL-and-restore, stat-then-mkdir per prefix.
+## mkdir: tmp
+## tool: mkdir
+## port: mkdirk
+## args: -p tmp/a/b/c

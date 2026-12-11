@@ -39,7 +39,13 @@
 // first '*' (the minimum), builtin_vmax counts past them (the maximum),
 // builtin_contract lets a '*' repeat the last real character. No other contract
 // carries a '*', so the fixed builtins read every helper exactly as before.
-char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM pool:202:i reserve:203:Mi sysinfo:4:i stat:37:SM exec:1:SS***";
+// The phase 19 filesystem wave adds seven plain syscalls (sys.h 38-44): unlink,
+// rename, mkdir, rmdir, opendir and closedir are path and int words like the
+// names above, and readdir (43) is the second builtin of stat's shape - the M
+// is the LAST argument, so no count rides the stack and the kernel writes its
+// fixed dirent_t: char name[64] plus three ints, 76 bytes. Its fit is checked
+// at compile time like stat's 12, through the shared print in check.c.
+char *builtins = "write:35:iBi open:32:Si close:33:i read:34:iMi seek:36:iii exit:0:i putchar:16:i getchar:17: kbhit:18: conctl:19:iii millis:2: sleep:3:i argc:200: arg:201:iM pool:202:i reserve:203:Mi sysinfo:4:i stat:37:SM exec:1:SS*** unlink:38:S rename:39:SS mkdir:40:S rmdir:41:S opendir:42:S readdir:43:iM closedir:44:i";
 
 // the entry whose name is nm, or 0. An entry runs from its name to the next space.
 char *bi_entry(char *nm) {
