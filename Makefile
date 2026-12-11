@@ -120,18 +120,18 @@ root/bin/mvk.bin: src/kiln/apps/mvk.kiln src/kiln/prelude.kiln build/host/kiln b
 root/bin/rmdirk.bin: src/kiln/apps/rmdirk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/rmdirk.kiln -lt2
-root/bin/freek.bin: src/kiln/apps/freek.kiln src/kiln/prelude.kiln build/host/kiln
+root/bin/freek.bin: src/kiln/apps/freek.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/freek.kiln
+	build/host/kiln -o $@ src/kiln/apps/freek.kiln -lt2
 root/bin/mkdirk.bin: src/kiln/apps/mkdirk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/mkdirk.kiln -lt2
 root/bin/rmk.bin: src/kiln/apps/rmk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/rmk.kiln -lt2
-root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln
+root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/lsk.kiln
+	build/host/kiln -o $@ src/kiln/apps/lsk.kiln -lt2
 # the shared kiln library (phase 20): src/kiln/lib/*.kiln through kiln -c, one
 # member per file, archived into build/lib/libt2.a - a BUILD artifact only,
 # nothing lands in root/ (the board's -l dir is /lib, filled when the
