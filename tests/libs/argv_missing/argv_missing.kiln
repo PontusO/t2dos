@@ -1,0 +1,20 @@
+# Phase 20 t6 (error/link kind): the argv hazard speaks LOUDLY at link
+# time. This app does NOT name argc/arg itself - it only calls the library's
+# argz - so its image pays no argv save words and exports no kargc/kargv,
+# with the archive flag on or off. The lib member (lib.kiln, the same source
+# argv_ok links successfully) references both slot symbols, so ld must
+# refuse the link: errors/argv_missing.expected pins the exact ld message,
+# graded twice - through the driver (kiln app.kiln lib.o -o out: before
+# Task 6's wiring the driver silently DROPPED lib.o and the link "succeeded"
+# with a call into nothing) and check_link.py-style with the lib.o joined to
+# ld directly. No output file may survive either way.
+buf fb;
+
+extern fn argz(int i, &mut b) -> int;
+
+fn main() -> int {
+  let m = argz(1, &mut fb);      # the member names kargc/kargv: this link
+  write(1, &fb, m);              # cannot be allowed to speak softly
+  putchar(10);
+  return 0;
+}

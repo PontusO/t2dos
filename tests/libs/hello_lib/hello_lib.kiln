@@ -1,0 +1,15 @@
+# Phase 20 t6 (run kind): the end-to-end library link. The app declares
+# helper extern and calls it twice; tools/check_libs.py compiles helper.kiln
+# with kiln -c to helper.o (the preflight ruling: the harness runs the -c
+# step) and then invokes the DRIVER: kiln hello_lib.kiln helper.o -o bin.
+# The driver passes the app's .o AND helper.o to one ld line; the linked
+# .bin resolves bl helper against the member and runs. NAME.expected is the
+# exact stdout followed by the exit N line, check_link.py's run pin.
+extern fn helper(int x) -> int;
+
+fn main() -> int {
+  print("helper said ");
+  put_int(helper(1));           # the call crosses the object boundary: 42
+  putchar(10);
+  return helper(0);             # ... and its answer drives the exit code: 41
+}

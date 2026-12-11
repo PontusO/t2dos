@@ -86,3 +86,40 @@ prelude FNS + `kargc`/`kargv` + the member's own code and data
 The asm-with-archive fixture is a checked-in text `.s` assembled to `.o` by
 `check_libs.py` at test time (rebuilt from source every run; a checked-in
 binary object would be unreviewable and drift).
+
+## Task 6 — the driver links objects and archives
+
+`kiln [flags] app.kiln [objs/archives...] [-L dir] [-l name] -o out.bin`:
+one `.kiln` source (the source-count law now counts SOURCES; a second
+`.kiln` meets the reworded refusal, objects and archives are not sources),
+every `.o`/`.a` input joins the `ld` line in command-line order after the
+app's `.o`, and every `-l` archive joins last (cc's face: objects in order,
+then the `-l` archives; `ld` searches archives iteratively itself).
+
+**`-l` resolution (implemented, documented here as required):** `-l NAME`
+(searched as `libNAME.a`, cc's convention) and `-lNAME`; `-L DIR`/`-LDIR`
+add search dirs. Order: each `-L` dir in order, then the current directory,
+then kiln's own library directory - `build/lib/` of this tree on the PC
+(derived from `/proc/self/exe` the way `toolsdir` is; `build/lib` relative
+under `$T2_TOOLS`), `/lib` on the board. Resolution happens right after
+`init_tools`, BEFORE any compile: a missing archive refuses with
+`kiln: library NAME not found` (cc's order - no work wasted on a typo).
+
+**Stances made loud (the review carries):**
+  - `.o`/`.a`/`-l` with `-c`: refused (`-c` compiles a library and links
+    nothing). `-l` with `-S`: refused (`-S` writes assembly, no link to
+    join). `.o`/`.a` with `-S` stay LEGAL - Task 5's asm-with-archive face
+    is exactly that (flag on, no link).
+  - A link input that cannot resolve speaks at `ld`: `tests/libs/
+    argv_missing` pins the argv hazard's exact two-line refusal, graded
+    through BOTH the driver and check_link.py-style direct `ld` over a
+    no-flag app image - the pre-Task-6 silent drop is exactly what the
+    driver face refuses now (it failed with the WRONG message, naming
+    `argz` in the app's tmp object instead of `kargc` in the member).
+  - `check_libs.py` stages the link kinds under `build/libs/NAME/` (stable,
+    like `check_link.py`'s `build/link/NAME/`): `ld` echoes the object path
+    it is given into its message, so a pid-scratch dir could not be pinned.
+
+The removed driver string is `kiln: one source file per program (no
+separate compilation)`; the multiset DELTA (all main.c driver strings) is
+recorded in the Task 6 commit body.

@@ -1,0 +1,7 @@
+# Phase 20 t6: the library source. tools/check_libs.py compiles it with
+# kiln -c to helper.o before the driver links the app against it (Task 4's
+# library face: helper defined + .globl, no main, no argv reference).
+# Pure arithmetic: the smallest thing an extern call can resolve to.
+fn helper(int x) -> int {
+  return x + 41;
+}

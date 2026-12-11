@@ -1,0 +1,8 @@
+# Phase 20 t6: the same argv-naming library member argv_ok links against
+# (kiln -c face). Against argv_missing's image its kargc/kargv references
+# stay undefined - the exact refusal lives in errors/argv_missing.expected.
+fn argz(int i, &mut b) -> int {  # copy argv[i] into the caller's Buf and
+  let n = arg(i, b);             # terminate it; returns the copied length
+  push b, 0;
+  return n;
+}

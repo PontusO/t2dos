@@ -1,0 +1,2 @@
+ld: undefined symbol: kargc (in build/libs/argv_missing/lib.o)
+ld: undefined symbol: kargv (in build/libs/argv_missing/lib.o)
