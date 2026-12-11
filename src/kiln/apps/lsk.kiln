@@ -31,62 +31,26 @@
 # by 256^k wraps exactly like C's signed int read of the same four bytes.
 # stat fills the 12-byte stat_t {size,isdir,mtime} - st[1] is isdir, st[2]
 # mtime, the same word discipline as rmk. gap 3: fb is reserved to the
-# runner's whole per-word budget. gap 4: argz, rec, msg, digits, pad (the
-# %8d space pad) and zpad (the %0Nd ZERO pad wck's pad is not) all live
-# INLINE in this file - kiln cannot share source. digits here DIVERGES from
-# wck's and freek's same-shape copies ON PURPOSE: it counts the sign the way
-# %d does, and those two need no such fix because their values (wc's byte
-# counts, sysinfo's kinds) are never negative on either leg - only a file
-# size can wrap int at >= 2 GiB and render a sign through %8d.
+# runner's whole per-word budget. gap 4 (phase 20): argz, rec, msg, digits
+# and pad (the %8d space pad) are libt2.a members now - the digits member IS
+# this file's sign-aware copy, lifted verbatim; wck still carries the old
+# same-shape non-negative loop inline and needs no such fix because its
+# values (wc's byte counts) are never negative on either leg - only a file
+# size can wrap int at >= 2 GiB and render a sign through %8d. zpad (the
+# %0Nd ZERO pad wck's pad is not) stays INLINE in this file.
 buf fb;                                # every argv word, one at a time
 
-fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
-  let n = arg(i, b);                   # copy argv[i] and terminate it; the
-  push b, 0;                           # S doors read Buf bytes as C strings
-  return n;                            # EXCLUDING the 0 the caller prints
-}
-
-fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
-  if (n > room) { n = room; }          # record: write what fits, return the
-  if (n > 0) { write(1, s, n); }       # room the record has left
-  return room - n;
-}
-
-fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
-  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
-  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
-  rec(s, len s, room);                 # (a long name eats it whole)
-  return 0;
-}
-
-fn digits(int v) -> int {              # the TRUE width C's %d prints for v:
-  let w = 1;                           # 1 + digits(|v|), the sign COUNTED as
-  let t = v;                           # one column - ls.c:29,35 print the
-  while (t <= -1 || t >= 10) {         # size with printf("%8d  %s\n", size,
-    w = w + 1;                         # name/dir): the 8 counts the sign and
-    t = t / 10;                        # a wider number prints UNwidened, so
-  }                                    # the int-wrapped 2 GiB size,
-  return w;                            # -2147483648, is 11 columns with NO
-                                       # pad. The walk NEVER negates (0 -
-                                       # INT_MIN wraps back to INT_MIN) and
-                                       # truncating division drives every
-                                       # negative to 0 (-9/10 = 0, and the
-                                       # INT_MIN walk starts -214748364,
-                                       # -21474836, ...), so it terminates;
-                                       # a -10 threshold would stop one
-                                       # short and DROP the sign column.
-                                       # 0->1, 999->3, -9->2, INT_MIN->11.
-}
-
-fn pad(int v, int w) -> int {          # right-align v in w columns with
-  let k = w - digits(v);               # SPACES - C's %8d. digits is the
-  while (k > 0) { putchar(32); k = k - 1; }   # TRUE width now, so k <= 0
-  put_int(v);                          # exactly where %8d pads nothing, and
-  return 0;                            # put_int prints v's own sign like %d
-                                       # (the prelude's append_int keeps the
-                                       # magnitude non-positive: INT_MIN and
-                                       # all renders whole)
-}
+# argz, rec, msg, digits and pad are libt2.a members (phase 20): make links
+# this app with -lt2, ld pulls the members, and the app image carries the
+# full prelude and the kargc/kargv slots the members resolve against (Task
+# 5's face). All five get a declaration: the record chains call rec, msg is
+# the not-found sentence, zpad calls digits directly and file_line calls
+# pad - no helper here is reached only through another member.
+extern fn argz(int i, &mut b) -> int;
+extern fn rec(&s, int n, int room) -> int;
+extern fn msg(&p, &n, &s) -> int;
+extern fn digits(int v) -> int;
+extern fn pad(int v, int w) -> int;
 
 fn zpad(int v, int w) -> int {         # C's %0Nd: right-align v in w columns
   let k = w - digits(v);               # padded with ZEROS, not spaces

@@ -15,24 +15,14 @@ buf aname;
 buf bname;
 buf num;                               # digits travelling inside a record
 
-fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
-  let n = arg(i, b);                       # copy argv[i] and terminate it; the
-  push b, 0;                               # S doors read Buf bytes as C strings
-  return n;                                # EXCLUDING the 0 the caller prints
-}
-
-fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
-  if (n > room) { n = room; }              # record (fmtbuf 1024 -> at most
-  if (n > 0) { write(1, s, n); }           # 1023 bytes print): write what
-  return room - n;                         # fits, return the room that is left
-}
-
-fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
-  let room = rec(p, len p, 1023);          # record through the cap: prefix,
-  room = rec(n, len n - 1, room);          # a name Buf (WITHOUT its argz 0),
-  rec(s, len s, room);                     # suffix (a long name eats it whole)
-  return 0;
-}
+# argz, rec and msg are libt2.a members (phase 20): make links this app
+# with -lt2, ld pulls the members, and the app image carries the full
+# prelude and the kargc/kargv slots the members resolve against (Task 5's
+# face). All three get a declaration: main calls argz, msg and rec (the
+# EOF and differ records chain rec directly), open_file calls msg.
+extern fn argz(int i, &mut b) -> int;
+extern fn rec(&s, int n, int room) -> int;
+extern fn msg(&p, &n, &s) -> int;
 
 fn open_file(&nm, int quiet) -> int {      # cmp's open_file: stat, dir, open
   let bad = 0;

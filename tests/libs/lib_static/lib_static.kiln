@@ -1,0 +1,11 @@
+# Phase 20 t5 (review addendum A): a -c library source may not NAME a prelude
+# file-scope static. Naming one (pnum here) would silently give the member a
+# private copy in its own .data - divergence from the one-image-one-prelude
+# model. The library's legal face is the prelude FNS, the kargc/kargv symbols
+# and its own code and data. The expected.symbols file pins the exact stderr
+# kiln -c must answer with (tools/check_libs.py's refusal idiom).
+
+fn touch(int x) -> int {       # names the prelude's scratch Buf pnum: refused
+  push pnum, 65;
+  return x;
+}

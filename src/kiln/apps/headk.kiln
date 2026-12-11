@@ -10,24 +10,15 @@
 # 131071-byte argv word arrives, 131072 dies at exec (E2BIG) on BOTH legs.
 buf fb;
 
-fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
-  let n = arg(i, b);                       # copy argv[i] and terminate it; the
-  push b, 0;                               # S doors read Buf bytes as C strings
-  return n;                                # EXCLUDING the 0 the caller prints
-}
-
-fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
-  if (n > room) { n = room; }              # record: write what fits, return
-  if (n > 0) { write(1, s, n); }           # the room the record has left
-  return room - n;
-}
-
-fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
-  let room = rec(p, len p, 1023);          # 1023-capped record: prefix, name
-  room = rec(n, len n - 1, room);          # Buf (WITHOUT its argz 0), suffix
-  rec(s, len s, room);
-  return 0;
-}
+# argz, rec and msg are libt2.a members (phase 20): make links this app
+# with -lt2, ld pulls the members, and the app image carries the full
+# prelude and the kargc/kargv slots the members resolve against (Task 5's
+# face). argz and msg get declarations - main calls both; rec gets none,
+# main calls it only THROUGH msg, a member (called-only law: its .global
+# leaves the image with the body). scan is this port's one-off atoi and
+# stays inline.
+extern fn argz(int i, &mut b) -> int;
+extern fn msg(&p, &n, &s) -> int;
 
 fn scan(&b, int from) -> int {             # C atoi over a Buf from `from`:
   let i = from;                            # skip blanks, one sign, digits

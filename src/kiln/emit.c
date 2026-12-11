@@ -62,11 +62,41 @@ int imm2(int rd, int v) {
   return 0;
 }
 
+// -c mode (phase 20): the member's data lands after whatever was linked before
+// it, so an own-.Ldata reference cannot bake its offset - it rides a relocation
+// instead, cc's dlong shape (src/compiler/emit.c:126-142): the movw #:lower16:
+// / movt #:upper16: pair, then r9 folded in. ld resolves the pair against the
+// object's own .data to its linked data base + off (ld.c:9; the probe and the
+// resolved-value check are in docs/NOTES-phase20.md).
+int r9_dloc(int rd, int off) {
+  ol2("\tmovw\tr%d, #:lower16:.Ldata+%d\n", rd, off);
+  ol2("\tmovt\tr%d, #:upper16:.Ldata+%d\n", rd, off);
+  return ol2("\tadds\tr%d, r9, r%d\n", rd, rd);
+}
+
+// an app-PROVIDED data symbol (the argv slots kargc/kargv): the same pair,
+// aimed at a name this object leaves undefined - the link either resolves it
+// from the app image (Task 5 defines the symbols with the preamble) or ld
+// refuses loudly. The library's argv glue could not bake an offset anyway:
+// the save words sit after layout-dependent areas, not at an architectural
+// r9 offset (kiln.h's DCUR/DGROW are the only ones that are).
+int r9_sym(int rd, char *sym) {
+  char b[NAMEMAX + 64];
+  sprintf(b, "\tmovw\tr%d, #:lower16:%s\n", rd, sym);
+  oput(b);
+  sprintf(b, "\tmovt\tr%d, #:upper16:%s\n", rd, sym);
+  oput(b);
+  return ol2("\tadds\tr%d, r9, r%d\n", rd, rd);
+}
+
 // r9 + off in rd: addw reaches 12 bits, so a .Ldata offset past 4095 - a program
 // with more than 4 KB of statics - rides the same far shape as the literal slots
 // (str_addr, emit_lit_hdr): the immediate in rd, then r9 folded in. Past 4 KB the
-// only budget is the image itself.
+// only budget is the image itself. In -c mode every reference BUT the two
+// architectural pool cursors (DCUR/DGROW stay baked: they name the APP image's
+// pool at r9+0/r9+4, which is the point of letting a member push) rides r9_dloc.
 int r9_addr(int rd, int off) {
+  if (libmode && off > DGROW) return r9_dloc(rd, off);
   if (off < 4096) return ol2("\taddw\tr%d, r9, #%d\n", rd, off);
   imm(rd, off);
   return ol2("\tadds\tr%d, r9, r%d\n", rd, rd);
@@ -1506,9 +1536,8 @@ int emit_expr(struct Node *e) {
 // the whole cost of a lend, and a loop passing it a thousand times leaves the
 // pool exactly as it found it. The slot's len and cap are already in .Ldata.
 int emit_lit_hdr(struct Node *c) {
-  if (c->off < 4096) ol1("\taddw\tr1, r9, #%d\n", c->off);
-  else { imm(1, c->off); oput("\tadds\tr1, r9, r1\n"); }   // str_addr's far shape
-  oput("\tpush\t{r1}\n");                        // rides through that far shape,
+  r9_addr(1, c->off);                     // the slot, in -c mode relocated
+  oput("\tpush\t{r1}\n");                 // like every other .Ldata reference
   str_addr(c->a->off);                           // and through str_addr itself
   oput("\tpop\t{r1}\n");
   oput("\tstr\tr0, [r1, #8]\n");                 // block = the .Ldata bytes
@@ -1700,9 +1729,13 @@ int poolpad;                                  // pad before POOLBASE (see below)
 
 int get_dyfit(void);        // the runtime fit tail (with the traps below)
 
-// argc(): the saved count - the ldr the entry save was paid for.
+// argc(): the saved count - the ldr the entry save was paid for. In -c mode
+// the save words belong to the app image: the ldr reads through the kargc
+// symbol instead of a baked offset (main never runs from this object, so no
+// save was ever paid here - see r9_sym).
 int emit_argc(void) {
-  r9_addr(0, argcoff);
+  if (libmode) r9_sym(0, "kargc");
+  else r9_addr(0, argcoff);
   oput("\tldr\tr0, [r0]\n");
   return 0;
 }
@@ -1724,11 +1757,13 @@ int emit_arg(struct Node *c) {
   lcopy = labn + 3; lmove = labn + 4; lset = labn + 5; ldone = labn + 6;
   labn = labn + 7;
   emit_expr(c->a->a);                    // r0 = i
-  r9_addr(1, argcoff);
+  if (libmode) r9_sym(1, "kargc");       // the saved argc: the app's slot (see
+  else r9_addr(1, argcoff);              // emit_argc for the -c symbol face)
   oput("\tldr\tr1, [r1]\n");             // the saved argc
   oput("\tcmp\tr0, r1\n");
   ol1("\tbhs.w\tkL%d\n", lneg);          // unsigned: out of range takes -1
-  r9_addr(1, argvoff);
+  if (libmode) r9_sym(1, "kargv");
+  else r9_addr(1, argvoff);
   oput("\tldr\tr1, [r1]\n");             // the saved argv base
   oput("\tlsl\tr0, r0, #2\n");
   oput("\tadds\tr0, r0, r1\n");
@@ -2019,9 +2054,10 @@ int lit_walk(struct Node *nd) {
 // r9 + off in r0 (the offsets reach past addw's immediate only in programs with
 // more than 4 KB of literals, which this phase has none of, but the shape holds)
 int str_addr(int off) {
-  if (off < 4096) return ol1("\taddw\tr0, r9, #%d\n", off);
-  imm(1, off);
-  return oput("\tadds\tr0, r9, r1\n");
+  if (libmode) return r9_dloc(0, off);    // -c: the member carries its own
+  if (off < 4096) return ol1("\taddw\tr0, r9, #%d\n", off);   // message bytes
+  imm(1, off);                            // (spec item 5's ruling: ordinary
+  return oput("\tadds\tr0, r9, r1\n");    // T2OB data relocations, NOTES)
 }
 
 // the data image: cc's .byte lines, 16 to a line, every literal after .Ldata
@@ -2074,10 +2110,18 @@ int emit_data(void) {
     emit_bytes(zeros, 4 * (arg_count(n->a) - 1));
     n = n->c;
   }
-  if (needsargs) {                          // the argc/argv save words close the
+  if (needsargs && !libmode) {            // the argc/argv save words close the
     if (argpad) emit_bytes(zeros, argpad);  // image: emit_arg_save overwrites them
-    emit_bytes(zeros, 8);                   // at entry, zero is their pre-run face
-  }
+    if (linkarchive) {                    // at entry, zero is their pre-run face.
+      oput("\t.global\tkargc\n");         // Linking an object/archive: the two
+      oput("kargc:\n");                   // slots join the image under the names
+      emit_bytes(zeros, 4);               // the members resolve - plain labels at
+      oput("\t.global\tkargv\n");         // the very bytes the baked argcoff/
+      oput("kargv:\n");                   // argvoff glue above already refers to,
+      emit_bytes(zeros, 4);               // so the app's own instruction bytes are
+    }                                     // identical with the flag on and off
+    else emit_bytes(zeros, 8);            // -c: the app's slots, never this
+  }                                       // member's bytes
   if (poolusers) {                          // pool() users append the two anchor
     if (poolpad) emit_bytes(zeros, poolpad);   // words (word-aligned by poolpad,
     emit_bytes(zeros, 8);                   // the prologue stores over the zeros
@@ -2470,6 +2514,13 @@ int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return
 // ------------------------------------------------------------------ a function
 int emit_fn(struct Fn *f) {
   int i;
+  if (f->isextern) {                                   // an extern is a reference,
+    ols("\t.global\t%s\n", f->name);                   // never a definition: the
+    return 0;                                          // name stays an undefined
+  }                                           // global text symbol the calls resolve
+                                              // against at link time (a definition
+                                              // here would be the silent stub the
+                                              // call lands in instead)
   ecurf = f;
   loop_brk = -1;
   loop_cont = -1;
@@ -2482,9 +2533,9 @@ int emit_fn(struct Fn *f) {
   dyfitlab = -1;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
-  if (!strcmp(f->name, "main") && needsargs) emit_arg_save();
-  oput("\tpush\t{r7, lr}\n");
-  oput("\tmov\tr7, sp\n");
+  if (!libmode && !strcmp(f->name, "main") && needsargs) emit_arg_save();   // -c emits
+  oput("\tpush\t{r7, lr}\n");                          // no entry glue: a member
+  oput("\tmov\tr7, sp\n");                             // runs from an app that saved
   imm2(1, f->frame);                                   // the locals, 8-aligned
   oput("\tsub.w\tsp, sp, r1\n");
   if (f->ret == RETStruct || f->ret == RETBuf) {   // park the caller's dest word
@@ -2493,7 +2544,8 @@ int emit_fn(struct Fn *f) {
     ol1("\tsubw\tr1, r7, #%d\n", 4 * (f->nlocals + 1));   // forward find it here
     oput("\tstr\tr0, [r1]\n");            // again. Below sp already: the frame
   }                                       // holds the one hidden word for it
-  if (!strcmp(f->name, "main")) emit_glue();           // the pool, once per program
+  if (!libmode && !strcmp(f->name, "main")) emit_glue();  // the pool, once per
+                                          // program - and never from a member
   fnlab = labn;
   labn = labn + 1;
   emit_stmts(f->body);
@@ -2601,10 +2653,18 @@ int mark_body(struct Node *nd) {
   return 0;
 }
 
+struct Fn *fn_own(struct Fn *f) {       // -c: is this fn one THIS source
+  struct Fn *g;                         // defines (fnlist), not one of the
+  g = fnlist;                           // sources before it (the prelude)?
+  while (g) { if (g == f) return f; g = g->next; }
+  return 0;
+}
+
 int mark_fn(struct Fn *f) {
   if (!f || f->marked) return 0;            // the mark is also the visited set
-  f->marked = 1;                            // for the call graph's cycles
-  return mark_body(f->body);
+  if (libmode && !fn_own(f)) return 0;      // -c: a prelude call stays an
+  f->marked = 1;                            // undefined reference - walking
+  return mark_body(f->body);                // its body would define it here
 }
 
 // the same discipline pays for data: a static no marked body names (the prelude's
@@ -2646,7 +2706,16 @@ int emit_program(char *path) {
   xtblhead = 0;
   xtbltail = 0;
   xtblarea = 0;
-  mark_fn(fn_find("main"));                 // the program is what its main reaches,
+  if (libmode) {                          // -c: EVERY defined fn of the source
+    f = fnlist;                           // is code - no reachability drop and
+    while (f) { mark_fn(f); f = f->next; }   // no main to mark from; the
+  }                                       // prelude's fns stay unmarked, which
+  else if (linkarchive) {                 // linking an object/archive: the whole
+    f = prevfns;                          // prelude is code, not just what main
+    while (f) { mark_fn(f); f = f->next; }   // reaches - a member's bl put_int
+    mark_fn(fn_find("main"));             // resolves against THIS image, and its
+  }                                       // statics ride the marking of the fns
+  else mark_fn(fn_find("main"));          // that name them (pnum, wscratch)
   stat_compact();                           // and its data only what that walk names
   dataoff = statoff;                        // past DCUR/DGROW and the static slots
   oomoff = dataoff;
@@ -2677,11 +2746,12 @@ int emit_program(char *path) {
   h = xtblhead;                             // every exec site's table is baked
   while (h) { h->off = h->off + xtblbase; h = h->c; }   // per call site
   argcoff = 0; argvoff = 0; argpad = 0;
-  if (needsargs) {                          // argc/argv used: the two save words
+  if (needsargs && !libmode) {            // argc/argv used: the two save words
     argpad = (4 - ((xtblbase + xtblarea) & 3)) & 3;    // close the image, 4-aligned
     argcoff = xtblbase + xtblarea + argpad;   // for the ldr pair (R1: a program
     argvoff = argcoff + 4;                  // that names neither keeps its bytes)
-  }
+  }                                       // -c: the slots are the APP's bytes,
+                                          // named by the kargc/kargv symbols
   poolbaseoff = 0; poolszoff = 0;           // pool() users only: the anchor words
   poolmsgoff = 0; pooloomoff = 0;           // and the two messages close the image
   poolpad = 0;                              // at the true end (after the argc/argv

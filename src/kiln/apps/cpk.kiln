@@ -16,24 +16,14 @@ buf src;                               # argv[1], terminated for the S doors
 buf dst;                               # argv[2], then the joined name
 buf keep;                              # dst's words while the join rebuilds it
 
-fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
-  let n = arg(i, b);                   # copy argv[i] and terminate it; the
-  push b, 0;                           # S doors read Buf bytes as C strings
-  return n;                            # EXCLUDING the 0 the caller prints
-}
-
-fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
-  if (n > room) { n = room; }          # record: write what fits, return the
-  if (n > 0) { write(1, s, n); }       # room the record has left
-  return room - n;
-}
-
-fn msg(&p, &n, &s) -> int {            # C printf("<pfx>%s<sfx>"): ONE record
-  let room = rec(p, len p, 1023);      # through the cap: prefix, a name Buf
-  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
-  rec(s, len s, room);                 # (a long name eats it whole)
-  return 0;
-}
+# argz, rec and msg are libt2.a members (phase 20): make links this app
+# with -lt2, ld pulls the members, and the app image carries the full
+# prelude and the kargc/kargv slots the members resolve against (Task 5's
+# face). argz and msg get declarations - main calls both; rec gets none,
+# main calls it only THROUGH msg, a member (called-only law: its .global
+# leaves the image with the body).
+extern fn argz(int i, &mut b) -> int;
+extern fn msg(&p, &n, &s) -> int;
 
 fn main() -> int {
   reserve(&mut src, 131072);           # one whole runner word + argz 0

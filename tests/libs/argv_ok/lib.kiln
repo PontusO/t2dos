@@ -1,0 +1,12 @@
+# Phase 20 t6 (run kind): the library member that names argv. Compiled
+# with kiln -c by tools/check_libs.py, it references the app-provided
+# kargc/kargv slot symbols - the same argz body the fourteen ports carry
+# (lib_ok's shape), so the members' argv reads land in the APP image's
+# save words. argv_ok links against an app that names argv and has an
+# object input; argv_missing links the same member against an image with
+# no argv face at all.
+fn argz(int i, &mut b) -> int {  # copy argv[i] into the caller's Buf and
+  let n = arg(i, b);             # terminate it; returns the copied length
+  push b, 0;
+  return n;
+}

@@ -196,6 +196,10 @@ struct Node { int kind; int line; int val; int off; int tk; int td; int field;
                                     // a comma-chained pointer declaration
 struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
             int nlocals; int frame; int marked;
+            int isextern;            // phase 20: an extern fn declaration - the
+                                     // signature with no body (body stays 0). The
+                                     // call path resolves calls to it like a defined
+                                     // fn's; emit never defines it (t3 emits calls)
             int ret;               // the declared return kind (RET*, phase 8 law 1)
             struct SDef *retstruct;// its struct for RETStruct/RETBorrow, else 0
             int retmut;            // phase 15: the arrow is -> &mut, so the borrow
@@ -234,6 +238,21 @@ extern char prelude_img[];            // prelude_img.c: src/kiln/prelude.kiln as
 // check.c: the error count (kerr prints and counts it)
 extern int nerr;
 extern int mainseen;
+extern int libmode;                 // main.c: the driver runs in -c library
+                                    // mode: check.c speaks its two refusal
+                                    // sentences, emit.c stamps no entry glue
+                                    // and aims every own-.Ldata reference at
+                                    // a relocation instead of a baked offset
+extern struct Sym *libboundary;     // main.c: the last file-scope name of the
+                                    // prelude (0: the prelude has none) - the
+                                    // -c refusal walk starts after it, so the
+                                    // prelude's own statics never speak
+extern int linkarchive;             // main.c: an input path ended in .o/.a, so
+                                    // this app links an object/archive: emit.c
+                                    // force-marks the WHOLE prelude (members
+                                    // call its fns by name) and exports the
+                                    // argv save slots as kargc/kargv. Flag off
+                                    // (every plain compile) emits as ever
 extern int needsargs;               // a call named argc or arg: a NAMING gate, not
                                     // the mark walk's reachability - a defined-but-
                                     // unreached caller still pays the two words
@@ -276,6 +295,8 @@ int expr_kind(struct Node *nd);         // check.c: the K* of an expression (its
 int expr_depth(struct Node *nd);        // and the region depth it lives at (nd->td)
 int check_program(void);
 int check_main(void);
+int check_library(void);                // check.c: the -c refusals (phase 20) -
+                                        // a library may not allocate for itself
 struct Fn *fn_find(char *nm);
 struct Fn *sret_call(struct Node *nd);  // the RETStruct/RETBuf fn a call names
                                         // (check.c: the binding law's subject, emit.c)

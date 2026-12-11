@@ -1,13 +1,23 @@
 // main.c - the kiln driver: arguments, the builtin table, and running as and ld the
 // way cc's driver does (docs/architecture.md "Toolchain").
 //
-//   kiln [-S] -o out file.kiln...
+//   kiln [-S|-c] -o out file.kiln [objs/archives...] [-L dir] [-l name]...
 //
-// Without -S every source becomes a temporary .s, then a .o (as), and ld links the
-// objects into out; with -S the assembly goes to out, which is the review step: read
-// the .s before its code ever runs on a board. The temporaries live in root/tmp (build
-// output, created here if it is missing) and are removed again; the process id and the
-// source's index keep two kiln runs of a parallel make from colliding.
+// Without -S every source becomes a temporary .s, then a .o (as), and ld links
+// the object plus every .o/.a input (in command-line order) and every -l
+// archive (after them, resolved like cc's: libNAME.a in the -L dirs, the
+// current directory, then kiln's own library directory - build/lib/ of this
+// tree on the PC, /lib on the board) into out; with -S the assembly goes to
+// out, which is the review step: read the .s before its code ever runs on a
+// board. With -c the one source (plus the implicit prelude, which the object
+// never defines - its names stay undefined references) becomes ONE library
+// object: emit, as, and STOP: no main is needed, no ld, and no link input is
+// taken (phase 20: the app link pulls the member and resolves it against the
+// app image). Exactly ONE .kiln source per program: other code joins the link
+// as objects or archives, never as a second source. The temporaries live in
+// root/tmp (build output, created here if it is missing) and are removed
+// again; the process id and the source's index keep two kiln runs of a
+// parallel make from colliding.
 
 #include "kiln.h"
 
@@ -140,13 +150,23 @@ int builtin_contract(char *nm, int i) {
 char *tmpdir;                 // where the temporaries go
 char *tmppre;                 // a temporary name is tmppre + index + _ + source + ext
 char *toolsdir;               // where as and ld are
+char *libdir;                 // -l's last search dir: build/lib/ of this tree
+                              // on the PC, /lib on the board (init_tools)
 char *tmpf[32]; int ntmp;     // the temporaries, removed again when kiln ends
+int libmode;                  // the -c face, read by check.c and emit.c (kiln.h)
+struct Sym *libboundary;      // the prelude's last static, set before the user
+                              // pass: check_library refuses nothing before it
+int linkarchive;              // an input named *.o or *.a, or any -l: this app
+                              // links an object/archive, so emit.c grows the
+                              // app-side runtime face (kiln.h). The driver
+                              // reads the suffix only here; the link itself
+                              // passes the objects to ld in input order
 
 #ifdef __T2CC__
 // the board: /bin/as.bin and /bin/ld.bin, run with exec, temporaries in /tmp
 int tmp_id(void) { return millis(); }
 int make_tmpdir(void) { mkdir("/tmp"); return 0; }      // an error means it is there already
-int init_tools(char *argv0) { tmpdir = "/tmp/"; toolsdir = "/bin"; return 0; }
+int init_tools(char *argv0) { tmpdir = "/tmp/"; toolsdir = "/bin"; libdir = "/lib"; return 0; }
 int run_tool(char *name, int argc, char **argv) {
   char *path; int r;
   path = malloc(strlen(name) + 14);
@@ -168,15 +188,19 @@ int init_tools(char *argv0) {
   char buf[1024]; int k; int j; char *sl; char *e;
   tmpdir = "root/tmp/";
   e = getenv("T2_TOOLS");
-  if (e && *e) { toolsdir = e; return 0; }
+  if (e && *e) { toolsdir = e; libdir = "build/lib"; return 0; }
   k = readlink("/proc/self/exe", buf, 1023);              // kiln itself, resolved
   if (k > 0) buf[k] = 0;
   else { strncpy(buf, argv0, 1023); buf[1023] = 0; }
   j = 0;
   while (j < 3) { sl = strrchr(buf, '/'); if (!sl) break; *sl = 0; j = j + 1; }   // <root>/build/host/kiln -> <root>
   toolsdir = malloc(strlen(buf) + 16);
-  if (strrchr(buf, '/')) sprintf(toolsdir, "%s/build/host", buf);   // the binutils of this tree
-  else strcpy(toolsdir, "build/host");                              // kiln called from the root
+  libdir = malloc(strlen(buf) + 16);                     // -l's last dir: this
+  if (strrchr(buf, '/')) {                               // tree's build/lib,
+    sprintf(toolsdir, "%s/build/host", buf);             // the binutils of this
+    sprintf(libdir, "%s/build/lib", buf);                // tree beside it
+  }
+  else { strcpy(toolsdir, "build/host"); strcpy(libdir, "build/lib"); }   // kiln called from the root
   return 0;
 }
 char *shquote(char *o, char *s) {
@@ -211,6 +235,32 @@ int run_tool(char *name, int argc, char **argv) {
 #endif
 
 // ------------------------------------------------------------------ the driver
+// does the path name a readable file? (findlib's probe, cc's exists: open is
+// sys.h 32 on the board and libc's on the PC, the way state.c reads a source)
+int exists(char *path) { int fd; fd = open(path, 0, 0); if (fd < 0) return 0; close(fd); return 1; }
+
+// libNAME.a in each -L directory, then the current directory, then kiln's
+// own library directory (build/lib/ on the PC, /lib on the board): cc's
+// findlib shape. 0 when none of them exists - and -l is refused loudly,
+// silently dropping an archive is the very gap phase 20 closes.
+char *findlib(char *name, char **ldirs, int nldir) {
+  char *path; int i; int n;
+  i = 0;
+  while (i <= nldir + 1) {
+    n = strlen(name) + 16;
+    if (i < nldir) n = n + strlen(ldirs[i]);
+    else if (i > nldir) n = n + strlen(libdir);
+    path = malloc(n);
+    if (i < nldir) sprintf(path, "%s/lib%s.a", ldirs[i], name);
+    else if (i == nldir) sprintf(path, "lib%s.a", name);
+    else sprintf(path, "%s/lib%s.a", libdir, name);
+    if (exists(path)) return path;
+    free(path);
+    i = i + 1;
+  }
+  return 0;
+}
+
 // the temporary files are gone again, also when a tool or a pass failed
 int cleanup(void) {
   int i;
@@ -252,11 +302,28 @@ int assemble(char *src, char *obj) {
   return 0;
 }
 
+// -c without -o: NAME.kiln becomes NAME.o (cc's outfile shape: an object
+// named a.bin would misname what the archive member really is)
+char *objname(char *src) {
+  char *t; char *b; char *q; int n;
+  b = src; q = src;
+  while (*q) { if (*q == '/') b = q + 1; q = q + 1; }
+  n = strlen(b);
+  if (n > 5 && !strcmp(b + n - 5, ".kiln")) n = n - 5;
+  t = malloc(n + 3);
+  memcpy(t, b, n);
+  t[n] = '.'; t[n + 1] = 'o'; t[n + 2] = 0;
+  return t;
+}
+
 int main(int argc, char **argv) {
-  int i; int mode; int nin; int nav; int r; char **in; char **av; char *a; char *out; char *s; char *o;
-  out = 0; mode = 0; nin = 0; ntmp = 0; nerr = 0; needsargs = 0;
+  int i; int mode; int cmode; int nin; int nobj; int nlib; int nldir; int nav; int r; int n; struct Sym *p;
+  char **in; char **objs; char **libs; char **ldirs; char **av; char *a; char *out; char *s; char *o;
+  out = 0; mode = 0; cmode = 0; nin = 0; nobj = 0; nlib = 0; nldir = 0; ntmp = 0; nerr = 0; needsargs = 0;
+  libmode = 0; libboundary = 0; linkarchive = 0;
   amalloc_init();                       // the arena the AST is built in
   in = malloc(64 * sizeof(char *));
+  objs = malloc(64 * sizeof(char *)); libs = malloc(64 * sizeof(char *)); ldirs = malloc(64 * sizeof(char *));
   i = 1;
   while (i < argc) {
     a = argv[i];
@@ -265,16 +332,51 @@ int main(int argc, char **argv) {
       out = argv[i + 1]; i = i + 2;
     }
     else if (!strcmp(a, "-S")) { mode = 1; i = i + 1; }
+    else if (!strcmp(a, "-c")) { cmode = 1; i = i + 1; }
+    else if (!strcmp(a, "-L") || !strcmp(a, "-l")) {     // cc's shape: the
+      if (i + 1 >= argc) { printf("kiln: %s needs an argument\n", a); return 1; }   // option and its
+      n = a[1];                                          // word, or glued:
+      if (nldir >= 64 || nlib >= 64) { printf("kiln: too many arguments\n"); return 1; }   // -Ldir, -lname
+      if (n == 'L') { ldirs[nldir] = argv[i + 1]; nldir = nldir + 1; }
+      else { libs[nlib] = argv[i + 1]; nlib = nlib + 1; linkarchive = 1; }
+      i = i + 2;
+    }
+    else if (a[0] == '-' && a[1] == 'L' && a[2]) {
+      if (nldir >= 64) { printf("kiln: too many arguments\n"); return 1; }
+      ldirs[nldir] = a + 2; nldir = nldir + 1; i = i + 1;
+    }
+    else if (a[0] == '-' && a[1] == 'l' && a[2]) {
+      if (nlib >= 64) { printf("kiln: too many arguments\n"); return 1; }
+      libs[nlib] = a + 2; nlib = nlib + 1; linkarchive = 1; i = i + 1;
+    }
     else if (a[0] == '-' && a[1]) { printf("kiln: unknown option %s\n", a); return 1; }
     else {
-      if (nin >= 64) { printf("kiln: too many sources\n"); return 1; }
-      in[nin] = a; nin = nin + 1; i = i + 1;
+      n = strlen(a);
+      if (n > 2 && (!strcmp(a + n - 2, ".o") || !strcmp(a + n - 2, ".a"))) {
+        if (nobj >= 64) { printf("kiln: too many arguments\n"); return 1; }
+        objs[nobj] = a; nobj = nobj + 1;   // an object/archive input: not a
+        linkarchive = 1;                   // source - it joins the ld line
+        i = i + 1;                         // after the app's .o (emit.c face)
+      }
+      else {
+        if (nin >= 64) { printf("kiln: too many sources\n"); return 1; }
+        in[nin] = a; nin = nin + 1; i = i + 1;
+      }
     }
   }
-  if (!nin) { printf("usage: kiln [-S] -o out file.kiln...\n"); return 1; }
-  if (nin != 1) { printf("kiln: one source file per program (no separate compilation)\n"); return 1; }
-  if (!out) out = "a.bin";
+  if (!nin) { printf("usage: kiln [-S|-c] -o out file.kiln...\n"); return 1; }
+  if (mode && cmode) { printf("kiln: -c and -S together: pick one (-S writes the .s, -c the .o)\n"); return 1; }
+  if (nin > 1) { printf("kiln: one .kiln source per program (link other code as .o/.a inputs)\n"); return 1; }
+  if (cmode && nobj) { printf("kiln: -c compiles a library and links nothing (no .o/.a inputs)\n"); return 1; }
+  if ((cmode || mode) && nlib) { printf("kiln: -l only joins a link (-S and -c do not link)\n"); return 1; }
+  if (!out) { if (cmode) out = objname(in[0]); else out = "a.bin"; }
   init_tools(argv[0]);
+  i = 0;                                   // resolve the -l archives BEFORE
+  while (i < nlib) {                       // any work: no compile, as or tmp
+    s = findlib(libs[i], ldirs, nldir);    // wasted on a typo (cc's order)
+    if (!s) { printf("kiln: library %s not found\n", libs[i]); return 1; }
+    libs[i] = s; i = i + 1;
+  }
   make_tmpdir();
   tmppre = malloc(strlen(tmpdir) + 32);
   sprintf(tmppre, "%skiln%d_", tmpdir, tmp_id() & 65535);
@@ -290,7 +392,15 @@ int main(int argc, char **argv) {
   lex();
   if (parse_program()) return 1;
   if (check_program()) return 1;
-  av = malloc((nin + 4) * sizeof(char *));
+  // -c begins its rules HERE, after the prelude passed: the prelude owns
+  // buf statics (pnum, wscratch) and the -c refusals must not speak for it,
+  // and libboundary marks where the user source's own statics start.
+  libmode = cmode;
+  if (cmode) {
+    p = statlist;
+    while (p) { if (!p->next) libboundary = p; p = p->next; }
+  }
+  av = malloc((nin + nobj + nlib + 4) * sizeof(char *));
   nav = 3;
   i = 0;
   while (i < nin) {
@@ -300,6 +410,14 @@ int main(int argc, char **argv) {
     lex();
     if (parse_program()) { cleanup(); return 1; }       // kerr said where and why
     if (check_program()) { cleanup(); return 1; }
+    if (cmode) {
+      if (check_library()) { cleanup(); return 1; }     // the -c refusals (phase 20)
+      s = newtmp(i + 1, in[i], "s");                    // emit, assemble, STOP:
+      if (emit_program(s)) { unlink(s); cleanup(); return 1; }   // no main needed,
+      assemble(s, out);                                 // no ld: the app link
+      cleanup();                                        // resolves this member
+      return 0;                                         // (Task 6's driver)
+    }
     if (mode) {
       if (check_main()) { cleanup(); return 1; }        // -S is the pre-board review
       if (emit_program(out)) { unlink(out); cleanup(); return 1; }   // gate: it needs a
@@ -314,6 +432,13 @@ int main(int argc, char **argv) {
     i = i + 1;
   }
   if (check_main()) { cleanup(); return 1; }          // only the program needs a main
+  i = 0;
+  while (i < nobj) {                       // ld's line: the app's .o, then
+    av[nav] = objs[i]; nav = nav + 1;      // the .o/.a inputs in input order,
+    i = i + 1;                             // then the -l archives (cc's face,
+  }                                        // and ld searches archives itself)
+  i = 0;
+  while (i < nlib) { av[nav] = libs[i]; nav = nav + 1; i = i + 1; }
   av[0] = "ld"; av[1] = "-o"; av[2] = out; av[nav] = 0;
   r = run_tool("ld", nav, av);
   cleanup();

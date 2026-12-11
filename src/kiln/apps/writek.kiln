@@ -11,24 +11,14 @@
 buf fb;
 buf line;
 
-fn argz(int i, &mut b) -> int {            # the per-port argv helper (H2 law):
-  let n = arg(i, b);                       # copy argv[i] and terminate it; the
-  push b, 0;                               # S doors read Buf bytes as C strings
-  return n;                                # EXCLUDING the 0 the caller prints
-}
-
-fn rec(&s, int n, int room) -> int {       # one segment of a capped printf
-  if (n > room) { n = room; }              # record (fmtbuf 1024 -> at most
-  if (n > 0) { write(1, s, n); }           # 1023 bytes print): write what
-  return room - n;                         # fits, return the room that is left
-}
-
-fn msg(&p, &n, &s) -> int {                # C printf("<pfx>%s<sfx>"): ONE
-  let room = rec(p, len p, 1023);          # record through the cap: a long
-  room = rec(n, len n - 1, room);          # name eats the suffix and even
-  rec(s, len s, room);                     # the newline
-  return 0;
-}
+# argz, rec and msg are libt2.a members (phase 20): make links this app
+# with -lt2, ld pulls the members, and the app image carries the full
+# prelude and the kargc/kargv slots the members resolve against (Task 5's
+# face). argz and msg get declarations - main calls both; rec gets none,
+# main calls it only THROUGH msg, a member (called-only law: its .global
+# leaves the image with the body).
+extern fn argz(int i, &mut b) -> int;
+extern fn msg(&p, &n, &s) -> int;
 
 fn main() -> int {
   reserve(&mut fb, 131072);                # the runner's whole per-word budget

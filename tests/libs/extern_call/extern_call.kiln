@@ -1,0 +1,10 @@
+# Phase 20 t3: a call to an extern fn emits the ordinary internal-call shape
+# aimed at the extern's NAME, left an undefined global text symbol - a
+# `.global helper` reference and NO `helper:` definition: the linker resolves
+# it against a library object. check_kiln.py cannot host this case (it runs
+# what it compiles); tools/check_libs.py's asm-diff kind grades it.
+extern fn helper(int x) -> int;
+
+fn main() -> int {
+  return helper(1);
+}

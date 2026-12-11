@@ -1,0 +1,1 @@
+tests/libs/lib_static/lib_static.kiln:9: a library may not name the prelude's statics: the app image owns them

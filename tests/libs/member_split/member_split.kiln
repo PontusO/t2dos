@@ -1,0 +1,22 @@
+# Phase 20 t7 (run-archive kind): the all-or-nothing MEMBER law. This app
+# names ONE library symbol - msg - so ld's iterative archive search must
+# pull exactly the rec member (msg CALLS rec: rec is live, not dead weight)
+# and none of the others: members_in/members_out beside this file name the
+# members whose code bytes must and must not appear in the linked image
+# (the .bin carries no symbol table, so the kind byte-searches the
+# relocation-free spans of each member's text). argz and digits+pad stay
+# in the archive, out of this program. The app never names argv: the
+# driver's force-mark still defines kargc/kargv for it (Task 5's face),
+# the member side here needs neither them nor anything but the app image's
+# write builtin.
+buf nb;
+
+extern fn msg(&p, &n, &s) -> int;
+
+fn main() -> int {
+  push nb, 65;                     # "AB" + the 0: msg prints len nb - 1
+  push nb, 66;                     # bytes, the argz convention
+  push nb, 0;
+  msg("split[", &nb, "]\n");       # ONE capped record, prefix+name+suffix
+  return 0;
+}

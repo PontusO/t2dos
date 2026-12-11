@@ -1,0 +1,13 @@
+# Phase 20 t4: a -c refusal. A library may not allocate for itself: region
+# blocks and Buf-creating declarations are refused (push onto a CALLER-OWNED
+# Buf is not - lib_ok pins that). The expected.symbols file pins the exact
+# stderr kiln -c must answer with (tools/check_libs.py's refusal idiom).
+
+fn touched(int x) -> int {
+  region s {                    # a region block: the pool is the app's
+    let y = x;                  # state, not this member's
+  }
+  return x;
+}
+
+buf scratch;                    # a Buf-creating declaration: same refusal

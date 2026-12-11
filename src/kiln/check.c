@@ -3575,9 +3575,18 @@ int check_program(void) {
     }
     k = k->next;
   }
-  f = fnlist;
-  while (f) {
-    if (!strcmp(f->name, "main")) mainseen = 1;
+  f = fnlist;                             // phase 20: the extern declarations get
+  while (f) {                             // their own law before the bodies are
+    if (f->isextern && builtin_num(f->name) >= 0) {   // walked: an extern may not
+      sprintf(m, "redefinition of a builtin %s", f->name);   // name a builtin - the
+      kerr(f->line, m);                   // call path answers builtins first, so
+    }                                     // such a declaration could never speak.
+    f = f->next;                          // A fn-name clash (extern twice, or
+  }                                       // extern beside a defined or a prelude
+                                          // fn) is refused where it is declared:
+  f = fnlist;                             // parse_program walks fn_find/stat_find
+  while (f) {                             // before it files any fn, extern or
+    if (!f->isextern && !strcmp(f->name, "main")) mainseen = 1;   // not.
     mvn = 0;                                // move state never crosses a function
     regchkn = 0;                            // F1: neither does the region stack
     reggen = 0;                             // or the generation counter
@@ -3597,9 +3606,9 @@ int check_program(void) {
       p = p->next;                          // boundary: an owned parameter joins
     }                                       // the callee's table live, at depth 0
     check_stmts(f->body);                   // a loop's re-entry skip is per-body (nb)
-    if (f->ret == RETBorrow && !borret && nerr == nb)
+    if (f->ret == RETBorrow && !f->isextern && !borret && nerr == nb)
       kerr(f->line, "this fn returns a borrow - return one");
-    if (f->ret == RETBuf && !bufret && nerr == nb)  // law 2's witness: a -> buf
+    if (f->ret == RETBuf && !f->isextern && !bufret && nerr == nb)  // law 2's witness: a -> buf
       kerr(f->line, "this fn returns a Buf - return one");   // fn that returned
     f = f->next;
   }
@@ -3611,4 +3620,65 @@ int check_program(void) {
 int check_main(void) {
   if (!mainseen) kerr(1, "no main function in this program");
   return nerr;
+}
+
+// the -c refusals (phase 20): a library member may not ALLOCATE FOR ITSELF.
+// One walk of the user source's own AST names every refused face: a region
+// block, a Buf-creating declaration (an NBufNew expression and a file-scope
+// buf static - the prelude's own statics sit before main.c's libboundary
+// and never speak), and the pool/reserve pseudo-builtins. push onto a
+// CALLER-OWNED Buf is deliberately NOT here: its growth rides the app
+// image's pool through the architectural DCUR/DGROW cursor words, which is
+// the caller's own payment - argz lifts verbatim (the spec's non-goal).
+// The driver skips check_main in this mode: the member defines a library,
+// not a program, and ld's existing undefined-symbol refusal is what later
+// proves the app image really has its entry.
+// Naming a PRELUDE static (pnum, wscratch) is refused too: -c would give the
+// member a private copy in its own .data (the mark walk marks a named static
+// used and stat_compact lays it down), silently diverging from the one-image-
+// one-prelude model where those scratch bufs are the app's. The library's
+// legal face is the prelude FNS, the kargc/kargv symbols and its own code
+// and data.
+char *liballocmsg = "a library may not allocate: no region blocks and no buf declarations";
+char *libpoolmsg = "a library may not allocate: pool and reserve are refused";
+char *libstaticmsg = "a library may not name the prelude's statics: the app image owns them";
+
+int prelude_stat(struct Sym *s) {   // is this static one of the prelude's
+  struct Sym *p;                    // (the statlist run from the head to
+  if (!libboundary) return 0;       // main.c's libboundary, inclusive)?
+  p = statlist;
+  while (p) {
+    if (p == s) return 1;
+    if (p == libboundary) return 0;
+    p = p->next;
+  }
+  return 0;
+}
+
+int libscan(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NRegion || nd->kind == NBufNew) kerr(nd->line, liballocmsg);
+  if (nd->kind == NCall && (builtin_num(nd->s) == 202 || builtin_num(nd->s) == 203))
+    kerr(nd->line, libpoolmsg);     // pool (202) and reserve (203): the ids
+                                    // come from main.c's builtins string -
+                                    // an insert there shifts them, and this
+                                    // refusal silently shifts with them
+  if (nd->sym && nd->sym->isstatic && !nd->sym->isconst && prelude_stat(nd->sym))
+    kerr(nd->line, libstaticmsg);   // a node naming the app's scratch: the
+  libscan(nd->a);                   // mark walk's isstatic shape (a KConst
+  libscan(nd->b);                   // folds to a literal and stays legal)
+  libscan(nd->c);
+  return 0;
+}
+
+int check_library(void) {
+  struct Fn *f; struct Sym *s;
+  f = fnlist;                             // this source's own fns only (the
+  while (f) { libscan(f->body); f = f->next; }   // prelude's bodies reach the
+  s = libboundary ? libboundary->next : statlist;   // checker as CALLS, never
+  while (s) {                             // as this object's allocations: a
+    if (s->kind == KBuf) kerr(1, liballocmsg);   // file-scope buf is the one
+    s = s->next;                          // declaration with no body to
+  }                                       // name it from (kerr line 1 = the
+  return nerr;                            // file, check_main's precedent)
 }

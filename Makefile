@@ -4,7 +4,7 @@ PROGS = $(patsubst src/userland/%.c,root/bin/%.bin,$(wildcard src/userland/*.c))
 BINUTILS = nm ar objdump
 BIN_BINS = $(patsubst %,root/bin/%.bin,$(BINUTILS))
 HOST_BINS = $(patsubst %,build/host/%,$(BINUTILS))
-all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/bin/catk.bin root/bin/headk.bin root/bin/tailk.bin root/bin/cmpk.bin root/bin/writek.bin root/bin/hexdumpk.bin root/bin/grepk.bin root/bin/cpk.bin root/bin/mvk.bin root/bin/rmdirk.bin root/bin/freek.bin root/bin/mkdirk.bin root/bin/rmk.bin root/bin/lsk.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples
+all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/bin/catk.bin root/bin/headk.bin root/bin/tailk.bin root/bin/cmpk.bin root/bin/writek.bin root/bin/hexdumpk.bin root/bin/grepk.bin root/bin/cpk.bin root/bin/mvk.bin root/bin/rmdirk.bin root/bin/freek.bin root/bin/mkdirk.bin root/bin/rmk.bin root/bin/lsk.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples build/lib/libt2.a
 # Board binaries: src/compiler/cc compiles to assembly and runs build/host/as and build/host/ld
 # itself (temporary files in /tmp). TOOLS is what every such build needs.
 TOOLS = $(CC_HOST) build/host/as build/host/ld sys.h
@@ -80,55 +80,78 @@ root/bin/editk.bin: src/kiln/apps/edit.kiln src/kiln/prelude.kiln build/host/kil
 # graded against the C tool's blessed goldens by tools/check_ports.py. A port
 # is a NEW rootfs entry beside its C tool (law 5): echo.bin and wc.bin keep
 # their names and their bytes.
-root/bin/echok.bin: src/kiln/apps/echok.kiln src/kiln/prelude.kiln build/host/kiln
+root/bin/echok.bin: src/kiln/apps/echok.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/echok.kiln
-root/bin/wck.bin: src/kiln/apps/wck.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/echok.kiln -lt2
+root/bin/wck.bin: src/kiln/apps/wck.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/wck.kiln
-root/bin/catk.bin: src/kiln/apps/catk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/wck.kiln -lt2
+root/bin/catk.bin: src/kiln/apps/catk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/catk.kiln
-root/bin/headk.bin: src/kiln/apps/headk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/catk.kiln -lt2
+root/bin/headk.bin: src/kiln/apps/headk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/headk.kiln
-root/bin/tailk.bin: src/kiln/apps/tailk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/headk.kiln -lt2
+root/bin/tailk.bin: src/kiln/apps/tailk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/tailk.kiln
-root/bin/cmpk.bin: src/kiln/apps/cmpk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/tailk.kiln -lt2
+root/bin/cmpk.bin: src/kiln/apps/cmpk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/cmpk.kiln
-root/bin/writek.bin: src/kiln/apps/writek.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/cmpk.kiln -lt2
+root/bin/writek.bin: src/kiln/apps/writek.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/writek.kiln
-root/bin/hexdumpk.bin: src/kiln/apps/hexdumpk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/writek.kiln -lt2
+root/bin/hexdumpk.bin: src/kiln/apps/hexdumpk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/hexdumpk.kiln
-root/bin/grepk.bin: src/kiln/apps/grepk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/hexdumpk.kiln -lt2
+root/bin/grepk.bin: src/kiln/apps/grepk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/grepk.kiln
-root/bin/cpk.bin: src/kiln/apps/cpk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/grepk.kiln -lt2
+root/bin/cpk.bin: src/kiln/apps/cpk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/cpk.kiln
+	build/host/kiln -o $@ src/kiln/apps/cpk.kiln -lt2
 # the wave-2 filesystem ports (phase 19): the same ride as the wave-1 ports
-root/bin/mvk.bin: src/kiln/apps/mvk.kiln src/kiln/prelude.kiln build/host/kiln
+# the first library-linked ports (phase 20 t8): -lt2 resolves build/lib/libt2.a
+# the way a user's build does, and the app face (full prelude + kargc/kargv)
+# makes the members' undefined names land in THIS image.
+root/bin/mvk.bin: src/kiln/apps/mvk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/mvk.kiln
-root/bin/rmdirk.bin: src/kiln/apps/rmdirk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/mvk.kiln -lt2
+root/bin/rmdirk.bin: src/kiln/apps/rmdirk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/rmdirk.kiln
-root/bin/freek.bin: src/kiln/apps/freek.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/rmdirk.kiln -lt2
+root/bin/freek.bin: src/kiln/apps/freek.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/freek.kiln
-root/bin/mkdirk.bin: src/kiln/apps/mkdirk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/freek.kiln -lt2
+root/bin/mkdirk.bin: src/kiln/apps/mkdirk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/mkdirk.kiln
-root/bin/rmk.bin: src/kiln/apps/rmk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/mkdirk.kiln -lt2
+root/bin/rmk.bin: src/kiln/apps/rmk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/rmk.kiln
-root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/rmk.kiln -lt2
+root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/lsk.kiln
+	build/host/kiln -o $@ src/kiln/apps/lsk.kiln -lt2
+# the shared kiln library (phase 20): src/kiln/lib/*.kiln through kiln -c, one
+# member per file, archived into build/lib/libt2.a - a BUILD artifact only,
+# nothing lands in root/ (the board's -l dir is /lib, filled when the
+# migration ships). Plain make builds it, and all sixteen migrated ports
+# (every port but the deferred editk) list it as a build input: a stale or
+# missing archive fails their builds loudly. The rebuild trigger is every
+# lib source, the compiler, the prelude AND as (kiln -c assembles through
+# it internally): a -c member references the prelude's names (put_int) and
+# the app face's argv slots (kargc/kargv), so a prelude change recompiles
+# the members with it and an as change must rebuild them. The recipe
+# removes the archive before ar rc: rc replaces members but never removes
+# one, so a retired src/kiln/lib/*.kiln must not survive as a ghost member.
+LIBT2_SRC = $(sort $(wildcard src/kiln/lib/*.kiln))
+LIBT2_OBJ = $(patsubst src/kiln/lib/%.kiln,build/lib/%.o,$(LIBT2_SRC))
+build/lib/libt2.a: $(LIBT2_SRC) src/kiln/prelude.kiln build/host/kiln build/host/ar build/host/as
+	@mkdir -p build/lib
+	@for f in $(LIBT2_SRC); do b=$$(basename $$f .kiln); \
+	  build/host/kiln -c -o build/lib/$$b.o $$f || exit 1; done
+	rm -f $@
+	build/host/ar rc $@ $(LIBT2_OBJ)
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
 root/lib/t2obj.c: src/lib/t2obj.c

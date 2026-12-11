@@ -1,0 +1,12 @@
+## error: redefinition of a function
+## once: redefinition of a function
+# Phase 20 t2: an extern owns its name like a fn does - the same name twice (two
+# externs, or an extern beside a defined fn) meets the existing redefinition of
+# a function, spoken once. The second declaration is the mistake; the first
+# stands.
+extern fn h(int x) -> int;
+extern fn h(int y) -> int;
+
+fn main() -> int {
+  return 0;
+}

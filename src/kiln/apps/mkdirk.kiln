@@ -18,24 +18,15 @@
 buf fb;                                # every argv word, one at a time
 buf p;                                 # mkp's working copy, C's char p[200]
 
-fn argz(int i, &mut b) -> int {        # the per-port argv helper (H2 law):
-  let n = arg(i, b);                   # copy argv[i] and terminate it; the
-  push b, 0;                           # S doors read Buf bytes as C strings
-  return n;                            # EXCLUDING the 0 the caller prints
-}
-
-fn rec(&s, int n, int room) -> int {   # one segment of a capped printf
-  if (n > room) { n = room; }          # record: write what fits, return the
-  if (n > 0) { write(1, s, n); }       # room the record has left
-  return room - n;
-}
-
-fn msg(&p2, &n, &s) -> int {           # C printf("<pfx>%s<sfx>"): ONE record
-  let room = rec(p2, len p2, 1023);    # through the cap: prefix, a name Buf
-  room = rec(n, len n - 1, room);      # (WITHOUT its argz 0), suffix
-  rec(s, len s, room);                 # (a long name eats it whole)
-  return 0;
-}
+# argz, rec and msg are libt2.a members (phase 20): make links this app with
+# -lt2, ld pulls the members, and the app image carries the full prelude
+# and the kargc/kargv slots the members resolve against (Task 5's face).
+# All three get a declaration: the record chains call rec directly. The
+# member msg carries the majority spelling - this port's internal p2 rename
+# died with its body, and the library's p is behavior-identical.
+extern fn argz(int i, &mut b) -> int;
+extern fn rec(&s, int n, int room) -> int;
+extern fn msg(&p, &n, &s) -> int;
 
 fn mkp(&a, int an) -> int {            # C's mkp: an is strlen(arg) - argv
   if (an >= 200) {                     # words carry no NUL, so the argz

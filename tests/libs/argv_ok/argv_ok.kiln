@@ -1,0 +1,22 @@
+# Phase 20 t6 (run kind): the archive-flag app against the argv-naming
+# library. This app NAMES argv (argc sets needsargs), so its image pays the
+# two argv save words; and it is linked beside an object input (the harness
+# stages lib.kiln with kiln -c and passes lib.o to the driver), so the flag
+# exports those words under the names kargc/kargv the member resolves
+# against. The link succeeds and the run prints what argz copied, then the
+# argument count (## args: feeds qemu-arm, check_kiln.py's run idiom: argc
+# counts the program name, so "one two" answers 3).
+## args: one two
+buf fb;
+
+extern fn argz(int i, &mut b) -> int;
+
+fn main() -> int {
+  let n = argc();                # names argv: the entry save is the app's
+  let m = argz(1, &mut fb);      # the member's copy, resolved against it
+  write(1, &fb, m);              # "one" - the member read the APP's kargv
+  putchar(10);
+  put_int(n);                    # the app image owns the prelude: put_int
+  putchar(10);                   # is reached HERE, not in the member
+  return 0;
+}

@@ -15,18 +15,14 @@
 # INFO_* from sys.h: SRAM_FREE 0, PSRAM_TOTAL 1, PSRAM_FREE 2,
 # DISK_TOTAL_KB 3, DISK_USED_KB 4.
 
-fn digits(int v) -> int {              # as in wck: decimal width of v
-  let d = 1;
-  while (v >= 10) { v = v / 10; d = d + 1; }
-  return d;
-}
-
-fn pad(int v, int w) -> int {          # as in wck: right-align v in w columns
-  let k = w - digits(v);
-  while (k > 0) { putchar(32); k = k - 1; }
-  put_int(v);
-  return 0;
-}
+# digits and pad are libt2.a members now (phase 20, ONE member): make links
+# this app with -lt2 and ld pulls it. Only pad gets a declaration - freek
+# calls pad (three times in main) and reaches digits THROUGH it, never
+# directly. The member's digits is lsk's sign-aware superset: it agrees with
+# the retired non-negative loop for every non-negative value, and sysinfo
+# kinds are never negative on either leg, so free/strict's pinned digits
+# grade unchanged.
+extern fn pad(int v, int w) -> int;
 
 fn main() -> int {                     # the three printf lines of free.c,
   write(1, "sram free   ", len "sram free   ");
