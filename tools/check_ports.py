@@ -161,10 +161,34 @@ and a leg that never answers is a FAILURE with reason, never a hang.
                                   is the artifact a close-out board session is
                                   budgeted against.
 
+  check_ports.py --asm [APP]       the phase-20 diff baseline: compile every
+                                   port app (all of src/kiln/apps/ except the
+                                   deferred edit.kiln, or just the ONE named
+                                   APP) with build/host/kiln -S into a temp
+                                   file and byte-compare it against
+                                   tests/ports/asm/APP.s; a mismatch prints its
+                                   unified diff and exits 1. Deterministic: two
+                                   runs print the same lines.
+  check_ports.py --bless-asm [APP] rewrite those .s baselines from today's
+                                   build/host/kiln (all 16 apps, or the ONE
+                                   named: a migration task re-blesses its own
+                                   port once its moved face has been reviewed,
+                                   the other 15 stay the pre-migration baseline)
+
+The --asm leg (phase 20) is the pre-migration .s baseline the library-linkage
+migration is reviewed against. It grades the COMPILER only - kiln -S of each
+app, no qemu, no fixture staging, no C goldens - so it shares nothing with the
+case legs and refuses --board, --bless, --port and --dry-run. The baselines
+are blessed by build/host/kiln as it stands, which is why they are blessed
+BEFORE any compiler change: every later migration diff is judged against
+these exact bytes.
+
 Exit status 0 when every case matched its golden bytes (on --board: when every
-non-skipped A/B matched; on --board --dry-run: whenever the matrix is complete).
+non-skipped A/B matched; on --board --dry-run: whenever the matrix is complete;
+on --asm: when every graded app's assembly equalled its baseline).
 """
 import atexit
+import difflib
 import glob
 import os
 import re
@@ -178,6 +202,13 @@ PORTS = os.path.join(ROOT, 'tests', 'ports')
 CASES = os.path.join(PORTS, 'cases')
 FIX = os.path.join(PORTS, 'fixtures')
 GOLDEN = os.path.join(PORTS, 'golden')
+APPS = os.path.join(ROOT, 'src', 'kiln', 'apps')
+                            # the port SOURCES the --asm leg compiles (the
+                            # binaries this file's case legs grade are built
+                            # from these by make)
+ASM = os.path.join(PORTS, 'asm')
+                            # the pre-migration .s baselines (phase 20): one
+                            # per port app, kiln -S output, see asm_main
 WORK = os.path.join(ROOT, 'root', 'tmp', 'portsrun-%d' % os.getpid())
                             # the fresh per-leg guest root, PID-UNIQUE (MINOR-4):
                             # two check_ports runs in one worktree share root/tmp,
@@ -188,6 +219,10 @@ WORK = os.path.join(ROOT, 'root', 'tmp', 'portsrun-%d' % os.getpid())
                             # 228/0 twice. cleanup_work() removes THIS run's dir
                             # (and the empty parent it created), nothing else
 HOST = os.path.join(ROOT, 'host_linux')
+KILN = os.path.join(ROOT, 'build', 'host', 'kiln')
+                            # the compiler the --asm leg blesses with: the
+                            # baseline must be blessed and checked by the
+                            # SAME binary, so `make` first if this is stale
 TIMEOUT_RC = None                   # run_leg's rc for a leg IT killed at 30s:
                                     # None, a value no exit code can forge
 PC_ENV = {k: v for k, v in os.environ.items() if k != 'TZ'}
@@ -937,6 +972,118 @@ def board_dry_run(cases):
     return 0
 
 
+# ----------------------------------------------------------------------- asm leg
+# The phase-20 diff baseline (docstring): kiln -S of every port app, blessed
+# into tests/ports/asm/APP.s or byte-compared against it. Only the compiler's
+# output is graded, so nothing here touches the case machinery above.
+
+APP_DEFERRED = ('edit',)    # edit.kiln is deferred out of phase 20 (spec
+                            # Non-goals): it gets no baseline, named or not,
+                            # so the leg covers the 16 migrating apps
+
+
+def asm_apps(names):
+    """the apps the asm leg grades: every src/kiln/apps/*.kiln except the
+    deferred ones, in sorted order; one optional name narrows the leg to that
+    single app - that is how a migration task re-blesses its own port against
+    the baseline. An unknown or deferred name is LOUD, never a silent empty
+    run."""
+    apps = sorted(os.path.splitext(os.path.basename(p))[0]
+                  for p in glob.glob(os.path.join(APPS, '*.kiln')))
+    if not names:
+        return [a for a in apps if a not in APP_DEFERRED]
+    if len(names) > 1:
+        sys.exit('check_ports --asm: name ONE app (or none for all), got %s'
+                 % ' '.join(names))
+    n = names[0]
+    if n in APP_DEFERRED:
+        sys.exit('check_ports --asm: %s.kiln is deferred (phase 20 Non-goals), '
+                 'it has no .s baseline' % n)
+    if n not in apps:
+        sys.exit('check_ports --asm: no src/kiln/apps/%s.kiln' % n)
+    return [n]
+
+
+def asm_diff(want, got):
+    """the unified diff a failing --asm prints (check_kiln's golden-diff
+    shape): baselines are assembly text, decoded leniently so a stray byte
+    still shows up in the diff instead of hiding it in an undecodable line"""
+    return '\n       '.join(difflib.unified_diff(
+        want.decode('utf-8', 'replace').split('\n'),
+        got.decode('utf-8', 'replace').split('\n'),
+        'baseline', 'kiln -S', lineterm=''))
+
+
+def asm_main(bless_asm, names):
+    """the --asm / --bless-asm leg: compile each app with `kiln -S`. Blessing
+    writes straight onto the baseline path; the check compiles into a PID-
+    unique scratch under the gitignored root/tmp (removed on every exit path,
+    like cleanup_work does for the guest root) and byte-compares, so --asm
+    never touches a baseline byte. A kiln that fails to compile an app is a
+    FAIL naming stderr - a baseline only ever stores assembly the compiler
+    actually answered with, and --bless-asm leaves such an app's old baseline
+    untouched."""
+    if not os.path.exists(KILN):
+        sys.exit('check_ports --asm: %s is not built (make)'
+                 % os.path.relpath(KILN, ROOT))
+    apps = asm_apps(names)
+    tmp = None
+    if bless_asm:
+        os.makedirs(ASM, exist_ok=True)
+    else:
+        tmp = os.path.join(ROOT, 'root', 'tmp', 'portsasm-%d' % os.getpid())
+        os.makedirs(tmp, exist_ok=True)   # root/tmp is scratch another
+                                        # checker may have made (or not) before us
+    ok = 0
+    fails = []
+    try:
+        for app in apps:
+            out = (os.path.join(ASM, app + '.s') if bless_asm
+                   else os.path.join(tmp, app + '.s'))
+            r = subprocess.run(
+                [KILN, '-S', '-o', out,
+                 os.path.relpath(os.path.join(APPS, app + '.kiln'), ROOT)],
+                capture_output=True, text=True, cwd=ROOT, timeout=60)
+            if r.returncode != 0:
+                fails.append((app, 'kiln -S exit %d: %s'
+                              % (r.returncode, r.stderr.strip())))
+                continue
+            if bless_asm:
+                ok += 1
+                continue
+            gold = os.path.join(ASM, app + '.s')
+            if not os.path.exists(gold):
+                fails.append((app, 'no baseline %s (run --bless-asm first)'
+                              % os.path.relpath(gold, ROOT)))
+                continue
+            want = open(gold, 'rb').read()
+            got = open(out, 'rb').read()
+            if want == got:
+                ok += 1
+                print('  ok   %s' % app)
+            else:
+                fails.append((app, 'assembly differs:\n       %s'
+                              % asm_diff(want, got)))
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+            try:
+                os.rmdir(os.path.dirname(tmp))
+            except OSError:
+                pass                # root/tmp holds another checker's scratch
+    for app, why in fails:
+        print('  FAIL %s\n       %s' % (app, why))
+    if bless_asm:
+        print('blessed: %d app(s) -> %s (%d refused)'
+              % (ok, os.path.relpath(ASM, ROOT), len(fails)))
+    elif fails:
+        print('FAIL: %d of %d app(s) differ from %s'
+              % (len(fails), len(apps), os.path.relpath(ASM, ROOT)))
+    else:
+        print('ok: %d app(s)' % ok)
+    return 1 if fails else 0
+
+
 def select_cases(argv, port_override=None):
     """the case files named on the command line (bare NAME, TOOL/NAME or TOOL;
     none = the whole corpus), sorted - the SAME selection for --pc, --board
@@ -959,6 +1106,17 @@ def main():
     if not argv or ('-h' in argv or '--help' in argv):
         sys.exit(__doc__)
     dry = '--dry-run' in argv
+    if '--asm' in argv and '--bless-asm' in argv:
+        sys.exit('check_ports: --asm compares the .s baselines, --bless-asm '
+                 'rewrites them - name one')
+    if ('--asm' in argv or '--bless-asm' in argv) \
+            and ('--board' in argv or '--bless' in argv or '--port' in argv
+                 or dry):
+        sys.exit('check_ports: the asm leg compiles only - it takes no '
+                 '--board, --bless, --port or --dry-run')
+    if '--asm' in argv or '--bless-asm' in argv:
+        sys.exit(asm_main('--bless-asm' in argv,
+                          [a for a in argv if not a.startswith('--')]))
     if '--board' in argv and ('--bless' in argv or '--port' in argv):
         sys.exit('check_ports --board: the card leg is the C-vs-port A/B - it '
                  'has no goldens to bless and no single port to override')
