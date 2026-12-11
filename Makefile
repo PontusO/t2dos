@@ -137,9 +137,8 @@ root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln b
 # nothing lands in root/ (the board's -l dir is /lib, filled when the
 # migration ships). Plain make builds it, and all sixteen migrated ports
 # (every port but the deferred editk) list it as a build input: a stale or
-# missing archive
-# fails their builds loudly. The rebuild trigger
-# is every lib source, the compiler AND the prelude: a -c member references
+# missing archive fails their builds loudly. The rebuild trigger is every
+# lib source, the compiler AND the prelude: a -c member references
 # the prelude's names (put_int) and the app face's argv slots (kargc/kargv),
 # so a prelude change must recompile the members with it.
 LIBT2_SRC = $(sort $(wildcard src/kiln/lib/*.kiln))

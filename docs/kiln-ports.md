@@ -99,7 +99,9 @@ far smaller - 15 args in 256 bytes total, words past it dropped
 (`kernel.ino` `MAX_ARGS`/`ARG_BYTES`) - so 131072 only ever lives in the
 runtime pool under the PC harness; nothing reserves it at file scope.
 
-**4. Source sharing: `argz` repeats, because kiln cannot share source.**
+**4. Source sharing: `argz` repeated, because kiln could not share source.
+COLLAPSED in phase 20 — the wave-1/wave-2 text below is the state as shipped
+then, and "Gap 4 after phase 20" at the end of wave 2's notes is the law.**
 The argv contract (H2: `arg(i, b)` copies bytes but does NOT terminate them,
 and the path doors read C strings) has a six-line cure — copy, `push 0`,
 return the copy length. It lives IN EVERY PORT THAT READS A PATH: nine
@@ -111,11 +113,14 @@ moves **191 of 196 goldens** (controller re-count: 191; 192 of 198 accepted
 binaries) — the `needsargs` landmine sets the argv-save preamble when `arg`
 is named ANYWHERE in the checked unit, and every prelude function is
 checked, so the prelude home taxes every kiln program. The ruling is
-per-port inline (`88099f1`); the repetition itself is the gap: what kiln
-lacks is a way to share source between programs (library/prelude linkage,
-wave 2's candidate). The review round deepened it: `rec` and `msg`, the
-record-cap pair, now ship TEN times by the same law for the same reason —
-a second identical copy of what sharing would save.
+per-port inline (`88099f1`); the repetition itself was the gap: what kiln
+lacked was a way to share source between programs (library/prelude linkage,
+wave 2's candidate; phase 20's `extern fn` + `kiln -c` + driver `-l` is
+exactly that way, and the prelude is STILL not a home — the `needsargs` tax
+measured here is why the cure is a linked archive, not a prelude name).
+The review round deepened it: `rec` and `msg`, the record-cap pair, shipped
+TEN times by the same law for the same reason — a second identical copy of
+what sharing would save.
 
 **5. The two hazards the ports would have hit silently, pinned.**
 H1: a bare STATIC `buf` name at a user function's `&` parameter compiled
@@ -282,21 +287,59 @@ post-scrub the same command leaves the file byte-identical.
     `INFO_*` wiring against `free.bin`, because no PC run can see a wrong
     kind.
 
-**Gap 4 after wave 2 — the same gap, bigger numbers.** `argz` now ships in
+**Gap 4 after wave 2 — the same gap, bigger numbers (the state phase 20
+inherited).** `argz` now ships in
 14 of 16 ports (five copies added this wave: `lsk rmk mkdirk mvk rmdirk`;
 `freek` reads no argv), `rec` in 15 and `msg` in 13 ports (plus `edit.kiln`
 carrying `msg` since wave 1), and `digits`/`pad` a second and third time
 beside `wck`'s - where `lsk`'s copy now DIVERGES on purpose (its sizes can
 int-wrap negative and `%8d` counts the sign; `wck`'s byte counts and
-`freek`'s sysinfo kinds never can). The new helpers mostly do NOT repeat —
+`freek`'s sysinfo kinds never can; phase 20 lifted precisely `lsk`'s
+sign-aware copy into the library as the superset the audit proved identical
+to the other two for every input they can see, and ALL per-port sign
+copies are gone). The new helpers mostly do NOT repeat —
 `scmp cpys joinf mkp rm1` are each one-offs shaped by their C
 twins — but `lsk`'s directory walk and `rmk`'s rescan walk want the same
 readdir-fill, and `lsk`'s `stamp` chain is a hand-written `strftime` that
-every future tool printing a date will want verbatim. What sharing would
-save is now ~16 identical-shape bodies across 16 programs, and the prelude
+every future tool printing a date will want verbatim. What sharing
+would save was ~16 identical-shape bodies across 16 programs, and the prelude
 is still not a home for them (the `needsargs` tax is unchanged — anything
-named there recomputes every program's preamble). Library linkage remains
+named there recomputes every program's preamble). Library linkage was
 the corpus's clearest named gap.
+
+**Gap 4 after phase 20 — COLLAPSED: the ports share source.** Phase 20
+built the missing mechanism (design `c5ec689`, plan `bd6f486`): `extern fn`
+(a reference, never a definition — emit gives the name an undefined
+`.global` and NO body, so a call can never land in a silent stub),
+`kiln -c` (member mode: no entry glue, no pool, allocation refused, the
+member's own data referenced through `.Ldata+off` relocations and the
+argv slots through the `kargc`/`kargv` symbols the APP image defines when
+it links), and a driver that links `.o`, `.a` and `-l` (the app face pulls
+the FULL prelude so a member's `bl put_int` resolves against the app
+image). What sharing bought: all **48 inline copies** at `bd6f486`
+(`argz` 14, `rec` 15, `msg` 13 + `edit.kiln`, `digits` 3, `pad` 3) are
+gone from the ports, replaced by **3 library files / 5 helpers** —
+`src/kiln/lib/argz.kiln`, `rec.kiln` (the `rec`+`msg` member) and
+`digits.kiln` (the sign-aware `digits`+`pad` member) — archived by
+plain `make` into `build/lib/libt2.a` (a BUILD artifact: `ar` members
+`argz.o rec.o digits.o`, nothing on the rootfs; the board's `-l` dir is
+`/lib`). Every one of the **16 port bins is now built `-lt2`**; each app
+declares `extern fn` only for what it directly calls — 40 declarations
+across the 16 ports (`argz` 14, `msg` 13, `rec` 8, `pad` 3, `digits` 2),
+because a port that prints only through `msg` never names `rec` (its
+member calls it) and `freek`'s `digits` retired into the one member.
+`edit.kiln` stays inline (its `msg` copy is DEFERRED — no `extern`, no
+`-lt2`), which is exactly why `root/bin/editk.bin` is byte-UNCHANGED
+(`227f09f8...` 37865 B): the no-extern emit face is frozen (the phase's
+quiet invariant — programs without `extern fn` emit byte-identical `.s`
+at every commit), as is port STDOUT (228 cases byte-green, goldens NEVER
+touched). What the collapse does NOT reach: `stamp` and the date chain,
+the `scmp cpys joinf mkp rm1` one-offs and the `lsk`/`rmk` readdir-fill
+walk — future members by the same route, whenever a second caller wants
+them. The price is recorded honestly in the close-out: per-bin rootfs
+bytes went UP (+2.3..4.6 KB per port, small ports up to 2.9x; rootfs
+total +70,746 B) — source dedup, not binary shrink, was the goal (the
+design corrected the draft's shrink claim).
 
 **6. `sysinfo` has no kind argument — in the oracle.** The syscall carries
 a kind on both runners, but `host_linux`'s handler answers `8 << 20` for
