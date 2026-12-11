@@ -1,0 +1,9 @@
+## error: extern fn cannot have a body
+## once: extern fn cannot have a body
+# Phase 20 t2: extern is a DECLARATION - the definition lives in another object.
+# A brace body where the ; belongs is a refusal, spoken once.
+extern fn h(int x) -> int { return x; }
+
+fn main() -> int {
+  return 0;
+}

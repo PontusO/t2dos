@@ -1,0 +1,10 @@
+## error: redefinition of a builtin open
+## once: redefinition of a builtin
+# Phase 20 t2: an extern may not duplicate a builtin name either - the call site
+# would silently reach the builtin and the declaration would never speak. The
+# redefinition vocabulary extends to the builtin case.
+extern fn open(int x) -> int;
+
+fn main() -> int {
+  return 0;
+}

@@ -3575,9 +3575,18 @@ int check_program(void) {
     }
     k = k->next;
   }
-  f = fnlist;
-  while (f) {
-    if (!strcmp(f->name, "main")) mainseen = 1;
+  f = fnlist;                             // phase 20: the extern declarations get
+  while (f) {                             // their own law before the bodies are
+    if (f->isextern && builtin_num(f->name) >= 0) {   // walked: an extern may not
+      sprintf(m, "redefinition of a builtin %s", f->name);   // name a builtin - the
+      kerr(f->line, m);                   // call path answers builtins first, so
+    }                                     // such a declaration could never speak.
+    f = f->next;                          // A fn-name clash (extern twice, or
+  }                                       // extern beside a defined or a prelude
+                                          // fn) is refused where it is declared:
+  f = fnlist;                             // parse_program walks fn_find/stat_find
+  while (f) {                             // before it files any fn, extern or
+    if (!f->isextern && !strcmp(f->name, "main")) mainseen = 1;   // not.
     mvn = 0;                                // move state never crosses a function
     regchkn = 0;                            // F1: neither does the region stack
     reggen = 0;                             // or the generation counter
@@ -3597,9 +3606,9 @@ int check_program(void) {
       p = p->next;                          // boundary: an owned parameter joins
     }                                       // the callee's table live, at depth 0
     check_stmts(f->body);                   // a loop's re-entry skip is per-body (nb)
-    if (f->ret == RETBorrow && !borret && nerr == nb)
+    if (f->ret == RETBorrow && !f->isextern && !borret && nerr == nb)
       kerr(f->line, "this fn returns a borrow - return one");
-    if (f->ret == RETBuf && !bufret && nerr == nb)  // law 2's witness: a -> buf
+    if (f->ret == RETBuf && !f->isextern && !bufret && nerr == nb)  // law 2's witness: a -> buf
       kerr(f->line, "this fn returns a Buf - return one");   // fn that returned
     f = f->next;
   }

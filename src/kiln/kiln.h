@@ -196,6 +196,10 @@ struct Node { int kind; int line; int val; int off; int tk; int td; int field;
                                     // a comma-chained pointer declaration
 struct Fn { char *name; struct Sym *params; struct Sym *locals; struct Node *body;
             int nlocals; int frame; int marked;
+            int isextern;            // phase 20: an extern fn declaration - the
+                                     // signature with no body (body stays 0). The
+                                     // call path resolves calls to it like a defined
+                                     // fn's; emit never defines it (t3 emits calls)
             int ret;               // the declared return kind (RET*, phase 8 law 1)
             struct SDef *retstruct;// its struct for RETStruct/RETBorrow, else 0
             int retmut;            // phase 15: the arrow is -> &mut, so the borrow

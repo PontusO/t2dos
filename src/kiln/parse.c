@@ -1019,7 +1019,7 @@ int parse_ret(struct Fn *f) {
 // arm enforces, so the decoration of phases 3-7 is gone.
 int parse_program(void) {
   struct Fn *f; struct Fn *tail; char *tn; char *pn; int np; int m; struct Sym *s;
-  struct SDef *d; char cm[NAMEMAX + 40]; char *tmp;
+  struct SDef *d; char cm[NAMEMAX + 40]; char *tmp; int isext;
   prevfns = fnlist;       // earlier sources stay callable
   fnlist = 0; tail = 0; curfn = 0;
   if (!statoff) statoff = 8;  // the runtime words live at .Ldata +0..+7 (kiln.h
@@ -1038,7 +1038,12 @@ int parse_program(void) {
       perr(cm);                                   // reading: stat_type already took
       return nerr;                                // the declared ones, so what is
     }                                             // missing is the def: name it
-    if (tok != TFn) { perr_at(TFn); return nerr; }
+    isext = 0;
+    if (tok == TId && !strcmp(name, "extern")) {  // extern fn <sig>;: a callable
+      isext = 1;                            // declared here and defined in a
+      lex();                                // library object (phase 20): the fn
+    }                                       // path reads today's signature and
+    if (tok != TFn) { perr_at(TFn); return nerr; }   // closes it with a ;
     lex();
     if (tok != TId) { perr_at(TId); return nerr; }
     if (fn_find(name) || stat_find(name)) { perr("redefinition of a function"); return nerr; }   // ld
@@ -1128,11 +1133,17 @@ int parse_program(void) {
     if (!strcmp(f->name, "main") && f->ret == RETBuf)      // code; phase 9 law 1
       return perr("main cannot return a Buf - it is the exit code");      // reads
                                                           // the same law at -> buf
-    if (tok != TLBrace) { perr_at(TLBrace); return nerr; }
-    curfn = f;
-    f->body = parse_block(0);
-    curfn = 0;
-    if (nerr) return nerr;
+    if (isext) {                        // a declaration: the ; closes it. A brace
+      if (tok == TLBrace) { perr("extern fn cannot have a body"); return nerr; }
+      f->isextern = 1;                  // body here would define the name twice:
+      if (expect(TSemi)) return nerr;   // the definition lives in a library
+    } else {                            // object. No body: the mark walk never
+      if (tok != TLBrace) { perr_at(TLBrace); return nerr; }   // reaches it, so
+      curfn = f;                                                // emit stays as
+      f->body = parse_block(0);                                 // today, byte for
+      curfn = 0;                                                // byte, and a
+      if (nerr) return nerr;            // declare-nothing-else program is clean.
+    }
     f->nlocals = sym_count(f->locals);        // 'let' lands in Task 2
     // Phase 8 Task 2: a -> Point fn gets ONE hidden slot above every local (the
     // parked destination word, emit_fn's prologue read). Phase 9 Task 2: so does

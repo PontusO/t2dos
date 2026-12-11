@@ -1,0 +1,11 @@
+## expect: x
+# Phase 20 t2: the bodiless declaration. extern fn + the fn signature grammar + ;
+# parses, and the checker files it as a typed callable. A program that only
+# DECLARES the extern and never calls it compiles and runs clean: the definition
+# lives in a library object another object file supplies (emit lands t3).
+extern fn helper(int x) -> int;
+
+fn main() -> int {
+  print("x");
+  return 0;
+}
