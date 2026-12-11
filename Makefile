@@ -111,12 +111,15 @@ root/bin/cpk.bin: src/kiln/apps/cpk.kiln src/kiln/prelude.kiln build/host/kiln
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/cpk.kiln
 # the wave-2 filesystem ports (phase 19): the same ride as the wave-1 ports
-root/bin/mvk.bin: src/kiln/apps/mvk.kiln src/kiln/prelude.kiln build/host/kiln
+# the first library-linked ports (phase 20 t8): -lt2 resolves build/lib/libt2.a
+# the way a user's build does, and the app face (full prelude + kargc/kargv)
+# makes the members' undefined names land in THIS image.
+root/bin/mvk.bin: src/kiln/apps/mvk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/mvk.kiln
-root/bin/rmdirk.bin: src/kiln/apps/rmdirk.kiln src/kiln/prelude.kiln build/host/kiln
+	build/host/kiln -o $@ src/kiln/apps/mvk.kiln -lt2
+root/bin/rmdirk.bin: src/kiln/apps/rmdirk.kiln src/kiln/prelude.kiln build/host/kiln build/lib/libt2.a
 	@mkdir -p root/bin
-	build/host/kiln -o $@ src/kiln/apps/rmdirk.kiln
+	build/host/kiln -o $@ src/kiln/apps/rmdirk.kiln -lt2
 root/bin/freek.bin: src/kiln/apps/freek.kiln src/kiln/prelude.kiln build/host/kiln
 	@mkdir -p root/bin
 	build/host/kiln -o $@ src/kiln/apps/freek.kiln
