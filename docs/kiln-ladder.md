@@ -105,10 +105,11 @@ before the code (NOTES Task 0):
    correction: requiring the address to be dead refused every real anchor
    (kiln loads statics to consume them), and the `rd == 0` exemption is
    what made it fire at all (T3).
-2. Parts of cc's rule set are structurally dead in kiln's dialect. Nine
-   rules got 0 pattern hits on the 31737-instruction-line corpus (tor1,
-   mov, store, reload, idx, gidx, hsrc, tohi, icall, and the whole VFP
-   family) and were dropped (NOTES Task 0 adjudication). The mutation probe
+2. Parts of cc's rule set are structurally dead in kiln's dialect.
+   Thirteen rules got 0 pattern hits on the 31737-instruction-line corpus
+   (the nine non-VFP ones: tor1, mov, store, reload, idx, gidx, hsrc,
+   tohi, icall; plus the four fp.c rules fmov, vstr, fpush, fp) and were
+   dropped (NOTES Task 0 adjudication). The mutation probe
    then found `peep_dce` unobservable too: disabling it changes 0 of 224
    outputs, because kiln never emits a dead `mov` into r0-r3; it stays as
    the cc mirror, documented as unclaimed (T3). And push/pop pairs with
@@ -222,7 +223,8 @@ own Bufs, and the checker refuses it outright (probe_jobbuf FAIL: "a struct
 that owns Bufs does not live in an array yet"); the flattened form compiles
 (probe_jobflat PASS). sh additionally needs 7 job-control syscalls on the
 same row. The 13 NEEDS SYSCALLS rows turn on sys.h numbers missing from
-kiln's builtins string: 27 distinct numbers in all, and the net family
+kiln's builtins string: the census counts 27 distinct absent sys.h
+numbers across all 19 tools, and the net family
 (81, 83, 84, 85) plus one port of `net.c` carries the five tools whose
 transfers ride `net_ask` (get, rcd, rcp, rls, send). The census's
 "cheapest next" list ranks them with LOC and citations.
@@ -274,7 +276,8 @@ three things, in the order the numbers put them:
 
 (b) Syscall surface exports, for rung 2's bulk. 13 tools stand on sys.h
     numbers that simply are not in kiln's builtins string (27 distinct
-    numbers; the net family pays for five tools at once). This is one
+    absent numbers across the census's 19 tools; the net family pays for
+    five tools at once). This is one
     plumbing phase: a table-string edit per number, an M-contract shape
     that stat and readdir already carry, and no compiler or language work
     (CENSUS verdict column).
@@ -283,8 +286,8 @@ three things, in the order the numbers put them:
     segments (96 lines of toolchain globals; probe_fscope_arr FAIL) and
     arrays of owned structs (sh's `jb` table, as.c's Sym arena;
     probe_jobbuf FAIL). Until both exist, "replace C completely" has a
-    named counterexample: sh, the biggest tool at 838 LOC, cannot be said
-    in kiln at all (CENSUS).
+    named counterexample: sh, the biggest tool kiln cannot express at
+    all, 838 LOC (CENSUS).
 
 The next rung the data points at is rung 2 by way of (b): thirteen tools
 for one surface-export phase is the largest behavioral win per unit of
