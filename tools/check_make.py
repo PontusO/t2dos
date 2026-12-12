@@ -186,8 +186,8 @@ def pc_cases():
            ['/bin/cc.bin -I /lib -o /src/%s.bin /src/binutils/%s.c' % (n, n)
             for n in ('ar', 'nm', 'objdump')] + \
            ['/bin/cc.bin -I /lib -o /src/kiln.bin /src/kiln/check.c /src/kiln/emit.c '
-            '/src/kiln/lex.c /src/kiln/main.c /src/kiln/parse.c /src/kiln/prelude_img.c '
-            '/src/kiln/state.c'] + \
+            '/src/kiln/lex.c /src/kiln/main.c /src/kiln/optk.c /src/kiln/parse.c '
+            '/src/kiln/prelude_img.c /src/kiln/state.c'] + \
            ['/bin/cc.bin -I /lib -o /src/basic.bin /src/basic/comp.c /src/basic/fmt.c '
             '/src/basic/funcs.c /src/basic/io.c /src/basic/lex.c /src/basic/main.c '
             '/src/basic/vm.c',
