@@ -21,7 +21,7 @@
 // opt.c:389), peep_br (the branch shapes, opt.c:407), peep_astore (the frame
 // assignment window, licm.c:438), peep_r1fr (r1 frame aliases, opt.c:304),
 // peep_dce (dead mov into r0-r3, fp.c:242) and tor9 (addw r0, r9, #N ; LD/ST
-// rX, [r0] -> the direct [r9, #N] form, kiln-only). The ten zero-hit rules
+// rX, [r0] -> the direct [r9, #N] form, kiln-only). The thirteen zero-hit rules
 // stay dropped; re-fingerprint if codegen changes. Stage B (Task 4) adds the
 // trimframe mirror: SHRINK a reserved frame to `sub sp, #sz` and DROP a
 // zero-size reservation, after the rounds, keyed on kiln's exact prologue
@@ -375,7 +375,6 @@ int oprd; int opmask; int opkind; int opn;   // opinfo(): register written (-1 n
                                              // (bit n: rn), kind (0 plain, 1 call, 2 return, 3 it
                                              // with opn instructions, 4 unknown)
 char opmn[64];               // opinfo(): the mnemonic, copied
-int *dvis; int dstamp;       // dead()'s visit marks (cc's dvis/dstamp, one stamp per query)
 
 int nx(int i) { i = i + 1; while (i < nlines && lkind[i] == L_DEL) i = i + 1; return i; }
 int isins(int i, char *s) {   // line i is "\t" s "\n" (cc's strcmp against the line)
@@ -487,13 +486,14 @@ int opinfo(int i) {
 // opt.c:102 walk, with the two whole-file additions the law section demands: the
 // walk answers "not dead" once it leaves the window it started in, and kiln's
 // calls/returns are L_BAR lines carrying their kind in lcond (the opkind 1/2
-// checks below stay for opinfo's own classification). A label already reached
-// in this query (dvis[line] == dstamp) is being or has been followed: nothing
-// new there.
+// checks below stay for opinfo's own classification). kiln drops cc's
+// dvis/dstamp visit marks (opt.c:101) because its walk never continues past a
+// label: every branch target lands on an L_LAB line that answers "alive", the
+// fall-through only walks forward out of the window, and the depth cap bounds
+// the conditional recursion (final review F2: the marks here were dead code).
 int dead(int reg, int i, int depth) {
   int t; int k; int j; int a; int c; int w;
-  if (!depth) dstamp = dstamp + 1;          // one stamp per query: recursion (and calllive's
-  if (depth > 40) return 0;                 // depth-1 asks) shares the parent's visit marks
+  if (depth > 40) return 0;
   w = -1;
   if (i < nlines) w = lwin[i];
   if (!w) return 0;                         // before the first function: no window to follow
@@ -936,10 +936,6 @@ int peep_dce(int i) {
 // function head (lwin 0: the file's directive preamble) anchor nothing.
 int peep() {
   int i; int round; int k; int hit;
-  dvis = (int *)malloc((nlines + 2) * 4);
-  i = 0;
-  while (i < nlines + 2) { dvis[i] = 0; i = i + 1; }
-  dstamp = 0;
   pchg = 1; round = 0;
   while (pchg && round < 16) {
     pchg = 0;

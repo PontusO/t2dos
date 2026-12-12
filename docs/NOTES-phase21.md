@@ -275,6 +275,10 @@ recompiled with -O and byte-compared against the enabled build):
   peep_r1fr 179/224 peep_ite   55/224   peep_astore 156/224
   peep_ld 213/224   tor9      201/224   peep_dce  0/224 UNOBSERVABLE
 
+The `-DKOPT_MUT` flag was a throwaway probe build, not an in-tree ifdef (only
+`KOPT_TRACE` ships); the per-rule counts stand on their own and the firing
+census corroborates them from the engine side.
+
 peep_dce is honest dead weight for now, and stays in because it mirrors cc
 and costs nothing: kiln never emits a `mov rX, ...` into r0-r3 whose result
 nobody reads (the census and the probe agree from two directions). It is

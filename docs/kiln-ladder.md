@@ -8,8 +8,10 @@ unported tool censused for what it actually needs.
 
 **The verdict up front.** At this head kiln is a viable replacement for C
 at the application-tool rung, and the measurement says it is close. All 17
-app ports compile with `kiln -O` and answer byte-identically to the goldens
-blessed from the C tools (228 cases). On qemu, `kiln -O` runs the port-shaped
+app ports compile with `kiln -O`; the 16 `-lt2` ports answer byte-identically
+to the goldens blessed from the C tools (228 cases, `check_ports --pc --opt`)
+and the 17th, edit, is graded behaviorally plain-only by `check_edit`
+(14 cases). On qemu, `kiln -O` runs the port-shaped
 workloads in 0.82x cc's plain time, meaning faster than cc without
 optimization, at 2.27x cc `-O`'s time and 5.6x cc `-O`'s text size. The
 distance to "replace C completely" is three named, sized things, and they
@@ -164,6 +166,11 @@ The qemu caveats, stated before anyone quotes a ratio:
   5262/4534). The other four twins source `argz(` for real and moved
   neither. Real silicon need not reproduce that magnitude, and its number
   does not exist yet: the board leg was not run (T5 close-out flag).
+- The kiln columns are mildly `-O`-light on the library side: four of the
+  five kiln bins (all but argwalk) call `argz(` and so link `-lt2`, and
+  `libt2.a` is built plain - the flag reaches each twin's own app code only.
+  The kiln `-O` bytes and ms therefore carry a few plain library lines: the
+  2.27x and 5.6x gaps are if anything slightly wide, not narrow.
 - Board numbers for all four columns are PENDING; nothing here claims to be
   one.
 
