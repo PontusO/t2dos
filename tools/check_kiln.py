@@ -39,6 +39,18 @@ must happen; everything after them is the program:
                        NAME.s (the goldens are Task 5's; --bless is how they move).
   check_kiln.py --pc -v           print the commands, what each program printed and
                        exited with, and the golden diff when a golden differs.
+  check_kiln.py --opt-asm         the phase-21 -O identity legs (no qemu, no goldens
+                       written): (1) the app corpus - every src/kiln/apps/*.kiln is
+                       compiled twice, `kiln -S` and `kiln -O -S`, into a PID-unique
+                       scratch under root/tmp (removed on every exit path, like
+                       check_ports --asm does) and the two .s files are byte-compared:
+                       kiln -O is a pass-through until a rule lands, and the 20-40 KB
+                       app assemblies flush the 4 KB writer many times over, so the
+                       leg pins the whole capture path. (2) the case goldens - every
+                       tests/kiln case that has a golden is compiled with `kiln -O -S`
+                       and compared against the SAME golden: the goldened pin for the
+                       identity, riding the golden set check_kiln already owns.
+                       Exit status 0 when every leg passed.
 
 tests/kiln/golden/NAME.s, once it exists, is compared with the case's `kiln -S` output
 too: that pins deterministic emission (our version of check_ref, since there is no
@@ -254,11 +266,100 @@ def check_case(case):
     return ok
 
 
+# ------------------------------------------------------------------ the --opt-asm legs
+APPS = os.path.join(ROOT, 'src', 'kiln', 'apps')
+
+
+def opt_compile(extra_args, out, src_rel):
+    """kiln [-O] [-S] -o out SRC (the same invocation the check_ports --asm leg
+    uses, plus the phase-21 -O); the CompletedProcess, errors on stderr"""
+    cmd = [KILN] + extra_args + ['-o', out, src_rel]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=60)
+    if verbose:
+        print('  $ %s -> %d' % (' '.join(cmd), r.returncode))
+    return r
+
+
+def opt_asm_main():
+    """the two -O identity legs (docstring): the app corpus A/B byte-compare and
+    the case goldens re-read with -O. Scratch is a PID-unique dir under the
+    gitignored root/tmp, removed on every exit path (check_ports --asm's shape)"""
+    if not os.path.exists(os.path.join(ROOT, KILN)):
+        print('no %s binary, run `make`' % KILN)
+        return 1
+    tmp = os.path.join(ROOT, 'root', 'tmp', 'kilnopt-%d' % os.getpid())
+    os.makedirs(tmp, exist_ok=True)
+    fails = []
+    n_app = 0
+    n_gold = 0
+    try:
+        # leg 1: every app compiles identically plain and with -O (these .s files
+        # are 20-40 KB: the 4 KB writer flushes mid-stream many times, so the
+        # leg pins the whole capture path, not just the final flush)
+        for src in sorted(glob.glob(os.path.join(APPS, '*.kiln'))):
+            rel = os.path.relpath(src, ROOT)
+            name = os.path.splitext(os.path.basename(src))[0]
+            a = os.path.join(tmp, name + '.plain.s')
+            b = os.path.join(tmp, name + '.opt.s')
+            ra = opt_compile(['-S'], a, rel)
+            rb = opt_compile(['-O', '-S'], b, rel)
+            if ra.returncode != 0:
+                fails.append('app %s: kiln -S exit %d: %s'
+                             % (name, ra.returncode, ra.stderr.strip()))
+                continue
+            if rb.returncode != 0 or rb.stderr != ra.stderr:
+                fails.append('app %s: kiln -O -S exit %d (plain: %d), stderr %s'
+                             % (name, rb.returncode, ra.returncode, rb.stderr.strip()))
+                continue
+            if open(a, 'rb').read() != open(b, 'rb').read():
+                fails.append('app %s: kiln -O -S bytes differ from kiln -S' % name)
+                continue
+            n_app += 1
+            print('  ok   %s' % name)
+        # leg 2: the goldened cases - the -O compile must answer the SAME golden
+        # bytes (the goldened pin for the identity, riding the golden set)
+        for gold in sorted(glob.glob(os.path.join(GOLDEN, '*.s'))):
+            name = os.path.splitext(os.path.basename(gold))[0]
+            src = os.path.join(CASES, name + '.kiln')
+            if not os.path.exists(src):
+                continue                 # a golden whose case is gone pins nothing
+            rel = os.path.relpath(src, ROOT)
+            out = os.path.join(tmp, name + '.case.opt.s')
+            r = opt_compile(['-O', '-S'], out, rel)
+            if r.returncode != 0:
+                fails.append('case %s: kiln -O -S exit %d: %s'
+                             % (name, r.returncode, r.stderr.strip()))
+                continue
+            if open(gold, 'rb').read() != open(out, 'rb').read():
+                fails.append('case %s: kiln -O -S differs from %s'
+                             % (name, os.path.relpath(gold, ROOT)))
+                continue
+            n_gold += 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            os.rmdir(os.path.dirname(tmp))
+        except OSError:
+            pass                        # root/tmp holds another checker's scratch
+    for why in fails:
+        print('  FAIL %s' % why)
+    if fails:
+        print('FAIL: %d of %d check(s) (%d app(s), %d golden(s) passed)'
+              % (len(fails), len(fails) + n_app + n_gold, n_app, n_gold))
+        return 1
+    print('ok: %d app(s), %d golden(s)' % (n_app, n_gold))
+    return 0
+
+
 def main():
     global verbose, bless
     verbose = '-v' in sys.argv
     bless = '--bless' in sys.argv
     only = [a for a in sys.argv[1:] if not a.startswith('-')]
+    if '--opt-asm' in sys.argv:
+        if only:
+            raise SystemExit('check_kiln --opt-asm: the leg takes no case names')
+        return opt_asm_main()
     if '--pc' not in sys.argv:
         print(__doc__.strip())
         return 1
