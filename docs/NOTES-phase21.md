@@ -468,35 +468,47 @@ root/tmp/kbench per run and cleaned after (build scratch: build/kbench).
 
 ```
              cc ms  cc-O ms  kiln ms   k-O ms     cc B  cc-O B   kiln B    k-O B
-argwalk        600      202      648      603     2318     1192     6046     5200
-checksum       650      229      743      520      764      430     4470     3942
-hexfmt         526      154      660      455     1826     1016     6146     5354
-linecount      709      319      792      509     1186      646     4982     4314
-wordfreq       644      217      645      608     2058      984     6698     5750
-total         3129     1121     3488     2695     8152     4268    28342    24560
-kiln/cc 1.11x  kiln-O/cc-O 2.40x  kiln-O/cc 0.86x  (ms totals, qemu)
+argwalk        594      201      692      452     2318     1192     5262     4534
+checksum       660      234      753      527      764      430     4470     3942
+hexfmt         531      155      664      457     1826     1016     6146     5354
+linecount      708      321      792      514     1186      646     4982     4314
+wordfreq       634      218      653      612     2058      984     6698     5750
+total         3127     1129     3554     2562     8152     4268    27558    23894
+kiln/cc 1.14x  kiln-O/cc-O 2.27x  kiln-O/cc 0.82x  (ms totals, qemu)
 ```
 
-Headline: on qemu the kiln plain build is 1.11x the cc plain time and
-kiln -O is 0.86x it (kiln -O beats cc plain on these shapes); the honest
-gap is kiln-O vs cc-O: 2.40x, cc has licm/peel moves the peephole mirror
-does not. Size stays the bigger story: kiln -O text is 5.8x cc-O text
-(24560 B vs 4268 B); -O itself trims 13.3% of kiln text and 22.7% of the
+Headline: on qemu the kiln plain build is 1.14x the cc plain time and
+kiln -O is 0.82x it (kiln -O beats cc plain on these shapes); the honest
+gap is kiln-O vs cc-O: 2.27x, cc has licm/peel moves the peephole mirror
+does not. Size stays the bigger story: kiln -O text is 5.6x cc-O text
+(23894 B vs 4268 B); -O itself trims 13.3% of kiln text and 27.9% of the
 kiln plain time.
+
+Fix round 1 moved argwalk's kiln columns: the -lt2 trigger used to be a
+whole-file 'argz' substring, and argwalk.kiln's comment contains the word
+"(arg, not argz)", so the first recorded matrix had linked libt2's unused
+argz member into argwalk's kiln binaries (kiln 6046 -> 5262 B, kiln -O
+5200 -> 4534 B). Dropping the dead member also reproducibly dropped the
+qemu kiln -O argwalk times (~603-653 -> ~452-487 ms over 9 probe runs, a
+link-layout effect under TCG); the other four twins source argz( for
+real and moved neither bytes nor times. The table above is the fixed
+harness, best of 3.
 
 Measurement quality (honest, per build, 3 runs, /-separated):
 
 ```
-argwalk   cc 617/617/600   cc-O 202/204/203  kiln 663/728/648  kiln-O 603/629/603
-checksum  cc 650/652/651   cc-O 243/229/569  kiln 744/749/743  kiln-O 549/521/520
-hexfmt    cc 526/533/528   cc-O 154/154/155  kiln 796/679/660  kiln-O 456/455/462
-linecount cc 725/709/710   cc-O 324/319/321  kiln 793/793/792  kiln-O 513/509/511
-wordfreq  cc 644/713/658   cc-O 220/217/217  kiln 689/719/645  kiln-O 615/608/611
+argwalk   cc 672/594/649   cc-O 201/201/201  kiln 736/692/714  kiln-O 478/487/452
+checksum  cc 663/660/668   cc-O 234/243/235  kiln 753/757/753  kiln-O 527/528/532
+hexfmt    cc 541/531/533   cc-O 156/156/155  kiln 667/664/664  kiln-O 457/457/460
+linecount cc 708/711/712   cc-O 321/322/323  kiln 792/793/792  kiln-O 517/516/514
+wordfreq  cc 645/634/640   cc-O 219/218/218  kiln 690/653/671  kiln-O 612/612/634
 ```
 
-qemu noise is real: the cc-O checksum outlier (229 -> 569, 2.5x) is the
-worst single spread; typical spread is under 10%. That is why the table
-takes the best of 3 (--quick runs once, --verbose prints the runs). The
+qemu noise is real: the worst single spread here is argwalk cc
+(672/594/649, 1.13x); an earlier run's cc-O checksum outlier hit 2.5x
+(229 -> 569). Typical spread is under 10%. That is why the table
+takes the best of 3 (--quick runs once, --verbose prints the runs; the
+board leg always times once per build). The
 board leg was NOT run (owner-gated): the slowest timed section is 792 ms
 here, so even 10x slower silicon lands ~8 s per build, well under 30 s
 per the plan's cap; PASSES were sized to half the 200-2000 ms qemu window

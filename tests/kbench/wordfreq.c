@@ -2,7 +2,7 @@
 // target word (argv[2..argc-1], same list for every build) as a whole word
 // over the fixture (argv[1]), PASSES times. The digest folds the counts
 // mod 1000003 in target order; it must equal the kiln twin's exactly.
-// 300 is PASSES - it must match wordfreq.c.
+// 300 is PASSES - it must match wordfreq.kiln.
 #include <stdio.h>
 
 #define N 32768

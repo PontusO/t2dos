@@ -1,5 +1,5 @@
-# argwalk.kiln - the argz-shape twin of argwalk.c: walk argv[1..] over 2000
-# sweeps; each word is length-scanned, '-'-words are strcmp'd against the
+# argwalk.kiln - the argz-shape twin of argwalk.c: walk argv[1..] over
+# 250000 sweeps; each word is length-scanned, '-'-words are strcmp'd against the
 # six-slot option table (every slot judged, no break), digit-leading words
 # go through an atoi-style prefix parse. hits and total stay reduced mod
 # 1000003, so the digest (hits * 31 + total) % 1000003 is identical to

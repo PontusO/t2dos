@@ -16,7 +16,8 @@ fails, prints no check line, or exits nonzero.
   bench_kiln.py --board    the same on the board: binaries and the fixture go
                            to /tmp/kbench (owner-gated, like bench.py --board)
   --only NAME              just that twin (may be repeated)
-  --quick                  time each build once instead of three times
+  --quick                  time each build once instead of three times (the
+                           board leg always times once per build)
   --verbose                also print every run's ms behind each best
 
 The table rows are the twins, the columns are cc, cc -O, kiln, kiln -O: ms
@@ -120,8 +121,10 @@ def build(names):
                                capture_output=True, text=True, cwd=ROOT)
             if r.returncode:
                 fail('%s: cc %s: %s' % (n, ' '.join(flags), r.stdout + r.stderr))
-        # libt2 only when the twin reaches the path door (argz is an archive member)
-        lt2 = ['-lt2'] if 'argz' in open(ksrc).read() else []
+        # libt2 only when the twin reaches the path door (argz is an archive
+        # member); match the call shape, not the bare word - argwalk.kiln's
+        # comment says "arg, not argz" and arg is a kiln builtin
+        lt2 = ['-lt2'] if 'argz(' in open(ksrc).read() else []
         for tag, flags in (('k', []), ('ko', ['-O'])):
             r = subprocess.run([KILN] + flags + ['-o', os.path.join(WORK, '%s_%s.bin' % (n, tag)),
                                 ksrc] + lt2, capture_output=True, text=True, cwd=ROOT)
@@ -206,7 +209,7 @@ def run_board(names, ref):
     return res
 
 
-def table(names, res, where, quick):
+def table(names, res, where, runs):
     print('%-9s %8s %8s %8s %8s %8s %8s %8s %8s' %
           ('', 'cc ms', 'cc-O ms', 'kiln ms', 'k-O ms', 'cc B', 'cc-O B', 'kiln B', 'k-O B'))
     tot = [0, 0, 0, 0]
@@ -226,9 +229,9 @@ def table(names, res, where, quick):
     print('kiln/cc %.2fx  kiln-O/cc-O %.2fx  kiln-O/cc %.2fx  (ms totals, %s)' %
           (tot[2] / tot[0] if tot[0] else 0, tot[3] / tot[1] if tot[1] else 0,
            tot[3] / tot[0] if tot[0] else 0, where))
-    runs = 'one run' if quick else 'best of 3 runs'
+    runlabel = 'one run' if runs == 1 else 'best of %d runs' % runs
     print('ok: %d twins, digests equal across all builds (%s, %s each)' %
-          (len(names), where, runs))
+          (len(names), where, runlabel))
 
 
 def main(argv):
@@ -263,12 +266,16 @@ def main(argv):
             fail('no twin named ' + ', '.join(only))
     ref = build(names)
     res = run_pc(names, ref, quick) if mode == '--pc' else run_board(names, ref)
+    labels = [l for _, l, _ in TAGS]
+    if mode == '--pc':
+        labels = ['native'] + labels     # run_board times no native leg
+    runs = (1 if quick else 3) if mode == '--pc' else 1   # board always runs once
     if verbose:
         for n in names:
             print('runs %-9s %s' % (n, '  '.join(
                 '%s %s' % (label, '/'.join(str(t) for t in res[n, label]))
-                for label in ['native'] + [l for _, l, _ in TAGS])))
-    table(names, res, 'qemu' if mode == '--pc' else 'board', quick)
+                for label in labels)))
+    table(names, res, 'qemu' if mode == '--pc' else 'board', runs)
     return 0
 
 

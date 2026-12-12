@@ -2,7 +2,7 @@
 # roll h = (h * 31 + byte) % 1000003 over the fixture, 2000 passes deep. No
 # shift or bitwise operator: h stays in [0, 1000002], h * 31 + b stays
 # below 2^31, so C and kiln see the same positive % and wrap nowhere. The
-# digest IS the final h - it pins the golden. 100 is PASSES - it must
+# digest IS the final h - it pins the golden. 2000 is PASSES - it must
 # match checksum.c.
 extern fn argz(int i, &mut b) -> int;
 
