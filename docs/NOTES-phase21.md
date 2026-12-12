@@ -329,3 +329,128 @@ and the extended itefold golden; every one of the 124 corpus moves carries
 an ite (id 5) firing in the KOPT_TRACE trace, so no move is unattributed.
 itefold.kiln now folds ONE `blt.w` and ONE `bgt.w` (the gt/le family pin the
 rule lacked) with two &&-join ite blocks surviving beside them.
+
+## Task 4: the Stage B trimframe mirror (optk.c)
+
+cc's trimframe (regs.c:932) mirrored into optk.c, called from opt_pass after
+the peep rounds converge - the same placement cc has (stmt.c:390: trimframe
+rides after peep/promote, so frames the folds made dead trim dead). kiln's
+prologue is a fixed five lines (emit.c:2580-2583, imm2 always spells both
+halves - no movt-omitted case), so the anchor is exact and the size parses
+back out of the movw/movt pair (cc compares the pair against its own sz;
+-O only has the text).
+
+The two rules and their guards, with the law decisions:
+
+- SHRINK (trace id 10): sz > 0 becomes `sub sp, #sz` when sz <= 508 and
+  sz % 4 - exactly as.c's SUB SP,SP,#imm6 predicate (as.c:586: emit16
+  0xB080 | v >> 2, gated at 508 and % 4; cc reaches the same gate with its
+  % 8 sizes). No liveness check, same as cc: the reservation is the same
+  size, every r7-relative slot and [r7, #off] fold lands where it was.
+- DROP (trace id 11): sz == 0 deletes the trio. The honest answer to the
+  dispatch's question "does a frame-reserved-but-r7-never-read shape
+  exist?": a frame > 0 that nothing reads does NOT exist in the language -
+  a frame is exactly 4 bytes per local plus the hidden word, and every
+  local is reached through `subw/addw rX, r7, #N` (emit.c:189-190), so
+  frame > 0 implies r7 reads. The real dead-frame shape is the other one:
+  frame == 0, where emit still spells `movw r1, #0` / `movt r1, #0` /
+  `sub.w sp, sp, r1` - three lines computing zero and subtracting it, the
+  corpus's most common frame (241 of 758 windows). That is exactly cc's
+  sz == 0 arm, which deletes the trio UNCONDITIONALLY (regs.c:941): r7
+  reads survive because they read r7 (set by the kept `mov r7, sp`), not
+  the reservation - a param's `addw r0, r7, #8` (folded [r7, #8]) still
+  addresses the caller's words. kiln's DROP mirrors that: r7-dead is NOT
+  required; dropframe.kiln pins a zero-local fn whose param reads through
+  r7 and whose -O binary behaves (check_ports --pc --opt).
+- kiln KEEPS the frame-pointer dance that cc's sz == 0 arm dismantles
+  (`mov sp, r7` and, at nor7, `mov r7, sp` go in cc; regs.c:944-949, plus
+  its branch-to-pop duplication at regs.c:950-968). Justification: with
+  sz == 0 the reservation moved nothing, so `mov sp, r7` drains mid-body
+  pushes to exactly the same sp it did with the trio - byte-stable for the
+  Stage A laws (the epilogue pop {r7, pc} is the return barrier dead()
+  answers at) and for every blessed shape, and mirroring the dismantle is
+  a second, branch-rewriting rule for two bytes a function. If a future
+  round wants them, that is the mirror to write, not a tweak of DROP.
+- Park (trace id 12 declines): the RETStruct/RETBuf hidden-slot park
+  (emit.c:2584-2589) declines the trim for its whole function - the task
+  law. Note SHRINK+park is provably safe (same-size reservation), so the
+  decline is conservatism, priced at 121 windows. Detection is positional
+  at the body head, because park is emitted in four adjacent lines and
+  the Stage A folds only rewrite/delete in place: the raw four (`addw r0,
+  r7, #8` / `ldr r0, [r0]` / `subw r1, r7, #N` / `str r0, [r1]`), the
+  head-folded three, or the fully folded pair (`ldr r0, [r7, #8]` +
+  `str r0, [r7, #-N]`). A body CAN mimic the folded pair (param 0 copied
+  into local 0, both folds complete): a false decline costs one function's
+  trim. On the 228-source corpus the engine declined exactly the 121 raw
+  parks an independent plain-side classification finds: zero false
+  positives, zero misses there.
+- main is conservative: DROP is disabled by window name (its entry glue,
+  emit_arg_save, reads the entry sp - [sp] and [sp, #4]; the brief rules
+  main conservative and arg_save does reference sp). Three faces, all
+  honest: (a) an app-mode main WITH argv glue never trims at all - the
+  glue lines precede the push, so the window's first instruction is not
+  `push {r7, lr}` and the anchor refuses (22 corpus windows); (b) a
+  glue-less main gets SHRINK (same-size, nothing at entry reads through
+  the frame) but never DROP (24 zero-frame mains kept); (c) arg_save runs
+  BEFORE the push, so even DROP is probably safe there - the guard is
+  prescribed conservatism, and it costs nothing on the corpus.
+- the > 508 gate needs 128+ locals to exercise: kiln sizes a frame as
+  4*(locals+hidden) rounded to 8 (parse.c:1153) and every compound value
+  lives in a region, never in the frame - no source shape hits > 508
+  naturally (0 of 758 corpus windows), so bigframe.kiln hand-builds a 131
+  -local fn (frame 528) as the pin.
+
+Hit census (KOPT_TRACE over 228 sources: 17 apps + 199 goldened cases + 12
+optcases; trace ids 10 SHRINK / 11 DROP / 12 park decline):
+
+  SHRINK 349 (206 files), DROP 241 (167 files), park declines 121 (86 files)
+
+Independent plain-side decomposition of the same corpus, 758 function
+windows: 349 fits-SHRINK + 241 zero-frame-DROP + 121 park + 24 zero-frame
+main (DROP-disabled) + 22 glue-protected main heads + 1 over-508 (the
+bigframe optcase). Every engine count equals its plain-side class exactly.
+
+Attribution (the bless gate): 216 of the 227 blessed goldens moved (10 apps
++ 195 cases + all 11 `bless` optcases); every move carries an id 10/11
+firing in the trace, zero moves unattributed, zero fired-but-unchanged.
+The 11 unchanged blessed goldens: catk, cpk, echok, hexdumpk,
+mvk, rmdirk, writek (single main, argv glue, app mode - nothing trims) and
+the cases bytes, exit, hello, movedalive_doors (zero stage-B firings).
+optcases/tiny.kiln (no golden, `## opt: plain`) still answers plain bytes
+EXACTLY because the main guard exists: its only fn is a zero-local main,
+so a DROP-enabled kiln would have broken its identity contract here.
+
+Stage B size table (.s bytes, plain / -O stage A / -O A+B; A column from
+the HEAD goldens before this change):
+
+  catk          10330     9829     9829   B +0.00%
+  cmpk          48056    44134    44070   B -0.15%
+  cpk           30411    29059    29059   B +0.00%
+  echok          8845     8560     8560   B +0.00%
+  edit         179103   155256   153484   B -1.14%
+  freek         17523    16896    16820   B -0.45%
+  grepk         56708    50961    50689   B -0.53%
+  headk         27344    24635    24603   B -0.13%
+  hexdumpk      20024    18518    18518   B +0.00%
+  lsk           44673    40718    40482   B -0.58%
+  mkdirk        27330    25341    25309   B -0.13%
+  mvk           12106    11960    11960   B +0.00%
+  rmdirk         7913     7678     7678   B +0.00%
+  rmk           35610    32279    32151   B -0.40%
+  tailk         35422    31880    31848   B -0.10%
+  wck           35070    30950    30918   B -0.10%
+  writek        20117    19113    19113   B +0.00%
+  app ledger   616585   557767   555091   A -9.5%, B -0.48%, total -10.0%
+  corpus      3074907  2891508  2864626   A -5.96%, B -0.93%, total -6.84%
+
+  (corpus = apps + 199 goldened cases + 12 optcases, the .s bytes each leg
+  grades; the app ledger's seven B +0.00% apps are the glue-main face of
+  app-mode `-S` - the shipped `-lt2` binaries have no glue in the member
+  and do get the main SHRINK, graded behaviorally by check_ports --pc --opt.)
+
+Gate summary (all PC, real runs): check_kiln --pc 495; --opt-asm 17 apps +
+199 goldens + 12 optcases; check_ports --pc 228/0 and --pc --opt 228/0;
+check_edit --pc 14; check_libs --pc 12; san_kiln 1980 runs 0 hits (plain
+and -O legs); soup --opt 500 cases seed 20261212, 0 hits 0 timeouts;
+committed-cc double build of kiln.bin cmp-identical; editk.bin sha1
+ea0d46ec3b587138358ff3c232d43a0a95c8251a unmoved.
