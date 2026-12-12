@@ -2237,6 +2237,24 @@ NAME` for one, `--opt "FLAGS"` to compare other flags). On the board:
 the same output as the plain one, and `cc -O` on the board writes the same
 `cc.bin` as `cc -O` on the PC.
 
+### kiln
+
+`kiln` compiles `.kiln`, the small language several `/bin` programs are
+written in: regions and owned buffers instead of `malloc`, its own builtins
+instead of the C library.
+
+```
+kiln [-o out] [-S|-c] [-O] [-L dir] [-l name] file.kiln
+```
+
+The options mean what they mean for `cc`: `-S` and `-c` stop at assembly or
+an object file, `-l name` links `libname.a` (`-lt2` brings in the shared
+kiln helpers). `-O` optimizes the generated assembly; it is opt-in, and
+without it the output is byte for byte what it always was, which is the
+contract the shipped programs are graded under. The repository's
+`docs/kiln-ports.md` describes the programs and what porting cost, and
+`docs/kiln-ladder.md` has the measured speed and size numbers against C.
+
 ### Programs in several files
 
 Every global function and variable is visible to the other files of a

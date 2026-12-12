@@ -1,0 +1,47 @@
+# checksum.kiln - the byte-loop twin of checksum.c: a bounded multiply-add
+# roll h = (h * 31 + byte) % 1000003 over the fixture, 2000 passes deep. No
+# shift or bitwise operator: h stays in [0, 1000002], h * 31 + b stays
+# below 2^31, so C and kiln see the same positive % and wrap nowhere. The
+# digest IS the final h - it pins the golden. 2000 is PASSES - it must
+# match checksum.c.
+extern fn argz(int i, &mut b) -> int;
+
+buf fb;
+
+fn main() -> int {
+  if (argc() < 2) { exit(1); }
+  argz(1, &mut fb);
+  let fd = open(fb, 0);
+  if (fd < 0) { exit(1); }
+  region s {
+    let txt = [byte; 32768] in s;
+    let chunk = [byte; 2048] in s;
+    let n = 0;
+    let rd = read(fd, &mut chunk, 2048);
+    while (rd > 0 && n < 32768) {           # the same load rule as the C
+      let lim = rd;                         # twin: read at most 32768 bytes
+      if (n + lim > 32768) { lim = 32768 - n; }
+      let c = 0;
+      while (c < lim) { txt[n + c] = chunk[c]; c = c + 1; }
+      n = n + lim;
+      if (lim < rd) { rd = 0; }
+      else { rd = read(fd, &mut chunk, 2048); }
+    }
+    close(fd);
+    let t0 = millis();
+    let h = 5381;
+    let p = 0;
+    while (p < 2000) {
+      let k = 0;
+      while (k < n) { h = (h * 31 + txt[k]) % 1000003; k = k + 1; }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(h);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

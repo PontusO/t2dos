@@ -253,6 +253,14 @@ extern int linkarchive;             // main.c: an input path ended in .o/.a, so
                                     // call its fns by name) and exports the
                                     // argv save slots as kargc/kargv. Flag off
                                     // (every plain compile) emits as ever
+extern int optO;                    // main.c: kiln -O (phase 21): emit.c diverts its
+                                    // buffered writer into a growable capture instead
+                                    // of the fd, opt_pass (optk.c) sees the whole text
+                                    // at emit_program's tail, and the answer is what
+                                    // reaches the file. Flag off, every byte path is
+                                    // exactly the code -O first saw
+extern int optolen;                 // optk.c: the byte length of opt_pass's answer
+                                    // (the capture's length while no rule is wired)
 extern int needsargs;               // a call named argc or arg: a NAMING gate, not
                                     // the mark walk's reachability - a defined-but-
                                     // unreached caller still pays the two words
@@ -337,3 +345,8 @@ int builtin_nargs(char *nm);
 int builtin_contract(char *nm, int i);
 int builtin_var(char *nm);
 int builtin_vmax(char *nm);
+// optk.c (phase 21): the -O pass over the captured assembly - text in (no NUL
+// guaranteed), its answer out, optolen the answer's byte length (v0: the text
+// unchanged). emit_program calls it at its tail when optO and writes only the
+// answer to the fd
+char *opt_pass(char *text, int len);

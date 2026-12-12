@@ -37,6 +37,9 @@ os.environ['ASAN_OPTIONS'] = 'detect_leaks=0'
 ap = argparse.ArgumentParser(description='kiln token-soup fuzzer (leaks off)')
 ap.add_argument('--cases', type=int, default=3000)
 ap.add_argument('--seed', type=int, default=20261204)
+ap.add_argument('--opt', action='store_true',
+                help='the phase-21 leg: add -O to every run (each soup also '
+                     'drives the peephole passes; refuse-paths included)')
 args = ap.parse_args()
 random.seed(args.seed)
 
@@ -69,7 +72,8 @@ for _ in range(args.cases):
     open(prog_path, 'w').write(prog)
     runs += 1
     try:
-        p = subprocess.run([SAN, '-S', '-o', '/dev/null', prog_path],
+        p = subprocess.run([SAN] + (['-O'] if args.opt else []) +
+                           ['-S', '-o', '/dev/null', prog_path],
                            capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:
         to += 1

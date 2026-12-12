@@ -1,0 +1,17 @@
+# opt case (phase 21, Task 3): the ite fold and its condition table. Each &&
+# comparison materializes its bool through the it block and tests it
+# (`cmp r0, #0` + beq/bne), so each test's head is a fold candidate. The FIRST
+# test of each chain is dead on both paths once the branch takes it: the
+# `lo < 7` chain answers the direct `blt.w` and the `hi > 2` chain answers the
+# direct `bgt.w` - the second chain is the fix round's pin, because condition
+# 9 (le) used to spell ee and every gt/le fold refused silently. Each SECOND
+# test's bool lives through the && join, so those two ite blocks survive: the
+# case pins the fold family and the dead(0) law that declines it in one file.
+fn main() -> int {
+  let lo = 5;
+  let hi = 3;
+  if (lo < 7 && hi < 9) { exit(1); }
+  if (hi > 2 && lo > 1) { exit(2); }
+  exit(0);
+}
+## opt: bless

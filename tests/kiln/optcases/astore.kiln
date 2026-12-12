@@ -1,0 +1,27 @@
+# opt case (phase 21, Task 3): the frame-address folds. Reading the region
+# array `s` is the peep_push anchor: its address materialization pushes under
+# the walk (push {r0} ... pop {r1}) and peep_push closes the window to a
+# mov r1, r0; the loads through [r1] then ride peep_r1fr to direct
+# [r7, #-off] words; the loop's exit chain hits peep_br's tail fold (b .Lx
+# before .Lx). The bl between the two `q =` stores keeps deadstore's poison
+# alive: peep_dce never eats a store across a call barrier.
+# check_kiln.py --opt-asm compares `kiln -O -S` against
+# tests/kiln/golden-opt/astore.s; check_ports -O runs the .bin for behaviour.
+fn use(int x) -> int {
+  return x + 1;
+}
+
+fn main() -> int {
+  region r {
+    let s = [byte; 800] in r;
+    let q = 0;
+    q = use(3);
+    q = use(q);
+    s[0] = 65;
+    s[1] = 66;
+    putchar(s[0] + s[1] + q);
+    exit(0);
+  }
+}
+## opt: bless
+

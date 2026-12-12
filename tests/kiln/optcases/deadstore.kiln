@@ -1,0 +1,31 @@
+# opt case (phase 21): Task 3's poison pins. check_kiln.py --opt-asm compares
+# `kiln -O -S` against the blessed tests/kiln/golden-opt/deadstore.s and
+# checks the folded .s still carries the shapes named here:
+# a dead-store pair separated by a bl (the `q = 2` store and the `q = 7`
+# store share the frame slot with only the use(1) call between them: a
+# dead-store rule that ignores the call barrier deletes a store that the
+# barrier law keeps, so this program fails loud the day that happens), and
+# a function boundary right after a pop {r7, pc} (tag's epilogue is followed
+# by main's .global head: cross-window folding is off limits). Note for the
+# record: kiln never compiles a mov directly after its own epilogue pop (the
+# corpus answers trap labels, .global and .data), so the epilogue-adjacent
+# poison this dialect can actually spell is pinned here, not a literal
+# `mov r0, r0`.
+fn use(int x) -> int {
+  return x;
+}
+
+fn main() -> int {
+  let q = 0;
+  q = 2;
+  use(1);
+  q = 7;
+  let i = 0;
+  while (i < 3) {
+    q = q + use(i);
+    i = i + 1;
+  }
+  putchar(q);
+  exit(0);
+}
+## opt: bless

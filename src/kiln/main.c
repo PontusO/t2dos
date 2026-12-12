@@ -1,7 +1,7 @@
 // main.c - the kiln driver: arguments, the builtin table, and running as and ld the
 // way cc's driver does (docs/architecture.md "Toolchain").
 //
-//   kiln [-S|-c] -o out file.kiln [objs/archives...] [-L dir] [-l name]...
+//   kiln [-S|-c] [-O] -o out file.kiln [objs/archives...] [-L dir] [-l name]...
 //
 // Without -S every source becomes a temporary .s, then a .o (as), and ld links
 // the object plus every .o/.a input (in command-line order) and every -l
@@ -17,7 +17,10 @@
 // as objects or archives, never as a second source. The temporaries live in
 // root/tmp (build output, created here if it is missing) and are removed
 // again; the process id and the source's index keep two kiln runs of a
-// parallel make from colliding.
+// parallel make from colliding. With -O the emitted assembly is captured in
+// memory and passes through opt_pass (optk.c) before a byte reaches the file
+// (phase 21): -S, -c and the link all route through emit_program, so the flag
+// works with every output mode.
 
 #include "kiln.h"
 
@@ -161,6 +164,9 @@ int linkarchive;              // an input named *.o or *.a, or any -l: this app
                               // app-side runtime face (kiln.h). The driver
                               // reads the suffix only here; the link itself
                               // passes the objects to ld in input order
+int optO;                     // the -O flag (phase 21): emit.c captures the
+                              // .s and opt_pass (optk.c) sees the whole text
+                              // before it reaches the file (kiln.h)
 
 #ifdef __T2CC__
 // the board: /bin/as.bin and /bin/ld.bin, run with exec, temporaries in /tmp
@@ -320,7 +326,7 @@ int main(int argc, char **argv) {
   int i; int mode; int cmode; int nin; int nobj; int nlib; int nldir; int nav; int r; int n; struct Sym *p;
   char **in; char **objs; char **libs; char **ldirs; char **av; char *a; char *out; char *s; char *o;
   out = 0; mode = 0; cmode = 0; nin = 0; nobj = 0; nlib = 0; nldir = 0; ntmp = 0; nerr = 0; needsargs = 0;
-  libmode = 0; libboundary = 0; linkarchive = 0;
+  libmode = 0; libboundary = 0; linkarchive = 0; optO = 0;
   amalloc_init();                       // the arena the AST is built in
   in = malloc(64 * sizeof(char *));
   objs = malloc(64 * sizeof(char *)); libs = malloc(64 * sizeof(char *)); ldirs = malloc(64 * sizeof(char *));
@@ -349,6 +355,7 @@ int main(int argc, char **argv) {
       if (nlib >= 64) { printf("kiln: too many arguments\n"); return 1; }
       libs[nlib] = a + 2; nlib = nlib + 1; linkarchive = 1; i = i + 1;
     }
+    else if (!strcmp(a, "-O")) { optO = 1; i = i + 1; }
     else if (a[0] == '-' && a[1]) { printf("kiln: unknown option %s\n", a); return 1; }
     else {
       n = strlen(a);

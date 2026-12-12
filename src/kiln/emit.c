@@ -13,6 +13,13 @@
 #define OBUFSZ 4096
 
 char *obuf; int opos; int ofd;    // the buffered writer
+char *ocap; int oclen; int occap;  // the -O capture: oflush appends [obuf, opos)
+                                  // here instead of writing, opt_pass reads it at
+                                  // emit_program's tail (kiln.h's optO). The
+                                  // buffer doubles its capacity malloc-and-copy
+                                  // style (kiln has no realloc; state.c's readfile
+                                  // is the in-house pattern), and byte oclen is
+                                  // kept NUL-terminated as a reader's convenience
 int labn;                         // the next kL label number
 int fnlab;                        // the current function's epilogue label
 struct Fn *ecurf;                 // the function being emitted (its parameter count)
@@ -22,8 +29,39 @@ int emret;                        // inside a -> & return route (phase 14 law 7)
                                   // gate on this, every lend keeps them
 
 // ------------------------------------------------------------------ the output
+// the capture, live only when optO: start it fresh (emit_program runs once per
+// compile, but the reset keeps the state honest)
+int ocap_init(void) {
+  occap = 16384;
+  ocap = malloc(occap);
+  if (!ocap) { kwrite2("kiln: out of memory\n"); exit(1); }
+  oclen = 0;
+  ocap[0] = 0;
+  return 0;
+}
+
+// append n bytes, doubling the capacity when they do not fit (one spare byte
+// past oclen always holds, so the text is NUL-terminated for the readers)
+int ocap_add(char *s, int n) {
+  char *big;
+  if (n <= 0) return 0;
+  if (oclen + n + 1 > occap) {
+    while (oclen + n + 1 > occap) occap = occap * 2;
+    big = malloc(occap);
+    if (!big) { kwrite2("kiln: out of memory\n"); exit(1); }
+    memcpy(big, ocap, oclen);
+    free(ocap);
+    ocap = big;
+  }
+  memcpy(ocap + oclen, s, n);
+  oclen = oclen + n;
+  ocap[oclen] = 0;
+  return 0;
+}
+
 int oflush(void) {
   if (opos > 0) {
+    if (optO) { ocap_add(obuf, opos); opos = 0; return 0; }
     if (write(ofd, obuf, opos) != opos) { kwrite2("kiln: cannot write the assembly\n"); exit(1); }
     opos = 0;
   }
@@ -33,7 +71,12 @@ int oflush(void) {
 int oput(char *s) {
   int n;
   n = strlen(s);
-  if (n >= OBUFSZ) { oflush(); if (write(ofd, s, n) != n) { kwrite2("kiln: cannot write the assembly\n"); exit(1); } return 0; }
+  if (n >= OBUFSZ) {                        // a line bigger than the buffer: straight out
+    oflush();
+    if (optO) { ocap_add(s, n); return 0; }
+    if (write(ofd, s, n) != n) { kwrite2("kiln: cannot write the assembly\n"); exit(1); }
+    return 0;
+  }
   if (opos + n > OBUFSZ) oflush();
   memcpy(obuf + opos, s, n);
   opos = opos + n;
@@ -2690,11 +2733,13 @@ int stat_compact(void) {
 // the whole program to the file path: the header, the functions in source order, and
 // the data image (cc's write_data shape; the string literals join it in Task 5)
 int emit_program(char *path) {
-  struct Fn *f; struct Node *h; int pend;
+  struct Fn *f; struct Node *h; int pend; char *txt;
   obuf = malloc(OBUFSZ);
   if (!obuf) { kwrite2("kiln: out of memory\n"); return 1; }
   opos = 0;
   labn = 0;
+  if (optO) ocap_init();        // -O: the text lands in the capture, not the fd;
+                                // the open still speaks for an unwritable path
   ofd = open(path, 577, 420);                          // O_WRONLY|O_CREAT|O_TRUNC 0644
   if (ofd < 0) { kwrite2("kiln: cannot write "); kwrite2(path); kwrite2("\n"); return 1; }
   oput("\t.syntax unified\n\t.thumb\n\t.text\n");
@@ -2778,6 +2823,17 @@ int emit_program(char *path) {
   oput("\t.data\n.Ldata:\n");
   emit_data();
   oflush();
+  if (optO) {                 // -O: the whole capture through opt_pass, and only
+    txt = opt_pass(ocap, oclen);   // its answer reaches the file (v0: the same
+    if (write(ofd, txt, optolen) != optolen) {   // bytes - the identity pass-through)
+      kwrite2("kiln: cannot write ");
+      kwrite2(path);
+      kwrite2("\n");
+      close(ofd);
+      unlink(path);
+      return 1;
+    }
+  }
   if (close(ofd) < 0) { kwrite2("kiln: cannot write "); kwrite2(path); kwrite2("\n"); unlink(path); return 1; }
   ofd = -1;
   return nerr;

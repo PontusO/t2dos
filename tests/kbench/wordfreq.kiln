@@ -1,0 +1,96 @@
+# wordfreq.kiln - the grep/wc string-wall twin of wordfreq.c: count each
+# target word (argv[2..], the same list for every build) as a whole word in
+# the fixture (argv[1]), 300 passes deep. The C twin strcmp's the tokens
+# against argv directly; here the targets are packed into a byte table once
+# (the port shape), and every pass runs the same token walk and strcmps. The
+# digest folds the counts mod 1000003 in target order - identical to
+# wordfreq.c. 300 is PASSES - it must match wordfreq.c.
+extern fn argz(int i, &mut b) -> int;
+
+buf fb;
+
+fn main() -> int {
+  if (argc() < 3) { exit(1); }
+  let nt = argc() - 2;
+  if (nt > 16) { exit(1); }
+  argz(1, &mut fb);
+  let fd = open(fb, 0);
+  if (fd < 0) { exit(1); }
+  region s {
+    let txt = [byte; 32768] in s;
+    let chunk = [byte; 2048] in s;
+    let tb = [byte; 256] in s;             # all targets, packed
+    let toff = [int; 16] in s;
+    let tl = [int; 16] in s;
+    let cnt = [int; 16] in s;
+    let tlen = 0;
+    let w = 0;
+    let i = 0;
+    while (i < nt) {                        # the target table, once
+      w = argz(2 + i, &mut fb);             # (arg resets len per word, so
+      toff[i] = tlen;                       # len fb and w speak the same
+      tl[i] = w;                            # word: w bytes, no terminator)
+      let c = 0;
+      while (c < w) { tb[tlen + c] = fb[c]; c = c + 1; }
+      tlen = tlen + w;
+      i = i + 1;
+    }
+    let n = 0;
+    let rd = read(fd, &mut chunk, 2048);
+    while (rd > 0 && n < 32768) {           # the same load rule as the C
+      let lim = rd;                         # twin: read at most 32768 bytes
+      if (n + lim > 32768) { lim = 32768 - n; }
+      let c2 = 0;
+      while (c2 < lim) { txt[n + c2] = chunk[c2]; c2 = c2 + 1; }
+      n = n + lim;
+      if (lim < rd) { rd = 0; }
+      else { rd = read(fd, &mut chunk, 2048); }
+    }
+    close(fd);
+    let t0 = millis();
+    let p = 0;
+    let d = 0;
+    while (p < 300) {
+      let z = 0;
+      while (z < nt) { cnt[z] = 0; z = z + 1; }
+      let a = 0;
+      while (a < n) {
+        let ch = txt[a];
+        if (ch == 32 || ch == 9 || ch == 10 || ch == 13) { a = a + 1; }
+        else {
+          let b2 = a;
+          while (b2 < n) {
+            let ch2 = txt[b2];
+            if (ch2 == 32 || ch2 == 9 || ch2 == 10 || ch2 == 13) { break; }
+            b2 = b2 + 1;
+          }
+          let L = b2 - a;
+          let k = 0;
+          while (k < nt) {
+            if (tl[k] == L) {               # strcmp the token against slot k
+              let m = 0;
+              while (m < L) {
+                if (txt[a + m] != tb[toff[k] + m]) { break; }
+                m = m + 1;
+              }
+              if (m == L) { cnt[k] = cnt[k] + 1; }
+            }
+            k = k + 1;
+          }
+          a = b2;
+        }
+      }
+      p = p + 1;
+    }
+    d = 0;
+    let z2 = 0;
+    while (z2 < nt) { d = (d * 31 + cnt[z2]) % 1000003; z2 = z2 + 1; }
+    print("check ");
+    put_int(d);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

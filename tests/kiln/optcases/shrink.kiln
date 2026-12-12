@@ -1,0 +1,22 @@
+# opt case (phase 21, Task 4): the SHRINK rule and the conservative main.
+# scale reserves a small frame (two lets -> `movw r1, #8` / `movt r1, #0` /
+# `sub.w sp, sp, r1`): the trim rewrites the trio to the compact 16-bit
+# `sub sp, #8` - sz <= 508 and word-granular is as.c's own predicate for
+# the SUB SP,SP form (as.c:586), the reservation keeps its exact size and
+# every [r7, #-off] fold stays where it was. main has zero locals (frame
+# 0): DROP would delete its trio, but main never DROPs - its entry glue
+# (emit_arg_save) reads the entry sp - so main's trio survives the -O run
+# byte-ident to the plain bytes, next to scale's compact reservation.
+# check_kiln.py --opt-asm compares `kiln -O -S` against
+# tests/kiln/golden-opt/shrink.s.
+fn scale(int v) -> int {
+  let a = v * 3;
+  let b = a + 1;
+  return b;
+}
+
+fn main() -> int {
+  putchar(48 + scale(2) % 10);
+  exit(0);
+}
+## opt: bless

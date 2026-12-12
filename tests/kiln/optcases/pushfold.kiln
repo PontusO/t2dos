@@ -1,0 +1,21 @@
+# opt case (phase 21, Task 3): the push fold. The spills around the use(3)
+# call are the exact peep_push anchors (`push {r0}` with a window that only
+# computes r0, closed by `pop {r1}`): the fold answers a mov r1, r0 and drops
+# the pop. The frame-slot stores under the loads hit peep_ld and peep_astore
+# (direct [r7, #-off] words), and main's exit chain hits peep_br's folds. The
+# call is what makes r0's value across the push matter: the barrier law keeps
+# every argument setup alive.
+# check_kiln.py --opt-asm compares `kiln -O -S` against
+# tests/kiln/golden-opt/pushfold.s; check_ports -O runs the .bin for behaviour.
+fn use(int x) -> int {
+  return x + 1;
+}
+
+fn main() -> int {
+  let yn = 12;
+  let qs = use(3);
+  yn = qs + 9;
+  putchar(48 + yn % 10);
+  exit(0);
+}
+## opt: bless

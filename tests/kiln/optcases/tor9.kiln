@@ -1,0 +1,26 @@
+# opt case (phase 21, Task 3): the pool-slot fold and its liveness law. G is a
+# static: G = 7 materializes the slot address (`addw r0, r9, #N`) and stores
+# through it - the tor9 anchor, folding to the direct `str rX, [r9, #N]` word
+# access. `id(G)` re-reads G, and that load's address dies into the call: the
+# dead(0) law in tor9 is what lets exactly the folds whose r0 nobody reads
+# happen, and use(G) after the call proves the value really traveled the slot.
+# check_kiln.py --opt-asm compares `kiln -O -S` against
+# tests/kiln/golden-opt/tor9.s; check_ports -O runs the .bin for behaviour.
+int G;
+
+fn id(int x) -> int {
+  return x;
+}
+
+fn use(int x) -> int {
+  return x + 1;
+}
+
+fn main() -> int {
+  G = 7;
+  G = id(G);
+  G = use(G);
+  putchar(48 + G % 10);
+  exit(0);
+}
+## opt: bless

@@ -134,6 +134,12 @@ every non-skipped A/B matched, nonzero otherwise; skips never fail a run,
 and a leg that never answers is a FAILURE with reason, never a hang.
 
   check_ports.py --pc             the full matrix under qemu-arm/host_linux
+  check_ports.py --pc --opt       the -O leg (phase 21): every port binary the
+                                  selected cases run is rebuilt with
+                                  `kiln -O ... -lt2` and staged over root/bin
+                                  for the run, then restored. The goldens are
+                                  the plain ones: -O may change HOW a port
+                                  works, never WHAT it prints. Needs `make`.
   check_ports.py --pc NAME ...    only these cases: bare NAME, TOOL/NAME, or TOOL
                                   for the whole tool's directory
   check_ports.py --pc --bless     rewrite the goldens from the C leg into
@@ -1101,6 +1107,52 @@ def select_cases(argv, port_override=None):
     return cases
 
 
+def stage_opt_bins(cases):
+    """the --opt leg: rebuild every port binary the selected cases run with
+    `kiln -O` and stage it over root/bin/PORT.bin; returns the restore callable
+    (registered with atexit in main). The goldens are the plain ones on
+    purpose: the leg's claim is the optimized binaries answer the same matrix,
+    so -O can only ever change HOW, never WHAT, a port prints."""
+    if not os.path.exists(KILN):
+        sys.exit('check_ports --opt: no %s, run `make`' % KILN)
+    ports = sorted({c.port for c in (cases if isinstance(cases[0], Case)
+                                     else [Case(c) for c in cases]) if c.port})
+    if not ports:
+        sys.exit('check_ports --opt: no port among the selected cases')
+    # fresh_tree() rmtree-s WORK before every case, so the staged binaries
+    # live in their own pid-suffixed scratch (MINOR-4 law: own dir, own exit)
+    tmp = os.path.join(ROOT, 'root', 'tmp', 'portsopt-%d' % os.getpid())
+    os.makedirs(os.path.dirname(tmp), exist_ok=True)
+    if os.path.exists(tmp):
+        shutil.rmtree(tmp)
+    os.makedirs(tmp)
+    saved = {}
+    for p in ports:
+        src = os.path.relpath(os.path.join(APPS, p + '.kiln'), ROOT)
+        if not os.path.exists(os.path.join(APPS, p + '.kiln')):
+            sys.exit('check_ports --opt: no app source %s for port %s' % (src, p))
+        out = os.path.join(tmp, p + '.bin')
+        r = subprocess.run([KILN, '-O', '-o', out, src, '-lt2'],
+                           capture_output=True, text=True, cwd=ROOT)
+        if r.returncode != 0:
+            sys.exit('check_ports --opt: kiln -O failed on %s: %s'
+                     % (src, (r.stdout + r.stderr).strip()))
+        dst = os.path.join(ROOT, 'root', 'bin', p + '.bin')
+        bak = os.path.join(tmp, p + '.plain')
+        if not os.path.exists(dst):
+            sys.exit('check_ports --opt: no staged %s to replace (run `make`)' % dst)
+        shutil.copy2(dst, bak)
+        saved[p] = (dst, bak)
+        shutil.copy2(out, dst)
+    print('-O leg: %d port binaries staged from kiln -O' % len(ports))
+
+    def restore():
+        for dst, bak in saved.values():
+            shutil.copy2(bak, dst)
+        shutil.rmtree(tmp, ignore_errors=True)
+    return restore
+
+
 def main():
     argv = sys.argv[1:]
     if not argv or ('-h' in argv or '--help' in argv):
@@ -1141,6 +1193,12 @@ def main():
                                         # this process's own scratch, and it goes
                                         # with it - every exit path, failures and
                                         # bless refusals included
+    if '--opt' in argv:
+        if bless:
+            sys.exit('check_ports --opt: the -O leg grades the SAME goldens the '
+                     'plain legs do - it blesses nothing')
+        restore_opt = stage_opt_bins(cases)
+        atexit.register(restore_opt)
     ok = 0
     fails = []
     deaths = []
