@@ -11,20 +11,24 @@ at the application-tool rung, and the measurement says it is close. All 17
 app ports compile with `kiln -O`; the 16 `-lt2` ports answer byte-identically
 to the goldens blessed from the C tools (228 cases, `check_ports --pc --opt`)
 and the 17th, edit, is graded behaviorally plain-only by `check_edit`
-(14 cases). On qemu, `kiln -O` runs the port-shaped
-workloads in 0.82x cc's plain time, meaning faster than cc without
-optimization, at 2.27x cc `-O`'s time and 5.6x cc `-O`'s text size. The
+(14 cases). On the board, `kiln -O` runs the port-shaped
+workloads in 0.89x cc's plain time, meaning faster than cc without
+optimization, at 1.85x cc `-O`'s time and 5.6x cc `-O`'s text size (qemu
+said 0.82x and 2.27x; the board is the authoritative timing). The
 distance to "replace C completely" is three named, sized things, and they
 are not the keywords the language lacks: cc's promote-grade register
-allocation on the emitter side (that is the 2.27x time gap), the syscall
+allocation on the emitter side (that is the 1.85x board time gap), the syscall
 surface exports that stand between kiln and 13 of the 19 unported tools
 (one plumbing phase), and two storage shapes (file-scope data segments,
 arrays of owning structs) that stand between kiln and `sh` and between kiln
 and any toolchain rewrite. The toolchain itself uses 0 `switch`, 0 `goto`
 and 0 function pointers: what kiln lacks, that code does not miss; its real
 walls are float (29 sites) and globals (96 lines). The kernel is out of
-scope by ruling. Every number below cites its source file. None of them is
-a board number: the board legs of this phase await the owner's go-ahead.
+scope by ruling. Every number below cites its source file. The four board
+legs ran and passed at close-out (receipts: NOTES board section, HANDOVER
+`0ag.`): every byte of this program now has hardware behind it - sizes by
+the card's own IDENTICAL rebuilds, behavior by 178 on-card A/B cases, and
+the matrix below by its own on-card timing run.
 
 Source shorthand used throughout:
 
@@ -38,11 +42,14 @@ Source shorthand used throughout:
 | ladder probe | `/tmp/opencode/ladder` (uncommitted scratch, one build each, run at this head) |
 
 Every size number in section 1 is a PC assembly size graded by
-`tools/check_kiln.py --opt-asm`; every time number in section 2 is a
-qemu-arm/`host_linux` timing. Behavior is graded on `-O` binaries at the
-binary level (`check_ports --pc --opt`), but no board leg has been run:
-`--selfhost`, `check_ports --board`, `check_edit --board` and
-`bench_kiln --board` are all PENDING the owner's go-ahead.
+`tools/check_kiln.py --opt-asm`. Every time number in section 2's first
+table is a qemu-arm/`host_linux` timing; the board's own timing table is
+recorded below the caveats. Behavior is graded on `-O` binaries at the
+binary level (`check_ports --pc --opt`) AND on hardware: the four board
+legs ran at close-out and all passed - `--selfhost` seven tools byte-
+IDENTICAL on the card (kiln at the restated baseline `fd3ad433...`/333727),
+`check_ports --board` 178/178 on-card A/B, `check_edit --board` 16 cases,
+`bench_kiln --board` digests equal across all builds on the card.
 
 ## 1. What `-O` did
 
@@ -119,12 +126,16 @@ before the code (NOTES Task 0):
    work inside it, which is why the windowed `peep_push` carries 2661
    firings and cc's fallback `peep_push2` is worth only its stub cost (160).
 
-The honest tail of this section: these are PC assembly sizes. The `-O`
-binaries do answer the plain goldens under qemu, but nothing in phase 21
-has run on the board; the board verification of every byte here is one
-owner-gated matrix away.
+The honest tail of this section: these are PC assembly sizes, and they are
+also the bytes the card now ships: `check_toolchain.py --selfhost` rebuilt
+the whole toolchain byte-IDENTICALLY on the card at close-out, and
+`check_ports --board` A/B-ed the ports on hardware, 178/178.
 
 ## 2. The speed/size matrix
+
+Two tables: the qemu one (best-of-3, noise-averaged) and the card's own
+one timed run per build. The card is the authoritative timing; the qemu
+table stays because it is best-of-3 and its noise is measured.
 
 The fixed harness, post-`556b85e` (NOTES Task 5): five twin pairs
 (`tests/kbench/`), same algorithm in C and kiln, built four ways plus a gcc
@@ -141,10 +152,27 @@ total         3127     1129     3554     2562     8152     4268    27558    2389
 kiln/cc 1.14x  kiln-O/cc-O 2.27x  kiln-O/cc 0.82x  (ms totals, qemu)
 ```
 
-The four ratios: `kiln / cc = 1.14x`; `kiln -O / cc -O = 2.27x`;
-`kiln -O / cc = 0.82x`; and on bytes, `kiln -O / cc -O = 5.6x`
-(23894 vs 4268). `-O` itself trims 13.3% of kiln's text and 27.9% of kiln's
-plain time on these shapes.
+The same five twins on the card (one timed run per build; digests equal
+across all builds there too):
+
+```
+workload      cc ms  cc-O ms  kiln ms  kiln-O ms   cc B  cc-O B  kiln B  kiln-O B
+argwalk       15245     5682    16160     13585   2318    1192    5262     4534
+checksum      26307    14835    28510     24010    764     430    4470     3942
+hexfmt        16589     8194    18238     14990   1826    1016    6146     5354
+linecount     20679    10852    21842     18033   1186     646    4982     4314
+wordfreq      15980     6153    17253     13751   2058     984    6698     5750
+total         94800    45716   102003     84369   8152    4268   27558    23894
+kiln/cc 1.08x  kiln-O/cc-O 1.85x  kiln-O/cc 0.89x  (ms totals, board)
+```
+
+The four ratios (qemu, then board): `kiln / cc = 1.14x` / `1.08x`;
+`kiln -O / cc -O = 2.27x` / `1.85x`; `kiln -O / cc = 0.82x` / `0.89x`;
+and on bytes,
+`kiln -O / cc -O = 5.6x` (23894 vs 4268, the same bins both
+places). `-O` itself trims 13.3% of kiln's text and 27.9% of kiln's plain
+time on these shapes (qemu; the board sees 13.3% and 17.3% - ms single
+runs, bytes the same files).
 
 The digest-equality law: before any time is printed, every twin's digest
 must be byte-equal across all five builds (gcc -O0, cc, cc -O, kiln,
@@ -164,20 +192,26 @@ The qemu caveats, stated before anyone quotes a ratio:
   trigger matched a word in a comment), and dropping that member moved the
   kiln `-O` time from ~603-653 to ~452-487 ms over 9 probe runs (bytes:
   5262/4534). The other four twins source `argz(` for real and moved
-  neither. Real silicon need not reproduce that magnitude, and its number
-  does not exist yet: the board leg was not run (T5 close-out flag).
+  neither. Real silicon did not reproduce that magnitude: the board leg ran
+  at close-out and argwalk's kiln `-O` column reads 13585 ms against the
+  plain 16160 ms - an ordinary 16% `-O` gain, the TCG cliff gone (NOTES
+  board close-out).
 - The kiln columns are mildly `-O`-light on the library side: four of the
   five kiln bins (all but argwalk) call `argz(` and so link `-lt2`, and
   `libt2.a` is built plain - the flag reaches each twin's own app code only.
   The kiln `-O` bytes and ms therefore carry a few plain library lines: the
   2.27x and 5.6x gaps are if anything slightly wide, not narrow.
-- Board numbers for all four columns are PENDING; nothing here claims to be
-  one.
+- Board numbers exist now, and they are kinder: the board matrix (single
+  timed run per build, digests equal across all builds ON the card) lands
+  at `kiln / cc = 1.08x`, `kiln -O / cc -O = 1.85x`, `kiln -O / cc = 0.89x`
+  - the qemu 2.27x overstates the cc -O lead, a TCG-side effect. Bytes are
+  unchanged (same bins) and the size law 5.6x holds verbatim.
 
-The honest reading. On time, kiln `-O` beats cc plain (0.82x), which is the
+The honest reading. On time, kiln `-O` beats cc plain (0.89x on the board,
+0.82x on qemu), which is the
 result the ladder asked for: the optimized new language already outruns the
 unoptimized incumbent on port-shaped work. The gap that matters is against
-cc `-O`: 2.27x time and 5.6x size. The time gap has a named cause. cc `-O`
+cc `-O`: 1.85x time on the board (2.27x on qemu) and 5.6x size. The time gap has a named cause. cc `-O`
 runs `promote`, which keeps up to five word-sized locals and parameters in
 registers (r4, r5, r6, r10, r11; README section 7, "Optimization"); kiln
 keeps every local in its r7 frame slot and reloads it at every access. The
@@ -185,7 +219,8 @@ Stage A folds make each access cheaper but never make the value live in a
 register across accesses, and that job belongs to the emitter, not to a
 peephole over finished text (the builder check's correction, spec goal 1;
 "approach C", named there as the follow-up and not implemented). The
-promote mirror is that follow-up, and its size is this table's 2.27x.
+promote mirror is that follow-up, and its size is the 1.85x board gap
+(2.27x under qemu).
 
 The size gap decomposes into a runtime floor plus per-line codegen, and a
 two-compile probe puts numbers on the floor (ladder probe, one build each,
@@ -275,8 +310,9 @@ every ergonomic gap in kiln's favor (PORTS law 4). The real bottleneck is
 three things, in the order the numbers put them:
 
 (a) cc's promote-grade register allocation, on the emitter side. The
-    peephole mirror took kiln to 0.82x cc plain and stopped; the distance
-    to cc `-O` is 2.27x in time and the bulk of 5.6x in size (section 2,
+    peephole mirror took kiln to 0.89x cc plain on the card (0.82x under
+    qemu) and stopped; the distance
+    to cc `-O` is 1.85x in time (2.27x under qemu) and the bulk of 5.6x in size (section 2,
     decomposition included). This is approach C, pre-named as a follow-up
     by the spec; it now has its price tag. Emitter-side ownership work,
     not a line-array rule.
@@ -309,7 +345,7 @@ their sizes, are the register below.
 Priority order; sizes are the measurements above or the reviews' own words.
 
 1. promote mirror (emitter-side locals-in-registers, approach C). Sized by
-   the kiln-O vs cc-O time gap: 2.27x, plus most of the 5.6x size gap
+   the kiln-O vs cc-O time gap: 1.85x on the board (2.27x under qemu), plus most of the 5.6x size gap
    (section 2). The spec's builder-check correction says exactly why it is
    emitter work: it rewrites r7-slot traffic into register traffic
    (spec goal 1).
