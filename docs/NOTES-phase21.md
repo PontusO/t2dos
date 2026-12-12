@@ -454,3 +454,72 @@ check_edit --pc 14; check_libs --pc 12; san_kiln 1980 runs 0 hits (plain
 and -O legs); soup --opt 500 cases seed 20261212, 0 hits 0 timeouts;
 committed-cc double build of kiln.bin cmp-identical; editk.bin sha1
 ea0d46ec3b587138358ff3c232d43a0a95c8251a unmoved.
+
+## Task 5: the kbench harness (tests/kbench + tools/bench_kiln.py)
+
+Five C/kiln twin pairs printing bench.py's contract (`check <digest>`,
+`time <ms>`), built four ways plus a gcc -O0 native check reference:
+linecount (wc shape), wordfreq (grep string wall, targets via argv),
+hexfmt (byte -> hex digits, /16 and %16, no shifts), checksum (bounded
+roll h = (h * 31 + b) % 1000003), argwalk (argv walk + strcmp + atoi,
+argv fixture fixed in the harness). The matrix below is the real run,
+qemu-arm/host_linux, best of 3 runs per build, fixtures staged into
+root/tmp/kbench per run and cleaned after (build scratch: build/kbench).
+
+```
+             cc ms  cc-O ms  kiln ms   k-O ms     cc B  cc-O B   kiln B    k-O B
+argwalk        600      202      648      603     2318     1192     6046     5200
+checksum       650      229      743      520      764      430     4470     3942
+hexfmt         526      154      660      455     1826     1016     6146     5354
+linecount      709      319      792      509     1186      646     4982     4314
+wordfreq       644      217      645      608     2058      984     6698     5750
+total         3129     1121     3488     2695     8152     4268    28342    24560
+kiln/cc 1.11x  kiln-O/cc-O 2.40x  kiln-O/cc 0.86x  (ms totals, qemu)
+```
+
+Headline: on qemu the kiln plain build is 1.11x the cc plain time and
+kiln -O is 0.86x it (kiln -O beats cc plain on these shapes); the honest
+gap is kiln-O vs cc-O: 2.40x, cc has licm/peel moves the peephole mirror
+does not. Size stays the bigger story: kiln -O text is 5.8x cc-O text
+(24560 B vs 4268 B); -O itself trims 13.3% of kiln text and 22.7% of the
+kiln plain time.
+
+Measurement quality (honest, per build, 3 runs, /-separated):
+
+```
+argwalk   cc 617/617/600   cc-O 202/204/203  kiln 663/728/648  kiln-O 603/629/603
+checksum  cc 650/652/651   cc-O 243/229/569  kiln 744/749/743  kiln-O 549/521/520
+hexfmt    cc 526/533/528   cc-O 154/154/155  kiln 796/679/660  kiln-O 456/455/462
+linecount cc 725/709/710   cc-O 324/319/321  kiln 793/793/792  kiln-O 513/509/511
+wordfreq  cc 644/713/658   cc-O 220/217/217  kiln 689/719/645  kiln-O 615/608/611
+```
+
+qemu noise is real: the cc-O checksum outlier (229 -> 569, 2.5x) is the
+worst single spread; typical spread is under 10%. That is why the table
+takes the best of 3 (--quick runs once, --verbose prints the runs). The
+board leg was NOT run (owner-gated): the slowest timed section is 792 ms
+here, so even 10x slower silicon lands ~8 s per build, well under 30 s
+per the plan's cap; PASSES were sized to half the 200-2000 ms qemu window
+target accordingly.
+
+Digest honesty: all five digests agree byte-for-byte across gcc -O0,
+cc plain, cc -O, kiln plain and kiln -O on the first run - no wraparound
+divergence to report. The dialect that makes that work: kiln has no
+bitwise operators or shifts, so every twin keeps its arithmetic bounded
+positive (% 1000003 guards, /16 and %16 instead of shifts) and the
+fixture is pure ASCII, so C char signedness and int wrap never enter.
+The gate bites: perturbing checksum.kiln's seed (5381 -> 5382) made
+bench_kiln --pc refuse with `FAIL: checksum (kiln): check ['check
+419427'], reference ['check 935344']` and exit 1, table refused; the twin
+was restored byte-identical (sha256 verified).
+
+Harness notes: the fixture is tests/kbench/fixtures/prose.txt (27538 B,
+666 lines, deterministic via gen_prose.py, seed 20261212); the twins read
+at most 32768 B and bench_kiln.py re-checks the size and ASCII purity
+before any run. The file twins take the fixture path as argv[1] (argz
+path door in kiln: -lt2 is linked exactly when the twin sources argz;
+argwalk needs no archive). Native ref: gcc -O0 -include
+tests/kbench/native.h (millis/open/read/close shims). No compiler source
+touched; no committed root/bin binary touched. Gates after the change:
+check_kiln --pc 495 cases; --opt-asm 17 apps + 199 goldens + 12
+optcases; git status shows only the new files.
