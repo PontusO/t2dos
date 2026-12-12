@@ -212,3 +212,99 @@ Notes on the audit:
   literally after its own epilogue pop (measured: every corpus epilogue is
   followed by a trap label, .global or .data), so that pin spells the
   closest realizable shape and says so in its header.
+
+## Task 3: the Stage A rules (optk.c engine)
+
+The KEEP rules are in: peep_br, peep_push, peep_push2, peep_r1fr, peep_ite,
+peep_astore, peep_ld, peep_dce and the controller-approved tor9
+(`addw r0, r9, #N` + adjacent `LD/ST rX, [r0]` -> direct `[r9, #N]`; word
+offsets 0..4092 % 4, bytes <= 255, `str r0, [r0]` refused - that one stores
+the address itself). The driver mirrors cc's peep(): sweep until quiescent,
+16 rounds capped, cc's dispatch order (astore before push's window), and the
+pool guard `lppos + 2400 > lpcap` ends the rounds before a rewrite could
+overflow the text pool. Deletions are L_DEL marks; the re-emitter prints
+every non-deleted line's bytes verbatim, so no-fire output is the capture
+byte-for-byte (the tiny.kiln identity contract pins it).
+
+Laws that diverge from cc on purpose:
+
+- every label is KEPT (cc's licm.c label deletion is not mirrored), and
+  dead()'s label arm answers "alive": a label mid-span may be a branch
+  target from a line the scan did not visit. peep_ite's at-target query
+  starts at nx(k) instead: the branch's own target label is the entry being
+  analysed, not a mid-span unknown (without that skip the fold refused on
+  every corpus site; with it, 422 firings).
+- function windows (lwin) are never spanned; movw/movt #:lower16/#:upper16
+  pairs are never split; bl/blx/bx/epilogue-pop are L_BAR and stop both the
+  patterns and the liveness walks; dead() at a syscall answers "r0-r2 live"
+  (the blx r8 shape reads them - cc's 256->7 rule checked before the
+  reg<=3||reg==12 arm).
+- tor9's liveness law: the folded-away address must be dead UNLESS the
+  folded line itself rewrites r0 (`ldr r0, [r0]` kills the address in the
+  act of loading: rd == 0 folds unconditionally). The first cut required
+  dead(0) always, which declined every real anchor - kiln loads statics to
+  consume them - and fired 0 times; rd == 0 is now exempt and tor9 folds
+  1334 anchors over the corpus.
+
+## Task 3 measurements
+
+App .s size under -O (check_kiln.py --opt-asm ledger, the 17 apps):
+616585 -> 559888 bytes, -56697, -9.2%. Largest single win edit:
+179103 -> 155985 (-12.9%); smallest mvk -146 (-1.2%).
+
+Firing census (KOPT_TRACE build over 224 sources: 17 apps + 199 goldened
+cases + 8 optcases; 222 files change under -O, 2 answer plain bytes -
+optcases/tiny.kiln and the `exit` case - and have zero firings, which is
+exactly the contract those two files state):
+
+  ld 4554, push 2661, br 2638, tor9 1334, r1fr 749, astore 562, ite 422, push2 159
+
+Attribution proof: every changed file has at least one rule firing in the
+trace (tools run: /tmp attribution + the KOPT_TRACE build in-tree). The
+earlier plan of a Python mirror matching the C output byte-for-byte was
+dropped: the trace comes from the engine itself, so it cannot drift from
+what the goldens bless, and the mirror had already drifted (it lagged the
+final peep_push2/peep_astore shapes). The Python builder in the mirror is
+still how the Task 2 kind-audit cross-check worked; the rules side now
+answers to the trace only.
+
+Mutation probe (each rule disabled via -DKOPT_MUT=<id>, all 224 sources
+recompiled with -O and byte-compared against the enabled build):
+
+  peep_br 214/224   peep_push 192/224   peep_push2 131/224
+  peep_r1fr 179/224 peep_ite   55/224   peep_astore 156/224
+  peep_ld 213/224   tor9      201/224   peep_dce  0/224 UNOBSERVABLE
+
+peep_dce is honest dead weight for now, and stays in because it mirrors cc
+and costs nothing: kiln never emits a `mov rX, ...` into r0-r3 whose result
+nobody reads (the census and the probe agree from two directions). It is
+kept behind the same laws so that if kiln's allocator ever grows that shape,
+the fold is already correct there; nothing in the tree claims otherwise.
+
+Gate summary (all PC): check_kiln --pc 495; --opt-asm 17 apps + 199 goldens
++ 8 optcases green; check_ports --pc 228/0 and --pc --opt 228/0 (the -O leg
+rebuilds every port binary with `kiln -O -lt2`, stages it over root/bin,
+grades the SAME goldens, and restores); check_edit --pc 14; check_libs 12;
+check_make 57. ASAN+UBSAN (leaks off per the deliberate-arena law): 672
+runs (plain, -O -S, -O per corpus file) 0 hits; soup_kiln.py --opt leg green.
+Committed-cc double build of kiln.bin byte-identical; editk.bin sha1
+unchanged (ea0d46ec3b587138358ff3c232d43a0a95c8251a).
+
+Blessing law held: the 223 blessed -O goldens (199 cases + 17 apps + 6 bless
+optcases; tiny is a `## opt: plain` contract and has no -O golden) were
+written only after every corpus delta was attributed to a named rule firing
+in the trace above.
+
+## Task 3 gotchas found the hard way
+
+- the double-backslash trap: an editor pass rewrote `"mov\tr"` string
+  literals into `"mov\\tr"` inside the dispatch, silently killing every
+  preins/isins arm (the trace showed only the builder-kind arm firing);
+  caught by the trace's own census (push arm dead on a corpus of 2661
+  pushes). Any future edit into optk.c matcher strings: re-run
+  attribution_trace.py, whose census is the tripwire.
+- kiln's emit NEVER spells a dead `mov r0-r3`; `ite` sites are only dead
+  at the target when the target writes r0 first (the itefold optcase is the
+  minimal && chain that gets one fold and pins the neighbouring refusal);
+  tor9 anchors that push the address (`addw r0, r9, #N` + `push {r0}`) are
+  correctly not folded - the push consumes the address itself.
