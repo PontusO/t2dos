@@ -110,9 +110,12 @@ every cc rule is same-dialect prior art, readable as a spec.
   one-case-set/many-binaries shape against the same C goldens. New goldened `-S`
   cases pin the optimizer's own output on a small program, blessed from the `-O`
   binary at bless time like every other golden.
-- `kiln.bin` and `editk.bin` are built PLAIN (the flag is never used for them), so
-  both baselines - kiln `7d30e643...`/281447, editk `227f09f8...`/37865 - must not
-  move this phase. For `--selfhost`'s seven-tool list the builder check found only
+- `kiln.bin` and `editk.bin` are built PLAIN (the flag is never used for them).
+  `kiln.bin` is the compiler's own binary, so its sha MOVES when kiln's source
+  changes (builder-check correction to this spec's first draft): the house law is
+  the forced committed-cc double build proving byte determinism, and the phase
+  restates the baseline at close-out. `editk.bin` (`227f09f8...`/37865) is a PORT
+  and must not move. For `--selfhost`'s seven-tool list the builder check found only
   ONE list to edit: `Makefile:61` (`KILN_SRC = $(sort $(wildcard ...))`) and
   `check_toolchain.py:536` (`sorted(glob(...))`) pick a new file up free;
   `Makefile.board:31` is the single hand-written list, and `optk.c` lands between
