@@ -502,11 +502,7 @@ kL37:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL38
+	ble.w	kL38
 	subw	r0, r7, #28
 	mov	r1, r0
 	movw	r0, #0
@@ -541,11 +537,7 @@ kL41:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL42
+	ble.w	kL42
 	ldr	r0, [r7, #-20]
 	mov	r1, r0
 	ldr	r0, [r7, #-28]

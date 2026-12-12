@@ -108,6 +108,43 @@ kL3:
 	pop	{r4}
 	add	sp, #4
 kL4:
+	ldr	r0, [r7, #-8]
+	mov	r1, r0
+	movw	r0, #2
+	cmp	r1, r0
+	bgt.w	kL5
+	movs	r0, #0
+	b.w	kL6
+kL5:
+	ldr	r0, [r7, #-4]
+	mov	r1, r0
+	movw	r0, #1
+	cmp	r1, r0
+	ite	gt
+	movgt	r0, #1
+	movle	r0, #0
+	cmp	r0, #0
+	ite	ne
+	movne	r0, #1
+	moveq	r0, #0
+kL6:
+	cmp	r0, #0
+	beq.w	kL7
+	movw	r0, #2
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #0
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+kL7:
 	movw	r0, #0
 	push	{r0}
 	mov	r2, sp

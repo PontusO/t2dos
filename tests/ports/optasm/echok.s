@@ -192,11 +192,7 @@ kL16:
 	mov	r1, r0
 	movw	r0, #1
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL18
+	ble.w	kL18
 	subw	r0, r7, #12
 	push	{r0}
 	addw	r1, r9, #1160

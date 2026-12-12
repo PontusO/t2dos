@@ -76,11 +76,7 @@ kL1:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL7
+	ble.w	kL7
 	subw	r0, r7, #8
 	push	{r0}
 	movw	r0, #0
@@ -412,11 +408,7 @@ kL26:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL27
+	ble.w	kL27
 	movw	r0, #48
 	push	{r0}
 	mov	r2, sp
@@ -461,11 +453,7 @@ stamp:
 	movw	r0, #42496
 	movt	r0, #4814
 	cmp	r1, r0
-	ite	le
-	movle	r0, #1
-	movgt	r0, #0
-	cmp	r0, #0
-	beq.w	kL29
+	bgt.w	kL29
 	movs	r0, #1
 	b.w	kL30
 kL29:
@@ -685,11 +673,7 @@ kL37:
 	mov	r1, r0
 	movw	r0, #2
 	cmp	r1, r0
-	ite	le
-	movle	r0, #1
-	movgt	r0, #0
-	cmp	r0, #0
-	beq.w	kL38
+	bgt.w	kL38
 	subw	r0, r7, #28
 	push	{r0}
 	ldr	r0, [r7, #-28]
@@ -1059,11 +1043,7 @@ kL48:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL50
+	ble.w	kL50
 	movw	r0, #10
 	push	{r0}
 	mov	r2, sp
@@ -2375,11 +2355,7 @@ kL126:
 	mov	r1, r0
 	movw	r0, #2
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL128
+	ble.w	kL128
 	subw	r0, r7, #16
 	push	{r0}
 	addw	r0, r9, #1044

@@ -911,11 +911,7 @@ kL70:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL71
+	ble.w	kL71
 	ldr	r0, [r7, #-24]
 	push	{r0}
 	ldr	r0, [r7, #-28]

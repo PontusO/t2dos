@@ -308,3 +308,24 @@ in the trace above.
   minimal && chain that gets one fold and pins the neighbouring refusal);
   tor9 anchors that push the address (`addw r0, r9, #N` + `push {r0}`) are
   correctly not folded - the push consumes the address itself.
+
+## Task 3 fix round 1: the ccchr(9) condition spelling
+
+ccchr(k, s) spells condition k's two name letters; the k == 9 (le) row fell
+through to `return 'e'` for BOTH halves, so le spelled `ee`. Effects, as
+found in review and now fixed in one line plus this note: peep_ite's
+mov<cc> match and ccidx lookup could never see gt/le (every `ite gt`/`ite
+le` site refused the fold: 135 foldable pairs in the case corpus), and any
+future peep_br rewrite of a bgt.w/ble.w line would have emitted `bee.w`
+(as rejects it loudly, so never a silent miscompile).
+
+After the fix: the firing census over the same 224 sources is
+ld 4554, push 2661, br 2638, tor9 1334, r1fr 749, ite 601, astore 562,
+push2 160 (ite was 422 before: 179 recovered firings), attribution stays
+complete (every changed file has a firing, same 2 identity files), and the
+app .s ledger deepens to 616585 -> 557767 (-58818, -9.5%). Re-bless moved
+exactly 110 case goldens, 14 app goldens (mvk, rmdirk, writek unchanged)
+and the extended itefold golden; every one of the 124 corpus moves carries
+an ite (id 5) firing in the KOPT_TRACE trace, so no move is unattributed.
+itefold.kiln now folds ONE `blt.w` and ONE `bgt.w` (the gt/le family pin the
+rule lacked) with two &&-join ite blocks surviving beside them.

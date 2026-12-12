@@ -181,8 +181,9 @@ int ccchr(int k, int s) {
   if (k == 6) { if (s) return 'e'; return 'g'; }
   if (k == 7) { if (s) return 't'; return 'l'; }
   if (k == 8) { if (s) return 't'; return 'g'; }
-  return 'e';                          // 9: le
-}
+  if (k == 9) { if (s) return 'e'; return 'l'; }   // le: 'l' then 'e' (the fix
+  return 'e';                 // round: 9 used to spell 'ee', killing ite gt/le
+}                             // folds and would spell bee.w for a ble/w branch)
 
 // the condition index of a 2-char name, -1: not one
 int ccidx(char a, char b) {

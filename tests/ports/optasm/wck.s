@@ -146,11 +146,7 @@ kL5:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL7
+	ble.w	kL7
 	movw	r0, #10
 	push	{r0}
 	mov	r2, sp
@@ -1335,11 +1331,7 @@ kL66:
 	mov	r1, r0
 	movw	r0, #1
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL103
+	ble.w	kL103
 	addw	r0, r9, #8
 	movw	r1, #0
 	str	r1, [r0]

@@ -223,11 +223,7 @@ kL18:
 	mov	r1, r0
 	movw	r0, #1
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	bne.w	kL20
+	bgt.w	kL20
 	movs	r0, #0
 	b.w	kL21
 kL20:

@@ -1013,11 +1013,7 @@ kL89:
 	mov	r1, r0
 	movw	r0, #1
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL91
+	ble.w	kL91
 	ldr	r0, [r7, #-24]
 	cmp	r0, #0
 	beq.w	kL92
@@ -1094,11 +1090,7 @@ kL95:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL96
+	ble.w	kL96
 	subw	r0, r7, #60
 	mov	r1, r0
 	movw	r0, #0
@@ -1259,11 +1251,7 @@ kL106:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL107
+	ble.w	kL107
 	subw	r0, r7, #68
 	mov	r1, r0
 	movw	r0, #0

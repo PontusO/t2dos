@@ -303,11 +303,7 @@ joinf:
 	mov	r1, r0
 	movw	r0, #200
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL19
+	ble.w	kL19
 	subw	r0, r7, #12
 	push	{r0}
 	addw	r1, r9, #1304
@@ -1328,11 +1324,7 @@ kL91:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	bne.w	kL93
+	bgt.w	kL93
 	movs	r0, #0
 	b.w	kL94
 kL93:

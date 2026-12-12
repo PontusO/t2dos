@@ -123,11 +123,7 @@ kL7:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL8
+	ble.w	kL8
 	ldr	r0, [r9, #0]
 	movw	r1, #8
 	movt	r1, #0

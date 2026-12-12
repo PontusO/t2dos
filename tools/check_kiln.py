@@ -340,6 +340,8 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('a surviving ite line')
     if any(l.startswith('\tblt.w\t') for l in lines):
         have.add('a folded blt.w branch')
+    if any(l.startswith('\tbgt.w\t') for l in lines):
+        have.add('a folded bgt.w branch')
     if any(l.startswith('\taddw\tr0, r9, #') for l in lines):
         have.add('a surviving addw r0, r9 address anchor')
     promised = OPT_SHAPES.get(name, []) if leg == 'plain' else FOLD_SHAPES.get(name, [])
@@ -365,7 +367,8 @@ FOLD_SHAPES = {
     'astore': ['an [r7, #off] direct frame access', 'an [r9, #N] direct pool access'],
     'tor9': ['an [r9, #N] direct pool access',
              'a surviving addw r0, r9 address anchor'],
-    'itefold': ['a folded blt.w branch', 'a surviving ite line'],
+    'itefold': ['a folded blt.w branch', 'a folded bgt.w branch',
+                'a surviving ite line'],
 }
 
 

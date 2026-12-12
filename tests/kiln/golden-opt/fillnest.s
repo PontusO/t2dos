@@ -76,11 +76,7 @@ kL1:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL7
+	ble.w	kL7
 	subw	r0, r7, #8
 	push	{r0}
 	movw	r0, #0
@@ -811,11 +807,7 @@ kL59:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL60
+	ble.w	kL60
 	movw	r0, #0
 	subw	r1, r7, #20
 	ldr	r1, [r1]
@@ -863,11 +855,7 @@ kL60:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL63
+	ble.w	kL63
 	movw	r0, #0
 	subw	r1, r7, #20
 	ldr	r1, [r1]
@@ -915,11 +903,7 @@ kL63:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL65
+	ble.w	kL65
 	movw	r0, #0
 	subw	r1, r7, #20
 	ldr	r1, [r1]

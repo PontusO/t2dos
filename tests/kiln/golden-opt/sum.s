@@ -78,11 +78,7 @@ kL2:
 	mov	r1, r0
 	movw	r0, #9
 	cmp	r1, r0
-	ite	le
-	movle	r0, #1
-	movgt	r0, #0
-	cmp	r0, #0
-	beq.w	kL3
+	bgt.w	kL3
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #2
@@ -138,11 +134,7 @@ kL5:
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	beq.w	kL7
+	ble.w	kL7
 	subw	r0, r7, #12
 	mov	r1, r0
 	movw	r0, #1
