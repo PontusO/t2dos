@@ -10,9 +10,10 @@
 # over the sorted sources, the 4a pattern); set SAN=/path/to/kiln to reuse
 # an existing build.
 #
-# Expected output: "san suite: <2 x cases> runs, hits: 0" - every case through
-# both driver paths (compile with -S, compile to a .bin). Runtime class: about
-# a minute (plus the one-off sanitizer build when build/kiln-asan is missing/stale).
+# Expected output: "san suite: <4 x cases> runs, hits: 0" - every case through
+# both driver paths plain AND with -O (compile with -S, compile to a .bin; the
+# phase-21 -O legs ride the same matrix). Runtime class: a few minutes (plus
+# the one-off sanitizer build when build/kiln-asan is missing/stale).
 #
 # Promoted from /tmp/opencode/kiln_san_suite.sh (phase 4b2 review).
 cd "$(dirname "$0")/.." || exit 1
@@ -33,7 +34,10 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 runs=0; hits=0
 for f in tests/kiln/*.kiln; do
-  for mode in "-S -o /dev/null" "-o $TMP/s.bin"; do
+  # the -O legs (phase 21): every case also through the peephole passes, both
+  # driver paths - the refuse-paths (rules declining) are as much under test
+  # as the folds
+  for mode in "-S -o /dev/null" "-o $TMP/s.bin" "-O -S -o /dev/null" "-O -o $TMP/s.bin"; do
     out=$($SAN $mode "$f" 2>&1); rc=$?
     runs=$((runs+1))
     if echo "$out" | grep -qE "AddressSanitizer|LeakSanitizer|runtime error" || [ $((rc > 128 ? rc : 0)) -gt 128 ]; then

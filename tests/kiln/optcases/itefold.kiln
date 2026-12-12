@@ -1,0 +1,13 @@
+# opt case (phase 21, Task 3): the ite fold. `lo < 7 && hi < 9` materializes
+# each comparison's bool through the it block and tests it (`cmp r0, #0` +
+# beq/bne). The FIRST test's bool is dead on both paths once the branch takes
+# it - the fold answers the direct `blt.w` to the second test's head. The
+# SECOND test's bool lives through the && join at kL3, so its ite survives:
+# the case pins the fold and the dead(0) law that declines it in one file.
+fn main() -> int {
+  let lo = 5;
+  let hi = 3;
+  if (lo < 7 && hi < 9) { exit(1); }
+  exit(0);
+}
+## opt: bless

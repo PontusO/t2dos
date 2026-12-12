@@ -1,0 +1,21 @@
+# opt case (phase 21, Task 3): the load folds and the call liveness law. G is
+# a static: `G = 2` materializes the slot address (`addw r0, r9, #N` + store
+# through [r0]) and `n = G + ...` loads through it - the tor9 anchors, folding
+# to direct [r9, #N] words inside the representable range (the literal's own
+# pool reads keep more anchors alive than they fold, pinning both sides). The
+# `n = 0; n = 0;` pair repeats a frame store peep_astore reuses, and the
+# write/exit argument setups exercise the peep_ld liveness law: a value a
+# call still reads is NEVER dead (the blx r8 syscall shape reads r0-r2).
+# check_kiln.py --opt-asm compares `kiln -O -S` against
+# tests/kiln/golden-opt/ldfold.s; check_ports -O runs the .bin for behaviour.
+int G;
+
+fn main() -> int {
+  let n = 0;
+  n = 0;
+  G = 2;
+  n = G + len "hi\n";
+  write(1, "hi\n", len "hi\n");
+  exit(n);
+}
+## opt: bless

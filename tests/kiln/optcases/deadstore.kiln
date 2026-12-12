@@ -1,6 +1,6 @@
-# opt case (phase 21): Task 3's poison pins, committed while -O is still the
-# identity (Task 2). check_kiln.py --opt-asm pins `kiln -O -S` bytes ==
-# `kiln -S` bytes and checks the .s still carries the shapes named here:
+# opt case (phase 21): Task 3's poison pins. check_kiln.py --opt-asm compares
+# `kiln -O -S` against the blessed tests/kiln/golden-opt/deadstore.s and
+# checks the folded .s still carries the shapes named here:
 # a dead-store pair separated by a bl (the `q = 2` store and the `q = 7`
 # store share the frame slot with only the use(1) call between them: a
 # dead-store rule that ignores the call barrier deletes a store that the
@@ -28,3 +28,4 @@ fn main() -> int {
   putchar(q);
   exit(0);
 }
+## opt: bless

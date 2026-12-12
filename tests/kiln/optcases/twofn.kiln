@@ -1,7 +1,7 @@
 # opt case (phase 21): two functions, the shapes an -O rule must never span.
-# Compiled by check_kiln.py --opt-asm, which pins `kiln -O -S` bytes ==
-# `kiln -S` bytes (identity is the golden until Task 3) and checks the .s
-# still carries the shapes named here: two .global/NAME: function heads, a
+# Compiled by check_kiln.py --opt-asm against the blessed
+# tests/kiln/golden-opt/twofn.s (phase 21, Task 3), and it checks the folded
+# .s still carries the shapes named here: two .global/NAME: function heads, a
 # .byte literal line (the "opt\n" joins the .data image), an unreferenced kL
 # (the while loop's face - keeping every label, even this one, is a law), a
 # trap tail after a pop {r7, pc} epilogue (a[300]'s bounds trap: the epilogue
@@ -30,3 +30,4 @@ fn main() -> int {
   }
   exit(0);
 }
+## opt: bless
