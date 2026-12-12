@@ -50,6 +50,14 @@ must happen; everything after them is the program:
                        tests/kiln case that has a golden is compiled with `kiln -O -S`
                        and compared against the SAME golden: the goldened pin for the
                        identity, riding the golden set check_kiln already owns.
+                       (3) the opt cases - every tests/kiln/optcases/*.kiln is
+                       compiled twice and byte-compared like an app (the contract
+                       for an opt case is the same: `kiln -O -S` bytes == `kiln -S`
+                       bytes, identity is the golden until Task 3 changes it), and
+                       its plain .s is checked to still carry the line shapes its
+                       header names: the round-trip pin plus Task 3's poison pins,
+                       and a case that stopped compiling to its shapes would pin
+                       nothing, so that fails too.
                        Exit status 0 when every leg passed.
 
 tests/kiln/golden/NAME.s, once it exists, is compared with the case's `kiln -S` output
@@ -268,6 +276,61 @@ def check_case(case):
 
 # ------------------------------------------------------------------ the --opt-asm legs
 APPS = os.path.join(ROOT, 'src', 'kiln', 'apps')
+OPTCASES = os.path.join(CASES, 'optcases')
+
+KL_DEF = re.compile(r'^kL\d+:$')
+KL_BR = re.compile(r'^\tb\w*\.w\t(kL\d+)$')
+
+
+def opt_shape_problems(name, text):
+    """the opt case's promised shapes (its header names them): identity is the
+    contract, these keep the pins non-vacuous for Task 3. Returns problem lines,
+    empty when every shape the case promises is present in the .s."""
+    lines = text.split('\n')
+    have = set()
+    heads = 0
+    for i in range(len(lines) - 1):
+        if lines[i].startswith('\t.global\t') and lines[i + 1] == lines[i][9:] + ':':
+            heads += 1
+    if heads >= 2:
+        have.add('two function heads')
+    if any(l.startswith('\t.byte') for l in lines):
+        have.add('a .byte literal line')
+    defs = {l[:-1] for l in lines if KL_DEF.match(l)}
+    refs = {m.group(1) for l in lines if (m := KL_BR.match(l))}
+    if defs - refs:
+        have.add('an unreferenced kL label')
+    for i in range(len(lines) - 1):
+        nxt = lines[i + 1] or ''
+        if lines[i] == '\tpop\t{r7, pc}':
+            if KL_DEF.match(nxt):
+                have.add('a trap tail after a pop {r7, pc}')
+            if nxt.startswith('\t.global\t'):
+                have.add('a function boundary right after a pop {r7, pc}')
+        if (lines[i].startswith('\tpop\t{r') and lines[i] != '\tpop\t{r7, pc}'
+                and nxt.startswith('\tmov')):
+            have.add('a mov-family line right after a pop {rN}')
+    stores = [i for i, l in enumerate(lines) if l.startswith('\tstr')]
+    for x in range(len(stores) - 1):
+        i, j = stores[x], stores[x + 1]
+        if (lines[i] == lines[j]
+                and any(lines[k].startswith('\tbl') for k in range(i + 1, j))):
+            have.add('a dead-store pair separated by a bl')
+    if len(text.encode()) < 4096:
+        have.add('an output under 4 KB')
+    promised = OPT_SHAPES.get(name, [])
+    return ['missing %s in the emitted .s (the source no longer exercises the shape)' % w
+            for w in promised if w not in have]
+
+
+# the shapes each opt case's header promises (keep in sync with its comments)
+OPT_SHAPES = {
+    'twofn': ['two function heads', 'a .byte literal line', 'an unreferenced kL label',
+              'a trap tail after a pop {r7, pc}', 'a mov-family line right after a pop {rN}'],
+    'deadstore': ['a dead-store pair separated by a bl',
+                  'a function boundary right after a pop {r7, pc}'],
+    'tiny': ['an output under 4 KB'],
+}
 
 
 def opt_compile(extra_args, out, src_rel):
@@ -281,9 +344,10 @@ def opt_compile(extra_args, out, src_rel):
 
 
 def opt_asm_main():
-    """the two -O identity legs (docstring): the app corpus A/B byte-compare and
-    the case goldens re-read with -O. Scratch is a PID-unique dir under the
-    gitignored root/tmp, removed on every exit path (check_ports --asm's shape)"""
+    """the three -O identity legs (docstring): the app corpus A/B byte-compare,
+    the case goldens re-read with -O, and the opt cases (A/B plus their shape
+    pins). Scratch is a PID-unique dir under the gitignored root/tmp, removed
+    on every exit path (check_ports --asm's shape)"""
     if not os.path.exists(os.path.join(ROOT, KILN)):
         print('no %s binary, run `make`' % KILN)
         return 1
@@ -292,6 +356,7 @@ def opt_asm_main():
     fails = []
     n_app = 0
     n_gold = 0
+    n_opt = 0
     try:
         # leg 1: every app compiles identically plain and with -O (these .s files
         # are 20-40 KB: the 4 KB writer flushes mid-stream many times, so the
@@ -311,8 +376,14 @@ def opt_asm_main():
                 fails.append('app %s: kiln -O -S exit %d (plain: %d), stderr %s'
                              % (name, rb.returncode, ra.returncode, rb.stderr.strip()))
                 continue
-            if open(a, 'rb').read() != open(b, 'rb').read():
+            plain = open(a, 'rb').read()
+            if plain != open(b, 'rb').read():
                 fails.append('app %s: kiln -O -S bytes differ from kiln -S' % name)
+                continue
+            if len(plain) <= 4096:
+                fails.append('app %s: plain .s is %d bytes, under the 4 KB writer: '
+                             'the many-flush capture leg needs bigger assemblies'
+                             % (name, len(plain)))
                 continue
             n_app += 1
             print('  ok   %s' % name)
@@ -335,6 +406,34 @@ def opt_asm_main():
                              % (name, os.path.relpath(gold, ROOT)))
                 continue
             n_gold += 1
+        # leg 3: the opt cases - the same A/B byte-identity as an app, plus the
+        # shape pins that keep Task 3's poison pins non-vacuous
+        for src in sorted(glob.glob(os.path.join(OPTCASES, '*.kiln'))):
+            rel = os.path.relpath(src, ROOT)
+            name = os.path.splitext(os.path.basename(src))[0]
+            a = os.path.join(tmp, name + '.optcase.plain.s')
+            b = os.path.join(tmp, name + '.optcase.opt.s')
+            ra = opt_compile(['-S'], a, rel)
+            rb = opt_compile(['-O', '-S'], b, rel)
+            if ra.returncode != 0:
+                fails.append('opt case %s: kiln -S exit %d: %s'
+                             % (name, ra.returncode, ra.stderr.strip()))
+                continue
+            if rb.returncode != 0 or rb.stderr != ra.stderr:
+                fails.append('opt case %s: kiln -O -S exit %d (plain: %d), stderr %s'
+                             % (name, rb.returncode, ra.returncode, rb.stderr.strip()))
+                continue
+            plain = open(a, 'rb').read()
+            if plain != open(b, 'rb').read():
+                fails.append('opt case %s: kiln -O -S bytes differ from kiln -S' % name)
+                continue
+            problems = opt_shape_problems(name, plain.decode('utf-8', 'replace'))
+            for why in problems:
+                fails.append('opt case %s: %s' % (name, why))
+            if problems:
+                continue
+            n_opt += 1
+            print('  ok   %s' % name)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         try:
@@ -344,10 +443,10 @@ def opt_asm_main():
     for why in fails:
         print('  FAIL %s' % why)
     if fails:
-        print('FAIL: %d of %d check(s) (%d app(s), %d golden(s) passed)'
-              % (len(fails), len(fails) + n_app + n_gold, n_app, n_gold))
+        print('FAIL: %d of %d check(s) (%d app(s), %d golden(s), %d opt case(s) passed)'
+              % (len(fails), len(fails) + n_app + n_gold + n_opt, n_app, n_gold, n_opt))
         return 1
-    print('ok: %d app(s), %d golden(s)' % (n_app, n_gold))
+    print('ok: %d app(s), %d golden(s), %d opt case(s)' % (n_app, n_gold, n_opt))
     return 0
 
 

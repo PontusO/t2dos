@@ -33,11 +33,16 @@ peep_push, peep_ite) fire on ~3000 of the corpus's 31.7k instruction lines.
 
 ## next step
 
-Task 3 implements the Stage A mirror with the KEEP list below (in cc's driver
-dispatch order - peep_astore must run from the froff line before peep_push
-claims the same window, and the unreferenced-label cleanup of licm.c:520-522
-comes along). Flag the one ADD candidate (pool-slot fold, 273 sites) to the
-spec owner; it is beyond the mirror and not in Stage A unless adjudicated in.
+Task 2 landed the line-array builder in optk.c (kinds, barriers, windows,
+kL decode) with the round-trip law pinned byte-exact (see the classifier
+audit below). Task 3 implements the Stage A mirror with the KEEP list below
+(in cc's driver dispatch order - peep_astore must run from the froff line
+before peep_push claims the same window, and the unreferenced-label cleanup
+of licm.c:520-522 comes along - except that kiln keeps every label, so the
+cleanup is deliberately NOT mirrored; the 17 unreferenced kL labels survive
+and check_kiln's optcases/twofn shape pin proves it). Flag the one ADD
+candidate (pool-slot fold, 273 sites) to the spec owner; it is beyond the
+mirror and not in Stage A unless adjudicated in.
 
 ## the fingerprint table
 
@@ -158,3 +163,52 @@ ADD candidate (beyond the mirror, flag to the spec owner, NOT pre-approved):
   the peep corpus is the .text lines only.
 - All 92 functions end in the textbook `mov sp, r7 ; pop {r7, pc}` tail -
   uniform enough for the trimframe task to key on it.
+
+## Task 2: the classifier audit (optk.c)
+
+Every line shape emit.c can emit, classified. The mnemonic list was grepped
+from every `oput/ol1/ol2/ols` and raw `sprintf` first-argument literal in
+emit.c (helpers included: `imm`/`imm2` emit movw/movs/mov, `r9_addr` the
+movw/movt #:lower16/#:upper16 pair, `r9_off`/`var_base` the addw/subw forms,
+`emit_cc`/`emit_norm01` the `ite`+`mov<cc>` pair, `sys_call` the blx r8
+block). The kind column is optk.c's; the count column is the 17-app corpus
+(same 38696-line corpus as the fingerprint table, `build/host/kiln -S`).
+
+| kind  | members (per emit.c literal grep) | corpus lines |
+|-------|-----------------------------------|--------------|
+| L_INS | add add.w adds addw ands asr.w bic.w cmn cmp eors ite ldr ldrb lsl lsl.w mls mov mov<cc> (eq ge gt le lt ne) movs movt movw muls mvns negs orrs pop (non-return) push sdiv str strb sub sub.w subs subw | 30301 |
+| L_LAB | `kL%d:` (decode -> llab), `<name>:` function heads (named, llab -1); all kept, law 1 | 1942 |
+| L_DIR | .syntax, .thumb, .text, .global (132), .data (opens data mode) | 200 |
+| L_DAT | every line after .data: `.Ldata:` (17), `.byte` image lines (3003), kargc:/kargv: labels (linkarchive face) | 3020 |
+| L_BAR | bl (395), blx (553; the r8 syscall shape; blx rX generically), bx lr (never emitted today, barred by law anyway), pop {r7, pc} (92, exact operand) | 1040 |
+| L_BR  | b.w beq.w bge.w bgt.w bhi.w ble.w blo.w bls.w bne.w (targets kL-decoded into llab, conditions into lcond; kiln emits b.w/beq.w/bhs.w/blo.w/bls.w/bne.w/ble.w - the wider cc family is decode-ready, 0 hits) + bhs.w | 2193 |
+| L_UNK | everything else: the default safe (never matchable, never deletable, a barrier) | **0** |
+| total | | 38696 |
+
+Notes on the audit:
+
+- The classifier's C builder and an independent Python mirror agreed on
+  every kind count above; the first run disagreed by 571 lines and that is
+  how the missing `bic.w` (571 in the corpus, emit.c's 8-align/sp-clear
+  helper) was caught. L_UNK 0 means the audit is complete: every line of
+  the corpus is a recognized kind.
+- pop is split on its operand: `pop {r7, pc}` is the epilogue return (L_BAR,
+  92 lines = the 92 function tails), every other pop is a plain L_INS spill
+  (the 2699 corpus `pop {rN}` lines the peep_push family fires on).
+- mov<cc> (moveq/movne/movge/movlt/movle/movgt, 1344 lines) is matched as
+  whole mnemonics, not a `mov` prefix: a prefix match would let `movw`/
+  `movt` leak into the wrong arm, and ite blocks need the cc spelled out.
+- `mls` (10), `ands` (2), `asr.w` (2) are the long tail of the app corpus:
+  one emit.c site each, all recognized; `eors`/`lsl.w` have one emit.c site
+  each and show up in the case goldens (bitand/bitops), not in the apps.
+- `cmn` and the bhi.w/bge.w/blt.w/bgt.w conditions are NOT emit.c grep
+  hits: they sit in the classifier as decode-ready symmetry (one strcmp
+  each), not as coverage of anything emitted today.
+- Task 3's poison pins are committed as tests/kiln/optcases/ (see the leg 3
+  docstring in check_kiln.py): twofn.kiln carries an unused kL (kL2), a
+  .byte literal, a trap tail right after a pop {r7, pc}, and a mov after a
+  pop {rN}; deadstore.kiln carries the dead-store pair across a bl and the
+  function boundary right after an epilogue. kiln cannot compile a mov
+  literally after its own epilogue pop (measured: every corpus epilogue is
+  followed by a trap label, .global or .data), so that pin spells the
+  closest realizable shape and says so in its header.

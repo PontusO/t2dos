@@ -1,0 +1,9 @@
+# opt case (phase 21): the tiny leg of the -O identity: `kiln -O -S` bytes ==
+# `kiln -S` bytes on a program whose whole output stays under one 4 KB
+# writer flush (check_kiln.py --opt-asm pins that too). The many-flush side of
+# the capture path is the app corpus, every one of whose 20-40 KB assemblies
+# the same leg byte-compares.
+fn main() -> int {
+  putchar(65);
+  exit(0);
+}
