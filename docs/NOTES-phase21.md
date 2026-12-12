@@ -539,3 +539,37 @@ tests/kbench/native.h (millis/open/read/close shims). No compiler source
 touched; no committed root/bin binary touched. Gates after the change:
 check_kiln --pc 495 cases; --opt-asm 17 apps + 199 goldens + 12
 optcases; git status shows only the new files.
+
+## Board close-out (2026-12-12, owner go-ahead): the four legs, all PASS
+
+1. `check_toolchain.py --selfhost`: seven tools byte-IDENTICAL on the card;
+   kiln2.bin 333727 B == the restated baseline (sha256 `fd3ad433...`, the
+   final-review fix wave's dead-code removal). test4..test15 PASS. Needed
+   ~590 KB of stale `/src` scratch removed first (the `*2.bin`/`test*` pair
+   set the harness itself regenerates).
+2. `check_ports.py --board`: `ok: 178 A/B case(s), 50 skipped, 1 card-path
+   disclosure(s)`, rc 0. 6 flaky-serial legs recovered on the harness's
+   built-in retry; zero FAILs. The 50 skips are the documented carve-out
+   classes (spawn budget, host-only quirks, console stdin, no card clock).
+3. `check_edit.py --board`: `ok: 16 case(s)` - keystroke parity on real
+   hardware incl the board-only legs. The board needed WiFi for the telnet
+   legs: a `reboot` auto-joined the sealed saved network (ip 192.168.1.150).
+4. `bench_kiln.py --board` (the fixed harness, post-556b85e): digests equal
+   across all five builds ON THE CARD, one timed run each:
+
+```
+workload      cc ms  cc-O ms  kiln ms  kiln-O ms   (bytes as the PC table: the same bins)
+argwalk       15245     5682    16160     13585     2318  1192  5262  4534
+checksum      26307    14835    28510     24010      764   430  4470  3942
+hexfmt        16589     8194    18238     14990     1826  1016  6146  5354
+linecount     20679    10852    21842     18033     1186   646  4982  4314
+wordfreq      15980     6153    17253     13751     2058   984  6698  5750
+total         94800    45716   102003     84369     8152  4268 27558 23894
+kiln/cc 1.08x  kiln-O/cc-O 1.85x  kiln-O/cc 0.89x  (ms totals, board)
+```
+
+Reading: real silicon is KINDER to kiln -O than qemu said (1.85x vs 2.27x
+behind cc -O; 0.89x vs 0.82x of cc plain), and the argwalk TCG effect stayed
+a qemu artifact: the board's argwalk kiln -O gain is a plain 16% (16160 to
+13585), exactly the close-out flag's prediction. One run each, so treat the
+per-row ms as single samples; the totals are the report line.
