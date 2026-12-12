@@ -1,0 +1,333 @@
+# the kiln ladder: how far can kiln go, measured
+
+The owner's question, asked at the start of phase 21: how far can we take
+kiln, can it be a viable replacement for C. This phase is the first probe
+that answers it with numbers instead of vibes: `kiln -O` built as the
+instrument, every shipped port benched against its C twin, and every
+unported tool censused for what it actually needs.
+
+**The verdict up front.** At this head kiln is a viable replacement for C
+at the application-tool rung, and the measurement says it is close. All 17
+app ports compile with `kiln -O` and answer byte-identically to the goldens
+blessed from the C tools (228 cases). On qemu, `kiln -O` runs the port-shaped
+workloads in 0.82x cc's plain time, meaning faster than cc without
+optimization, at 2.27x cc `-O`'s time and 5.6x cc `-O`'s text size. The
+distance to "replace C completely" is three named, sized things, and they
+are not the keywords the language lacks: cc's promote-grade register
+allocation on the emitter side (that is the 2.27x time gap), the syscall
+surface exports that stand between kiln and 13 of the 19 unported tools
+(one plumbing phase), and two storage shapes (file-scope data segments,
+arrays of owning structs) that stand between kiln and `sh` and between kiln
+and any toolchain rewrite. The toolchain itself uses 0 `switch`, 0 `goto`
+and 0 function pointers: what kiln lacks, that code does not miss; its real
+walls are float (29 sites) and globals (96 lines). The kernel is out of
+scope by ruling. Every number below cites its source file. None of them is
+a board number: the board legs of this phase await the owner's go-ahead.
+
+Source shorthand used throughout:
+
+| cite | file |
+|---|---|
+| NOTES | `docs/NOTES-phase21.md` (fingerprint table and adjudication: Task 0; Stage A: Task 3 and its fix round; Stage B: Task 4; the matrix: Task 5) |
+| CENSUS | `docs/kiln-census.md` |
+| T3, T4, T5 | `task-3-report.md`, `task-4-report.md`, `task-5-report.md` under `.superpowers/sdd/2026-12-12-kiln-phase21-measured-probe/` |
+| PORTS | `docs/kiln-ports.md` |
+| spec | `docs/superpowers/specs/2026-12-12-kiln-phase21-measured-probe-design.md` |
+| ladder probe | `/tmp/opencode/ladder` (uncommitted scratch, one build each, run at this head) |
+
+Every size number in section 1 is a PC assembly size graded by
+`tools/check_kiln.py --opt-asm`; every time number in section 2 is a
+qemu-arm/`host_linux` timing. Behavior is graded on `-O` binaries at the
+binary level (`check_ports --pc --opt`), but no board leg has been run:
+`--selfhost`, `check_ports --board`, `check_edit --board` and
+`bench_kiln --board` are all PENDING the owner's go-ahead.
+
+## 1. What `-O` did
+
+`kiln -O` is a post-pass over the emitted assembly (spec goal 1): Stage A
+mirrors cc's `peep()` rule set, Stage B mirrors cc's `trimframe`, plus one
+approved addition (tor9, below). Flag off, the emission path is untouched
+code: the frozen face stays frozen.
+
+The 17-app ledger, `.s` bytes, plain / after Stage A / after A+B (NOTES
+Task 3 fix round and Task 4):
+
+```
+  catk          10330     9829     9829   B +0.00%
+  cmpk          48056    44134    44070   B -0.15%
+  cpk           30411    29059    29059   B +0.00%
+  echok          8845     8560     8560   B +0.00%
+  edit         179103   155256   153484   B -1.14%
+  freek         17523    16896    16820   B -0.45%
+  grepk         56708    50961    50689   B -0.53%
+  headk         27344    24635    24603   B -0.13%
+  hexdumpk      20024    18518    18518   B +0.00%
+  lsk           44673    40718    40482   B -0.58%
+  mkdirk        27330    25341    25309   B -0.13%
+  mvk           12106    11960    11960   B +0.00%
+  rmdirk         7913     7678     7678   B +0.00%
+  rmk           35610    32279    32151   B -0.40%
+  tailk         35422    31880    31848   B -0.10%
+  wck           35070    30950    30918   B -0.10%
+  writek        20117    19113    19113   B +0.00%
+  app ledger   616585   557767   555091   A -9.5%, B -0.48%, total -10.0%
+  corpus      3074907  2891508  2864626   A -5.96%, B -0.93%, total -6.84%
+```
+
+The app ledger is 616585 to 555091 bytes, -10.0%; the corpus line adds the
+199 goldened cases and 12 optcases. The seven `B +0.00%` apps are the
+app-mode `-S` face: their single `main` carries the argv glue, which refuses
+the trimframe anchor; the shipped `-lt2` binaries have no glue in the member
+and do get the main SHRINK, graded behaviorally by `check_ports --pc --opt`
+(T4). Stage A did the work (-9.5%); Stage B adds -0.48%.
+
+Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
+optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
+
+    ld 4554, push 2661, br 2638, tor9 1334, r1fr 749, ite 601, astore 562, push2 160
+
+The bless gate behind those numbers: every file that changed under `-O` has
+at least one named rule firing in the trace, and the two files that answer
+plain bytes have zero (T3). Stage B (NOTES Task 4): SHRINK 349 (206 files),
+DROP 241 (167 files), park declines 121 (86 files), and an independent
+plain-side classification of all 758 function windows equals every engine
+count exactly.
+
+Two findings about kiln's dialect, both from the fingerprint probe that ran
+before the code (NOTES Task 0):
+
+1. The best rule is one cc does not have. kiln materializes static-pool
+   slots as `addw r0, r9, #N` plus an adjacent `LD/ST` through `[r0]`; cc
+   never emits that shape, so no cc rule matches it. The probe counted 273
+   such sites as the single highest-value beyond-mirror candidate; the fold
+   (tor9, the one addition the controller approved beyond the mirror) now
+   fires on 1334 anchors corpus-wide. Its liveness law took a measured
+   correction: requiring the address to be dead refused every real anchor
+   (kiln loads statics to consume them), and the `rd == 0` exemption is
+   what made it fire at all (T3).
+2. Parts of cc's rule set are structurally dead in kiln's dialect. Nine
+   rules got 0 pattern hits on the 31737-instruction-line corpus (tor1,
+   mov, store, reload, idx, gidx, hsrc, tohi, icall, and the whole VFP
+   family) and were dropped (NOTES Task 0 adjudication). The mutation probe
+   then found `peep_dce` unobservable too: disabling it changes 0 of 224
+   outputs, because kiln never emits a dead `mov` into r0-r3; it stays as
+   the cc mirror, documented as unclaimed (T3). And push/pop pairs with
+   nothing between them number 0 on the corpus: every foldable window has
+   work inside it, which is why the windowed `peep_push` carries 2661
+   firings and cc's fallback `peep_push2` is worth only its stub cost (160).
+
+The honest tail of this section: these are PC assembly sizes. The `-O`
+binaries do answer the plain goldens under qemu, but nothing in phase 21
+has run on the board; the board verification of every byte here is one
+owner-gated matrix away.
+
+## 2. The speed/size matrix
+
+The fixed harness, post-`556b85e` (NOTES Task 5): five twin pairs
+(`tests/kbench/`), same algorithm in C and kiln, built four ways plus a gcc
+`-O0` native reference, qemu-arm/`host_linux`, best of 3 runs per build.
+
+```
+             cc ms  cc-O ms  kiln ms   k-O ms     cc B  cc-O B   kiln B    k-O B
+argwalk        594      201      692      452     2318     1192     5262     4534
+checksum       660      234      753      527      764      430     4470     3942
+hexfmt         531      155      664      457     1826     1016     6146     5354
+linecount      708      321      792      514     1186      646     4982     4314
+wordfreq       634      218      653      612     2058      984     6698     5750
+total         3127     1129     3554     2562     8152     4268    27558    23894
+kiln/cc 1.14x  kiln-O/cc-O 2.27x  kiln-O/cc 0.82x  (ms totals, qemu)
+```
+
+The four ratios: `kiln / cc = 1.14x`; `kiln -O / cc -O = 2.27x`;
+`kiln -O / cc = 0.82x`; and on bytes, `kiln -O / cc -O = 5.6x`
+(23894 vs 4268). `-O` itself trims 13.3% of kiln's text and 27.9% of kiln's
+plain time on these shapes.
+
+The digest-equality law: before any time is printed, every twin's digest
+must be byte-equal across all five builds (gcc -O0, cc, cc -O, kiln,
+kiln -O). All five twins passed on the first end-to-end run, and the gate
+bit for real: a one-digit seed change in `checksum.kiln` made the harness
+refuse the table with `check 419427` vs `check 935344` (T5). So the columns
+compare five builds of one program, not five near-programs.
+
+The qemu caveats, stated before anyone quotes a ratio:
+
+- Noise is measured (NOTES Task 5, 3 runs per build): typical spread under
+  10%, worst single spread argwalk cc at 672/594/649 (1.13x), and an
+  earlier run's cc-O checksum outlier hit 2.5x (229 to 569). That is why
+  the table is best-of-3 and the board leg will time once per build.
+- argwalk's kiln `-O` column carries an identified TCG link-layout effect:
+  the first harness linked libt2's dead `argz` member into argwalk (the
+  trigger matched a word in a comment), and dropping that member moved the
+  kiln `-O` time from ~603-653 to ~452-487 ms over 9 probe runs (bytes:
+  5262/4534). The other four twins source `argz(` for real and moved
+  neither. Real silicon need not reproduce that magnitude, and its number
+  does not exist yet: the board leg was not run (T5 close-out flag).
+- Board numbers for all four columns are PENDING; nothing here claims to be
+  one.
+
+The honest reading. On time, kiln `-O` beats cc plain (0.82x), which is the
+result the ladder asked for: the optimized new language already outruns the
+unoptimized incumbent on port-shaped work. The gap that matters is against
+cc `-O`: 2.27x time and 5.6x size. The time gap has a named cause. cc `-O`
+runs `promote`, which keeps up to five word-sized locals and parameters in
+registers (r4, r5, r6, r10, r11; README section 7, "Optimization"); kiln
+keeps every local in its r7 frame slot and reloads it at every access. The
+Stage A folds make each access cheaper but never make the value live in a
+register across accesses, and that job belongs to the emitter, not to a
+peephole over finished text (the builder check's correction, spec goal 1;
+"approach C", named there as the follow-up and not implemented). The
+promote mirror is that follow-up, and its size is this table's 2.27x.
+
+The size gap decomposes into a runtime floor plus per-line codegen, and a
+two-compile probe puts numbers on the floor (ladder probe, one build each,
+ballpark not lab data): a main-only kiln program links to 313 bytes (309
+with `-O`) against 48 bytes for an empty C `main`. So a kiln binary carries
+roughly 265 bytes of entry glue plus reachable prelude per program: about
+1.3 kB across the five twins, against a total size gap of 19626 bytes, so
+around 7% of the gap. The remaining 93% is per-line codegen: frame traffic
+at every access and no register allocation, the same missing lever as the
+time gap. The size story is therefore not a runtime tax; it is the emitter.
+
+## 3. The ladder verdict, rung by rung
+
+The rungs are the spec's ladder table; the verdicts are the census and the
+port records. The census is data, not a plan (its words): every count below
+has its command or probe in `docs/kiln-census.md`.
+
+Rung 1, the app ports: done, and measured done. 17 ports, 2377 lines of
+kiln (the 16 `NAMEk` tools plus `edit.kiln`) against their 975 lines of C
+(spec ladder table: 3598 userland lines minus the unported 2623), all
+byte-identical to goldens blessed from the C tools: 228 cases
+(`check_ports`), plus the editor's 14 (`check_edit`), with the behavior
+byte-frozen (PORTS; the law is "a port is byte-identical or it is not a
+port"). All 16 `-lt2` port binaries now also compile under `-O` and answer
+the same goldens (`check_ports --pc --opt` 228/0, T3). Verdict: at this
+rung kiln replaces C, at the price recorded in section 2.
+
+Rung 2, the 19 unported tools (CENSUS): the bulk is plumbing, with one real
+wall and three non-portable concerns.
+
+| verdict | count | tools |
+|---|---|---|
+| PORTABLE NOW | 0 | - |
+| LIBT2 AWAY | 2 | put (23 LOC, one atoi-shape helper), make (953 LOC, helpers plus one `exec` argv-width entry in the builtins string) |
+| NEEDS SYSCALLS | 13 | rls, umount, get, ping, date, rcd, send, nc, mount, rcp, demosrv, telnetd, tz |
+| NEEDS LANGUAGE | 1 | sh |
+| KERNEL-BOUND | 3 | blink (GPIO), reboot (reset), wifi (radio plus the OTP key store) |
+
+The language wall is one shape: sh's job table, `struct job_t jb[MAX_JOBS]`
+whose C form carries `char name[32]` per row, is an array of structs that
+own Bufs, and the checker refuses it outright (probe_jobbuf FAIL: "a struct
+that owns Bufs does not live in an array yet"); the flattened form compiles
+(probe_jobflat PASS). sh additionally needs 7 job-control syscalls on the
+same row. The 13 NEEDS SYSCALLS rows turn on sys.h numbers missing from
+kiln's builtins string: 27 distinct numbers in all, and the net family
+(81, 83, 84, 85) plus one port of `net.c` carries the five tools whose
+transfers ride `net_ask` (get, rcd, rcp, rls, send). The census's
+"cheapest next" list ranks them with LOC and citations.
+
+Rung 3, the toolchain itself (CENSUS, rung-3 section): the keywords kiln
+lacks are not the keywords the toolchain uses. Across `compiler/*.c`,
+`assembler/as.c` and `linker/ld.c`: `switch` 0, `goto` 0, function-pointer
+uses 0 (each with its grep command in the census). The walls the census
+names instead:
+
+- float: 29 hits (`cat compiler/*.c assembler/as.c | grep -cE '\bfloat\b'`),
+  and kiln has no float type at all (spec section 5: int and byte only),
+  with the maths syscalls 112-130 unexported. This is the wall for a cc
+  rewrite and for `fp.c` whole.
+- file-scope data segments: 96 lines of column-0 globals (the census gives
+  the exact grep/awk command and the per-file split), and kiln file scope
+  takes only Bufs, structs and fns (probe_fscope_arr FAIL). Every one of
+  the 96 becomes a region array or a Buf pool; the restatement compiles
+  (probe_make_vars PASS).
+- arrays of owning structs: the as.c:39-52 symbol arena (`struct Sym { char
+  *name; ... }` malloc-grown) is the same cut as sh's job table (standalone
+  PASS, array FAIL, flattened PASS).
+- sugar the toolchain eats: `++` 127, `sizeof` 9 (both concentrated in
+  as.c): mechanical, the same class as `for`, which the ports restructure
+  today (PORTS).
+- malloc/free growth: excluded from kiln on purpose, with reserve/pool as
+  the exported growth path (CENSUS, rung-3 section).
+
+Verdict: a rung-3 rewrite is an expression problem in two storage shapes
+and a non-starter only where float is load-bearing. It is a rewrite-appetite
+decision, not a language-wall decision, except at float.
+
+Rung 4, the kernel: out of scope by ruling (spec ladder table: C++ on
+Arduino; this phase never touched it).
+
+## 4. The bottleneck verdict
+
+This data does not indict the missing keywords. The rung-3 target uses zero
+of the three keywords kiln lacks (CENSUS), and the ports already absorb
+every ergonomic gap in kiln's favor (PORTS law 4). The real bottleneck is
+three things, in the order the numbers put them:
+
+(a) cc's promote-grade register allocation, on the emitter side. The
+    peephole mirror took kiln to 0.82x cc plain and stopped; the distance
+    to cc `-O` is 2.27x in time and the bulk of 5.6x in size (section 2,
+    decomposition included). This is approach C, pre-named as a follow-up
+    by the spec; it now has its price tag. Emitter-side ownership work,
+    not a line-array rule.
+
+(b) Syscall surface exports, for rung 2's bulk. 13 tools stand on sys.h
+    numbers that simply are not in kiln's builtins string (27 distinct
+    numbers; the net family pays for five tools at once). This is one
+    plumbing phase: a table-string edit per number, an M-contract shape
+    that stat and readdir already carry, and no compiler or language work
+    (CENSUS verdict column).
+
+(c) Two language features, for `sh` and for rung 3: file-scope data
+    segments (96 lines of toolchain globals; probe_fscope_arr FAIL) and
+    arrays of owned structs (sh's `jb` table, as.c's Sym arena;
+    probe_jobbuf FAIL). Until both exist, "replace C completely" has a
+    named counterexample: sh, the biggest tool at 838 LOC, cannot be said
+    in kiln at all (CENSUS).
+
+The next rung the data points at is rung 2 by way of (b): thirteen tools
+for one surface-export phase is the largest behavioral win per unit of
+work anywhere on the ladder. (a) is the largest quality win and the one
+that moves every shipped binary; it is compiler work with a measured pot.
+(c) is what must become true before full replacement is even a claim, and
+its price is now itemized. The named follow-ups, in priority order with
+their sizes, are the register below.
+
+## 5. Follow-up register
+
+Priority order; sizes are the measurements above or the reviews' own words.
+
+1. promote mirror (emitter-side locals-in-registers, approach C). Sized by
+   the kiln-O vs cc-O time gap: 2.27x, plus most of the 5.6x size gap
+   (section 2). The spec's builder-check correction says exactly why it is
+   emitter work: it rewrites r7-slot traffic into register traffic
+   (spec goal 1).
+2. park-decline widening (Stage B). The decline of RETStruct/RETBuf parked
+   frames is prescribed conservatism, not safety: SHRINK with a park is
+   provably safe (same-size reservation), and the cost is 121 windows kept
+   wide (86 files, trace id 12) (T4 concerns, NOTES Task 4). Needs a law
+   decision, and the folded-pair false-decline question rides with it.
+3. cc's full sz==0 frame-pointer dismantle. kiln keeps `mov sp, r7` and
+   `mov r7, sp` where cc removes them plus a branch-to-pop duplication
+   pass; four bytes a function and one real branch-rewrite rule left on
+   the table by design, with the rationale written down (T4 concerns,
+   NOTES Task 4).
+4. `check_ports --asm` raw-archive upgrade (carried from phase 20): the
+   asm leg grades member `.s`, not the linked `-lt2` binary face.
+5. `edit.kiln` libt2 migration (carried from phase 20): its `msg` copy
+   stays inline (PORTS, gap 4 after phase 20); doing it moves the frozen
+   `editk.bin` face, so it needs its own ruling.
+6. census micro-fix: the rung-3 sugar bullet (`++` 127, `sizeof` 9) is the
+   one count in the census shipped without its reproducible command; add
+   it for completeness (CENSUS rung-3 section).
+7. `tests/kbench/hexfmt.c:5` self-reference comment ("it must match
+   hexfmt.c" in hexfmt.c itself; should name the kiln twin): the same
+   class as the stale comments T5's fix round cleaned, parked there.
+8. `peep_dce` keep-or-drop at the next adjudication: structurally
+   unobservable in the current dialect (mutation probe 0/224, T3), kept as
+   the zero-cost cc mirror with no claim on it.
+
+The phase-20 parked items that did not move this phase are carried in
+`docs/HANDOVER.md`: the `emit.c` `!libmode` gate and the transport
+flush-before-handshake note.
