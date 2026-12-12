@@ -105,9 +105,6 @@ kL2:
 idpm:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 kL8:
 	mov	sp, r7
@@ -116,9 +113,6 @@ kL8:
 app:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r1, r7, #8
 	ldr	r1, [r1]
 	ldr	r2, [r1]
@@ -208,9 +202,6 @@ kL14:
 shw:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -295,9 +286,7 @@ kL17:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

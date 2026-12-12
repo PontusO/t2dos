@@ -5,9 +5,6 @@
 id:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 kL0:
 	mov	sp, r7
@@ -16,9 +13,6 @@ kL0:
 use:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #1

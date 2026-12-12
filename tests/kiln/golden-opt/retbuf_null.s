@@ -5,9 +5,6 @@
 print:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -78,9 +75,7 @@ kL2:
 append_int:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r7, #12]
 	ldr	r0, [r0]
 	str	r0, [r7, #-4]
@@ -376,9 +371,6 @@ kL9:
 put_int:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r0, r9, #8
 	movw	r1, #0
 	str	r1, [r0]
@@ -569,9 +561,7 @@ kL30:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

@@ -5,9 +5,7 @@
 append_int:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r7, #12]
 	ldr	r0, [r0]
 	str	r0, [r7, #-4]
@@ -303,9 +301,6 @@ kL6:
 put_int:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r0, r9, #8
 	movw	r1, #0
 	str	r1, [r0]
@@ -383,9 +378,6 @@ kL24:
 big:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #200
 kL25:
 	mov	sp, r7
@@ -394,9 +386,6 @@ kL25:
 small:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #7
 kL26:
 	mov	sp, r7
@@ -405,9 +394,6 @@ kL26:
 folded:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #250
 kL27:
 	mov	sp, r7

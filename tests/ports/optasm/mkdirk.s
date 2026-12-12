@@ -8,9 +8,7 @@
 mkp:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #40
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #40
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #200

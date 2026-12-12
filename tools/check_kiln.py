@@ -344,6 +344,25 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('a folded bgt.w branch')
     if any(l.startswith('\taddw\tr0, r9, #') for l in lines):
         have.add('a surviving addw r0, r9 address anchor')
+    # stage B (Task 4): the frame-trim shapes, keyed on the exact prologue lines
+    if any(l.startswith('\tsub\tsp, #') for l in lines):
+        have.add('a compact sub sp,#N frame reservation')
+    trio = any(lines[i].startswith('\tmovw\tr1, #')
+               and lines[i + 1].startswith('\tmovt\tr1, #')
+               and lines[i + 2] == '\tsub.w\tsp, sp, r1'
+               for i in range(len(lines) - 2))
+    if trio:
+        have.add('a surviving movw/movt/sub.w frame trio')
+    for i in range(len(lines) - 1):
+        if lines[i] == '\tmov\tr7, sp':
+            if not lines[i + 1].startswith('\tmovw\tr1, #') \
+                    and not lines[i + 1].startswith('\tsub\tsp, #'):
+                have.add('a prologue whose reservation is gone')
+        if lines[i] == '\tsub.w\tsp, sp, r1':
+            if lines[i + 1] == '\taddw\tr0, r7, #8':
+                have.add('a park head addw right below a trio')
+            if lines[i + 1] == '\tldr\tr0, [r7, #8]':
+                have.add('a trio kept right above the folded park head')
     promised = OPT_SHAPES.get(name, []) if leg == 'plain' else FOLD_SHAPES.get(name, [])
     return ['missing %s in the %s .s (the source no longer exercises the shape)'
             % (w, 'plain' if leg == 'plain' else 'optimized')
@@ -357,6 +376,12 @@ OPT_SHAPES = {
     'deadstore': ['a dead-store pair separated by a bl',
                   'a function boundary right after a pop {r7, pc}'],
     'tiny': ['an output under 4 KB'],
+    # stage B (Task 4): every plain prologue reserves through the trio
+    'shrink': ['a surviving movw/movt/sub.w frame trio'],
+    'dropframe': ['a surviving movw/movt/sub.w frame trio'],
+    'bigframe': ['a surviving movw/movt/sub.w frame trio'],
+    'bufpark': ['a surviving movw/movt/sub.w frame trio',
+                'a park head addw right below a trio'],
 }
 
 # the shapes the -O answer must carry (the folds' receipts), checked against
@@ -369,6 +394,17 @@ FOLD_SHAPES = {
              'a surviving addw r0, r9 address anchor'],
     'itefold': ['a folded blt.w branch', 'a folded bgt.w branch',
                 'a surviving ite line'],
+    # stage B (Task 4): the -O answers. shrink: scale's frame 8 shrinks to
+    # sub sp,#8 while main (frame 0, DROP disabled) keeps its trio. bigframe:
+    # wide's 528-byte frame stays a trio, main shrinks. bufpark: tag's park
+    # keeps its trio (folded head right below it), main shrinks.
+    'shrink': ['a compact sub sp,#N frame reservation',
+               'a surviving movw/movt/sub.w frame trio'],
+    'dropframe': ['a surviving movw/movt/sub.w frame trio'],
+    'bigframe': ['a compact sub sp,#N frame reservation',
+                 'a surviving movw/movt/sub.w frame trio'],
+    'bufpark': ['a compact sub sp,#N frame reservation',
+                'a trio kept right above the folded park head'],
 }
 
 

@@ -5,9 +5,7 @@
 shout:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	addw	r1, r7, #8
 	ldr	r1, [r1]
 	ldr	r2, [r1]
@@ -275,9 +273,7 @@ kL5:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #40
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #40
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

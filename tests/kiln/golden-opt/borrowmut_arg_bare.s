@@ -105,9 +105,6 @@ kL2:
 idpm:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 kL8:
 	mov	sp, r7

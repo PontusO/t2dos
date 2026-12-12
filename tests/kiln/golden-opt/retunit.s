@@ -5,9 +5,6 @@
 say:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #85
 	push	{r0}
 	mov	r2, sp

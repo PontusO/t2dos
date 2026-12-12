@@ -5,9 +5,7 @@
 leak:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
@@ -129,9 +127,7 @@ kL2:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

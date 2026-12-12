@@ -5,9 +5,6 @@
 one:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r1, r9, #8
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
@@ -143,9 +140,6 @@ kL5:
 show:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #1
 	push	{r0}
 	addw	r0, r9, #8

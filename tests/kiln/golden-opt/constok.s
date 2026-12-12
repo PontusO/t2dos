@@ -5,9 +5,6 @@
 key:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #1000
 	mov	r1, r0
 	movw	r0, #1001
@@ -47,9 +44,7 @@ kL0:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

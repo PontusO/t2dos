@@ -5,9 +5,6 @@
 print:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -79,9 +76,7 @@ kL2:
 append_int:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r7, #12]
 	ldr	r0, [r0]
 	str	r0, [r7, #-4]
@@ -378,9 +373,7 @@ kL9:
 put_chunk:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	subw	r0, r7, #8
@@ -656,9 +649,6 @@ kL35:
 flush:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r9, #1120]
 	mov	r1, r0
 	movw	r0, #0
@@ -740,9 +730,6 @@ kL43:
 outc:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r9, #1120]
 	mov	r1, r0
 	movw	r0, #4000
@@ -820,9 +807,7 @@ kL47:
 out:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	mov	r1, r0
 	movw	r0, #0
@@ -904,9 +889,6 @@ kL52:
 outn:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #4240
 	adds	r0, r9, r0
 	movw	r1, #0
@@ -932,9 +914,6 @@ kL53:
 csi:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #12]
 	push	{r0}
 	movw	r0, #27
@@ -960,9 +939,6 @@ kL54:
 gotoxy:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #16]
 	push	{r0}
 	movw	r0, #27
@@ -1013,9 +989,7 @@ kL55:
 pushstr:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	mov	r1, r0
 	movw	r0, #0
@@ -1178,9 +1152,6 @@ kL63:
 msgstr:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r0, r9, #2168
 	movw	r1, #0
 	str	r1, [r0]
@@ -1197,9 +1168,7 @@ kL66:
 fnamestr:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	mov	r1, r0
 	movw	r0, #0
@@ -1358,9 +1327,6 @@ kL74:
 tlen:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r9, #1044]
 	mov	r1, r0
 	ldr	r0, [r9, #1052]
@@ -1375,9 +1341,6 @@ kL77:
 at:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	ldr	r0, [r9, #1044]
@@ -1455,9 +1418,6 @@ kL81:
 gap_to:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 kL84:
 	ldr	r0, [r9, #1044]
 	mov	r1, r0
@@ -1601,9 +1561,6 @@ kL87:
 ins:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r9, #1044]
 	mov	r1, r0
 	ldr	r0, [r9, #1048]
@@ -1714,9 +1671,6 @@ kL96:
 del:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #0
@@ -1770,9 +1724,6 @@ kL97:
 lstart:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 kL101:
 	ldr	r0, [r7, #8]
 	mov	r1, r0
@@ -1815,9 +1766,7 @@ kL100:
 lend:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	bl	tlen
@@ -1862,9 +1811,6 @@ kL104:
 cwidth:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #12]
 	mov	r1, r0
 	movw	r0, #9
@@ -1889,9 +1835,7 @@ kL108:
 col_of:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #12]
@@ -1949,9 +1893,7 @@ kL110:
 pos_at_col:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	subw	r0, r7, #4
 	push	{r0}
 	bl	tlen
@@ -2038,9 +1980,7 @@ kL113:
 up:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -2087,9 +2027,7 @@ kL118:
 down:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -2132,9 +2070,7 @@ kL120:
 more_below:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	subw	r0, r7, #4
 	push	{r0}
 	bl	tlen
@@ -2193,9 +2129,6 @@ kL122:
 sels:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r9, #1096]
 	mov	r1, r0
 	ldr	r0, [r9, #1056]
@@ -2212,9 +2145,7 @@ kL126:
 sele:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r9, #1096]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #1096]
@@ -2250,9 +2181,7 @@ kL128:
 tlineno:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #1
 	str	r0, [r7, #-4]
 	subw	r0, r7, #8
@@ -2302,9 +2231,7 @@ kL131:
 scroll:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r9, #1056]
 	mov	r1, r0
 	ldr	r0, [r9, #1064]
@@ -2450,9 +2377,7 @@ kL135:
 status:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r7, #8]
 	push	{r0}
 	ldr	r0, [r9, #1076]
@@ -2972,9 +2897,7 @@ kL149:
 draw:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #56
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #56
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #12]
@@ -3430,9 +3353,7 @@ kL177:
 waitkey:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	mov	r2, sp
@@ -3508,9 +3429,6 @@ kL206:
 letterkey:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #65
@@ -3567,9 +3485,7 @@ kL210:
 getkey:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	subw	r0, r7, #8
@@ -3914,9 +3830,7 @@ kL217:
 term_size:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	movw	r0, #0
@@ -4203,9 +4117,6 @@ kL249:
 resized:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r0, r9, #1092
 	push	{r0}
 	movw	r0, #5
@@ -4280,9 +4191,7 @@ kL268:
 save:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	subw	r0, r7, #4
 	push	{r0}
 	addw	r0, r9, #1132
@@ -4534,9 +4443,7 @@ kL271:
 isbas:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r9, #1108]
 	mov	r1, r0
 	movw	r0, #4
@@ -4734,9 +4641,7 @@ kL280:
 runbas:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r7, #12]
 	push	{r0}
 	bl	save
@@ -4934,9 +4839,7 @@ kL294:
 lineend:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -4970,9 +4873,7 @@ kL300:
 clipput:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #0
@@ -5238,9 +5139,7 @@ kL310:
 cutk:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	movw	r0, #0
@@ -5412,9 +5311,7 @@ kL321:
 copyk:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	movw	r0, #0
@@ -5574,9 +5471,7 @@ kL328:
 pastek:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r9, #1124]
 	mov	r1, r0
 	movw	r0, #0
@@ -5698,9 +5593,7 @@ kL343:
 promptk:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	subw	r0, r7, #8
@@ -6158,9 +6051,7 @@ kL377:
 findfrom:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	subw	r0, r7, #4
 	push	{r0}
 	bl	tlen
@@ -6300,9 +6191,7 @@ kL387:
 findk:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r7, #12]
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -6562,9 +6451,7 @@ kL400:
 newline:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -6847,9 +6734,7 @@ kL415:
 dispatch:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #1010

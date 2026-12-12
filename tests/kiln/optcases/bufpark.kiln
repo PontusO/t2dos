@@ -1,0 +1,28 @@
+# opt case (phase 21, Task 4): the hidden-slot park disables the trim.
+# A `-> buf` (or `-> struct`) fn parks the caller's destination word right
+# after the prologue (emit.c:2584-2589): `addw r0, r7, #8` loads it from
+# above the saved r7 and `subw r1, r7, #N` / `str r0, [r1]` writes it into
+# the one hidden word below sp, inside the frame. The Stage A folds rewrite
+# the park in place (it reads as `ldr r0, [r7, #8]` plus `str r0, [r7, #-N]`
+# once converged), but the frame itself must survive: the trim declines the
+# whole function, so tag's movw/movt/sub.w trio stays byte-ident to the
+# plain bytes with the folded park head right below it (the FOLD_SHAPES
+# pin). main has a local and shrinks to `sub sp, #N` as usual: the decline
+# is per function, not per file.
+# check_kiln.py --opt-asm compares `kiln -O -S` against
+# tests/kiln/golden-opt/bufpark.s.
+fn tag() -> buf {
+  region r {
+    let g = "kiln" in r;
+    return g;
+  }
+}
+
+fn main() -> int {
+  region z {
+    let t = tag() in z;
+    print(t);
+    exit(0);
+  }
+}
+## opt: bless

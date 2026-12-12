@@ -5,9 +5,6 @@
 bump:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r0, r9, #8
 	push	{r0}
 	ldr	r0, [r9, #8]

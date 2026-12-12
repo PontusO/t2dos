@@ -22,12 +22,17 @@
 // assignment window, licm.c:438), peep_r1fr (r1 frame aliases, opt.c:304),
 // peep_dce (dead mov into r0-r3, fp.c:242) and tor9 (addw r0, r9, #N ; LD/ST
 // rX, [r0] -> the direct [r9, #N] form, kiln-only). The ten zero-hit rules
-// stay dropped; re-fingerprint if codegen changes.
+// stay dropped; re-fingerprint if codegen changes. Stage B (Task 4) adds the
+// trimframe mirror: SHRINK a reserved frame to `sub sp, #sz` and DROP a
+// zero-size reservation, after the rounds, keyed on kiln's exact prologue
+// (see the stage B section for the two rules, their guards and the census).
 //
 // Task 2 built the line arrays: build_lines() splits the captured text into
 // cc's line-array shape (src/compiler/opt.c's lkind/ltext/lpool plus the llab/
 // lcond label fields), but built from the TEXT, because kiln -O sees a string
-// where cc's peep sees the emit-time list. opt_pass answers with the lines'
+// where cc's peep sees the emit-time list. Task 4 adds the Stage B trimframe
+// mirror (the sweep after the rounds converge, cc's stmt.c:390 placement): see
+// the trim_fn comment for its two rules, its guards and its deviations. opt_pass answers with the lines'
 // texts concatenated EXCEPT the L_DEL-marked ones: the re-emitter contract is
 // pure concatenation of the surviving lines' verbatim spans, not normaliza-
 // tion - every line stores its span byte-exact, its newline included, a re-
@@ -108,6 +113,8 @@ enum { L_INS = 1, L_LAB, L_DIR, L_DAT, L_BAR, L_BR, L_UNK, L_DEL };
 // A rule treats L_DIR, L_DAT, L_BAR and L_UNK as hard barriers and stops at
 // an lwin change; that is the law section above made concrete.
 int *lkind; int *ltext; int *llab; int *lcond; int *lwin; int nlines;
+int *wmain;                 // wmain[w]: window w's function is named main (stage B:
+                            // main's entry glue makes its frame trim conservative)
 char *lpool; int lppos; int lpcap;   // lpcap: the pool's byte capacity
 int *labline; int maxlab;
 
@@ -238,6 +245,9 @@ int build_lines(char *text, int len) {
   llab = (int *)malloc((n + 2) * 4);
   lcond = (int *)malloc((n + 2) * 4);
   lwin = (int *)malloc((n + 2) * 4);
+  wmain = (int *)malloc((n + 2) * 4);
+  i = 0;
+  while (i < n + 2) { wmain[i] = 0; i = i + 1; }
   lpcap = len + n + 8 + len / 2 + 65536;   // every span plus one NUL per line,
   lpool = malloc(lpcap);                   // plus the rewrite slack
   nlines = 0; lppos = 0;
@@ -288,7 +298,10 @@ int build_lines(char *text, int len) {
         lkind[nlines] = L_LAB;             // kL%d: or a named label
         llab[nlines] = kldig(s, e - 1);
         if (pend) {                        // NAME: right after .global NAME
-          if (same(s, e - 1, pendname)) wid = wid + 1;
+          if (same(s, e - 1, pendname)) {
+            wid = wid + 1;
+            if (same(s, e - 1, "main")) wmain[wid] = 1;
+          }
           pend = 0;
         }
       }
@@ -953,6 +966,144 @@ int peep() {
   return 0;
 }
 
+// ------------------------------------------------------------------ stage B
+// The trimframe mirror (cc's regs.c:932 trimframe, which cc calls after its
+// peep rounds - stmt.c:390 - so frames the peep folds made dead trim dead:
+// the same placement here, trim_frames() on the converged lines). kiln's
+// prologue is the fixed emit_fn shape (emit.c:2580-2583): push {r7, lr} /
+// mov r7, sp / imm2(1, frame) / sub.w sp, sp, r1 - imm2 ALWAYS spells both
+// halves (emit.c:102: "both halves, always"), so the anchor is five exact
+// lines and the frame size reads back from the movw/movt pair (cc compares
+// the pair against its own sz; kiln -O only has the text and parses it).
+// Two answers, cc's two:
+//
+//   SHRINK (trace id 10): frame > 0 and the reservation encodable as
+//   `sub sp, #sz`: sz <= 508 and sz % 4 == 0 - exactly as.c's predicate for
+//   the SUB SP,SP,#imm6 form (as.c:586, 0xB080 | v >> 2; cc reaches it with
+//   its own % 8 sizes through the same gate, regs.c:937). The trio becomes
+//   the 13-byte "\tsub\tsp, #sz\n". cc shrinks without any liveness check
+//   and neither does kiln: the reservation is the same size, so every
+//   r7-relative slot, every [r7, #off] fold and the epilogue land exactly
+//   where they were.
+//
+//   DROP (trace id 11): frame == 0. kiln reserves 0 for a fn with no locals
+//   and no hidden word (parse.c:1153), so the trio computes r1 = 0 and
+//   subtracts zero: three dead lines - the corpus's most common frame (the
+//   zero-local helper, params included). cc's sz == 0 arm deletes the trio
+//   unconditionally (regs.c:941) and r7 reads survive it, because they read
+//   r7 (set by the kept mov r7, sp), not the reservation: a parameter's
+//   addw rX, r7, #8+ still addresses the caller's words.
+//
+//   kiln KEEPS the frame-pointer dance (push {r7, lr} / mov r7, sp at the
+//   head, mov sp, r7 / pop {r7, pc} at the tail) that cc's sz == 0 arm also
+//   dismantles (its frameless() + regs.c:944-949: mov sp, r7 goes, mov
+//   r7, sp goes when nothing reads r7, and regs.c:950-968 rewrites forward
+//   branches to the exit into inline pops). Justification: with sz == 0 the
+//   frame base moved nothing, so mov sp, r7 still drains mid-body pushes to
+//   the same sp it did with the trio - keeping it is byte-stable for the
+//   Stage A laws (the epilogue pop is the return barrier dead() answers at,
+//   lcond 2) and for the peep corpus's shapes, and mirroring the full cc
+//   dismantle is a second, branch-rewriting rule with no correctness win
+//   for four bytes a function. docs/NOTES-phase21.md carries the census.
+//
+// Guards, all conservative (a decline costs bytes, never meaning):
+//   - the hidden-slot park (the RETStruct/RETBuf prologue words, emit.c:
+//     2584-2589) disables the trim for its function (the task law: the park
+//     addresses the one hidden word below sp through r7, above and below).
+//     It is four adjacent lines right after the trio, and the Stage A folds
+//     rewrite them in place (never reorder), so the park reads as the raw
+//     four, the head-folded three, or the fully folded pair - see park_at.
+//     A body CAN mimic the folded pair (param 0 copied into local 0 folds
+//     to the same two lines): a false park decline loses that function's
+//     trim only, the safe side. Trace id 12 prints every park decline, so
+//     the attribution census sees declines, not just firings.
+//   - main never DROPs: its entry glue (emit_arg_save) reads the entry sp
+//     ([sp] and [sp, #4]) - the brief's ruling is to treat main
+//     conservatively. (With the glue present the window's first instruction
+//     is not push {r7, lr} and the anchor refuses by itself, glue-included
+//     mains never trim at all; this guard is the belt for a glue-less main,
+//     whose SHRINK stays allowed - same-size, nothing at entry reads
+//     through the frame.)
+//   - a frame over 508 (or not word-granular: kiln's are always % 8) keeps
+//     the movw/movt/sub.w trio: sub sp, #sz cannot spell it.
+int park_at(int e, int w) {         // the window's first body line opens a park?
+  int j;
+  if (isins(e, "addw\tr0, r7, #8")) {              // the raw park: four lines
+    j = nx(e);
+    if (j >= nlines || lwin[j] != w || !isins(j, "ldr\tr0, [r0]")) return 0;
+    j = nx(j);
+    if (j >= nlines || lwin[j] != w || !preins(j, "subw\tr1, r7, #")) return 0;
+    j = nx(j);
+    return j < nlines && lwin[j] == w && isins(j, "str\tr0, [r1]");
+  }
+  if (isins(e, "ldr\tr0, [r7, #8]")) {             // peep_ld folded the head
+    j = nx(e);
+    if (j >= nlines || lwin[j] != w) return 0;
+    if (preins(j, "str\tr0, [r7, #-")) return 1;   // fully folded park pair
+    if (!preins(j, "subw\tr1, r7, #")) return 0;   // head-folded: the tail
+    j = nx(j);
+    return j < nlines && lwin[j] == w && isins(j, "str\tr0, [r1]");
+  }
+  return 0;
+}
+int trim_fn(int p) {                // p: the window's first instruction line
+  int a; int b; int c; int d; int e; int sz; int v; int w;
+  w = lwin[p];
+  if (!isins(p, "push\t{r7, lr}")) return 0;
+  a = nx(p);
+  if (a >= nlines || lwin[a] != w || !isins(a, "mov\tr7, sp")) return 0;
+  b = nx(a);
+  v = -1;
+  if (b < nlines && lwin[b] == w) v = pnum(b, "movw\tr1, #");
+  if (v < 0) return 0;
+  sz = v;
+  c = nx(b);
+  v = -1;
+  if (c < nlines && lwin[c] == w) v = pnum(c, "movt\tr1, #");
+  if (v < 0) return 0;
+  sz = sz + 65536 * v;
+  d = nx(c);
+  if (d >= nlines || lwin[d] != w || !isins(d, "sub.w\tsp, sp, r1")) return 0;
+  e = nx(d);
+  if (e < nlines && lwin[e] == w && park_at(e, w)) {
+#ifdef KOPT_TRACE
+    fprintf(stderr, "KOPTFIRE 12 %d\n", e);        // the park decline
+#endif
+    return 0;
+  }
+  if (sz > 508 || sz % 4) return 0;                // sub sp, #sz cannot spell it
+  if (sz > 0) {                                    // SHRINK
+    if (!space(48)) return 0;
+    pset(b); ap("\tsub\tsp, #"); apnum(sz); ap("\n"); endl();
+    pdel(c); pdel(d);
+    kfire = 10;
+    return 1;
+  }
+  if (wmain[w]) return 0;                          // main: DROP disabled
+  pdel(b); pdel(c); pdel(d);                       // DROP
+  kfire = 11;
+  return 1;
+}
+// the sweep: the trim is considered at each window's first instruction only -
+// kiln emits the prologue right after the head label, so a window opening
+// with anything else (main's entry glue) is not kiln's prologue shape.
+int trim_frames() {
+  int i; int w; int seen; int hit;
+  w = 0; seen = 0; i = 0;
+  while (i < nlines) {
+    if (lwin[i] != w) { w = lwin[i]; seen = 0; }
+    if (!seen && w && lkind[i] == L_INS) {
+      seen = 1;
+      kfire = 0; hit = trim_fn(i);
+#ifdef KOPT_TRACE               // same trace face as peep()'s firings
+      if (hit) fprintf(stderr, "KOPTFIRE %d %d\n", kfire, i);
+#endif
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
 // the whole captured .s text (text, len - no NUL guaranteed), its optimized
 // text out, optolen its length: emit.c writes [answer, answer + optolen) to
 // the fd. The answer is the built lines' texts concatenated with the L_DEL
@@ -965,6 +1116,8 @@ char *opt_pass(char *text, int len) {
   if (len <= 0) { optolen = 0; return text; }
   build_lines(text, len);
   peep();
+  trim_frames();               // stage B, after the rounds converge (cc's
+                               // stmt.c:390: trimframe rides after peep())
   n = 0; i = 0;
   while (i < nlines) {
     if (lkind[i] != L_DEL) { t = lpool + ltext[i]; while (*t) { n = n + 1; t = t + 1; } }

@@ -5,9 +5,6 @@
 print:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -371,9 +368,7 @@ kL15:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #24
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #24
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

@@ -8,9 +8,7 @@
 scmp:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r7, #12]
 	ldr	r0, [r0]
 	mov	r1, r0
@@ -113,9 +111,7 @@ kL5:
 cpys:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r7, #12]
 	movw	r1, #0
 	str	r1, [r0]
@@ -278,9 +274,7 @@ kL15:
 joinf:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r7, #12]
 	ldr	r0, [r0]
 	mov	r1, r0
@@ -756,9 +750,7 @@ kL26:
 rm1:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #40
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #40
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]

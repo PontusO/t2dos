@@ -5,9 +5,6 @@
 first:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	movw	r0, #0
 	addw	r1, r7, #8
 	ldr	r1, [r1]
@@ -61,9 +58,6 @@ kL2:
 sz:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	ldr	r0, [r0]
 kL3:
@@ -73,9 +67,7 @@ kL3:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

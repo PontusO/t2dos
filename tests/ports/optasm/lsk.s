@@ -5,9 +5,7 @@
 append_int:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r7, #12]
 	ldr	r0, [r0]
 	str	r0, [r7, #-4]
@@ -303,9 +301,6 @@ kL6:
 put_int:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r0, r9, #8
 	movw	r1, #0
 	str	r1, [r0]
@@ -388,9 +383,7 @@ kL24:
 zpad:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #8]
@@ -445,9 +438,7 @@ kL25:
 stamp:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #48
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #48
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #42496
@@ -966,9 +957,7 @@ kL45:
 file_line:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #12]
@@ -1104,9 +1093,7 @@ kL49:
 dir_line:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	subw	r0, r7, #4
 	push	{r0}
 	addw	r1, r9, #2272
@@ -1178,9 +1165,7 @@ kL51:
 list:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #48
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #48
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]

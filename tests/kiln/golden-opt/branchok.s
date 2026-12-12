@@ -5,9 +5,6 @@
 take:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	ldr	r0, [r0, #0]
 kL0:
@@ -17,9 +14,7 @@ kL0:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

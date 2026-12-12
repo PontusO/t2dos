@@ -5,9 +5,6 @@
 area:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r0, [r7, #12]
 	ldr	r0, [r0, #0]
 	push	{r0}
@@ -32,9 +29,6 @@ kL0:
 emit:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	addw	r1, r7, #8
 	ldr	r1, [r1]
 	ldr	r2, [r1]
@@ -392,9 +386,7 @@ kL6:
 main:
 	push	{r7, lr}
 	mov	r7, sp
-	movw	r1, #48
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #48
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}

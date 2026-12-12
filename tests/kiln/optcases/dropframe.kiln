@@ -1,0 +1,21 @@
+# opt case (phase 21, Task 4): the DROP rule on the real dead-frame shape.
+# A kiln frame is 4 * locals rounded up to 8 (parse.c:1153), so every zero-
+# local fn - the corpus's most common frame, params included - emits the
+# prologue reservation `movw r1, #0` / `movt r1, #0` / `sub.w sp, sp, r1`:
+# three lines that compute zero and subtract it. cc's trimframe deletes the
+# trio unconditionally at sz == 0 (regs.c:941) and so does kiln - the reads
+# survive because they read r7, set by the kept `mov r7, sp`: twice reads
+# its parameter through `addw r0, r7, #8` (folded to [r7, #8]) and the
+# return still lands. main here is also frame 0 but is a main: its trio
+# survives (see shrink.kiln for that guard's own pin).
+# check_kiln.py --opt-asm compares `kiln -O -S` against
+# tests/kiln/golden-opt/dropframe.s.
+fn twice(int x) -> int {
+  return x + x;
+}
+
+fn main() -> int {
+  putchar(48 + twice(3) % 10);
+  exit(0);
+}
+## opt: bless
