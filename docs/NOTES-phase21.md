@@ -83,7 +83,7 @@ Extra shape counts (Task 0 brief list):
 | push {rN} lines / pop {rM} lines | 4515 / 2791 |
 | push/pop pairs (depth-matched; calls, sp moves, back-edges end a pair) | 1585 |
 | ... adjacent (no instruction between push and pop) | 0 |
-| dead str (same location written twice before any load of it) | 0 |
+| dead str (same location written twice before any load of it; base-register window check is an approximation, see fingerprint_opt.py) | 0 |
 | movw r0,#N<=255 ; <=2 lines ; cmp r1\|r2, r0 | 0 |
 | movw r0,#N<=255 ; <=2 lines ; cmp r0, #imm | 0 |
 | mov sp, r7 / pop {r7, pc} / epilogue pair | 92 / 92 / 92 |
