@@ -1,0 +1,160 @@
+# NOTES - kiln phase 21: the measured -O mirror
+
+## goal
+
+Decide, by measurement rather than by guess, which of cc's `-O` peephole
+rules are worth mirroring into `kiln -O` (Stage A of the phase-21 spec).
+Task 0 emits the 17-app kiln corpus as `.s`, fingerprints every rule from
+`src/compiler/opt.c` + `src/compiler/licm.c` (the `peep()` driver at
+licm.c:510) against it, and adjudicates the Stage A list from the hit counts.
+
+## current hypothesis
+
+kiln already emits in cc's peep-friendly dialect (subw/addw r7-address
+materialization, push {r0}/pop {r1} spill windows, ite/movC pairs), so a
+line-array peephole pass over kiln's emitted text - the spec's captured-
+output mirror design - has real work to do: three rules alone (peep_ld,
+peep_push, peep_ite) fire on ~3000 of the corpus's 31.7k instruction lines.
+
+## ruled out
+
+- Rules keyed on shapes kiln never emits: the `mov r1, r0` address-copy
+  family (peep_tor1/peep_store/peep_mov), `[r7, #off]` memory forms
+  (peep_reload), indexed adjacency (peep_idx), `add.w rA, r9, rA` (peep_gidx),
+  register promotion (peep_hsrc/peep_tohi), the indirect-call idiom
+  (peep_icall) and the whole VFP family (peep_fp*/fmov/vstr/fpush). All zero
+  hits, see the table and the adjudication below.
+- That peep_mov could fire compositionally after peep_push: 516 compare
+  windows would fold, but 0 end in the single `movw r0, #N` line peep_mov
+  needs (kiln's windows hold LD sequences, which peep_ld folds instead).
+- That peep_idx could fire after the push window closes: all 203
+  `adds r0, r1, r0` sites are followed by `pop {r1}` or `push {r0}`, never an
+  adjacent `LD r0, [r0]`.
+
+## next step
+
+Task 3 implements the Stage A mirror with the KEEP list below (in cc's driver
+dispatch order - peep_astore must run from the froff line before peep_push
+claims the same window, and the unreferenced-label cleanup of licm.c:520-522
+comes along). Flag the one ADD candidate (pool-slot fold, 273 sites) to the
+spec owner; it is beyond the mirror and not in Stage A unless adjudicated in.
+
+## the fingerprint table
+
+Corpus: `build/host/kiln -S` on the 16 NAMEk apps + edit.kiln (the
+check_ports.py --bless-asm invocation, run from the repo root, -S links
+nothing), 17 files, 38696 lines, 31737 instruction lines, HEAD 108865e.
+Reproduce: `make && python3 tools/fingerprint_opt.py --emit`.
+Every number below is from that one run (2026-12-12); the guards are cc's
+real dead()/fdead() path-following liveness ported to Python, so "hit" means
+pattern AND liveness, not raw shape. Cross-checks: peep_ld matched an
+independent grep count exactly (1381); peep_ite 464 against a guard-free
+shape upper bound of 465; peep_push 1174 equals its guard-free bound.
+
+| rule         | src       | hits | pattern |
+|--------------|-----------|------|---------|
+| peep_ld      | opt.c:428 | 1381 | subw/addw r0, r7, #N ; LD r0,[r0] -> LD r0,[r7,#off] |
+| peep_push    | opt.c:221 | 1174 | push {r0} pxline+ pop {r1} -> mov r1, r0 |
+| peep_ite     | opt.c:389 | 464  | ite C ; movC r0,#1 ; mov!C r0,#0 ; cmp r0,#0 ; beq/bne -> b!C/bC |
+| peep_br      | opt.c:407 | 219  | branch fold / dead code / thunk shapes |
+| peep_astore  | licm.c:438| 80   | subw r0,r7 ; push{r0} ; X ; pop{r1} ; str r0,[r1] -> str r0,[r7,#off] |
+| peep_r1fr    | opt.c:304 | 34   | subw/addw r1, r7, #N ; [r1] access -> [r7, #off] |
+| peep_dce     | fp.c:242  | 25   | dead mov r0-r3 |
+| peep_push2   | opt.c:257 | 10   | push/pop window where X uses r1 (cc's fallback) |
+| peep_tor1    | opt.c:279 | 0    | X r0 ; mov r1\|r2, r0 -> X r1\|r2 |
+| peep_mov     | opt.c:356 | 0    | mov r1,rS ; movw r0,#N ; cmp/adds/subs r1,r0 |
+| peep_store   | opt.c:373 | 0    | subw r0,r7 ; mov r1,r0 ; X ; str r0,[r1] |
+| peep_reload  | opt.c:344 | 0    | str r0,[r7,#off] ; ldr rX,[r7,#off] -> mov |
+| peep_idx     | opt.c:336 | 0    | adds r0,rA,r0 ; LD r0,[r0] -> LD r0,[rA,r0] |
+| peep_gidx    | licm.c:475| 0    | add.w rA,r9,rA ; LD/ST [rA] -> [r9,rA] |
+| peep_hsrc    | licm.c:405| 0    | mov rA, promoted rP ; X (kiln has no promotion) |
+| peep_tohi    | licm.c:420| 0    | X rA ; mov rP, rA (promotion N/A) |
+| peep_icall    | licm.c:502| 0    | push{r0} ; ldr r1,[sp,#0] ; blx r1 ; add sp,#4 |
+| peep_fp*     | fp.c:279  | 0    | any VFP line (fmov/vstr/fpush/fp-dce family) |
+
+peep_br breakdown: br_fold 116 (bC L1 ; b L2 ; L1:), br_next_label 75
+(b L ; L:), br_thunk 28 (branch to a branch retargets), br_samecond 0,
+br_unreachable 0 (kiln emits no code after an unconditional b).
+
+Extra shape counts (Task 0 brief list):
+
+| shape | count |
+|-------|-------|
+| push {rN} lines / pop {rM} lines | 4515 / 2791 |
+| push/pop pairs (depth-matched; calls, sp moves, back-edges end a pair) | 1585 |
+| ... adjacent (no instruction between push and pop) | 0 |
+| dead str (same location written twice before any load of it) | 0 |
+| movw r0,#N<=255 ; <=2 lines ; cmp r1\|r2, r0 | 0 |
+| movw r0,#N<=255 ; <=2 lines ; cmp r0, #imm | 0 |
+| mov sp, r7 / pop {r7, pc} / epilogue pair | 92 / 92 / 92 |
+| cmp r1\|r2, r0 right after pop {r1} | 525 |
+| ... inside a peep_push-foldable window | 516 |
+| ... window exactly movw r0,#N<=255 (would chain into peep_mov) | 0 |
+| unreferenced kL labels | 17 of 1850 |
+| directive line share | 3203 of 38696 content lines (8.3%), 3003 of them .byte |
+| top mnemonics | push 4515, mov 3331, ldr 2988, pop 2791, movw 2520, addw 1928, cmp 1848, subw 1731, str 1497, add 1285 |
+
+Beyond-mirror candidates (shapes with no rule in cc's set):
+`addw r0, r9, #N ; LD/ST r0, [r0]` (pool slot -> one `[r9, #N]` access):
+273 sites, subject to the 12-bit unsigned offset encoding.
+
+## Stage A adjudication
+
+Per-rule keep/drop for the `kiln -O` mirror, against the spec's Stage A list.
+This deviates from the spec (which pre-supposed mirroring cc's set as-is);
+per the Task 0 brief the zero-hit rules are dropped and the spec correction
+goes into the close-out.
+
+KEEP (in rough value order):
+1. peep_ld - 1381 hits. The workhorse: kiln materializes every frame address
+   with subw/addw r0, r7 and never uses the [r7,#off] memory form, so almost
+   every local access is a fold candidate.
+2. peep_push - 1174 hits (guard-free bound equals the guarded count).
+3. peep_ite - 464 hits; kiln's bool materialization (ite + moveq/movne pairs,
+   672 ite lines) is built for this rule.
+4. peep_br - 219 hits across four cheap control-flow shapes; mirror together
+   with the driver's unreferenced-label cleanup (17 dead kL labels).
+5. peep_astore - 80 hits; kiln's assignment idiom IS the subw/push/X/pop/str
+   window. Must dispatch from the froff line before peep_push claims the
+   shared window (cc's order at licm.c:535), which is also why the raw
+   peep_push count and this one overlap by design.
+6. peep_r1fr - 34 hits, small but real (r1 frame aliases folded to [r7,#off]).
+7. peep_dce - 25 hits; one-line rule, general value, keep.
+8. peep_push2 - 10 hits; only worth its cost as the fallback stub cc has.
+   Lowest priority; drop from Stage A if the mirror budget is tight.
+
+DROP (zero hits in this dialect; re-fingerprint if codegen changes):
+- peep_tor1 (0) - kiln's 39 `mov r1, r0` lines all follow stores or labels,
+  never an r0-writing line.
+- peep_mov (0) - raw and compositional both zero (0 of 516 folded compare
+  windows end in the single movw line the rule needs).
+- peep_store (0) - no address-copy idiom; kiln spills through push/pop.
+- peep_reload (0) - kiln emits zero `str/ldr rX, [r7, #off]` lines.
+- peep_idx (0) - all 203 `adds r0, r1, r0` sites hit pop/push, not LD.
+- peep_gidx (0) - kiln indexes globals as addw r0, r9, #N, never add.w rA,r9,rA.
+- peep_hsrc, peep_tohi (0) - no register promotion and no locals in
+  r4-r6/r10-r11 in kiln's dialect; guards N/A by construction.
+- peep_icall (0) - kiln's calls are bl/blx r8 (553 syscalls through r8), not
+  cc's ldr r1,[sp,#0]; blx r1 four-liner.
+- peep_fmov, peep_vstr, peep_fpush, peep_fp (fp.c family, 0) - kiln emits no
+  VFP instructions at all.
+
+ADD candidate (beyond the mirror, flag to the spec owner, NOT pre-approved):
+- pool-slot fold `addw r0, r9, #N ; LD/ST r0, [r0]` -> `LD/ST r0, [r9, #N]` -
+  273 sites; the single highest-value non-mirror rule.
+
+## surprises about kiln's dialect (for the record)
+
+- kiln already speaks cc's peep dialect on the hot paths, which is why the
+  mirror route works at all; but it never mixes immediate and memory peep
+  shapes the cc front end makes (no [r7,#off] accesses, no add.w rA,r9,rA).
+- The syscall convention (`push {r4}`, 8-align with bic.w/mov sp, `movs r1,#n`
+  arg count, `blx r8`, `mov sp, r4`, `pop {r4}`) is opaque to the peep rules
+  by construction: peep_astore's `mov r2, sp` window guard (port kept) is the
+  only part that knows about it, and kiln's `mov sp, r3/r4` lines reject it
+  via oprd==13, so syscall blocks are never rewritten. Keep that behavior.
+- 8.3% of emitted lines are directives, 3003 of them `.byte` string data in
+  the .data section: any kiln -O pass must fingerprint-and-skip data lines;
+  the peep corpus is the .text lines only.
+- All 92 functions end in the textbook `mov sp, r7 ; pop {r7, pc}` tail -
+  uniform enough for the trimframe task to key on it.
