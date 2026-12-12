@@ -1,0 +1,61 @@
+# linecount.kiln - the wc-shape twin of linecount.c: count lines, words and
+# bytes of the fixture (argv[1] through the argz path door) over 900 whole-
+# buffer passes, folding the three counts mod 1000003 into one digest. The
+# digests must match linecount.c exactly: no shift or bitwise operators, and
+# every intermediate stays in [0, 31000090] so C and kiln wrap nowhere and
+# the truncating % agrees. 900 is PASSES - it must match linecount.c.
+extern fn argz(int i, &mut b) -> int;
+
+buf fb;
+
+fn main() -> int {
+  if (argc() < 2) { exit(1); }
+  argz(1, &mut fb);
+  let fd = open(fb, 0);
+  if (fd < 0) { exit(1); }
+  region s {
+    let txt = [byte; 32768] in s;
+    let chunk = [byte; 2048] in s;
+    let n = 0;
+    let rd = read(fd, &mut chunk, 2048);
+    while (rd > 0 && n < 32768) {          # the same load rule as the C
+      let lim = rd;                         # twin: read at most 32768 bytes
+      if (n + lim > 32768) { lim = 32768 - n; }
+      let c = 0;
+      while (c < lim) { txt[n + c] = chunk[c]; c = c + 1; }
+      n = n + lim;
+      if (lim < rd) { rd = 0; }
+      else { rd = read(fd, &mut chunk, 2048); }
+    }
+    close(fd);
+    let t0 = millis();
+    let p = 0;
+    let lines = 0;
+    let words = 0;
+    let chars = 0;
+    let inword = 0;
+    let d = 0;
+    while (p < 900) {
+      lines = 0; words = 0; chars = n; inword = 0;
+      let k = 0;
+      while (k < n) {
+        let ch = txt[k];
+        if (ch == 10) { lines = lines + 1; }
+        if (ch == 32 || ch == 9 || ch == 10 || ch == 13) { inword = 0; }
+        else { if (!inword) { inword = 1; words = words + 1; } }
+        k = k + 1;
+      }
+      p = p + 1;
+    }
+    d = lines % 1000003;
+    d = (d * 31 + words) % 1000003;
+    d = (d * 31 + chars) % 1000003;
+    print("check ");
+    put_int(d);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

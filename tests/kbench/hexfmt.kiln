@@ -1,0 +1,64 @@
+# hexfmt.kiln - the hexdump-shape twin of hexfmt.c: render every fixture
+# byte as two lowercase hex digits plus a space, and a newline after every
+# 16th byte, into a small ring buffer, folding each produced byte into a
+# bounded digest (mod 1000003). The digest must match hexfmt.c exactly:
+# the byte -> digit split is /16 and %16 (kiln has no shift or bitwise
+# operators), and the fold stays below 1000126 before each %. 300 is
+# PASSES - it must match hexfmt.c.
+extern fn argz(int i, &mut b) -> int;
+
+buf fb;
+
+fn main() -> int {
+  if (argc() < 2) { exit(1); }
+  argz(1, &mut fb);
+  let fd = open(fb, 0);
+  if (fd < 0) { exit(1); }
+  region s {
+    let txt = [byte; 32768] in s;
+    let chunk = [byte; 2048] in s;
+    let out = [byte; 4096] in s;
+    let dt = [byte; 16] in s;               # the lowercase hex digit table,
+    dt[0] = 48; dt[1] = 49; dt[2] = 50; dt[3] = 51;    # as in hexdumpk
+    dt[4] = 52; dt[5] = 53; dt[6] = 54; dt[7] = 55;
+    dt[8] = 56; dt[9] = 57; dt[10] = 97; dt[11] = 98;
+    dt[12] = 99; dt[13] = 100; dt[14] = 101; dt[15] = 102;
+    let n = 0;
+    let rd = read(fd, &mut chunk, 2048);
+    while (rd > 0 && n < 32768) {           # the same load rule as the C
+      let lim = rd;                         # twin: read at most 32768 bytes
+      if (n + lim > 32768) { lim = 32768 - n; }
+      let c = 0;
+      while (c < lim) { txt[n + c] = chunk[c]; c = c + 1; }
+      n = n + lim;
+      if (lim < rd) { rd = 0; }
+      else { rd = read(fd, &mut chunk, 2048); }
+    }
+    close(fd);
+    let t0 = millis();
+    let p = 0;
+    let h = 0;
+    while (p < 300) {
+      h = 0;
+      let j = 0;
+      let i = 0;
+      while (i < n) {
+        let b = txt[i];
+        out[j] = dt[b / 16]; h = (h + out[j]) % 1000003; j = j + 1;
+        out[j] = dt[b % 16]; h = (h + out[j]) % 1000003; j = j + 1;
+        out[j] = 32;       h = (h + out[j]) % 1000003; j = j + 1;
+        if (i % 16 == 15) { out[j] = 10; h = (h + out[j]) % 1000003; j = j + 1; }
+        if (j > 4000) { j = 0; }            # ring the buffer: the fold is
+        i = i + 1;                          # all the digest reads, per pass
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(h);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}
