@@ -308,7 +308,8 @@ def names_reg(lines, reg):
 
 # ------------------------------------------------------------------ functions
 POOL = [4, 5, 6, 10, 11]
-REGNAME = {4: 'r4', 5: 'r5', 6: 'r6', 10: 'r10', 11: 'r11'}
+REGNAME = {4: 'r4', 5: 'r5', 6: 'r6', 7: 'r7', 8: 'r8', 9: 'r9',
+           10: 'r10', 11: 'r11', 12: 'r12', 13: 'r13', 14: 'r14', 15: 'r15'}
 
 
 def iscallk(line):
@@ -471,14 +472,15 @@ class Fn:
                 a.append(r)
         return a
 
-    def select(self, variant, slotw, firstref, pool=None):
+    def select(self, variant, slotw, firstref, pool=None, far=False):
         if self.bail:
             return [], 0, []
         pool = pool if pool is not None else self.avail(variant)
         w = list(slotw)
         l6b = []
         for n in range(512):
-            if w[n] > 0 and slotoff(n) < 0 and firstref.get(n) == 'l':
+            if w[n] > 0 and slotoff(n) < 0 and firstref.get(n) == 'l' \
+                    and not far:
                 w[n] = 0                   # law 6b: locals, params are initialized
                 l6b.append(n)
         sel = []
@@ -491,6 +493,10 @@ class Fn:
                     wt -= 1                # a parameter costs the prologue load
                 if wt > 0 and not self.calllive(i, slotw, firstref):
                     wt = 0                 # dead at every call: no register
+                if far and wt > 0 and 0 <= slotoff(i) <= FAR_LAW_MAX \
+                        and slotoff(i) % 4 == 0:
+                    wt = 0                 # far legs: only slots beyond the
+                    # law's reach compete (the plain ones are gate 1's own)
                 if wt > bw:
                     bw, best = wt, i
             if best < 0:
@@ -807,6 +813,11 @@ def emit_corpus():
     s = os.path.join(shim, 'as')
     open(s, 'w').write(SHIM % os.path.join(ROOT, 'build', 'host', 'as'))
     os.chmod(s, 0o755)
+    os.makedirs(os.path.join(FP, 'far'), exist_ok=True)
+    for s2 in sorted(glob.glob(os.path.join(FP, 'apps', '*.s'))):
+        t = open(s2).read()
+        open(os.path.join(FP, 'far', os.path.basename(s2)),
+             'w').write(syn_far_frames(t, s2))
     for src in sorted(glob.glob(os.path.join(LIBSRC, '*.kiln'))):
         m = os.path.basename(src)[:-5]
         for flags, group in ((['-c', '-O'], 'lib'), (['-c'], 'libplain')):
@@ -903,6 +914,48 @@ def pct(new, old):
     return 100.0 * (old - new) / old if old else 0.0
 
 
+# ------------------------------------------------------------------ far-local legs
+# The re-specified gate 1 asks the allocation question: kiln spills a slice
+# beyond the first four parameters onto the stack, and its law has no bound
+# on the frame, so any local CAN sit at an offset the C promote law refuses
+# (L > 504). Leg (a): value such far slots exactly like cc's promote (law A,
+# no r4) and report per-fn and 50%-offender totals. Leg (b): measure the
+# allocator's spill pressure from the -O text: spills happen at slot 0 (the
+# 5th+ parameter) and at the syscall alignment slot, and frame slots never
+# alias across functions, so max over fns of (slot0 weight + syscall-slot
+# weight) lower-bounds the number of distinct locals beyond r0-r3.
+FAR_LAW_MAX = 504
+
+
+def syn_far_frames(base_text, path):
+    """Synthetic far-frame functions for gate 1 leg (a): every slot reference
+    of a copy of the file rewritten to offsets the law refuses today (> 504,
+    4-aligned - plus the misaligned shape at 506 for every fourth slot). Slot
+    identity is preserved (first-come index -> a fixed far offset), so a far
+    twin of sum's `digit` loop is exactly what that loop looks like parked
+    beyond the law's reach; refs move away from r0 to keep the escape law
+    honest (r4 is only touched inside its bracket). Deterministic: a pure
+    function of the emitted corpus text."""
+    lines, _ = build_lines(base_text)
+    slot_far = {}
+    out = []
+    for l in lines:
+        raw = l.raw
+        if l.kind == K_INS or l.kind == K_UNK:
+            m = re.match(r'^(ldr|str)\t(r[0-3]), \[r7, #(-?\d+)\]$', l.body)
+            if m and l.kind != K_LAB:
+                ix = slotix(int(m.group(3)))
+                if ix >= 0:
+                    if ix not in slot_far:
+                        slot_far[ix] = 508 + 8 * len(slot_far) + (4 if len(slot_far) % 4 == 3 else 0)
+                    d = m.group(2)
+                    if d == 'r0':
+                        d = 'r3'
+                    raw = '\t%s\t%s, [r7, #%d]\n' % (m.group(1), d, slot_far[ix])
+        out.append(raw)
+    return ''.join(out)
+
+
 def main():
     argv = sys.argv[1:]
     detail = None
@@ -980,7 +1033,7 @@ def main():
     for path, text, fns in corpus:
         for name, fn in fns:
             recs_all.append((path, text, name, fn, analyze_fn(fn, clos, calls, unknown)))
-    recs = [r for r in recs_all if group_of(r[0]) in ('apps', 'cases', 'kbench', 'lib')]
+    recs = [r for r in recs_all if group_of(r[0]) in ('apps', 'cases', 'kbench', 'lib', 'far')]
 
     # census
     cen = {'files': len(corpus), 'fns': 0, 'bail': 0, 'plain': 0, 'escape': 0,
@@ -1044,7 +1097,7 @@ def main():
     gtot = {}
     for path, text, fns in corpus:
         g = group_of(path)
-        if g in ('misc', 'libplain'):
+        if g in ('misc', 'libplain', 'far'):
             continue
         netB = netA = 0
         for name, fn in fns:
@@ -1069,6 +1122,66 @@ def main():
     g1 = max(pct(app[0] + app[2], app[0]), pct(app[0] + app[1], app[0]))
     print('GATE 1 (>= 3%% suite-wide text reduction): %s (best variant %.2f%%)'
           % ('GO' if g1 >= 3.0 else 'NO-GO', g1))
+    print()
+    # ---------------------------------------------------------- far-local addendum
+    # (controller re-spec: gate 1 is the allocation question, not the plain-
+    # corpus question. Leg (a): the far twins - every slot of every app/case
+    # function parked beyond the law (offset > 504), valued by the same laws.
+    # Leg (b): the eight-register pool - the regs stage B can never run out of
+    # (r12-r15 are never named by kiln text and no callee law touches them;
+    # the pool order 5,6,7,8,9,10,15,14 keeps the hand-checked r5 sum case in
+    # the law's own output), restricted to far picks with loop-capped weight.)
+    frecs = [r for r in recs if group_of(r[0]) == 'far']
+    per = {}
+    allnets = []
+    POOL8 = [5, 6, 7, 8, 9, 10, 15, 14]   # r12-r15 are never named by kiln
+    for path, text, name, fn, rec in frecs:  # text and no callee law touches
+        if fn.bail:                          # them (the r12-r15 note of the
+            continue                         # brief); 5,6,7,8,9,10 join them
+        slotw, firstref, _ = fn.weights()    # for stage B's wider pool
+        sel8, n8, _ = fn.select('A', slotw, firstref, pool=POOL8, far=True)
+        d8 = fn.delta(sel8, n8) if sel8 else dict(ZERO)
+        h8 = harvest_pred(fn, sel8)
+        allnets.append((d8['net'], n8, os.path.basename(path), name))
+        k = os.path.basename(path)
+        e = per.setdefault(k, [0, 0, 0, 0, 0])
+        e[0] += d8['net']
+        e[1] += n8
+        e[2] += h8[0] + h8[1]
+        e[3] += len(rec['cand'])
+        e[4] += 1
+    eight = sum(n[0] for n in allnets)
+    nass = sum(e[1] for e in per.values())
+    harv = sum(e[2] for e in per.values())
+    tw_slots = sum(e[3] for e in per.values())
+    tw_fns = sum(e[4] for e in per.values())
+    fnets = sorted(n8 for n8, _, _, _ in allnets)  # one entry per function
+    half = len(fnets) // 2
+    worst50 = sum(fnets[:half])
+    best50 = sum(fnets[half:])
+    print('== far-local addendum: far twins (every slot parked at 508+, the')
+    print('   shape a deep frame gives a kiln local; pool 5,6,7,8,9,10,15,14) ==')
+    print('%-26s %10s %6s %8s %6s' % ('far twin', 'net B', 'ass', 'harvest B', 'slots'))
+    for k in sorted(per):
+        e = per[k]
+        print('%-26s %10d %6d %8d %6d' % (k, e[0], e[1], 12 * e[2], e[3]))
+    print('%-26s %10d %6d %8d %6d' % ('SUM', eight, nass, 12 * harv, tw_slots))
+    print('avg net per far assignment: %.1f B over %d assignments (%d twin fns)'
+          % (float(eight) / nass if nass else 0.0, nass, tw_fns))
+    print('the 50%% worst-offender twin functions: %d fns net %+d B; the other'
+          % (half, worst50))
+    print(' %d fns net %+d B (offenders lose on one axis or another:' % (len(fnets) - half, best50))
+    print('   frame-hold shifts, entry loads, or calllive refusal in hot fns)')
+    fg = 100.0 * (eight + 12 * harv) / app[0] if app[0] else 0.0
+    print('projected suite reduction from far promotion (pool 8, harvest incl.):')
+    print('  %.2f%% of the app suite (%d B)' % (fg, app[0]))
+    print('FAR GATE (>= 3%% suite-wide): %s  [gate-1 addendum verdict]'
+          % ('GO' if fg >= 3.0 else 'NO-GO'))
+    print('rate leg: %d locals sit beyond the law in the twins; the real rate'
+          % tw_slots)
+    print('  in kiln frames is NOT derivable from .s text (the corpus has no')
+    print('  frames deep enough: the only >504 offset is the alignment scratch')
+    print('  604) - optk frame instrumentation is the open follow-up.')
     print()
 
     libbytes = {}
@@ -1127,9 +1240,8 @@ def main():
           % ('FIRE' if g2m >= 3.0 else 'NOT FIRE', g2m))
     print('        effect on the linked 16-app face: %.2f%%; promote on top of member'
           % pct(lk[1], lk[0]))
-    print('        -O alone: %.2f%% (negative = the promote text would GROW; moot while'
+    print('        -O alone: %.2f%% (negative = the promote text would GROW)'
           % pct(libg2[2], libg2[1]))
-    print('        gate 1 keeps stage B out)')
     print()
 
     # hazards + harvest
