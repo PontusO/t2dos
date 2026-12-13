@@ -36,8 +36,9 @@ needs re-measuring: the regen command above reproduces every table.
 > did fire on the real corpus, and the binding law is the law 1 escape census
 > (1284 escape lines vs 278 candidates), which the addendum itself confirms:
 > "the corpus thinness came from the escape law, not the 504 cap". The far
-> twins also use a deliberately fictional register pool (r12-r15, including
-> the link register and the program counter) as an over-generous upper bound;
+> twins also use a deliberately fictional register pool (the whole
+> callee-saved set r5-r10, the frame pointer r7 INCLUDED, plus r14/r15 -
+> the link register and the program counter - as an upper bound);
 > even that fiction reaches only 1.90%. Gate 1 stands NO-GO on both the
 > original and the stress-tested reading. Gate 2 stands as recorded.
 
@@ -301,8 +302,10 @@ Model and machinery:
   text a deep-frame kiln function emits when it parks a local beyond cc's
   reach (kiln has no frame cap - its locals array is a runtime malloc; cc's
   frame[4104] caps near 1019; the .s text has no frame-size line). Valued by
-  the same mirrored laws, pool 5,6,7,8,9,10,15,14 (r12-r15 are never named
-  by kiln text and no callee law touches them - an 8-register stage-B pool),
+  the same mirrored laws, pool 5,6,7,8,9,10,15,14 (none named by kiln text,
+  none touched by a callee law - the whole callee-saved set r5-r10 with the
+  frame pointer r7 itself included, plus LR and PC: an over-generous
+  8-register fiction),
   far-only selections, plain-corpus numbers untouched:
   **Text-byte table (delta()'s own model; the machine-code law above
   re-values every row): SUM net -1560 B before harvest, 256 assignments,

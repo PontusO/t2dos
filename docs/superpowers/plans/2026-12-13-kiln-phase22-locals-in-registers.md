@@ -50,6 +50,11 @@ Each line gets a pinning leg in the owning task:
 
 **STOP gates (record the verdict in NOTES, do not silently continue):** suite-wide app projection < 3% -> the phase closes as probe + ladder note + HANDOVER line, and Task 1+ do not run. Member projection: recorded for the controller (owner delegated per spec: the probe's numbers decide) -> Task 4's branch is chosen here and written into NOTES.
 
+> Ruling at execution (controller, recorded in HANDOVER 0ah.): the STOP
+> clause's "Task 1+" governs the PROMOTE pipeline (Tasks 1-3); the members
+> gate is the owner's separate standing delegation and its FIRE ships Task 4
+> independently of promote. That is how the phase ran.
+
 ## Task 1: Promote stage B - scan and selection only (zero rewrite)
 
 **Files:**

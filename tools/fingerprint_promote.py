@@ -1134,16 +1134,20 @@ def main():
     # twins - every slot of every app/case
     # function parked beyond the law (offset > 504), valued by the same laws.
     # Leg (b): the eight-register pool - the regs stage B can never run out of
-    # (r12-r15 are never named by kiln text and no callee law touches them;
+    # (the whole callee-saved set, r7 included, plus r14/r15; none is named
+    # by kiln text or touched by a callee law;
     # the pool order 5,6,7,8,9,10,15,14 keeps the hand-checked r5 sum case in
     # the law's own output), restricted to far picks with loop-capped weight.)
     frecs = [r for r in recs_all if group_of(r[0]) == 'far']
     per = {}
     allnets = []
-    POOL8 = [5, 6, 7, 8, 9, 10, 15, 14]   # r12-r15 are never named by kiln
-    for path, text, name, fn, rec in frecs:  # text and no callee law touches
-        if fn.bail:                          # them (the r12-r15 note of the
-            continue                         # brief); 5,6,7,8,9,10 join them
+    POOL8 = [5, 6, 7, 8, 9, 10, 15, 14]   # the fiction: the whole callee-
+    # saved set r5-r10 (r7 the frame pointer INCLUDED) plus r14/r15 (LR and
+    # PC), registers no callee law of the dialect names; a deliberately
+    # over-generous stage-B pool
+    for path, text, name, fn, rec in frecs:
+        if fn.bail:
+            continue
         slotw, firstref, _ = fn.weights()    # for stage B's wider pool
         sel8, n8, _ = fn.select('A', slotw, firstref, pool=POOL8, far=True)
         d8 = fn.delta(sel8, n8) if sel8 else dict(ZERO)
