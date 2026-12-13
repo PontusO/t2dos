@@ -375,6 +375,20 @@ Priority order; sizes are the measurements above or the reviews' own words.
    r5/r6 in the kiln dialect (the slice/bounds scanners write them
    unpreserved across calls; refusing the ambiguous registers costs almost
    nothing, -690 against -706 B suite-wide).
+   OWNER RULING (2026-12-13), part of this phase: optimizer flags split
+   by AXES, not levels. promote is kiln's first speed-leaning rule (it
+   can GROW text, measured above), so the optk dispatch gains: `-O` stays
+   the speed-union-size set, byte-identical to today's co-aligned rules
+   (every existing golden and the both-face law hold by construction),
+   size-leaning passes ride `-Os` per established convention, and naming
+   deliberately avoids `-O1`/`-O2` (levels, and `-O2`-as-size inverts the
+   convention cc's users carry). All stage A/B rules are deletion-only
+   and co-aligned (every twin -12..-15% bytes and none slower, kbench at
+   this head), which is why the split ships INSIDE this phase, not as a
+   standalone: a split flag over today's set would emit two identical
+   binaries. Each new face grades against the same committed goldens;
+   every candidate rule gets priced on both axes (kbench ms and the app
+   `.s` ledger bytes) before it joins a set.
 2. park-decline widening (Stage B). The decline of RETStruct/RETBuf parked
    frames is prescribed conservatism, not safety: SHRINK with a park is
    provably safe (same-size reservation), and the cost is 121 windows kept
