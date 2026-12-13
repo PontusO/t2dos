@@ -28,22 +28,24 @@ adjudicate the two gates (spec 2026-12-12-kiln-phase22, probe section).
 - GATE 1 (original wording) - app corpus (the 16 -lt2 ports + edit),
   suite-wide projected TEXT reduction from promote over plain slots:
   0.09% (variant A, plain refusal) / 0.11% (variant B, the r4 bracket
-  law) against the 3% threshold. Under the override this is a baseline
-  measurement, not a NO-GO; the far-local addendum carries the verdict.
+  law) against the 3% threshold. The worker-initiated far-locals stress
+  test below agrees: gate 1 is NO-GO on every reading.
   Supporting facts that stay valid and feed the addendum: a generous
   harvest-sweep bonus bound of 488 predicted `peep_hsrc`/`peep_tohi`
   line deletions x ~12 B is ~1.05% on the plain corpus; the r5 live
   across `bl` is 0; `r6` is clobbered by exactly one libt2 function
   (`argz`, via `memcpy`) so r6 is safe for every app except grepk and
-  logk; r7-relative `str`/`ldr` sites available for harvest are 2247
-  minus 1284 escape-law kills, 963 raw (law-filtered 576).
+  logk; r7-relative `str`/`ldr` sites: the census counts 2247 r7-
+  reference lines of which 1284 are escape-law kills, and 278 slots
+  survive all the laws as candidates (all three from the census table).
 - GATE 2 - `libt2.a` members built `kiln -c -O`: suite-wide text reduction
   vs the shipped plain `-c` bytes is 11.23% (argz 2.69%, digits 17.61%,
   rec 15.54%) -> **FIRE** on the probe's own numbers; effect on the linked
   16-app face 1.86%. Note the interplay: gate 2's -O-for-members is a Makefile
   half that does not need stage B (the promote marginal on members is 0.00% /
   +0.25% / -1.51%, suite -0.42% - promote would make plain members bigger,
-  which is expected under the re-spec: plain members have no far locals
+  which is expected under the worker's stress test: plain members have no
+  far locals
   either). The promote leg of Task 4 re-opens only if the far-local addendum
   says GO; the member -O leg stands on its own 11.23%.
 
@@ -133,7 +135,7 @@ bracket at a syscall site.
 | law-6b refusals: a LOCAL slot whose first in-order ref is a LOAD | 0 |
 | calllive refusals (dead at every bl) | 56 |
 | functions call-free (wholesale exempt) / with a bl | 51 / 89 |
-| registers handed out: variant A / B / C | 129 / 134 / 134 |
+| registers handed out: variant A / B / C | 128 / 133 / 133 |
 
 Law 6b count 0 is the risk-3 check: no local is read before it is written, so
 kiln's ownership discipline holds and the guard never binds. (Probe reading,
@@ -230,7 +232,7 @@ byte count over the golden agrees to the byte.
   0 unknown-r7 bails, 0 unbalanced brackets).
 - "calllive or the availability scan is too strict": removing calllive cannot
   flip the gate - 56 refusals total, and the binding constraint is law 1
-  (only 278 candidate slots exist corpus-wide, 134 get registers even before
+  (only 278 candidate slots exist corpus-wide, 133 get registers even before
   those filters bite).
 - "the harvest sweep would save it": bounded above at ~1.05% (see keep-list 2)
   on top of 0.11%.
@@ -275,8 +277,10 @@ Model and machinery:
   text-byte model UNDERSTATES the far win: real far code is ~15 B heavier per
   ref than the promoted form, and shifts cost 0-1 B (encoding), not 1 B per
   digit (text). Task 1's stage B must count encodings, not text.
+- **Leg (a): the far twins.** Every slot of every
   app/case function is rewritten to an offset the law refuses (508, 516, ...,
-  4-aligned, one misaligned shape in the cycle), slot identity preserved,
+  all 4-aligned; the generator emits no misaligned shape and misaligned far
+  slots die by law 1 anyway), slot identity preserved,
   refs moved off r0 so the escape law stays honest. A twin is exactly the
   text a deep-frame kiln function emits when it parks a local beyond cc's
   reach (kiln has no frame cap - its locals array is a runtime malloc; cc's
@@ -319,13 +323,6 @@ if every wide ldr/str pays a full setup. Both facts cut against the phase:
 kiln never emits wide slot refs (its offsets are all < 256, so the setup
 cost never exists to save), and the real far population is unknown (frames
 in the corpus top out at 604). The gate stays NO-GO on facts, not arithmetic.
-## Worker-initiated addendum (far-locals stress test, after first report)
 
-Gate 1 was stress-tested by the worker (NOT a controller re-spec - see the
-GATE VERDICTS header correction) as the *far-locals* question: what
-would promoting locals at slots the law forbids (L > 504 or misaligned) save,
-what fraction of kiln locals are far locals, and what is the average win per
-promoted far local. The addendum legs (`--far` analysis over the same
-emitted corpus) are diligence on top of the standing gate; the baseline
-section above carries the verdict as
-correct baseline data. See task-0-report.md for the full reasoning.
+See task-0-report.md for the worker's full reasoning behind this stress
+test.

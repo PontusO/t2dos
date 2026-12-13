@@ -915,7 +915,7 @@ def pct(new, old):
 
 
 # ------------------------------------------------------------------ far-local legs
-# The re-specified gate 1 asks the allocation question: kiln spills a slice
+# The worker-initiated stress test asks the allocation question: kiln spills a slice
 # beyond the first four parameters onto the stack, and its law has no bound
 # on the frame, so any local CAN sit at an offset the C promote law refuses
 # (L > 504). Leg (a): value such far slots exactly like cc's promote (law A,
@@ -930,7 +930,8 @@ FAR_LAW_MAX = 504
 def syn_far_frames(base_text, path):
     """Synthetic far-frame functions for gate 1 leg (a): every slot reference
     of a copy of the file rewritten to offsets the law refuses today (> 504,
-    4-aligned - plus the misaligned shape at 506 for every fourth slot). Slot
+    4-aligned; the generator never emits a misaligned far shape, and
+    misaligned far slots die by law 1 anyway). Slot
     identity is preserved (first-come index -> a fixed far offset), so a far
     twin of sum's `digit` loop is exactly what that loop looks like parked
     beyond the law's reach; refs move away from r0 to keep the escape law
@@ -974,7 +975,7 @@ def main():
         if os.path.isdir(t):
             paths += [p for p in sorted(glob.glob(os.path.join(t, '**', '*.s'), recursive=True))
                       if os.sep + 'fix' + os.sep not in p and os.sep + 'libplain' + os.sep not in p
-                      and os.sep + 'misc' + os.sep not in p]
+                      and os.sep + 'misc' + os.sep not in p and os.sep + 'hand' + os.sep not in p]
             paths += sorted(glob.glob(os.path.join(t, 'libplain', '*.s')))
             paths += sorted(glob.glob(os.path.join(t, 'misc', '*.s')))
         else:
@@ -996,8 +997,10 @@ def main():
         sys.exit('fingerprint_promote: bracket-law fixture pin FAILED')
     print()
 
-    # law 3: the clobber table
-    sites, shape_src = syscall_sites(corpus)
+    # law 3: the clobber table (plain corpus only: the far/ twins are synthetic
+    # rewrites and never widen the derived callee picture)
+    plain_corpus = [c for c in corpus if group_of(c[0]) not in ('far',)]
+    sites, shape_src = syscall_sites(plain_corpus)
     print('== clobber table (law 3): emitted blx r8 syscall-leg shapes ==')
     print('%-22s %8s  %s' % ('writes outside bracket', 'sites', 'first seen (file:fn)'))
     for clob, cnt in sorted(sites.items(), key=lambda x: -x[1]):
@@ -1010,7 +1013,7 @@ def main():
     print()
 
     # law 3c: what bl actually clobbers (transitive, corpus-derived)
-    clos, calls, unknown, defs = callee_closures(corpus)
+    clos, calls, unknown, defs = callee_closures(plain_corpus)
     hazfns = {}
     for name, s in sorted(clos.items()):
         p = set(r for r in s if r in POOL)
@@ -1028,15 +1031,17 @@ def main():
     print()
 
     # per-function analysis (analysis corpus: apps, cases, kbench, lib; the
-    # libplain bytes are a gate-2 baseline, misc/sum.s serves --detail only)
+    # libplain bytes are a gate-2 baseline, misc/sum.s serves --detail only,
+    # far/ twins and hand/ fixtures have their own addendum passes below and
+    # never enter the census or the selection tables)
     recs_all = []
     for path, text, fns in corpus:
         for name, fn in fns:
             recs_all.append((path, text, name, fn, analyze_fn(fn, clos, calls, unknown)))
-    recs = [r for r in recs_all if group_of(r[0]) in ('apps', 'cases', 'kbench', 'lib', 'far')]
+    recs = [r for r in recs_all if group_of(r[0]) in ('apps', 'cases', 'kbench', 'lib')]
 
     # census
-    cen = {'files': len(corpus), 'fns': 0, 'bail': 0, 'plain': 0, 'escape': 0,
+    cen = {'files': len(set(r[0] for r in recs)), 'fns': 0, 'bail': 0, 'plain': 0, 'escape': 0,
            'cand': 0, 'l6b': 0, 'clref': 0, 'no_calls': 0, 'has_bl': 0,
            'sites_r4_unbalanced': 0}
     for path, text, name, fn, rec in recs:
@@ -1124,14 +1129,15 @@ def main():
           % ('GO' if g1 >= 3.0 else 'NO-GO', g1))
     print()
     # ---------------------------------------------------------- far-local addendum
-    # (controller re-spec: gate 1 is the allocation question, not the plain-
-    # corpus question. Leg (a): the far twins - every slot of every app/case
+    # (worker-initiated stress test of gate 1 - the allocation question; NOT
+    # a controller re-spec, the controller issued none. Leg (a): the far
+    # twins - every slot of every app/case
     # function parked beyond the law (offset > 504), valued by the same laws.
     # Leg (b): the eight-register pool - the regs stage B can never run out of
     # (r12-r15 are never named by kiln text and no callee law touches them;
     # the pool order 5,6,7,8,9,10,15,14 keeps the hand-checked r5 sum case in
     # the law's own output), restricted to far picks with loop-capped weight.)
-    frecs = [r for r in recs if group_of(r[0]) == 'far']
+    frecs = [r for r in recs_all if group_of(r[0]) == 'far']
     per = {}
     allnets = []
     POOL8 = [5, 6, 7, 8, 9, 10, 15, 14]   # r12-r15 are never named by kiln
