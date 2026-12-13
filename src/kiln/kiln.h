@@ -253,12 +253,19 @@ extern int linkarchive;             // main.c: an input path ended in .o/.a, so
                                     // call its fns by name) and exports the
                                     // argv save slots as kargc/kargv. Flag off
                                     // (every plain compile) emits as ever
-extern int optO;                    // main.c: kiln -O (phase 21): emit.c diverts its
-                                    // buffered writer into a growable capture instead
-                                    // of the fd, opt_pass (optk.c) sees the whole text
-                                    // at emit_program's tail, and the answer is what
-                                    // reaches the file. Flag off, every byte path is
-                                    // exactly the code -O first saw
+extern int optO;                    // main.c: kiln -O or -Os (phase 21): emit.c
+                                    // diverts its buffered writer into a growable
+                                    // capture instead of the fd, opt_pass (optk.c)
+                                    // sees the whole text at emit_program's tail,
+                                    // and the answer is what reaches the file. Flag
+                                    // off, every byte path is exactly the code -O
+                                    // first saw. Phase 23: both optimized faces set
+                                    // it; optSpeed tells them apart
+extern int optSpeed;                // main.c: set by -O only, not by -Os (phase 23
+                                    // flag axes): the speed-leaning optk rules ride
+                                    // it, the co-aligned rules run on both faces.
+                                    // The speed set is empty at the split, so -O
+                                    // and -Os emit byte-identically (optk.c)
 extern int optolen;                 // optk.c: the byte length of opt_pass's answer
                                     // (the capture's length while no rule is wired)
 extern int needsargs;               // a call named argc or arg: a NAMING gate, not

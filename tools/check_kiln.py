@@ -39,24 +39,33 @@ must happen; everything after them is the program:
                        NAME.s (the goldens are Task 5's; --bless is how they move).
   check_kiln.py --pc -v           print the commands, what each program printed and
                        exited with, and the golden diff when a golden differs.
-  check_kiln.py --opt-asm         the phase-21 -O legs (no qemu, no goldens written):
+  check_kiln.py --opt-asm         the phase-21 -O legs, both flag axes since
+                       phase 23 (no qemu, no goldens written): every optimized
+                       compile runs on BOTH faces - `kiln -O -S` (the speed
+                       face) and `kiln -Os -S` (the size face) - and each face
+                       must answer the SAME bytes the leg names. At the split
+                       the two faces are byte-identical by construction (the
+                       speed set is empty), so the goldens below pin both.
                        (1) the app corpus - every src/kiln/apps/*.kiln is compiled
-                       with `kiln -O -S` and compared, byte for byte, against the
-                       blessed -O golden tests/ports/optasm/NAME.s; a missing golden
-                       fails with a hint to run --bless-optasm. Per app it also
-                       prints the .s size delta (plain bytes - -O bytes) and a
-                       TOTAL line: the size ledger for the phase-21 report.
+                       with `kiln -O -S` and `kiln -Os -S` and each face is
+                       compared, byte for byte, against the blessed -O golden
+                       tests/ports/optasm/NAME.s; a missing golden fails with a
+                       hint to run --bless-optasm. Per app it also prints the
+                       .s size delta (plain bytes - -O bytes) and a TOTAL line:
+                       the size ledger for the phase-21 report.
                        (2) the case goldens - every tests/kiln case that has a
-                       golden is compiled with `kiln -O -S`: the bytes must equal
-                       the plain golden tests/kiln/golden/NAME.s (rules correctly
-                       refuse the case) or the blessed -O golden
+                       golden is compiled with `kiln -O -S` and `kiln -Os -S`:
+                       each face's bytes must equal the plain golden
+                       tests/kiln/golden/NAME.s (rules correctly refuse the
+                       case) or the blessed -O golden
                        tests/kiln/golden-opt/NAME.s (rules legitimately fired).
                        (3) the opt cases - every tests/kiln/optcases/*.kiln is
-                       compiled plain and with -O, and its header `## opt:` names
-                       the contract: `plain` pins that -O answers the plain bytes
-                       (a no-fire or poison pin: rules must refuse it), `bless`
-                       compares -O against tests/kiln/golden-opt/NAME.s like a
-                       golden. Every opt case's plain .s is also checked to still
+                       compiled plain, with -O and with -Os, and its header
+                       `## opt:` names the contract: `plain` pins that both
+                       optimized faces answer the plain bytes (a no-fire or
+                       poison pin: rules must refuse it), `bless` compares each
+                       face against tests/kiln/golden-opt/NAME.s like a golden.
+                       Every opt case's plain .s is also checked to still
                        carry the line shapes its header names: a case whose source
                        stopped exercising its shape pins nothing, so that fails.
                        Exit status 0 when every leg passed.
@@ -493,9 +502,13 @@ def opt_bless_main():
 
 
 def opt_asm_main():
-    """the three -O legs (docstring): the app corpus against its blessed -O
-    goldens (plus the size ledger), the case goldens (plain bytes or blessed -O
-    bytes), and the opt cases by their `## opt:` contract plus their shape pins.
+    """the three -O legs (docstring), graded on BOTH flag axes: every optimized
+    compile runs as `kiln -O -S` and as `kiln -Os -S` and each face must equal
+    the same blessed bytes (at the phase-23 split the speed set is empty, so
+    the faces are byte-identical and one golden pins both): the app corpus
+    against its blessed -O goldens (plus the size ledger), the case goldens
+    (plain bytes or blessed -O bytes), and the opt cases by their `## opt:`
+    contract plus their shape pins.
     Scratch is a PID-unique dir under the gitignored root/tmp, removed on every
     exit path (check_ports --asm's shape)"""
     if not os.path.exists(os.path.join(ROOT, KILN)):
@@ -512,14 +525,16 @@ def opt_asm_main():
     try:
         # leg 1: every app's -O .s against the blessed golden, with the size
         # delta: the .s stays the -O review surface, so the ledger goes to the
-        # report through this leg's own output
+        # report through this leg's own output. Both faces must hit the golden.
         for src in sorted(glob.glob(os.path.join(APPS, '*.kiln'))):
             rel = os.path.relpath(src, ROOT)
             name = os.path.splitext(os.path.basename(src))[0]
             a = os.path.join(tmp, name + '.plain.s')
             b = os.path.join(tmp, name + '.opt.s')
+            c = os.path.join(tmp, name + '.os.s')
             ra = opt_compile(['-S'], a, rel)
             rb = opt_compile(['-O', '-S'], b, rel)
+            rc = opt_compile(['-Os', '-S'], c, rel)
             if ra.returncode != 0:
                 fails.append('app %s: kiln -S exit %d: %s'
                              % (name, ra.returncode, ra.stderr.strip()))
@@ -528,8 +543,13 @@ def opt_asm_main():
                 fails.append('app %s: kiln -O -S exit %d (plain: %d), stderr %s'
                              % (name, rb.returncode, ra.returncode, rb.stderr.strip()))
                 continue
+            if rc.returncode != 0 or rc.stderr != ra.stderr:
+                fails.append('app %s: kiln -Os -S exit %d (plain: %d), stderr %s'
+                             % (name, rc.returncode, ra.returncode, rc.stderr.strip()))
+                continue
             plain = open(a, 'rb').read()
             optb = open(b, 'rb').read()
+            osb = open(c, 'rb').read()
             if len(plain) <= 4096:
                 fails.append('app %s: plain .s is %d bytes, under the 4 KB writer: '
                              'the many-flush capture leg needs bigger assemblies'
@@ -540,8 +560,15 @@ def opt_asm_main():
                 fails.append('app %s: no blessed -O golden %s (run --bless-optasm)'
                              % (name, os.path.relpath(gold, ROOT)))
                 continue
-            if open(gold, 'rb').read() != optb:
+            goldb = open(gold, 'rb').read()
+            if goldb != optb:
                 fails.append('app %s: kiln -O -S differs from %s'
+                             % (name, os.path.relpath(gold, ROOT)))
+                continue
+            if goldb != osb:
+                fails.append('app %s: kiln -Os -S differs from %s (the -Os face '
+                             'is the co-aligned rule set and must answer the '
+                             'pinned -O bytes at the split)'
                              % (name, os.path.relpath(gold, ROOT)))
                 continue
             plain_tot += len(plain)
@@ -549,9 +576,9 @@ def opt_asm_main():
             n_app += 1
             print('  ok   %-10s %7d -> %7d  (%+d)' % (name, len(plain), len(optb),
                                                       len(optb) - len(plain)))
-        # leg 2: the goldened cases - -O bytes are the plain golden (rules
-        # refuse) or the blessed -O golden (rules fired); anything else is a
-        # rules change nobody attributed
+        # leg 2: the goldened cases - the -O and -Os bytes are the plain golden
+        # (rules refuse) or the blessed -O golden (rules fired); anything else
+        # is a rules change nobody attributed
         for gold in sorted(glob.glob(os.path.join(GOLDEN, '*.s'))):
             name = os.path.splitext(os.path.basename(gold))[0]
             src = os.path.join(CASES, name + '.kiln')
@@ -559,28 +586,41 @@ def opt_asm_main():
                 continue                 # a golden whose case is gone pins nothing
             rel = os.path.relpath(src, ROOT)
             out = os.path.join(tmp, name + '.case.opt.s')
+            out2 = os.path.join(tmp, name + '.case.os.s')
             r = opt_compile(['-O', '-S'], out, rel)
+            r2 = opt_compile(['-Os', '-S'], out2, rel)
             if r.returncode != 0:
                 fails.append('case %s: kiln -O -S exit %d: %s'
                              % (name, r.returncode, r.stderr.strip()))
                 continue
-            got = open(out, 'rb').read()
+            if r2.returncode != 0:
+                fails.append('case %s: kiln -Os -S exit %d: %s'
+                             % (name, r2.returncode, r2.stderr.strip()))
+                continue
             want = open(gold, 'rb').read()
             ogold = os.path.join(GOLDEN_OPT, name + '.s')
-            if want != got:
-                if not os.path.exists(ogold):
-                    fails.append('case %s: kiln -O -S differs from %s and has no '
-                                 'blessed -O golden (run --bless-optasm)'
-                                 % (name, os.path.relpath(gold, ROOT)))
-                    continue
-                if open(ogold, 'rb').read() != got:
-                    fails.append('case %s: kiln -O -S differs from both %s and %s'
-                                 % (name, os.path.relpath(gold, ROOT),
-                                    os.path.relpath(ogold, ROOT)))
-                    continue
+            bad = False
+            for face, fn in (('-O', out), ('-Os', out2)):
+                got = open(fn, 'rb').read()
+                if want != got:
+                    if not os.path.exists(ogold):
+                        fails.append('case %s: kiln %s -S differs from %s and has no '
+                                     'blessed -O golden (run --bless-optasm)'
+                                     % (name, face, os.path.relpath(gold, ROOT)))
+                        bad = True
+                        continue
+                    if open(ogold, 'rb').read() != got:
+                        fails.append('case %s: kiln %s -S differs from both %s and %s'
+                                     % (name, face, os.path.relpath(gold, ROOT),
+                                        os.path.relpath(ogold, ROOT)))
+                        bad = True
+                        continue
+            if bad:
+                continue
             n_gold += 1
         # leg 3: the opt cases - by their ## opt: contract, plus the shape pins
-        # that keep the no-fire and poison pins non-vacuous
+        # that keep the no-fire and poison pins non-vacuous; both optimized
+        # faces must answer the contract's bytes
         for src in sorted(glob.glob(os.path.join(OPTCASES, '*.kiln'))):
             rel = os.path.relpath(src, ROOT)
             name = os.path.splitext(os.path.basename(src))[0]
@@ -590,8 +630,10 @@ def opt_asm_main():
                 continue
             a = os.path.join(tmp, name + '.optcase.plain.s')
             b = os.path.join(tmp, name + '.optcase.opt.s')
+            c = os.path.join(tmp, name + '.optcase.os.s')
             ra = opt_compile(['-S'], a, rel)
             rb = opt_compile(['-O', '-S'], b, rel)
+            rc = opt_compile(['-Os', '-S'], c, rel)
             if ra.returncode != 0:
                 fails.append('opt case %s: kiln -S exit %d: %s'
                              % (name, ra.returncode, ra.stderr.strip()))
@@ -600,11 +642,21 @@ def opt_asm_main():
                 fails.append('opt case %s: kiln -O -S exit %d (plain: %d), stderr %s'
                              % (name, rb.returncode, ra.returncode, rb.stderr.strip()))
                 continue
+            if rc.returncode != 0 or rc.stderr != ra.stderr:
+                fails.append('opt case %s: kiln -Os -S exit %d (plain: %d), stderr %s'
+                             % (name, rc.returncode, ra.returncode, rc.stderr.strip()))
+                continue
             plain = open(a, 'rb').read()
             optb = open(b, 'rb').read()
+            osb = open(c, 'rb').read()
             if contract == 'plain':
                 if plain != optb:
                     fails.append('opt case %s: ## opt: plain but kiln -O -S bytes '
+                                 'differ from kiln -S (a rule fired where it must '
+                                 'refuse)' % name)
+                    continue
+                if plain != osb:
+                    fails.append('opt case %s: ## opt: plain but kiln -Os -S bytes '
                                  'differ from kiln -S (a rule fired where it must '
                                  'refuse)' % name)
                     continue
@@ -614,8 +666,14 @@ def opt_asm_main():
                     fails.append('opt case %s: no blessed -O golden %s (run --bless-optasm)'
                                  % (name, os.path.relpath(ogold, ROOT)))
                     continue
-                if open(ogold, 'rb').read() != optb:
+                goldb = open(ogold, 'rb').read()
+                if goldb != optb:
                     fails.append('opt case %s: kiln -O -S differs from %s'
+                                 % (name, os.path.relpath(ogold, ROOT)))
+                    continue
+                if goldb != osb:
+                    fails.append('opt case %s: kiln -Os -S differs from %s (the -Os '
+                                 'face must answer the pinned -O bytes at the split)'
                                  % (name, os.path.relpath(ogold, ROOT)))
                     continue
             problems = opt_shape_problems(name, plain.decode('utf-8', 'replace'))

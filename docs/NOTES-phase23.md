@@ -131,8 +131,42 @@ phase's core rather than a refinement.
   promote leg to pay for its prologue, and the shape of what 3b should
   hand out.
 
+## Flag split (Task 1): the `-Os`/`-O` axes
+
+The axes landed with the speed set EMPTY, so both faces emit identically and
+the existing `tests/kiln/golden-opt/` goldens now pin BOTH faces. What is in
+place for Tasks 4/5 to hang promote and the reattribution off:
+
+- `main.c` flag parse: `-O` sets `optO` and `optSpeed`; `-Os` sets `optO`
+  only. `-O` wins when both appear (order-free: both set `optO`, only `-O`
+  ever sets the speed bit; verified both orders emit the pinned bytes).
+  `optSpeed` is a plain global (main.c) externed in `kiln.h`.
+- `optk.c` flag-axes section: `in_speed_set(id)` (answers 0 for every id -
+  the speed set is empty at the split) and the gate `rule_face(id)` reading
+  `if (in_speed_set(id) && !optSpeed) return 0;`. Every `peep()` dispatch arm
+  rides `rule_face(N)` with its kfire id (1 br, 2 push, 4 r1fr, 5 ite, 6
+  astore, 7 ld, 8 tor9, 9 dce); the trim sweep asks ids 10/11 together since
+  trim_fn answers SHRINK or DROP from inside. A speed-leaning rule joins by
+  listing its id in `in_speed_set` and never otherwise; the `-Os` face then
+  keeps answering these goldens forever.
+- Harnesses: `check_kiln --opt-asm` compiles every app, goldened case and opt
+  case with `kiln -O -S` AND `kiln -Os -S` and grades each face against the
+  same golden/contract bytes (both faces: 17 apps, 199 goldens, 12 opt
+  cases). `check_ports --pc --opt` stages and grades the WHOLE matrix once
+  per face (16 port binaries per face, 456 = 2 x 228 case-legs, same plain
+  goldens); both faces link the same `libt2o.a` (ruling: the archive is not
+  this axis, no `libt2s`). `stage_opt_bins(cases, flag)` is the per-face
+  builder and the grading loop is the extracted `grade_cases()` so every
+  face runs the identical matrix.
+- Freeze evidence: flag-off byte-frozen (`check_ref` identical 38 / different
+  0; `make check`, `check_kiln --pc` 495, `check_edit --pc` 14,
+  `check_ports --pc` 228/0, `check_libs` 12 all green); `editk.bin`
+  227f09f8/37865 and plain `libt2.a` c90178bb/2874 unmoved; the committed cc
+  builds `root/bin/kiln.bin` from the new sources (byte-identical to a
+  standalone whole-corpus `src/compiler/cc` link). `build/ref/cc` refuses
+  `src/kiln/optk.c` at its pre-existing line 216 on the UNCHANGED baseline
+  too (ref predates kiln syntax; kiln's subset gate is the committed cc).
+
 ## Next
 
-Task 1: the `-Os`/`-O` flag split, pinned by the current opt-asm goldens
-(pre-split `-O` text IS `-Os`, so the split must reproduce this corpus's
-`-Os` face byte-identically).
+Task 2: the escape flags and the `@prom` side channel (strip verified first).

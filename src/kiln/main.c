@@ -164,9 +164,16 @@ int linkarchive;              // an input named *.o or *.a, or any -l: this app
                               // app-side runtime face (kiln.h). The driver
                               // reads the suffix only here; the link itself
                               // passes the objects to ld in input order
-int optO;                     // the -O flag (phase 21): emit.c captures the
+int optO;                     // the -O/-Os flag (phase 21): emit.c captures the
                               // .s and opt_pass (optk.c) sees the whole text
-                              // before it reaches the file (kiln.h)
+                              // before it reaches the file (kiln.h). Phase 23
+                              // reads it as "an optimized face is active": both
+                              // faces set it, and optSpeed says which
+int optSpeed;                 // the -O flag alone (phase 23 flag axes): 1 on
+                              // the speed face (-O), 0 on the size face (-Os).
+                              // optk gates its speed-leaning rules on it; the
+                              // speed set is empty at the split, so both faces
+                              // emit the same bytes (kiln.h)
 
 #ifdef __T2CC__
 // the board: /bin/as.bin and /bin/ld.bin, run with exec, temporaries in /tmp
@@ -355,7 +362,13 @@ int main(int argc, char **argv) {
       if (nlib >= 64) { printf("kiln: too many arguments\n"); return 1; }
       libs[nlib] = a + 2; nlib = nlib + 1; linkarchive = 1; i = i + 1;
     }
-    else if (!strcmp(a, "-O")) { optO = 1; i = i + 1; }
+    else if (!strcmp(a, "-O")) { optO = 1; optSpeed = 1; i = i + 1; }
+    else if (!strcmp(a, "-Os")) { optO = 1; i = i + 1; }   // the size face (phase 23
+                               // flag axes): the capture and opt_pass ride
+                               // optO, the speed set on optSpeed, so -Os runs
+                               // the co-aligned rules only. -O wins when both
+                               // appear: both set optO, only -O sets the speed
+                               // bit
     else if (a[0] == '-' && a[1]) { printf("kiln: unknown option %s\n", a); return 1; }
     else {
       n = strlen(a);

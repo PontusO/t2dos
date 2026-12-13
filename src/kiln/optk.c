@@ -927,13 +927,41 @@ int peep_dce(int i) {
   if (oprd >= 0 && oprd <= 3 && mnis("mov") && dead(oprd, nx(i), 0)) { pdel(i); return 1; }
   return 0;
 }
+// ------------------------------------------------------------------ flag axes
+// (phase 23 Task 1): the two optimized faces share this file. -Os arrives with
+// optO set and optSpeed clear: the SIZE face. -O sets both: the SPEED face,
+// -Os plus the speed set. Every rule wired today is CO-ALIGNED - each only
+// deletes or shortens bytes and never trades them (the kbench ledger: -12..-15%
+// bytes on every rule, none slower) - so all of them belong to both faces and
+// the pinned tests/kiln/golden-opt goldens grade both. The speed set, the rules
+// that may trade bytes for speed (Tasks 4/5's promote and reattribution), is
+// EMPTY at the split: in_speed_set answers 0 for every rule id, rule_face
+// answers 1 everywhere, and the gates below skip nothing yet - which is what
+// makes -O and -Os emit byte-identically. A later task lists its rule's id in
+// in_speed_set and that rule then runs only under -O; the -Os face keeps
+// answering the pinned bytes forever. The ids are peep()'s kfire numbers
+// (1 br, 2 push/push2, 4 r1fr, 5 ite, 6 astore, 7 ld, 8 tor9, 9 dce,
+// 10 trim SHRINK, 11 trim DROP).
+int in_speed_set(int id) {
+  return 0;                  // the speed set is empty at the split: no id rides
+}                            // it yet (id: the rule's kfire number)
+// the gate seam: 1 when the rule with this id may fire on the face compiled.
+// A co-aligned rule fires on both faces; a speed-set rule fires only when
+// optSpeed. Always 1 today (in_speed_set answers 0), so the dispatch reads as
+// ungated and the emission matches the frozen goldens byte for byte.
+int rule_face(int id) {
+  if (in_speed_set(id) && !optSpeed) return 0;
+  return 1;
+}
 // the driver (cc's peep(), licm.c:510): sweeps until a sweep changes nothing,
 // 16 rounds at most, over the whole file's windows at once (cc runs it per
 // function; the lwin law is what makes that safe here). Dispatch order is
 // cc's, kept-rule arms only: peep_astore fires from the froff line BEFORE
 // peep_push can claim the same window (licm.c:535 over 532), and tor9 takes
 // the addw r0, r9 arm kiln's pool addressing needs. Lines before the first
-// function head (lwin 0: the file's directive preamble) anchor nothing.
+// function head (lwin 0: the file's directive preamble) anchor nothing. Every
+// arm rides rule_face with its own id: the flag-axis gate above (no skip while
+// the speed set is empty).
 int peep() {
   int i; int round; int k; int hit;
   pchg = 1; round = 0;
@@ -942,14 +970,14 @@ int peep() {
     i = 0;
     while (i < nlines) {
       k = lkind[i]; hit = 0; kfire = 0;
-      if (k == L_BR) { kfire = 1; hit = peep_br(i); }
+      if (k == L_BR) { kfire = 1; hit = rule_face(1) && peep_br(i); }
       else if (k == L_INS && lwin[i]) {
-        if (preins(i, "mov\tr")) { kfire = 9; hit = peep_dce(i); }
-        else if (isins(i, "push\t{r0}")) { kfire = 2; hit = peep_push(i); }
-        else if (preins(i, "ite\t")) { kfire = 5; hit = peep_ite(i); }
-        else if (froff(i) != 1) { kfire = 6; hit = peep_astore(i); if (!hit) { kfire = 7; hit = peep_ld(i); } }
-        else if (preins(i, "subw\tr1, r7, #") || preins(i, "addw\tr1, r7, #")) { kfire = 4; hit = peep_r1fr(i); }
-        else if (preins(i, "addw\tr0, r9, #")) { kfire = 8; hit = tor9(i); }
+        if (preins(i, "mov\tr")) { kfire = 9; hit = rule_face(9) && peep_dce(i); }
+        else if (isins(i, "push\t{r0}")) { kfire = 2; hit = rule_face(2) && peep_push(i); }
+        else if (preins(i, "ite\t")) { kfire = 5; hit = rule_face(5) && peep_ite(i); }
+        else if (froff(i) != 1) { kfire = 6; hit = rule_face(6) && peep_astore(i); if (!hit) { kfire = 7; hit = rule_face(7) && peep_ld(i); } }
+        else if (preins(i, "subw\tr1, r7, #") || preins(i, "addw\tr1, r7, #")) { kfire = 4; hit = rule_face(4) && peep_r1fr(i); }
+        else if (preins(i, "addw\tr0, r9, #")) { kfire = 8; hit = rule_face(8) && tor9(i); }
       }
 #ifdef KOPT_TRACE                // PC debug build (-DKOPT_TRACE): every firing as
       if (hit) fprintf(stderr, "KOPTFIRE %d %d\n", kfire, i);   // id and line
@@ -1082,7 +1110,10 @@ int trim_fn(int p) {                // p: the window's first instruction line
 }
 // the sweep: the trim is considered at each window's first instruction only -
 // kiln emits the prologue right after the head label, so a window opening
-// with anything else (main's entry glue) is not kiln's prologue shape.
+// with anything else (main's entry glue) is not kiln's prologue shape. The
+// trim rule answers SHRINK (id 10) or DROP (id 11) from inside trim_fn, so the
+// sweep asks rule_face for both ids (co-aligned today; a future speed-only
+// trim answer moves its gate to its own arm in trim_fn).
 int trim_frames() {
   int i; int w; int seen; int hit;
   w = 0; seen = 0; i = 0;
@@ -1090,7 +1121,7 @@ int trim_frames() {
     if (lwin[i] != w) { w = lwin[i]; seen = 0; }
     if (!seen && w && lkind[i] == L_INS) {
       seen = 1;
-      kfire = 0; hit = trim_fn(i);
+      kfire = 0; hit = rule_face(10) && rule_face(11) && trim_fn(i);
 #ifdef KOPT_TRACE               // same trace face as peep()'s firings
       if (hit) fprintf(stderr, "KOPTFIRE %d %d\n", kfire, i);
 #endif

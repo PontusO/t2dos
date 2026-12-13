@@ -134,15 +134,19 @@ every non-skipped A/B matched, nonzero otherwise; skips never fail a run,
 and a leg that never answers is a FAILURE with reason, never a hang.
 
   check_ports.py --pc             the full matrix under qemu-arm/host_linux
-  check_ports.py --pc --opt       the -O leg (phase 21): every port binary the
-                                  selected cases run is rebuilt with
-                                  `kiln -O ... -lt2o` and staged over root/bin
-                                  for the run, then restored. The goldens are
-                                  the plain ones: -O may change HOW a port
-                                  works, never WHAT it prints. The -O link
-                                  takes the -O archive (phase 22 members
-                                  gate: build/lib/libt2o.a, members built
-                                  kiln -c -O); the plain leg stays -lt2.
+  check_ports.py --pc --opt       the optimized-flag legs (phase 21, both flag
+                                  axes since phase 23): for EACH face -
+                                  `kiln -O` and `kiln -Os` - every port binary
+                                  the selected cases run is rebuilt with that
+                                  flag and `... -lt2o` and staged over root/bin
+                                  for the run, then restored, and the WHOLE
+                                  matrix is graded under it. The goldens are
+                                  the plain ones: an optimized face may change
+                                  HOW a port works, never WHAT it prints. Both
+                                  faces link the same -O archive (phase 22
+                                  members gate: build/lib/libt2o.a, members
+                                  built kiln -c -O; the archive is not the
+                                  flag axis); the plain leg stays -lt2.
                                   Needs `make`.
   check_ports.py --pc NAME ...    only these cases: bare NAME, TOOL/NAME, or TOOL
                                   for the whole tool's directory
@@ -1111,12 +1115,16 @@ def select_cases(argv, port_override=None):
     return cases
 
 
-def stage_opt_bins(cases):
-    """the --opt leg: rebuild every port binary the selected cases run with
-    `kiln -O` and stage it over root/bin/PORT.bin; returns the restore callable
-    (registered with atexit in main). The goldens are the plain ones on
-    purpose: the leg's claim is the optimized binaries answer the same matrix,
-    so -O can only ever change HOW, never WHAT, a port prints."""
+def stage_opt_bins(cases, flag):
+    """the --opt leg's builder for ONE flag axis (phase 23: both faces ride it,
+    `kiln -O` and `kiln -Os`): rebuild every port binary the selected cases run
+    with that flag and stage it over root/bin/PORT.bin; returns the restore
+    callable - the caller runs the whole matrix under the staged binaries and
+    then restores. The goldens are the plain ones on purpose: the leg's claim
+    is the optimized binaries answer the same matrix, so an optimized face can
+    only ever change HOW, never WHAT, a port prints. Both faces link the SAME
+    build/lib/libt2o.a (phase 22 members gate): the ruling for the split is
+    that the archive is not this axis - no second archive."""
     if not os.path.exists(KILN):
         sys.exit('check_ports --opt: no %s, run `make`' % KILN)
     ports = sorted({c.port for c in (cases if isinstance(cases[0], Case)
@@ -1136,13 +1144,13 @@ def stage_opt_bins(cases):
         if not os.path.exists(os.path.join(APPS, p + '.kiln')):
             sys.exit('check_ports --opt: no app source %s for port %s' % (src, p))
         out = os.path.join(tmp, p + '.bin')
-        # -lt2o: the -O face links the -O archive (phase 22 members gate);
-        # the plain root/bin builds stay on -lt2, byte-frozen
-        r = subprocess.run([KILN, '-O', '-o', out, src, '-lt2o'],
+        # -lt2o: both optimized faces link the -O archive (phase 22 members
+        # gate); the plain root/bin builds stay on -lt2, byte-frozen
+        r = subprocess.run([KILN, flag, '-o', out, src, '-lt2o'],
                            capture_output=True, text=True, cwd=ROOT)
         if r.returncode != 0:
-            sys.exit('check_ports --opt: kiln -O failed on %s: %s'
-                     % (src, (r.stdout + r.stderr).strip()))
+            sys.exit('check_ports --opt: kiln %s failed on %s: %s'
+                     % (flag, src, (r.stdout + r.stderr).strip()))
         dst = os.path.join(ROOT, 'root', 'bin', p + '.bin')
         bak = os.path.join(tmp, p + '.plain')
         if not os.path.exists(dst):
@@ -1150,7 +1158,7 @@ def stage_opt_bins(cases):
         shutil.copy2(dst, bak)
         saved[p] = (dst, bak)
         shutil.copy2(out, dst)
-    print('-O leg: %d port binaries staged from kiln -O' % len(ports))
+    print('%s leg: %d port binaries staged from kiln %s' % (flag, len(ports), flag))
 
     def restore():
         for dst, bak in saved.values():
@@ -1159,52 +1167,12 @@ def stage_opt_bins(cases):
     return restore
 
 
-def main():
-    argv = sys.argv[1:]
-    if not argv or ('-h' in argv or '--help' in argv):
-        sys.exit(__doc__)
-    dry = '--dry-run' in argv
-    if '--asm' in argv and '--bless-asm' in argv:
-        sys.exit('check_ports: --asm compares the .s baselines, --bless-asm '
-                 'rewrites them - name one')
-    if ('--asm' in argv or '--bless-asm' in argv) \
-            and ('--board' in argv or '--bless' in argv or '--port' in argv
-                 or dry):
-        sys.exit('check_ports: the asm leg compiles only - it takes no '
-                 '--board, --bless, --port or --dry-run')
-    if '--asm' in argv or '--bless-asm' in argv:
-        sys.exit(asm_main('--bless-asm' in argv,
-                          [a for a in argv if not a.startswith('--')]))
-    if '--board' in argv and ('--bless' in argv or '--port' in argv):
-        sys.exit('check_ports --board: the card leg is the C-vs-port A/B - it '
-                 'has no goldens to bless and no single port to override')
-    if '--board' in argv:
-        cases = [Case(c) for c in select_cases(argv)]
-        if not cases:
-            sys.exit('check_ports: no case matched (see --help)')
-        sys.exit(board_dry_run(cases) if dry else board_main(cases))
-    if dry:
-        sys.exit('check_ports: --dry-run is the --board decision matrix - run '
-                 '--board --dry-run (the PC legs are --pc)')
-    bless = '--bless' in argv
-    port_override = None
-    if '--port' in argv:
-        port_override = argv[argv.index('--port') + 1]
-    cases = select_cases(argv, port_override)
-    names = [a for a in argv if not a.startswith('--')
-             and a != (port_override or '\0')]
-    if not cases:
-        sys.exit('check_ports: no case matched %s' % ' '.join(names))
-    atexit.register(cleanup_work)       # MINOR-4: the pid-suffixed guest root is
-                                        # this process's own scratch, and it goes
-                                        # with it - every exit path, failures and
-                                        # bless refusals included
-    if '--opt' in argv:
-        if bless:
-            sys.exit('check_ports --opt: the -O leg grades the SAME goldens the '
-                     'plain legs do - it blesses nothing')
-        restore_opt = stage_opt_bins(cases)
-        atexit.register(restore_opt)
+def grade_cases(cases, port_override, bless):
+    """run the whole selected matrix once against the CURRENTLY staged
+    root/bin - the plain build, or one --opt face's staged binaries - and
+    grade every leg against the plain goldens; returns
+    (ok, fails, deaths, timeouts). Split out of main() so the --opt leg can
+    stage and grade every flag axis exactly the same way (phase 23)."""
     ok = 0
     fails = []
     deaths = []
@@ -1278,6 +1246,75 @@ def main():
                              '       got  rc=%r out=%r err=%r'
                           % (want[2], want[0][:96], want[1][:64],
                              got[2], got[0][:96], got[1][:64])))
+    return ok, fails, deaths, timeouts
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or ('-h' in argv or '--help' in argv):
+        sys.exit(__doc__)
+    dry = '--dry-run' in argv
+    if '--asm' in argv and '--bless-asm' in argv:
+        sys.exit('check_ports: --asm compares the .s baselines, --bless-asm '
+                 'rewrites them - name one')
+    if ('--asm' in argv or '--bless-asm' in argv) \
+            and ('--board' in argv or '--bless' in argv or '--port' in argv
+                 or dry):
+        sys.exit('check_ports: the asm leg compiles only - it takes no '
+                 '--board, --bless, --port or --dry-run')
+    if '--asm' in argv or '--bless-asm' in argv:
+        sys.exit(asm_main('--bless-asm' in argv,
+                          [a for a in argv if not a.startswith('--')]))
+    if '--board' in argv and ('--bless' in argv or '--port' in argv):
+        sys.exit('check_ports --board: the card leg is the C-vs-port A/B - it '
+                 'has no goldens to bless and no single port to override')
+    if '--board' in argv:
+        cases = [Case(c) for c in select_cases(argv)]
+        if not cases:
+            sys.exit('check_ports: no case matched (see --help)')
+        sys.exit(board_dry_run(cases) if dry else board_main(cases))
+    if dry:
+        sys.exit('check_ports: --dry-run is the --board decision matrix - run '
+                 '--board --dry-run (the PC legs are --pc)')
+    bless = '--bless' in argv
+    port_override = None
+    if '--port' in argv:
+        port_override = argv[argv.index('--port') + 1]
+    cases = select_cases(argv, port_override)
+    names = [a for a in argv if not a.startswith('--')
+             and a != (port_override or '\0')]
+    if not cases:
+        sys.exit('check_ports: no case matched %s' % ' '.join(names))
+    atexit.register(cleanup_work)       # MINOR-4: the pid-suffixed guest root is
+                                        # this process's own scratch, and it goes
+                                        # with it - every exit path, failures and
+                                        # bless refusals included
+    if '--opt' in argv:
+        if bless:
+            sys.exit('check_ports --opt: the optimized legs grade the SAME '
+                     'goldens the plain legs do - they bless nothing')
+        # both flag axes (phase 23 Task 1): stage and grade the whole matrix
+        # once per face - each face's port binaries are built with that kiln
+        # flag and link the same libt2o.a (the archive is not the axis), and
+        # the SAME plain goldens judge every face: an optimized face may
+        # change HOW a port works, never WHAT it prints
+        ok = 0
+        fails = []
+        deaths = []
+        timeouts = []
+        for face in ('-O', '-Os'):
+            restore_opt = stage_opt_bins(cases, face)
+            try:
+                f_ok, f_fails, f_deaths, f_timeouts = grade_cases(
+                    cases, port_override, False)
+            finally:
+                restore_opt()
+            ok += f_ok
+            fails += f_fails
+            deaths += f_deaths
+            timeouts += f_timeouts
+    else:
+        ok, fails, deaths, timeouts = grade_cases(cases, port_override, bless)
     for tag, why in fails:
         print('  FAIL %s\n       %s' % (tag, why))
     for tag in deaths:
