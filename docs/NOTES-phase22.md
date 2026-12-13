@@ -326,3 +326,113 @@ in the corpus top out at 604). The gate stays NO-GO on facts, not arithmetic.
 
 See task-0-report.md for the worker's full reasoning behind this stress
 test.
+
+## Task 4: members -O shipped (gate 2 FIRED; the promote half stays dead)
+
+Gate 1 stands NO-GO, so this task ships ONLY the gate-2 half the probe's
+numbers decided: the libt2 members built `kiln -c -O`. The stage-B promote
+reopens only on the far-locals addendum terms, unchanged by this task.
+
+Shipped mechanism (zero changes in src/kiln, the compiler binary does not
+move):
+- Makefile builds a SECOND archive `build/lib/libt2o.a` (same src/kiln/lib
+  sources, `kiln -c -O`) alongside the plain `build/lib/libt2.a`. The plain
+  member objects moved from `build/lib/*.o` to `build/lib/plain/*.o` and the
+  -O ones build in `build/lib/objo/`, so the two recipes can never overwrite
+  each other's inputs; the archives themselves carry basename members, so
+  libt2.a stays byte-identical (rebuild-identity proven: sha256 c90178bb...
+  after `rm build/lib/libt2.a && make`).
+- The -O faces link the new archive by passing `-lt2o` (kiln's -l machinery
+  maps -lNAME to build/lib/libNAME.a, main.c findlib): check_ports --pc --opt
+  and bench_kiln.py's ko builds. Plain legs and the plain shipped root/bin
+  ports stay `-lt2`, byte-frozen.
+- Board legs do NOT stage libt2o.a: PC-only this phase, recorded as
+  explicitly out of scope; a future board -O leg that links it must stage it
+  into the guest's -l dir first.
+
+Freeze receipts at this head (before vs after `make`): `build/lib/libt2.a`
+c90178bb... / 2874 B, `root/bin/editk.bin` 227f09f8... / 37865 B,
+`root/bin/kiln.bin` fd3ad433... / 333727 B (unchanged since the phase-21
+close-out: no compiler source moved), and the whole `root/` tree hashes
+identical (find+sha256 tree digest 4fd4a808..., 73 files).
+
+Linked-face A/B, measured at this head: the 16 -lt2 apps built `kiln -O`
+link 161642 -> 159152 B with the -O archive (-1.54% of linked .bin bytes).
+Gate 2's 1.86% was the .s TEXT projection (498750 -> 489452); the bin delta
+is smaller because data, pools and the bootstrap do not shrink. Per-member
+-O/pl stays as the gate table: argz 2.69%, digits 17.61%, rec 15.54%, suite
+11.23%.
+
+### Direct -c -O leg (spec law 8; parked by phase 21's final review)
+
+Lands here because the promote tasks were cancelled. kiln -c and kiln -S
+refuse each other (main.c), so the literal `kiln -c -O -S` pin is impossible;
+the leg is byte-level instead, as a named leg in tools/check_libs.py
+(`direct-cO`, rides every --pc run, never blessed):
+1. `build/lib/libt2o.a` must exist and be FRESH: its ar-extracted members
+   equal today's `kiln -c -O` of src/kiln/lib/*.kiln byte for byte (the
+   run-archive kind's staleness law, applied to the -O archive).
+2. The twin contract app (the only case with all three members in
+   members_in) links `kiln -O ... -lt2o` and runs against the UNMOVED
+   twin.expected: the -O archive may change HOW, never WHAT.
+3. In that linked image, each members_in member's fresh kiln -c -O object
+   text must be PRESENT as the full relocation-wildcarded pattern (the link
+   copies the -c -O output verbatim: -c -O IS the transformation the linked
+   face carries), and where the fresh plain `-c` object differs, its pattern
+   must be ABSENT (a -O that no-ops under -c, or a link that took the plain
+   archive, fails here).
+Negative test performed: overwriting libt2o.a with a copy of libt2.a makes
+the leg FAIL with "libt2o.a(argz.o) is not what today's kiln -c -O builds".
+Regenerate: `make && python3 tools/check_libs.py` (12 cases + the leg).
+
+### Member .s diff set and rule attribution
+
+Capture (kiln -c deletes its temp .s, so it is copied by an `as` shim, the
+Task 0 probe's build/fp22/shim idiom; the .o artifact is the ordinary one):
+
+```
+# shim/as: copy the .s it is about to assemble, then exec the real as
+o=""; s=""; for a in "$@"; do case "$a" in *.o) o=$a;; *.s) s=$a;; esac; done
+[ -n "$o" ] && [ -n "$s" ] && [ -n "$CAP" ] && cp "$s" "$CAP/$(basename "$o" .o).s"
+exec "$ROOT/build/host/as" "$@"
+# then, per member and face (sizes below reproduce the gate 2 table exactly):
+CAP=<dir> T2_TOOLS=<shimdir> build/host/kiln -c       -o out.o src/kiln/lib/NAME.kiln
+CAP=<dir> T2_TOOLS=<shimdir> build/host/kiln -c -O    -o out.o src/kiln/lib/NAME.kiln
+diff plain/NAME.s opt/NAME.s
+```
+
+Captured sizes reproduce gate 2: argz 3309 -> 3220, digits 2464 -> 2030,
+rec 2895 -> 2445 B. Firing counts (phase-21 census vocabulary; every firing
+grep-verified on the captured pair, every diff hunk one of these windows):
+
+| member | lines | trim SHRINK | trim DROP | ld | push | ite | astore | br | tor9/r1fr/push2 |
+|---|---|---|---|---|---|---|---|---|---|
+| argz   | 216 -> 209 | 1 | 0 | 3  | 0 | 0 | 0 | 2 | 0 |
+| digits | 161 -> 124 | 2 | 0 | 11 | 6 | 2 | 2 | 2 | 0 |
+| rec    | 189 -> 152 | 1 | 1 | 16 | 5 | 2 | 0 | 3 | 0 |
+
+Shapes seen (one each; the rest are repeats in other windows):
+- SHRINK: `movw r1,#8 / movt r1,#0 / sub.w sp,sp,r1` -> `sub sp,#8`;
+  DROP: rec's zero-frame prologue reservation deleted whole.
+- ld: `addw/subw r0,r7,#N ; ldr r0,[r0]` -> `ldr r0,[r7,#off]` (negative
+  literals for the -N local slots).
+- push: `push {r0} ... pop {r1}` -> `mov r1, r0` (with the window's slot
+  loads folded by ld in the same window); push lines consumed match the
+  push+astore firings (digits 16 -> 8 = 6+2, rec 24 -> 19 = 5+0).
+- astore: `subw r0,r7,#4 ; push{r0} ; X ; pop{r1} ; str r0,[r1]` ->
+  `str r0,[r7,#-4]` (digits x2).
+- ite: `ite C ; movC r0,#1 ; mov!C r0,#0 ; cmp r0,#0 ; beq L` -> `b!C L`;
+  digits' other 2 ite windows have no cmp0+branch follow and correctly
+  refuse (the shape is guarded, not raw).
+- br: `bhs.w kLa ; b.w kLb` -> `blo.w kLb` (fold) and dead `b.w kLx` deleted
+  where the target is the next line.
+Correct refusals, recorded so nobody "fixes" them: the `addw r1,r7,#8 ;
+ldr r1,[r1]` windows (argz 2, rec 1) are NOT r1fr folds - the destination
+reload makes r1 a pointer, not a frame alias, and folding would rewrite the
+pointer derefs as frame refs; the surviving `subw/addw r0,r7` lines feed
+non-slot uses. Rules are guarded by liveness, not raw shape (phase 21 law).
+
+Gates at this head: see task-4-report.md (make clean-through; both faces of
+check_ports 228/0; check_kiln --pc 495 and --opt-asm with every golden
+UNMOVED and the same -10.0% ledger; check_libs 12 + direct-cO;
+bench_kiln --pc digests equal).

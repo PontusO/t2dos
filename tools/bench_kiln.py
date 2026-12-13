@@ -123,11 +123,15 @@ def build(names):
                 fail('%s: cc %s: %s' % (n, ' '.join(flags), r.stdout + r.stderr))
         # libt2 only when the twin reaches the path door (argz is an archive
         # member); match the call shape, not the bare word - argwalk.kiln's
-        # comment says "arg, not argz" and arg is a kiln builtin
+        # comment says "arg, not argz" and arg is a kiln builtin. The -O
+        # twin links the -O archive (phase 22 members gate: libt2o.a, the
+        # same src/kiln/lib sources built kiln -c -O); the plain k leg stays
+        # on -lt2, byte-frozen.
         lt2 = ['-lt2'] if 'argz(' in open(ksrc).read() else []
         for tag, flags in (('k', []), ('ko', ['-O'])):
+            libs = ['-lt2o'] if (lt2 and tag == 'ko') else lt2
             r = subprocess.run([KILN] + flags + ['-o', os.path.join(WORK, '%s_%s.bin' % (n, tag)),
-                                ksrc] + lt2, capture_output=True, text=True, cwd=ROOT)
+                                ksrc] + libs, capture_output=True, text=True, cwd=ROOT)
             if r.returncode:
                 fail('%s: kiln %s: %s' % (n, ' '.join(flags), r.stdout + r.stderr))
     return ref

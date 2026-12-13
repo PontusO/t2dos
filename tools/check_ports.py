@@ -136,10 +136,14 @@ and a leg that never answers is a FAILURE with reason, never a hang.
   check_ports.py --pc             the full matrix under qemu-arm/host_linux
   check_ports.py --pc --opt       the -O leg (phase 21): every port binary the
                                   selected cases run is rebuilt with
-                                  `kiln -O ... -lt2` and staged over root/bin
+                                  `kiln -O ... -lt2o` and staged over root/bin
                                   for the run, then restored. The goldens are
                                   the plain ones: -O may change HOW a port
-                                  works, never WHAT it prints. Needs `make`.
+                                  works, never WHAT it prints. The -O link
+                                  takes the -O archive (phase 22 members
+                                  gate: build/lib/libt2o.a, members built
+                                  kiln -c -O); the plain leg stays -lt2.
+                                  Needs `make`.
   check_ports.py --pc NAME ...    only these cases: bare NAME, TOOL/NAME, or TOOL
                                   for the whole tool's directory
   check_ports.py --pc --bless     rewrite the goldens from the C leg into
@@ -1132,7 +1136,9 @@ def stage_opt_bins(cases):
         if not os.path.exists(os.path.join(APPS, p + '.kiln')):
             sys.exit('check_ports --opt: no app source %s for port %s' % (src, p))
         out = os.path.join(tmp, p + '.bin')
-        r = subprocess.run([KILN, '-O', '-o', out, src, '-lt2'],
+        # -lt2o: the -O face links the -O archive (phase 22 members gate);
+        # the plain root/bin builds stay on -lt2, byte-frozen
+        r = subprocess.run([KILN, '-O', '-o', out, src, '-lt2o'],
                            capture_output=True, text=True, cwd=ROOT)
         if r.returncode != 0:
             sys.exit('check_ports --opt: kiln -O failed on %s: %s'

@@ -4,7 +4,7 @@ PROGS = $(patsubst src/userland/%.c,root/bin/%.bin,$(wildcard src/userland/*.c))
 BINUTILS = nm ar objdump
 BIN_BINS = $(patsubst %,root/bin/%.bin,$(BINUTILS))
 HOST_BINS = $(patsubst %,build/host/%,$(BINUTILS))
-all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/bin/catk.bin root/bin/headk.bin root/bin/tailk.bin root/bin/cmpk.bin root/bin/writek.bin root/bin/hexdumpk.bin root/bin/grepk.bin root/bin/cpk.bin root/bin/mvk.bin root/bin/rmdirk.bin root/bin/freek.bin root/bin/mkdirk.bin root/bin/rmk.bin root/bin/lsk.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples build/lib/libt2.a
+all: $(CC_HOST) root/bin/cc.bin $(PROGS) $(BIN_BINS) build/host/as root/bin/as.bin build/host/ld root/bin/ld.bin build/host/kiln root/bin/kiln.bin root/bin/editk.bin root/bin/echok.bin root/bin/wck.bin root/bin/catk.bin root/bin/headk.bin root/bin/tailk.bin root/bin/cmpk.bin root/bin/writek.bin root/bin/hexdumpk.bin root/bin/grepk.bin root/bin/cpk.bin root/bin/mvk.bin root/bin/rmdirk.bin root/bin/freek.bin root/bin/mkdirk.bin root/bin/rmk.bin root/bin/lsk.bin root/lib/sys.h root/lib/net.c root/lib/mtab.c root/lib/t2obj.h root/lib/t2obj.c root/lib/math.h root/bin/basic.bin basic_examples build/lib/libt2.a build/lib/libt2o.a
 # Board binaries: src/compiler/cc compiles to assembly and runs build/host/as and build/host/ld
 # itself (temporary files in /tmp). TOOLS is what every such build needs.
 TOOLS = $(CC_HOST) build/host/as build/host/ld sys.h
@@ -145,13 +145,33 @@ root/bin/lsk.bin: src/kiln/apps/lsk.kiln src/kiln/prelude.kiln build/host/kiln b
 # removes the archive before ar rc: rc replaces members but never removes
 # one, so a retired src/kiln/lib/*.kiln must not survive as a ghost member.
 LIBT2_SRC = $(sort $(wildcard src/kiln/lib/*.kiln))
-LIBT2_OBJ = $(patsubst src/kiln/lib/%.kiln,build/lib/%.o,$(LIBT2_SRC))
+LIBT2_OBJ = $(patsubst src/kiln/lib/%.kiln,build/lib/plain/%.o,$(LIBT2_SRC))
 build/lib/libt2.a: $(LIBT2_SRC) src/kiln/prelude.kiln build/host/kiln build/host/ar build/host/as
-	@mkdir -p build/lib
+	@mkdir -p build/lib build/lib/plain
 	@for f in $(LIBT2_SRC); do b=$$(basename $$f .kiln); \
-	  build/host/kiln -c -o build/lib/$$b.o $$f || exit 1; done
+	  build/host/kiln -c -o build/lib/plain/$$b.o $$f || exit 1; done
 	rm -f $@
 	build/host/ar rc $@ $(LIBT2_OBJ)
+# the phase-22 members gate (the spec's second probe gate, FIRED on the
+# probe's own numbers: members kiln -c -O are 11.23% suite-wide, 1.86% on
+# the linked 16-app -O face - docs/NOTES-phase22.md gate 2): a SECOND
+# archive whose members are the SAME sources built kiln -c -O. The plain
+# archive above stays exactly as today - the plain shipped root/bin ports
+# link -lt2 and are byte-frozen by the phase law. Only the -O faces of the
+# PC harnesses link -lt2o (kiln's -l machinery maps -lNAME to
+# build/lib/libNAME.a): check_ports --pc --opt and bench_kiln.py's ko
+# builds. Both archives build their members in their own object dir
+# (build/lib/plain, build/lib/objo) so the two recipes can never overwrite
+# each other's inputs. The board legs do not stage libt2o.a (PC-only this
+# phase); a future board -O leg that links it must stage it into the guest's
+# -l dir first.
+LIBT2_OBJ_O = $(patsubst src/kiln/lib/%.kiln,build/lib/objo/%.o,$(LIBT2_SRC))
+build/lib/libt2o.a: $(LIBT2_SRC) src/kiln/prelude.kiln build/host/kiln build/host/ar build/host/as
+	@mkdir -p build/lib build/lib/objo
+	@for f in $(LIBT2_SRC); do b=$$(basename $$f .kiln); \
+	  build/host/kiln -c -O -o build/lib/objo/$$b.o $$f || exit 1; done
+	rm -f $@
+	build/host/ar rc $@ $(LIBT2_OBJ_O)
 root/lib/t2obj.h: src/lib/t2obj.h
 	@mkdir -p root/lib && cp $< root/lib/
 root/lib/t2obj.c: src/lib/t2obj.c

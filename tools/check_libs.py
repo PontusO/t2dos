@@ -110,6 +110,20 @@ BOTH NAME.expected (a run kind) and errors/NAME.expected (the error/link
 kind) - keep exactly one. A directory whose shape this version does not know
 is a loud FAIL, never a silent skip.
 
+  On top of the cases every --pc run grades ONE direct leg (phase 22, spec
+  law 8; parked by phase 21's final review, it rides the members gate):
+  -O under -c is pinned to be the SAME transformation the linked -O face
+  gets. kiln -c and kiln -S refuse each other, so the pin is byte-level:
+  build/lib/libt2o.a must exist and be fresh (members == today's
+  kiln -c -O of src/kiln/lib, the run-archive kind's staleness law for the
+  -O archive); the twin app then links `kiln -O ... -lt2o` and runs against
+  the UNMOVED twin.expected, and in that image each members_in file's
+  kiln -c -O text must appear as its full relocation-wildcarded pattern
+  (the link copies the -c -O output verbatim) while its plain kiln -c
+  pattern must be ABSENT where the two differ (a -O that silently no-oped
+  under -c, or a link that took the plain archive, fails here). The leg
+  is never blessed.
+
   --bless-asm without --pc, an unknown flag, or more than one NAME refuse.
 """
 import difflib
@@ -129,6 +143,8 @@ AR = os.path.relpath(os.path.join(ROOT, 'build', 'host', 'ar'), ROOT)
 HOST = os.path.join(ROOT, 'host_linux')          # qemu-arm's runner (check_kiln.py)
 LIBS = os.path.join(ROOT, 'tests', 'libs')
 LIBT2 = os.path.join(ROOT, 'build', 'lib', 'libt2.a')   # the run-archive
+LIBT2O = os.path.join(ROOT, 'build', 'lib', 'libt2o.a')  # the -O archive the
+                                               # direct -c -O leg links
 LIBSRC = os.path.join(ROOT, 'src', 'kiln', 'lib')       # kind's dependency
 WORK = os.path.join(ROOT, 'build', 'libs')       # the link kinds' stable staging
                                                  # dir: ld echoes the object
@@ -594,6 +610,107 @@ def error_link_case(name):
     return None
 
 
+# ------------------------------------------------------------------ the direct -c -O leg
+def direct_cO_leg(tmp):
+    """the parked direct -c -O leg (the docstring's law-8 face): -O under -c
+    is the same transformation the linked -O face carries. Grades the REAL
+    build/lib/libt2o.a (present + fresh like archive_fresh grades libt2.a),
+    links the twin contract app against it with kiln -O -lt2o, runs it
+    against the UNMOVED twin.expected, and byte-searches the image: every
+    members_in file's fresh kiln -c -O text must be PRESENT (relocation
+    sites wildcarded, the run-archive kind's pattern) and its fresh plain
+    kiln -c text ABSENT wherever the two objects differ - so a -O that
+    no-ops under -c, a stale archive and a link that quietly took libt2.a
+    each fail loudly. Returns None or a why-string."""
+    if not os.path.exists(LIBT2O):
+        return ('%s is missing - run `make` (the direct -c -O leg links this '
+                'artifact; it does not build it behind the Makefile\'s back)'
+                % os.path.relpath(LIBT2O, ROOT))
+    if not os.path.exists(os.path.join(ROOT, 'build', 'host', 'ar')):
+        return '%s is not built (make)' % AR
+    wd = os.path.join(WORK, 'direct-cO')
+    shutil.rmtree(wd, ignore_errors=True)
+    os.makedirs(wd)
+    r = subprocess.run([os.path.join(ROOT, 'build', 'host', 'ar'), 'x',
+                        LIBT2O],
+                       capture_output=True, text=True, cwd=wd, timeout=60)
+    if r.returncode != 0:
+        return 'ar x %s exit %d: %s' % (
+            os.path.relpath(LIBT2O, ROOT), r.returncode,
+            (r.stdout + r.stderr).strip())
+    shipped = {os.path.basename(p): p
+               for p in glob.glob(os.path.join(wd, '*.o'))}
+    fresh = {}                      # {'opt': {base: path}, 'plain': {...}}
+    for tag, flags in (('opt', ['-c', '-O']), ('plain', ['-c'])):
+        dd = os.path.join(wd, tag)
+        os.makedirs(dd)
+        fresh[tag] = {}
+        for f in sorted(glob.glob(os.path.join(LIBSRC, '*.kiln'))):
+            base = os.path.splitext(os.path.basename(f))[0] + '.o'
+            o = os.path.join(dd, base)
+            rc = subprocess.run([KILN] + flags + ['-o', o,
+                                                  os.path.relpath(f, ROOT)],
+                                capture_output=True, text=True, cwd=ROOT,
+                                timeout=60)
+            if rc.returncode != 0:
+                return 'kiln %s %s exit %d: %s' % (
+                    ' '.join(flags), os.path.relpath(f, ROOT), rc.returncode,
+                    (rc.stdout + rc.stderr).strip())
+            fresh[tag][base] = o
+    if set(shipped) != set(fresh['opt']):
+        return ('libt2o.a holds members %s but src/kiln/lib built with '
+                '-c -O gives %s - run `make`'
+                % (sorted(shipped), sorted(fresh['opt'])))
+    for base in sorted(fresh['opt']):
+        if (open(shipped[base], 'rb').read() !=
+                open(fresh['opt'][base], 'rb').read()):
+            return ('libt2o.a(%s) is not what today\'s kiln -c -O builds '
+                    'from src/kiln/lib - a stale archive, run `make`' % base)
+    pin, why = run_pin('twin')      # the contract app: all members in
+    if why:                         # members_in, the -O run face reuses its
+        return why                  # pin unchanged (WHAT may not move)
+    want_out, want_code = pin
+    src = os.path.relpath(os.path.join(LIBS, 'twin', 'twin.kiln'), ROOT)
+    binp = os.path.join(tmp, 'twin-direct-cO.bin')
+    r = subprocess.run([KILN, '-O', '-o', binp, src, '-lt2o'],
+                       capture_output=True, text=True, cwd=ROOT, timeout=60)
+    if r.returncode != 0:
+        return 'kiln -O (driver -lt2o link) exit %d: %s' % (
+            r.returncode, (r.stdout + r.stderr).strip())
+    out, code = run_bin('twin', binp)
+    if out != want_out or code != want_code:
+        return ('direct -c -O run differs from the plain -lt2 pin:\n'
+                '       pin:  stdout %r exit %d\n       got:  stdout %r '
+                'exit %d (the -O archive may change HOW, never WHAT)'
+                % (want_out, want_code, out, code))
+    image = open(binp, 'rb').read()
+    for m in [ln.strip() for ln in
+              open(os.path.join(LIBS, 'twin', 'members_in')) if ln.strip()]:
+        if m not in shipped:
+            return ('twin/members_in lists %s, which is not a member of '
+                    'libt2o.a (%s)' % (m, ', '.join(sorted(shipped))))
+        pat_o = member_pattern(fresh['opt'][m])
+        if pat_o is None:
+            return 'member %s has an empty text section' % m
+        if pat_o.search(image) is None:
+            return ('member %s: the fresh kiln -c -O text does not appear in '
+                    'the linked -O image (-c -O is not the transformation '
+                    'the linked face carries?)' % m)
+        if (open(fresh['opt'][m], 'rb').read() ==
+                open(fresh['plain'][m], 'rb').read()):
+            continue            # -O left this member alone: nothing absent
+        pat_p = member_pattern(fresh['plain'][m])
+        if pat_p.pattern == pat_o.pattern:
+            return ('member %s: -c -O changed the object but its text '
+                    'pattern equals plain\'s (every change sits on a '
+                    'relocation site?)' % m)
+        if pat_p.search(image) is not None:
+            return ('member %s: the plain kiln -c text still appears in the '
+                    'linked -O image (-O no-oped under -c, or the link took '
+                    'the plain archive?)' % m)
+    return None
+
+
 def main(bless, names):
     if not os.path.exists(KILN):
         sys.exit('check_libs: %s is not built (make)'
@@ -607,6 +724,7 @@ def main(bless, names):
                                       # this one and never touch a baseline
     ok = 0
     fails = []
+    direct_why = None
     try:
         for name in cases:
             exp_sym = os.path.join(LIBS, name, name + '.expected.symbols')
@@ -640,6 +758,10 @@ def main(bless, names):
             else:
                 ok += 1
                 print('  ok   %s' % name)
+        # the direct -c -O leg rides every run (it pins an artifact and a
+        # law, not a case dir, so --bless-asm never writes it and a NAME
+        # filter still runs it)
+        direct_why = direct_cO_leg(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         if not bless:
@@ -649,15 +771,22 @@ def main(bless, names):
                 pass                      # root/tmp holds another scratch
     for name, why in fails:
         print('  FAIL %s\n       %s' % (name, why))
+    if direct_why:
+        print('  FAIL direct-cO\n       %s' % direct_why)
+    else:
+        print('  ok   direct-cO')
     if bless:
         print('blessed: %d case(s) -> tests/libs (%d refused)'
               % (ok, len(fails)))
     elif fails:
         print('FAIL: %d of %d case(s) differ from their expected files'
               % (len(fails), len(cases)))
+    elif direct_why:
+        print('FAIL: the direct -c -O leg failed (law 8: -O under -c vs the '
+              'linked -O face)')
     else:
         print('ok: %d case(s)' % ok)
-    return 1 if fails else 0
+    return 1 if (fails or direct_why) else 0
 
 
 if __name__ == '__main__':

@@ -344,6 +344,23 @@ bytes went UP (+2,177..+4,591 B per port, small ports up to 2.9x; rootfs
 total +70,746 B) — source dedup, not binary shrink, was the goal (the
 design corrected the draft's shrink claim).
 
+**Member note (phase 22): the `-O` linked face uses `build/lib/libt2o.a`.**
+The spec's second probe gate fired on its own numbers (members `kiln -c -O`
+are 11.23% suite-wide, 1.86% projected on the linked 16-app `-O` face,
+measured -1.54% of linked `.bin` bytes at the task head), so `make` builds
+a SECOND archive, `build/lib/libt2o.a`, whose members are the same
+`src/kiln/lib/*.kiln` sources built `kiln -c -O`. The plain `libt2.a` and
+the plain link faces are byte-frozen and unchanged: every `root/bin` port
+still builds `-lt2`. Only the `-O` faces of the PC harnesses pass `-lt2o`
+(kiln's `-l` machinery maps `-lNAME` to `build/lib/libNAME.a`):
+`check_ports --pc --opt` and `bench_kiln.py`'s `ko` builds. The board legs
+do not stage `libt2o.a` - PC-only this phase, explicitly out of scope; a
+future board `-O` leg that links it must stage it into the guest's `-l` dir
+first. The law-8 pin that `-O` under `-c` is the same transformation the
+linked face gets lives in `check_libs.py`'s `direct-cO` leg; the rule-level
+attribution of every member diff line is in `docs/NOTES-phase22.md`
+("Task 4: members -O shipped").
+
 **6. `sysinfo` has no kind argument — in the oracle.** The syscall carries
 a kind on both runners, but `host_linux`'s handler answers `8 << 20` for
 EVERY kind except `INFO_CONSOLE`/`INFO_PREEMPTS` (`host_linux.c:299`):
