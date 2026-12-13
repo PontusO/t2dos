@@ -170,3 +170,84 @@ place for Tasks 4/5 to hang promote and the reattribution off:
 ## Next
 
 Task 2: the escape flags and the `@prom` side channel (strip verified first).
+
+## Task 2: the esc flag - emit-site census (line numbers: src/kiln/emit.c at the Task 2 base)
+
+Every site that materializes a named frame slot's address: the `var_addr`/
+`var_base` call sites plus the four direct `r7, #%d` emitters (the helpers
+compute the offsets; the direct sites carry no Sym). Classification rule
+(brief, binding): INTERNAL sites leave `esc` alone; ESCAPING sites set
+`esc = 1`; any site NOT in this table sets esc = 1 (nothing else may read a
+scalar slot's address without marking it).
+
+| Line | Site | Slot flows | Class |
+|---|---|---|---|
+| 183 | `var_addr` definition | the helper itself | NA |
+| 196-198 | `var_base` definition (its inner `var_addr` call) | the helper itself | NA |
+| 248 | `emit_dest_slot` direct `subw` | the hidden RETStruct/RETBuf destination word at `-4*(nlocals+1)`: no Sym, never a channel slot | NA |
+| 279, 298 | `emit_src_addr` `var_base` | compound names only (Buf/struct source walks) | NA (compound: esc=1 via check's kind tag) |
+| 339 | `emit_hdr_addr` `var_base` | compound only (field header walks) | NA (compound) |
+| 409 | `emit_sret_bind` `var_addr(1, nd->sym)` | the let's KStruct/KBuf bind slot | ESCAPING: `esc = 1` at the site (compound anyway) |
+| 643 | `emit_ret_buf` `var_base` | compound only (returned Buf's header) | NA (compound) |
+| 669 | `emit_fields` `var_base` | compound only (struct-under-construction walk) | NA (compound) |
+| 778 | `emit_alloc` `var_addr(1, nd->sym)` | the let's freshly-bound compound slot | ESCAPING: `esc = 1` at the site (compound anyway) |
+| 811, 829 | `emit_fstore`/`emit_pstore_words` `var_base` | compound only (field-store base walks) | NA (compound) |
+| 890 | `emit_pstore` `var_base` | compound only | NA (compound) |
+| 935, 948, 960 | `emit_ixstore` `var_base` | compound only (index-store base walks) | NA (compound) |
+| 977, 1020 | `emit_push` `var_base` | compound only (the Buf's block/cap words) | NA (compound) |
+| 1033, 1078 | `emit_clear` `var_base` | compound only | NA (compound) |
+| 1206, 1216 | `emit_clone` `var_base` | compound only (source header + block) | NA (compound) |
+| 1253 | `emit_assign` split-value `var_addr(1, nd->sym)` | the split target's KBuf/KBufOwn slot | ESCAPING: `esc = 1` at the site (compound anyway) |
+| 1278-1282 | `emit_assign` store park (`var_addr(0)` ; `push {r0}` ; value ; `pop {r1}` ; `str`) | any name incl. scalars; the address sits on the stack and nothing aliases it | INTERNAL (no esc, brief-pinned) |
+| 1359 | `emit_eaddr` `var_base` | compound only (element address walks) | NA (compound) |
+| 1380, 1493, 1509 | `emit_expr` `var_base(_, ebs)` | the builtin's escape-Buf scratch: compound | NA (compound) |
+| 1400 | `emit_expr` NBorrow arm `var_base(0, e->sym)` | the borrow's root slot: arrays/structs/Bufs only (check: "borrow wants an array or a struct") | NA (compound; check also tags every `NBorrow` root esc=1) |
+| 1439, 1471 | `emit_expr` `var_base` | compound only (place/lend walks) | NA (compound) |
+| 1529 | `emit_expr` NVar read pair (`var_addr(0)` ; `ldr r0, [r0]`) | any name incl. scalars; the address dies at the load | INTERNAL (no esc, brief-pinned) |
+| 1598 | `emit_args` `var_base` | a live Buf name lending its bytes | NA (compound) |
+| 1717, 1731 | `emit_exec` `var_base` | S-marked live Buf names (exec table strings) | NA (compound; check also tags every B/S/M-marked name esc=1) |
+| 1814, 1852 | `emit_arg` `var_base` | compound only (the Buf's block/cap words) | NA (compound) |
+| 1963 | `emit_reserve` `var_base` | compound only | NA (compound) |
+| 2298 | `emit_len_check` `var_base` | compound only (the Buf's len word) | NA (compound) |
+| 2372 | `emit_unwind` direct `subw` (mark read) | the region's KMark cell via `regst[to]` (no Sym at this site) | ESCAPING: the cell is tagged at its `emit_region` open (2385), which always runs first on every emit path |
+| 2385 | `emit_region` direct `subw` (mark park store) | the region's KMark cell (`nd->sym`) | ESCAPING: `esc = 1` at the site (KMark is not KScalar: check's kind tag is the belt) |
+| 2585-2587 | `emit_fn` prologue dest park (direct `addw #8` / `subw nlocals+1`) | the hidden destination word, no Sym; the forward/return shapes find it there | NA: no slot line is ever emitted for it, so the channel's refuse-by-default covers it (the brief's esc=1, spelled as absence) |
+
+Read of the table: no site that a SCALAR slot can flow through leaks its
+address. The two scalar-capable sites (the store park, the NVar read pair)
+are INTERNAL; every address-shaped consumer (B/S/M contract names, `&name`,
+field/index/clone/lend walks, the borrow arms) is compound-typed by language
+law and gets `esc = 1` from check's compound-kind tag. The emitter-side
+`esc = 1` assignments (409, 778, 1253, 2385) are the brief's explicit
+ESCAPING set: soundness belts, each on a slot the kind tag already refused.
+
+## Task 2: the `@prom` channel grammar (emit and strip MUST agree byte-for-byte)
+
+    @prom <off> <p|l>\n
+
+  - One line per SCALAR slot (`kind == KScalar`, not `isstatic`) of the
+    function whose `NAME:` label the line follows, with `esc == 0`. A slot
+    with no line means esc=1: refuse-by-default on the strip side.
+  - Position: immediately after the function's `NAME:` label line (the
+    capture splices at the label's end); speed face only (`optSpeed`, i.e.
+    `kiln -O`; `-Os` and plain emit no channel at all).
+  - `<off>`: the signed r7 frame offset exactly as optk's `froff()` reads it
+    from the TEXT, spelled in decimal without `+`:
+      local at slot off o:   -(4*(o+1))            text: `subw rD, r7, #<4*(o+1)>`
+      param at slot off o:   8 + e + 4*(np-1-o)    text: `addw rD, r7, #<...>`
+    with `np = sym_count(params)` and `e = 4` when the fn returns Point or
+    buf (the hidden destination word right above saved r7), else 0 - the
+    same expression as emit.c's `var_addr`.
+  - `<p|l>`: `p` for a parameter, `l` for a local.
+  - optk's `build_lines` recognizes lines starting with the six bytes
+    `@prom `, parses `off` (optional leading `-`, then digits) and the
+    letter, records `{off, isparam}` into the flat per-window `PromFlag`
+    table (`proms`/`promwin`, window id from the builder's `wid`), and
+    DROPS the line: it never enters the line arrays, so it never reaches
+    `opt_pass`'s answer, the assembler, or any `-S` text on any face. A
+    malformed `@`-line is not dropped (it lands L_UNK, loud and inert, and
+    the no-leak fixture fails it).
+  - Trace: with `KOPT_TRACE=1` in the environment (PC build; the board has
+    no env), the speed face prints per function close, to STDERR only, one
+    line per parameter and local: `prom <name> off=<n> <p|l> esc=<0|1>`
+    with `<n>` the same signed frame offset as the channel.

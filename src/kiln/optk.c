@@ -232,6 +232,34 @@ int mnemok(char *m) {
 // the builder is done, so it gets a slack over the captured bytes; space()
 // below refuses a fold that would run past it (a kiln -O that simply skips a
 // fold is still correct, just less optimized).
+//
+// The @prom side channel (phase 23 Task 2, grammar pinned in
+// docs/NOTES-phase23.md): emit.c splices "@prom <off> <p|l>" lines right after
+// each NAME: head on the speed face. build_lines RECOGNIZES, RECORDS and DROPS
+// them: a channel line never becomes a line array entry, so no @ byte can ever
+// reach opt_pass's answer, the assembler or a -S file on any face. Every line
+// recognized lands one PromFlag in the flat proms table (parallel promwin
+// spells the window, lwin's 1-based id): PRESENT = promotable candidate,
+// ABSENT for a slot = esc=1, refuse-by-default (law 1's replacement). A
+// malformed @-line is NOT dropped: it classifies L_UNK (loud, inert) and the
+// no-leak fixture fails the run.
+struct PromFlag { int off; int isparam; };
+struct PromFlag *proms;      // the channel's flags, one per recognized line
+int *promwin;                // proms[k]'s window id
+int nprom;                   // entries recorded (<= the capture's line count)
+int nwin;                    // windows the builder saw (the wid it ended on)
+// 1 when window win's channel flagged the slot at r7 frame offset off (froff's
+// spelling: negative below r7) as a promotable candidate; 0 when it did not
+int prom_flag(int win, int off) {
+  int k;
+  k = 0;
+  while (k < nprom) {
+    if (promwin[k] == win && proms[k].off == off) return 1;
+    k = k + 1;
+  }
+  return 0;
+}
+
 int build_lines(char *text, int len) {
   int n; int p; int a; int b; int i; int k; int e; int v; int c;
   int datamode; int pend; int wid;
@@ -246,6 +274,9 @@ int build_lines(char *text, int len) {
   lcond = (int *)malloc((n + 2) * 4);
   lwin = (int *)malloc((n + 2) * 4);
   wmain = (int *)malloc((n + 2) * 4);
+  proms = (struct PromFlag *)malloc((n + 2) * sizeof(struct PromFlag));
+  promwin = (int *)malloc((n + 2) * 4);   // channel lines are a subset of the
+  nprom = 0;                              // lines: n + 2 entries always fit
   i = 0;
   while (i < n + 2) { wmain[i] = 0; i = i + 1; }
   lpcap = len + n + 8 + len / 2 + 65536;   // every span plus one NUL per line,
@@ -258,6 +289,27 @@ int build_lines(char *text, int len) {
     while (p < len && text[p] != '\n') p = p + 1;
     if (p < len) p = p + 1;                // the newline belongs to the line
     b = p;
+    if (a + 6 <= b && text[a] == '@' && text[a + 1] == 'p' && text[a + 2] == 'r'
+        && text[a + 3] == 'o' && text[a + 4] == 'm' && text[a + 5] == ' ') {
+      k = a + 6; v = 0; c = 0;             // @prom <off> <p|l>: parse, record,
+      if (k < b && text[k] == '-') { c = 1; k = k + 1; }      // DROP (see above)
+      while (k < b && text[k] >= '0' && text[k] <= '9') {
+        v = v * 10 + (text[k] - '0'); k = k + 1;
+      }
+      if (c) v = -v;
+      while (k < b && (text[k] == ' ' || text[k] == '\t')) k = k + 1;
+      if (k < b && (text[k] == 'p' || text[k] == 'l')) {
+        proms[nprom].off = v;
+        proms[nprom].isparam = text[k] == 'p';
+        promwin[nprom] = wid;
+        nprom = nprom + 1;
+#ifdef KOPT_TRACE               // the grammar's both-sides pin (Task 2): every
+        fprintf(stderr, "KOPTPROM %d %d\n", wid, v);   // recorded flag, window
+#endif                                              // and offset (debug build)
+        p = b;
+        continue;
+      }
+    }
     ltext[nlines] = lppos;
     k = a;
     while (k < b) { lpool[lppos] = text[k]; lppos = lppos + 1; k = k + 1; }
@@ -347,6 +399,8 @@ int build_lines(char *text, int len) {
     nlines = nlines + 1;
   }
 
+  nwin = wid;                    // the channel's window ids (promwin) and the
+                                 // rules' lwin share this final count
   maxlab = 0; i = 0;
   while (i < nlines) {
     if (lkind[i] == L_LAB && llab[i] > maxlab) maxlab = llab[i];

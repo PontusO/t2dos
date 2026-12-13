@@ -20,6 +20,10 @@ char *ocap; int oclen; int occap;  // the -O capture: oflush appends [obuf, opos
                                   // style (kiln has no realloc; state.c's readfile
                                   // is the in-house pattern), and byte oclen is
                                   // kept NUL-terminated as a reader's convenience
+int fnlaboff;                     // emit_fn: the capture offset right after the
+                                  // current function's NAME: line - the byte the
+                                  // @prom channel splices at (phase 23 Task 2);
+                                  // 0 (unused) unless the capture is live
 int labn;                         // the next kL label number
 int fnlab;                        // the current function's epilogue label
 struct Fn *ecurf;                 // the function being emitted (its parameter count)
@@ -56,6 +60,100 @@ int ocap_add(char *s, int n) {
   memcpy(ocap + oclen, s, n);
   oclen = oclen + n;
   ocap[oclen] = 0;
+  return 0;
+}
+
+// splice n bytes into the capture at offset at, shifting [at, oclen) right by
+// n: the @prom channel's ride (phase 23 Task 2). The growth is ocap_add's
+// doubling; the tail walk moves BACKWARDS so the overlapping shift needs no
+// memmove (neither cc's builtin list nor the kernel spells one). The channel
+// splices once per function, at that function's recorded NAME:-line end, so
+// every later splice point (recorded after this one ran) is already shifted.
+int ocap_insert(int at, char *s, int n) {
+  char *big; int i;
+  if (n <= 0 || at < 0 || at > oclen) return 0;
+  while (oclen + n + 1 > occap) {
+    occap = occap * 2;
+    big = malloc(occap);
+    if (!big) { kwrite2("kiln: out of memory\n"); exit(1); }
+    memcpy(big, ocap, oclen);
+    free(ocap);
+    ocap = big;
+  }
+  i = oclen - at;
+  while (i > 0) { ocap[at + n + i - 1] = ocap[at + i - 1]; i = i - 1; }
+  memcpy(ocap + at, s, n);
+  oclen = oclen + n;
+  ocap[oclen] = 0;
+  return 0;
+}
+
+// KOPT_TRACE=1 (phase 23 Task 2): the slot-census trace probe, PC build only
+// (the board has no environment). Cached: kiln is short lived, one probe per
+// run is the whole story. The optk firings' #ifdef KOPT_TRACE face stays the
+// compile-time knob it is; this one grades the RUNTIME fixture.
+int promtrace;
+#ifdef __T2CC__
+int prom_trace_on(void) {
+  return 0;                       // the board build: no getenv, no trace
+}
+#endif
+#ifndef __T2CC__
+int prom_trace_on(void) {
+  char *e;
+  if (promtrace) return promtrace == 2;
+  e = getenv("KOPT_TRACE");
+  if (e && e[0] == '1') promtrace = 2; else promtrace = 1;
+  return promtrace == 2;
+}
+#endif
+
+// the function-close channel (phase 23 Task 2; grammar pinned byte-for-byte in
+// docs/NOTES-phase23.md): one "@prom <off> <p|l>" line per SCALAR slot the
+// escape census left clean (esc == 0, not a static), spliced into the capture
+// right after this function's NAME: line. <off> is the signed r7 frame offset
+// exactly as optk's froff reads it from the TEXT: -(4*(off+1)) for a local's
+// subw, 8 + extra + 4*(nparams-1-off) for a parameter's addw (extra 4 below a
+// -> Point / -> buf return's hidden destination word) - var_addr's own math.
+// A slot with no line means esc == 1: optk refuses it by default. Speed face
+// only (optSpeed): plain and -Os answer as if none of this existed. With
+// KOPT_TRACE=1 the same walk prints the full slot census - every parameter and
+// local, both esc faces - to STDERR, never into the assembly.
+int emit_prom(struct Fn *f) {
+  struct Sym *s; int np; int extra; int trace; int cnt; int n; int off; int k;
+  char *buf; char *p; char line[NAMEMAX + 64];
+  trace = prom_trace_on();
+  np = sym_count(f->params);
+  extra = 0;
+  if (f->ret == RETStruct || f->ret == RETBuf) extra = 4;   // var_addr's shift
+  cnt = np + sym_count(f->locals);
+  buf = malloc(cnt * 32 + 16);          // one channel line: "@prom " plus a
+  if (!buf) { kwrite2("kiln: out of memory\n"); exit(1); }  // signed word, 2, \n
+  n = 0; p = buf;
+  s = f->params;
+  while (s) {
+    off = 8 + extra + 4 * (np - 1 - s->off);
+    if (trace) { sprintf(line, "prom %s off=%d p esc=%d\n", s->name, off, s->esc); kwrite2(line); }
+    if (s->kind == KScalar && !s->esc && !s->isstatic) {
+      sprintf(line, "@prom %d p\n", off);
+      k = strlen(line);
+      memcpy(p, line, k); p = p + k; n = n + k;
+    }
+    s = s->next;
+  }
+  s = f->locals;
+  while (s) {
+    off = -4 * (s->off + 1);
+    if (trace) { sprintf(line, "prom %s off=%d l esc=%d\n", s->name, off, s->esc); kwrite2(line); }
+    if (s->kind == KScalar && !s->esc && !s->isstatic) {
+      sprintf(line, "@prom %d l\n", off);
+      k = strlen(line);
+      memcpy(p, line, k); p = p + k; n = n + k;
+    }
+    s = s->next;
+  }
+  ocap_insert(fnlaboff, buf, n);
+  free(buf);
   return 0;
 }
 
@@ -406,8 +504,9 @@ int emit_sret_bind(struct Node *nd) {
   ols("\tbl\t%s\n", nd->a->s);
   oput("\tldr\tr0, [sp]\n");                  // reload the destination (r0 died
   ol1("\tadd\tsp, #%d\n", 4 * (n + 1));       // in the call; the stack did not)
-  var_addr(1, nd->sym);
-  oput("\tstr\tr0, [r1]\n");
+  nd->sym->esc = 1;                           // census ESCAPING (NOTES 409): the
+  var_addr(1, nd->sym);                       // sret bind's compound slot rides
+  oput("\tstr\tr0, [r1]\n");                  // the destination word, refused
   return 0;
 }
 
@@ -775,8 +874,9 @@ int emit_alloc(struct Node *nd) {
     oput("\tpop\t{r0}\n");                        // the header is the let's value
   }
   if (nd->a->kind == NStructNew) emit_fields(nd->a, 0);
-  var_addr(1, nd->sym);
-  oput("\tstr\tr0, [r1]\n");
+  nd->sym->esc = 1;                            // census ESCAPING (NOTES 778): the
+  var_addr(1, nd->sym);                        // alloc bind's compound slot: the
+  oput("\tstr\tr0, [r1]\n");                   // block address, refused
   return 0;
 }
 
@@ -1250,6 +1350,7 @@ int emit_assign(struct Node *nd) {
       return kerr(nd->line,                  // the checker keeps a whole nested
         "internal: a whole place does not split like a Buf");   // struct place out of
     emit_hdr_addr(0, nd->a);                 // here: the split arms only ever see
+    nd->sym->esc = 1;                        // census ESCAPING (NOTES 1253): the
     var_addr(1, nd->sym);                    // a KBuf terminal. The split value is
     oput("\tstr\tr0, [r1]\n");               // ONE word: the field word's CONTENTS
     return 0;                                // (the header address) land in z's
@@ -2379,6 +2480,10 @@ int emit_unwind(int to) {
 int emit_region(struct Node *nd) {
   if (regn >= 64) return edie("kiln: too many nested regions\n");
   regst[regn] = nd->sym->off;
+  nd->sym->esc = 1;                      // census ESCAPING (NOTES 2385): the
+                                         // region's KMark cell is read and
+                                         // reparked by emit_unwind (2372) via
+                                         // regst - this open tags it first
   regn = regn + 1;
   ol1("\taddw\tr0, r9, #%d\n", DCUR);
   oput("\tldr\tr0, [r0]\n");
@@ -2576,6 +2681,11 @@ int emit_fn(struct Fn *f) {
   dyfitlab = -1;
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
+  fnlaboff = 0;
+  if (optO) {                       // the capture is live: push the buffered
+    oflush();                       // bytes out so the offset right after the
+    fnlaboff = oclen;               // NAME: line is exactly known - emit_prom
+  }                                 // splices the @prom channel there at close
   if (!libmode && !strcmp(f->name, "main") && needsargs) emit_arg_save();   // -c emits
   oput("\tpush\t{r7, lr}\n");                          // no entry glue: a member
   oput("\tmov\tr7, sp\n");                             // runs from an app that saved
@@ -2676,8 +2786,9 @@ int emit_fn(struct Fn *f) {
     oput("\tpush\t{r0}\n");
     sys_call(0, 1);
   }
-  return 0;
-}
+  if (optO && optSpeed) emit_prom(f);  // phase 23: splice this window's @prom
+  return 0;                           // channel into the capture (and trace the
+}                                     // slots when KOPT_TRACE=1)
 
 // ------------------------------------------------------------------ reachability
 // the prelude rides along with every source, so only what the program reaches

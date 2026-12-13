@@ -147,6 +147,16 @@ struct Sym { char *name; int off; int isparam; int isstatic; int kind; int depth
                                         // parse_const stamps this
              int closed;                // a binding whose block closed: frees the name
                                         // for reuse, never the slot
+             unsigned char esc;         // phase 23 Task 2: the escape flag. check.c
+                                        // sets it for every compound slot, every
+                                        // &name root and every B/S/M-marked name;
+                                        // emit.c sets it at the ESCAPING sites of
+                                        // docs/NOTES-phase23.md's census. At a
+                                        // function's close emit.c splices one
+                                        // "@prom <off> <p|l>" channel line per
+                                        // SCALAR slot with esc == 0 (speed face
+                                        // only; optk.c strips the lines and reads
+                                        // the flags: an absent slot is refused)
              int val;                   // a KConst: the value its fold computed
              int line;                  // a KConst: the line of its definition
              struct SDef *sdef;         // a struct-typed name (or a struct field): which struct
@@ -357,3 +367,9 @@ int builtin_vmax(char *nm);
 // unchanged). emit_program calls it at its tail when optO and writes only the
 // answer to the fd
 char *opt_pass(char *text, int len);
+// optk.c (phase 23 Task 2): the @prom side channel. 1 when window win's channel
+// flagged the slot at r7 frame offset off (froff's spelling: negative below r7)
+// as a promotable candidate; a slot the channel does not name is esc=1, refused
+// by default. build_lines recognizes, records and DROPS every "@prom " line, so
+// no @ byte ever reaches opt_pass's answer, the assembler or a -S file
+int prom_flag(int win, int off);

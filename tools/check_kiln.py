@@ -68,6 +68,14 @@ must happen; everything after them is the program:
                        Every opt case's plain .s is also checked to still
                        carry the line shapes its header names: a case whose source
                        stopped exercising its shape pins nothing, so that fails.
+                       (4) the phase 23 channel fixtures - no emitted .s on any
+                       face may carry a single @ byte (the @prom side channel
+                       must die in optk), every opt case also builds its full
+                       -O and -Os image so the assembler itself grades the
+                       assembled input, and with KOPT_TRACE=1 `kiln -O` prints
+                       `prom <name> off=<n> <p|l> esc=<0|1>` lines per function
+                       to STDERR only (both esc faces present on promchan.kiln;
+                       -Os and an env-less -O stay silent).
                        Exit status 0 when every leg passed.
   check_kiln.py --bless-optasm    write the -O goldens: every app's `kiln -O -S` to
                        tests/ports/optasm/NAME.s, every goldened case's and every
@@ -417,11 +425,13 @@ FOLD_SHAPES = {
 }
 
 
-def opt_compile(extra_args, out, src_rel):
+def opt_compile(extra_args, out, src_rel, env=None):
     """kiln [-O] [-S] -o out SRC (the same invocation the check_ports --asm leg
-    uses, plus the phase-21 -O); the CompletedProcess, errors on stderr"""
+    uses, plus the phase-21 -O); the CompletedProcess, errors on stderr. env
+    overrides the child environment (the phase 23 KOPT_TRACE fixture)"""
     cmd = [KILN] + extra_args + ['-o', out, src_rel]
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=60)
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=60,
+                       env=env)
     if verbose:
         print('  $ %s -> %d' % (' '.join(cmd), r.returncode))
     return r
@@ -501,6 +511,47 @@ def opt_bless_main():
     return 0
 
 
+PROM_TRACE = re.compile(r'^prom \S+ off=-?\d+ [pl] esc=[01]$')
+
+
+def opt_prom_fixtures(fails, tmp):
+    """the phase 23 Task 2 positive fixtures on optcases/promchan.kiln: with
+    KOPT_TRACE=1 the speed face prints `prom <name> off=<n> <p|l> esc=<0|1>`
+    lines per function to STDERR only (the .s stays @-free), the -Os face and
+    an env-less -O stay trace-silent, and the traced slot set carries both
+    esc faces (the channel's refuse-by-default needs a witness of each)"""
+    src = os.path.join(OPTCASES, 'promchan.kiln')
+    if not os.path.exists(src):
+        fails.append('prom fixtures: no optcases/promchan.kiln')
+        return
+    rel = os.path.relpath(src, ROOT)
+    out = os.path.join(tmp, 'promchan.trace.s')
+    env = dict(os.environ)
+    env['KOPT_TRACE'] = '1'
+    r = opt_compile(['-O', '-S'], out, rel, env=env)
+    if r.returncode != 0:
+        fails.append('prom fixtures: KOPT_TRACE=1 kiln -O exit %d: %s'
+                     % (r.returncode, r.stderr.strip()))
+        return
+    lines = [l for l in r.stderr.split('\n') if PROM_TRACE.match(l)]
+    if not lines:
+        fails.append('prom fixtures: KOPT_TRACE=1 kiln -O printed no '
+                     '"prom <name> off=<n> <p|l> esc=<0|1>" line')
+    if not any(l.endswith(' esc=0') for l in lines):
+        fails.append('prom fixtures: the trace printed no esc=0 slot')
+    if not any(l.endswith(' esc=1') for l in lines):
+        fails.append('prom fixtures: the trace printed no esc=1 slot')
+    if b'@' in open(out, 'rb').read():
+        fails.append('prom fixtures: the traced kiln -O .s carries an @ byte')
+    r = opt_compile(['-Os', '-S'], out, rel, env=env)
+    if any(PROM_TRACE.match(l) for l in r.stderr.split('\n')):
+        fails.append('prom fixtures: kiln -Os traced the @prom flags (the '
+                     'channel rides the speed set only)')
+    r = opt_compile(['-O', '-S'], out, rel)
+    if any(PROM_TRACE.match(l) for l in r.stderr.split('\n')):
+        fails.append('prom fixtures: an env-less kiln -O traced the @prom flags')
+
+
 def opt_asm_main():
     """the three -O legs (docstring), graded on BOTH flag axes: every optimized
     compile runs as `kiln -O -S` and as `kiln -Os -S` and each face must equal
@@ -573,6 +624,13 @@ def opt_asm_main():
                 continue
             plain_tot += len(plain)
             opt_tot += len(optb)
+            leaked = [face for face, data in (('plain', plain), ('-O', optb),
+                                              ('-Os', osb)) if b'@' in data]
+            if leaked:
+                fails.append('app %s: the %s .s carries an @ byte: the @prom '
+                             'channel leaked into emitted text (phase 23)'
+                             % (name, '/'.join(leaked)))
+                continue
             n_app += 1
             print('  ok   %-10s %7d -> %7d  (%+d)' % (name, len(plain), len(optb),
                                                       len(optb) - len(plain)))
@@ -602,6 +660,12 @@ def opt_asm_main():
             bad = False
             for face, fn in (('-O', out), ('-Os', out2)):
                 got = open(fn, 'rb').read()
+                if b'@' in got:
+                    fails.append('case %s: kiln %s -S carries an @ byte: the @prom '
+                                 'channel leaked into emitted text (phase 23)'
+                                 % (name, face))
+                    bad = True
+                    continue
                 if want != got:
                     if not os.path.exists(ogold):
                         fails.append('case %s: kiln %s -S differs from %s and has no '
@@ -649,6 +713,25 @@ def opt_asm_main():
             plain = open(a, 'rb').read()
             optb = open(b, 'rb').read()
             osb = open(c, 'rb').read()
+            leaked = [face for face, data in (('plain', plain), ('-O', optb),
+                                              ('-Os', osb)) if b'@' in data]
+            if leaked:
+                fails.append('opt case %s: the %s .s carries an @ byte: the @prom '
+                             'channel leaked into emitted text (phase 23)'
+                             % (name, '/'.join(leaked)))
+                continue
+            # the assembled-input leg: the full -O and -Os builds run the .s
+            # through as and ld, so a channel line that survived opt_pass dies
+            # at the assembler instead of silently shipping (the image's own
+            # 0x40 opcodes are no leak: the leak asserts grade the TEXT)
+            for flag, stem in (('-O', 'o'), ('-Os', 'os')):
+                ob = os.path.join(tmp, name + '.optcase.%s.bin' % stem)
+                rbin = opt_compile([flag], ob, rel)
+                if rbin.returncode != 0:
+                    fails.append('opt case %s: kiln %s full build failed (an @prom '
+                                 'line that survived opt_pass dies right here): %s'
+                                 % (name, flag, rbin.stderr.strip()))
+                    break
             if contract == 'plain':
                 if plain != optb:
                     fails.append('opt case %s: ## opt: plain but kiln -O -S bytes '
@@ -685,6 +768,9 @@ def opt_asm_main():
                 continue
             n_opt += 1
             print('  ok   %s' % name)
+        # the phase 23 Task 2 fixtures: the @prom channel's trace and its
+        # speed-face-only and stderr-only discipline (docstring)
+        opt_prom_fixtures(fails, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         try:

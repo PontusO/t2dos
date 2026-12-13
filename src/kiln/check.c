@@ -1078,6 +1078,12 @@ int check_call(struct Node *nd) {
     arg = nd->a;
     while (arg) {
       c = builtin_contract(nd->s, i);
+      if ((c == 'B' || c == 'S' || c == 'M') && arg->a && arg->a->kind == NVar
+          && arg->a->sym)
+        arg->a->sym->esc = 1;          // phase 23 Task 2: a marked name stands at
+                                       // a lend/bytes contract - its slot joins
+                                       // the refused set (the channel's belt:
+                                       // such names are compound anyway)
       mbor = 0;                          // phase 14 laws 3+5: a bound borrow
       if ((c == 'B' || c == 'S' || c == 'M') && arg->a && arg->a->kind == NVar
           && arg->a->sym && !mv_borrowed(arg->a->sym)) {   // phase 16 law 2: a
@@ -2261,6 +2267,9 @@ int check_expr1(struct Node *nd) {
     if (!chk_arg) return kerr(nd->line, "borrow wants a call argument");
     if (!nd->sym && late_static(nd->s, m)) return kerr(nd->line, m);
     if (!nd->sym) { sprintf(m, "no such name '%s'", nd->s); return kerr(nd->line, m); }
+    nd->sym->esc = 1;                // phase 23 Task 2: &name takes the root's
+                                     // address (and &place walks from it): the
+                                     // root's slot is never a channel candidate
     if (region_open(nd, nd->sym)) return 1;
     if (mv_use(nd, nd->sym)) return 1;      // a borrow reads the name too (it
     if (nd->sym->kind != KArrByte && nd->sym->kind != KArrInt && nd->sym->kind != KBuf
@@ -3610,6 +3619,16 @@ int check_program(void) {
       kerr(f->line, "this fn returns a borrow - return one");
     if (f->ret == RETBuf && !f->isextern && !bufret && nerr == nb)  // law 2's witness: a -> buf
       kerr(f->line, "this fn returns a Buf - return one");   // fn that returned
+    p = f->params;                      // phase 23 Task 2: the static escape
+    while (p) {                         // facts land after the body walk (a
+      if (p->kind != KScalar) p->esc = 1;   // compound slot is refused the
+      p = p->next;                      // @prom channel; kinds are final now,
+    }                                   // and the walk's B/S/M and &name tags
+    p = f->locals;                      // rode their own arms below
+    while (p) {
+      if (p->kind != KScalar) p->esc = 1;
+      p = p->next;
+    }
     f = f->next;
   }
   return nerr;

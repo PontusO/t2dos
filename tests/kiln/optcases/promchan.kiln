@@ -1,0 +1,36 @@
+# opt case (phase 23, Task 2): the @prom escape-flag channel's fixture. It
+# names every slot face the channel distinguishes: scalar parameters and
+# locals (keep's x and t, main's s and i: promotable candidates, esc=0), a
+# region (r's KMark cell), a compound binding read through the borrow arms
+# (the array a at write's B position through &a), and a live Buf name at a
+# B contract position (write(1, b, 2): the mark rule's subject). None of
+# these escapees may answer a channel line; the scalars must.
+# The channel is a capture-side side channel: optk strips every @prom line
+# before the text is re-emitted, so the @-leak and KOPT_TRACE fixtures in
+# check_kiln --opt-asm grade this case; the golden below (## opt: bless)
+# pins that the -O bytes are the rules' folds with ZERO channel bytes in
+# them.
+fn keep(int x) -> int {
+  let t = 0;
+  t = x + t;
+  return t;
+}
+
+fn main() -> int {
+  let s = 0;
+  let i = 0;
+  region r {
+    let a = [byte; 8] in r;
+    a[0] = 72;
+    write(1, &a, 1);                    # B position, &name: the root is esc=1
+    let b = buf in r;
+    push b, 65;
+    push b, 10;
+    write(1, b, 2);                     # a marked Buf name: esc=1
+    s = keep(2);
+  }
+  while (i < s) { i = i + 1; }
+  putchar(48 + i);
+  exit(0);
+}
+## opt: bless
