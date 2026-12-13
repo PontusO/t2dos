@@ -619,9 +619,13 @@ def direct_cO_leg(tmp):
     against the UNMOVED twin.expected, and byte-searches the image: every
     members_in file's fresh kiln -c -O text must be PRESENT (relocation
     sites wildcarded, the run-archive kind's pattern) and its fresh plain
-    kiln -c text ABSENT wherever the two objects differ - so a -O that
-    no-ops under -c, a stale archive and a link that quietly took libt2.a
-    each fail loudly. Returns None or a why-string."""
+    kiln -c text ABSENT wherever the two objects differ - so a stale archive,
+    a link that quietly took libt2.a, and an -O that no-ops under -c while
+    the linked face still optimizes each fail loudly. (A wholesale -O death
+    that leaves both faces equal keeps this law's equality true by
+    construction - that failure belongs to the opt-asm byte ledgers, not
+    here; the shipped negative test exercises the freshness check.)
+    Returns None or a why-string."""
     if not os.path.exists(LIBT2O):
         return ('%s is missing - run `make` (the direct -c -O leg links this '
                 'artifact; it does not build it behind the Makefile\'s back)'
@@ -700,6 +704,9 @@ def direct_cO_leg(tmp):
                 open(fresh['plain'][m], 'rb').read()):
             continue            # -O left this member alone: nothing absent
         pat_p = member_pattern(fresh['plain'][m])
+        if pat_p is None:
+            return ('member %s: the fresh plain object has no loadable text '
+                    'section to compare against' % m)
         if pat_p.pattern == pat_o.pattern:
             return ('member %s: -c -O changed the object but its text '
                     'pattern equals plain\'s (every change sits on a '
@@ -779,8 +786,9 @@ def main(bless, names):
         print('blessed: %d case(s) -> tests/libs (%d refused)'
               % (ok, len(fails)))
     elif fails:
-        print('FAIL: %d of %d case(s) differ from their expected files'
-              % (len(fails), len(cases)))
+        print('FAIL: %d of %d case(s) differ from their expected files%s'
+              % (len(fails), len(cases),
+                 ', and the direct -c -O leg failed' if direct_why else ''))
     elif direct_why:
         print('FAIL: the direct -c -O leg failed (law 8: -O under -c vs the '
               'linked -O face)')

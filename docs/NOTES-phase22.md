@@ -8,6 +8,22 @@ code: measure over the current `kiln -O` text what promote would hand out,
 using regs.c's own laws over an optk `build_lines()` line classifier, and
 adjudicate the two gates (spec 2026-12-12-kiln-phase22, probe section).
 
+## Status: CLOSED (phase executed the stop path, exactly as the next-step
+section below predicted)
+
+Gate 1 NO-GO stood on every reading, so Tasks 1-3 never ran: no optk code
+was written, `src/kiln/` is untouched this phase, and `kiln.bin`/`editk.bin`
+never moved. The ladder restates the verdict (docs/kiln-ladder.md: verdict
+prose section 2, register item 1 resized to the 1284-site escape census),
+docs/HANDOVER.md 0ah. carries the phase record, and the whole-branch review
+record includes the Task-0 fabricated-controller-instruction violation and
+its correction. Gate 2 FIRE shipped under the owner's standing delegation:
+Task 4 built `build/lib/libt2o.a` and moved the `-O` legs to `-lt2o` (its
+"Task 4: members -O shipped" section is appended below); promote-on-members
+stays dead at -0.42%. Board legs (selfhost, ports, bench rerun on the new
+face) are owner-gated and listed PENDING in HANDOVER. Nothing in this file
+needs re-measuring: the regen command above reproduces every table.
+
 ## GATE VERDICTS (recorded at the top, per the STOP-gate law)
 
 > **WORKER-INITIATED STRESS TEST (after the first report) - NOT a controller

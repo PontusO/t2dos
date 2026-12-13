@@ -206,6 +206,15 @@ The qemu caveats, stated before anyone quotes a ratio:
   at `kiln / cc = 1.08x`, `kiln -O / cc -O = 1.85x`, `kiln -O / cc = 0.89x`
   - the qemu 2.27x overstates the cc -O lead, a TCG-side effect. Bytes are
   unchanged (same bins) and the size law 5.6x holds verbatim.
+- Phase 22 restatement (the same harness at this head): the `ko` builds now
+  link the `-O` member archive (`build/lib/libt2o.a`, HANDOVER 0ah.), so
+  the library-side caveat above stands only for the plain kiln column.
+  Rerun, qemu best-of-3, digests equal across all five builds:
+  `kiln / cc = 0.87x`, `kiln -O / cc -O = 2.09x`, `kiln -O / cc = 0.68x`,
+  k-O text total 23782 B where phase 21 measured 23894 B (the -112 B are
+  the optimized members). The ms ratios moved inside the noise band stated
+  above; the headline ratio stays the board's 1.85x until a board rerun on
+  this face runs (owner-gated, PENDING).
 
 The honest reading. On time, kiln `-O` beats cc plain (0.89x on the board,
 0.82x on qemu), which is the
@@ -218,8 +227,12 @@ keeps every local in its r7 frame slot and reloads it at every access. The
 Stage A folds make each access cheaper but never make the value live in a
 register across accesses, and that job belongs to the emitter, not to a
 peephole over finished text (the builder check's correction, spec goal 1;
-"approach C", named there as the follow-up and not implemented). The
-promote mirror is that follow-up, and its size is the 1.85x board gap
+"approach C", named there as the follow-up and not implemented). Phase 22
+tried to shortcut that from the text side and measured before writing: cc's
+promote laws mirrored over kiln's emitted `-O` text project at best 0.11%
+suite-wide against a 3% gate (tools/fingerprint_promote.py, NO-GO, see
+docs/NOTES-phase22.md and the register below). The emitter-side promote
+mirror stays the follow-up, and its size is still the 1.85x board gap
 (2.27x under qemu).
 
 The size gap decomposes into a runtime floor plus per-line codegen, and a
@@ -344,11 +357,24 @@ their sizes, are the register below.
 
 Priority order; sizes are the measurements above or the reviews' own words.
 
-1. promote mirror (emitter-side locals-in-registers, approach C). Sized by
+1. promote mirror, emitter-side only (approach C). Sized by
    the kiln-O vs cc-O time gap: 1.85x on the board (2.27x under qemu), plus most of the 5.6x size gap
    (section 2). The spec's builder-check correction says exactly why it is
    emitter work: it rewrites r7-slot traffic into register traffic
-   (spec goal 1).
+   (spec goal 1). RESIZED by phase 22's probe: the text-side mirror (cc's
+   promote laws over the emitted `.s`) is measured NO-GO, 0.11% best
+   variant against a 3% gate, and it GROWS text in 3 of 17 apps. The
+   binding constraint is the escape census: 1284 escape lines against 278
+   surviving candidate slots, because kiln's own read-modify-write idiom
+   (`subw rX, r7, #N` alias materialization) counts as an escape under
+   cc's law while the emitter knows an internal alias store is not one.
+   The 1284 escape sites are the sized target of the emitter phase; the
+   far-locals stress test caps even a fictional over-generous register
+   pool at 1.90%, so the win must come from re-classifying escapes, not
+   from a wider pool. Second measured fact for it: `bl` is not AAPCS for
+   r5/r6 in the kiln dialect (the slice/bounds scanners write them
+   unpreserved across calls; refusing the ambiguous registers costs almost
+   nothing, -690 against -706 B suite-wide).
 2. park-decline widening (Stage B). The decline of RETStruct/RETBuf parked
    frames is prescribed conservatism, not safety: SHRINK with a park is
    provably safe (same-size reservation), and the cost is 121 windows kept

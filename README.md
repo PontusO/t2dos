@@ -2251,7 +2251,9 @@ The options mean what they mean for `cc`: `-S` and `-c` stop at assembly or
 an object file, `-l name` links `libname.a` (`-lt2` brings in the shared
 kiln helpers). `-O` optimizes the generated assembly; it is opt-in, and
 without it the output is byte for byte what it always was, which is the
-contract the shipped programs are graded under. The repository's
+contract the shipped programs are graded under. An `-O` link takes the
+matching optimized helper archive (`-lt2o`); the plain link keeps `libt2.a`
+exactly as shipped. The repository's
 `docs/kiln-ports.md` describes the programs and what porting cost, and
 `docs/kiln-ladder.md` has the measured speed and size numbers against C.
 
