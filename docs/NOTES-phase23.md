@@ -335,3 +335,109 @@ chains stop at the block-exit label alive, KOPTSKIP 9; its faces agree, so
 one golden pins both). parkrmw/parkrefuse pin the fold + all three refusal
 arms; the same binaries answer identically under qemu (parkrmw `46`/`46`,
 parkrefuse `A1 2`, parkhand exit 20).
+
+## Task 4: the cc-law promote port (promote_pass, rule 14, speed face)
+
+promote_pass() rides the speed set as rule id 14, gated rule_face(14):
+peep -> reattr -> promote -> trim, cc's promote-before-trimframe order.
+The laws are a verbatim port of tools/fingerprint_promote.py (itself the
+mirror of src/compiler/regs.c r7ref/weights/calllive/promote/reglist): the
+per-window pm_weights walk (branch-back loop depths x8, law-1 kills, law-6b,
+calllive), the top-5 selection over the pool {r4,r5,r6,r10,r11} (a parameter
+costs one for its entry load), and pm_apply's rewrites: plain reads ->
+`mov rD, rP`, plain writes -> `mov rP, rD`, every other above-r7 literal
+shifted by sh = 4*channels, the grown `push {r7, lr}` / `pop {r7, pc}` in
+cc's reglist order, and one `ldr rP, [r7, #off+sh]` per promoted parameter
+after the frame trio (cc's hold area; the window declines without the
+`mov r7, sp` anchor, cc's phold rule). The single-digit value-register
+quirk (`t[5]`) is cc's own and was ported verbatim: the emitter only ever
+reads/writes frame slots through r0-r3, so it cannot bite.
+
+Ordering laws that the port added (the probe reads pristine .s, the pass
+does not): (1) deleted lines compact away before any analysis, so a deleted
+anchor cannot kill the slot whose idiom reattr just folded; (2) every
+window's own-writes set and the bl-closure fixpoint run over pristine text
+before ANY window rewrites; (3) the pass materializes its answer in one
+splice (writing the new arrays, not the old ones - the first version wrote
+the old arrays and the heap paid for it).
+
+Probe fixes that had to land first: (a) reads_set kills slot mentions by
+POSITION like the C scanner, not by text (the corpus case the probe's text
+kill missed turned out absent - the fix is still the right law); (b) the
+totals line carries plain_all=2040 inv=0 (the invariant the totals claimed
+must be printed, not asserted silently); (c) the P_RE mov-only pin plus the
+emit.c census comment. Post-fix baseline: fns=112 bail=0 scalar_slots=439
+strict=148 eligible=348 (task 0 pre-fix: 340/3.036; post-fix 348/3.107,
+share 84.4%) sel=159 unmapped=0 far=0 parks_refused=137 inv=0 GATE 1 PASS.
+
+Cross-check (tools/tmp_xcheck.py, scratch for the round): the C pass's own
+KOPTSEL picks over the whole corpus stay WITHIN the probe's eligible set -
+c_selected=82, probe_eligible=348, out_of_eligible=0 over fns=112. The
+divergences all run the other way and every class is understood: the probe
+maps slots from SOURCE names (parse_kiln) and calls some `nonscalar` or
+`esc` that the emitter's own @prom channel flags as scalar esc=0 and
+legitimately flags (the channel is authoritative at compile time - the
+probe is a floor, not a ceiling); law-1 slot kills (an unfolded park/handoff
+anchor at a flagged slot's exact offset kills the SLOT, cc's slotw[n]=-1,
+while a kind-2 unknown r7 use bails the WINDOW - the two-face reading is
+cc's and the port keeps it); the cap-5 weight race (the probe counts
+eligible, not selected); calllive (a slot dead at every call it spans gets
+no register - a pure-read loop parameter whose first load precedes every
+call is NOT live by cc's cl_reach, loop-carried liveness included); and the
+syscall r4-bracket exception. Per-function register census: 49 of the 112
+windows carry channels, 82 slots total (census table regenerated with the
+cross-check).
+
+The reglist quirk (r7 printed after the first three channel registers) was
+verified SIZE-SAFE before porting: push and pop place words by register
+NUMBER and the two lists are symmetric, so the pairing and the sh follow
+from the grown word count alone.
+
+The bug class the first build taught: in kiln's line model the epilogue
+`pop {r7, pc}` is an L_BAR barrier line, so isins() never sees it - a grown
+push with an ungrown pop returns into garbage (digits/rec -O members crashed
+every app that linked them, both -O and -Os port legs, because the ARCHIVE
+was poisoned while the per-TU bytes looked fine). pm_apply grows it with
+pm_isbody instead; the fixture headers say "the pop must pair or nothing
+returns at all". Corollary law for debug sessions: when a -O binary dies
+but the -S text looks sane, rebuild build/lib/libt2o.a before believing
+anything - a stale archive reproduces as "both faces die".
+
+Fixtures (tests/kiln/optcases, all `## opt: bless`, graded under qemu on
+plain, -O and -Os with identical answers): promsimple (base receipts:
+grown push/pop pair, entry load, promoted read+write - and a law-1-killed
+slot keeping its frame cell in the same window); promselect (8 hot slots,
+cap 5: `push {r4, r5, r6, r7, r10, r11, lr}` - the quirk order pinned;
+exit 54); promparam (the hidden `-> buf` destination read shifts #8 ->
+#12 with the grown word count, constraint 8 never special-cases it);
+promcall (extern digits() from libt2.a: the bl is unresolved IN the TU and
+the resolved link still grades - r5/r6 refused, channels r4 and r10; the
+`push {r4, r10, r7, lr}` fingerprint is the shape pin; exit 9); prom6b
+(the load-first exemption as a contract: three pure-read parameters
+promoted with entry loads and zero channel writes; exit 42 - and the LOCAL
+arm of 6b is vacuous by construction: the emitter stores every local at its
+cell before any body line can read it, `let x;` without an initializer is
+a parse error, so the parameter exemption IS the whole law in practice).
+check_kiln's link legs grew `extern_libs()`: a case that declares
+`extern fn` links libt2.a, text legs never see the flag.
+
+Pins: 132 of 216 -O pins moved, every line mechanically attributed
+(0 residuals; the attributor pairs over the whole moved set because
+SequenceMatcher walks the entry-load inserts as delete-here-insert-there):
+grown push 170, grown pop 170, entry loads 147, promoted reads 599,
+promoted writes 192, literal shifts +4..+108 = 1034 (790 of them +8),
+trim-decline trio restorations 151, declined frame drops 8, hunk alignment
+63. The -Os face stayed byte-frozen in the real sense: every new NAME.os.s
+sibling pin (136 of them) cmp-identical to the case's HEAD golden - 136/136
+plus the 5 new fixtures have no HEAD bytes by construction. Plain goldens
+untouched; root/bin/editk.bin 227f09f8 37865 B and plain build/lib/libt2.a
+c90178bb 2874 B unmoved; app .s ledger plain -> -O now 616585 -> 555348
+(-9.9%, promote costs entry loads and pays back frame traffic and the
+returns of the trim it declines).
+
+Freeze for the round: make rc 0 (committed cc builds kiln.bin from the new
+optk.c - the subset held: no getenv/strstr in the shipping pass, the
+bisect-hack ban hook that used them is gone), make check rc 0, check_ref
+38 identical / 0 different, check_kiln --pc 495, --opt-asm 17 apps + 199
+goldens + 21 opt cases, check_edit --pc 14, check_libs 12, check_ports
+--pc 228/0 and --pc --opt 456/0 with zero signal deaths.

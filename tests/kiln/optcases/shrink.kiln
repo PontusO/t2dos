@@ -8,7 +8,10 @@
 # (emit_arg_save) reads the entry sp - so main's trio survives the -O run
 # byte-ident to the plain bytes, next to scale's compact reservation.
 # check_kiln.py --opt-asm compares `kiln -O -S` against
-# tests/kiln/golden-opt/shrink.s.
+# tests/kiln/golden-opt/shrink.s. Phase 23 Task 4 note: scale's lets are
+# plain-frame and weight-positive, so promote now pays them into a channel
+# before the trim runs; the grown save list makes trim decline, and the -O
+# answer shows scale's trio restored instead of the compact reservation.
 fn scale(int v) -> int {
   let a = v * 3;
   let b = a + 1;

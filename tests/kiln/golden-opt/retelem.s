@@ -211,19 +211,20 @@ kL3:
 	add	sp, #4
 	.global	mk
 mk:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	movw	r1, #8
 	movt	r1, #0
 	sub.w	sp, sp, r1
-	ldr	r0, [r7, #8]
+	ldr	r4, [r7, #16]
+	ldr	r0, [r7, #12]
 	str	r0, [r7, #-4]
 	ldr	r0, [r7, #-4]
 	push	{r0}
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	ldr	r1, [sp]
 	str	r0, [r1, #0]
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
@@ -232,7 +233,7 @@ mk:
 	pop	{r0}
 kL13:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.global	id
 id:
 	push	{r7, lr}

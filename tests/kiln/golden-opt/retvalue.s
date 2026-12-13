@@ -3,12 +3,13 @@
 	.text
 	.global	mk
 mk:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	movw	r1, #16
 	movt	r1, #0
 	sub.w	sp, sp, r1
-	ldr	r0, [r7, #8]
+	ldr	r4, [r7, #16]
+	ldr	r0, [r7, #12]
 	str	r0, [r7, #-12]
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
@@ -33,10 +34,10 @@ kL3:
 	b.w	kL3
 kL4:
 	push	{r0}
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	ldr	r1, [sp]
 	str	r0, [r1, #0]
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
@@ -62,7 +63,7 @@ kL5:
 	str	r1, [r2]
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL2:
 	movw	r0, #2
 	push	{r0}

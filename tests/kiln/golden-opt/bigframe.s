@@ -3,7 +3,7 @@
 	.text
 	.global	wide
 wide:
-	push	{r7, lr}
+	push	{r4, r5, r6, r7, r10, r11, lr}
 	mov	r7, sp
 	movw	r1, #528
 	movt	r1, #0
@@ -125,15 +125,15 @@ wide:
 	movw	r0, #58
 	str	r0, [r7, #-232]
 	movw	r0, #59
-	str	r0, [r7, #-236]
+	mov	r11, r0
 	movw	r0, #60
-	str	r0, [r7, #-240]
+	mov	r10, r0
 	movw	r0, #61
-	str	r0, [r7, #-244]
+	mov	r6, r0
 	movw	r0, #62
-	str	r0, [r7, #-248]
+	mov	r5, r0
 	movw	r0, #63
-	str	r0, [r7, #-252]
+	mov	r4, r0
 	subw	r0, r7, #256
 	mov	r1, r0
 	movw	r0, #64
@@ -933,7 +933,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	ldr	r0, [r7, #-236]
+	mov	r0, r11
 	adds	r0, r1, r0
 	pop	{r1}
 	str	r0, [r1]
@@ -942,7 +942,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	ldr	r0, [r7, #-240]
+	mov	r0, r10
 	adds	r0, r1, r0
 	pop	{r1}
 	str	r0, [r1]
@@ -951,7 +951,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	ldr	r0, [r7, #-244]
+	mov	r0, r6
 	adds	r0, r1, r0
 	pop	{r1}
 	str	r0, [r1]
@@ -960,7 +960,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	ldr	r0, [r7, #-248]
+	mov	r0, r5
 	adds	r0, r1, r0
 	pop	{r1}
 	str	r0, [r1]
@@ -969,7 +969,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	ldr	r0, [r7, #-252]
+	mov	r0, r4
 	adds	r0, r1, r0
 	pop	{r1}
 	str	r0, [r1]
@@ -1647,7 +1647,7 @@ wide:
 	ldr	r0, [r0]
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r5, r6, r7, r10, r11, pc}
 	.global	main
 main:
 	push	{r7, lr}

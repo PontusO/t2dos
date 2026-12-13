@@ -266,9 +266,41 @@ def slot_layout(fn):
 
 # ------------------------------------------------------------------ text-side classifier
 REGTOK = re.compile(r'\b(r(?:[0-9]|1[0-5]))\b')
-MOVW = {'mov', 'movw', 'movt', 'ldr', 'ldrb', 'mvn'}
 CALLSAVED = {0, 1, 2, 3, 12}
+# (ii) handoff: `mov` only, the Task 4 controller ruling (c). The ruling asks
+# for `movs` ONLY if the emitter can hand an address off that way; it cannot:
+# emit.c spells movs with immediates only (movs rX, #N: the syscall number and
+# the bool materialization, emit.c:254/1433/1835), and the emitted corpus
+# (build/probe23, 22 files) carries zero `movs rX, rY` lines. optk's reattr
+# handoff matcher (movreg) recognizes `mov` too, so probe and fold law agree.
+# mov-only on purpose (phase 23 Task 4 ruling (c)): the emitter spells every
+# movs with an immediate (syscall legs and true/false at emit.c:254, 1433 and
+# 1835) and never `movs rD, rS`, so a flag-setting reg-reg move cannot reach
+# this law; widening to movs would only invite false plain-matches.
 P_RE = re.compile(r'^mov\t(r(?:[0-9]|1[0-5])), (r(?:[0-9]|1[0-5]))$')
+# mnemonics that read EVERY register operand (nothing is a pure first-operand
+# write): the dst-vs-read split of controller ruling (a) is by operand
+# position, and these have no destination operand at all
+ALLREAD_MN = {'str', 'strb', 'strh', 'cmp', 'cmn', 'tst', 'push'}
+
+
+def reads_set(body):
+    """The registers this line READS, split by operand position (ruling (a)):
+    every register token but the first is a read; the first operand counts as
+    read too when the mnemonic writes no destination (ALLREAD_MN). A pop list
+    writes; an ite names none. `ldr rA, [rA, #4]` and `mvn rA, rA` read A even
+    though they also write it, which the old mnemonic-set dst test missed."""
+    m = re.match(r'([^\t ]*)[\t ]*([^\n]*)', body)
+    mn = m.group(1)
+    if mn.startswith('it') or mn == 'pop' or mn in ('bl', 'bx'):
+        return set()
+    toks = [fp.regword(t) for t in REGTOK.findall(body)]
+    if not toks:
+        return set()
+    rd = set(t for t in toks[1:])
+    if mn in ALLREAD_MN:
+        rd |= set(toks)          # every operand, the first included
+    return rd
 LS_RE = re.compile(r'^(ldr|str)\t(r(?:[0-9]|1[0-5])), \[(r(?:[0-9]|1[0-5]))\]$')
 PUSH1_RE = re.compile(r'^push\t\{(r(?:[0-9]|1[0-5]))\}$')
 POP_RE = re.compile(r'^(push|pop)\t\{([^}]*)\}$')
@@ -447,15 +479,22 @@ def classify(tfn, layout, barrier_loose=False):
                 drop(r)
             continue
 
+        # Controller ruling (a) (phase 23 Task 4): a base the line only
+        # OVERWRITES dies silently (drop, no mark - an abandoned address is
+        # counted by the empty-acc sweep below); a base the line READS (any
+        # non-first operand position, or a read-all mnemonic, or a dst that
+        # also reads itself: `ldr rA, [rA, #4]`, `mvn rA, rA`) drove a chain
+        # the fold law must refuse - reattr answers POISON there, so promote
+        # sees a residual anchor and refuses the slot. Mark the slot strict-
+        # only (mis), do not merely drop it.
         W = fp.writes(body)
-        mentioned = regs_in(body)
-        dst = dest_reg(body) if mnem(body) in MOVW else -1
+        Rd = reads_set(body)
         for r in list(bases):
-            if r == dst:
+            if r in Rd:
+                slot(bases[r].ix).mis = True        # the address was read
+                drop(r)                             # outside the foldable ones
+            elif r in W:
                 drop(r)                             # overwritten, never read
-            elif r in W or r in mentioned:
-                drop(r)                             # the address left the idioms:
-                # an Info whose acc stayed empty ends as a misuse at the sweep
         if was_parked:
             info, reg = parked.pop(i)
             bases[reg] = info
@@ -596,7 +635,7 @@ def main():
     rows = []
     slotlist = []
     tot = dict(nfn=0, sc=0, sl=0, el=0, el2=0, pacc=0, eacc=0, eacc2=0, iacc=0,
-               sacc=0, sel=0, bail=0, far=0, unm=0, park_fail=0)
+               sacc=0, sel=0, bail=0, far=0, unm=0, park_fail=0, pall=0, inv=0)
     group_tot = {}
     for group, src in corpus_sources():
         sfile = os.path.join(OUT, '%s.%s.s' % (group, os.path.basename(src)[:-5]))
@@ -641,6 +680,8 @@ def main():
             tot['far'] += a['stats']['far']
             tot['unm'] += sum(1 for s in a['valid'].values() if not s.mapped)
             tot['park_fail'] += a['stats']['park_fail']
+            tot['pall'] += a['stats']['plain_all']
+            tot['inv'] += a['stats']['inv']
             g = group_tot.setdefault(group, dict(n=0, sc=0, sl=0, el=0, pacc=0, eacc=0))
             g['n'] += 1
             g['sc'] += sum(1 for s in a['valid'].values() if s.scalar)
@@ -682,10 +723,10 @@ def main():
                  t['el'] / t['n'], 100.0 * t['eacc'] / t['pacc'] if t['pacc'] else 0))
     print('fns=%d bail=%d scalar_slots=%d strict=%d eligible=%d eligible*=%d '
           'pacc=%d eacc=%d eacc*=%d iacc=%d sacc=%d sel=%d unmapped=%d far=%d '
-          'parks_refused=%d'
+          'parks_refused=%d plain_all=%d inv=%d'
           % (n, tot['bail'], tot['sc'], tot['sl'], tot['el'], tot['el2'], tot['pacc'],
              tot['eacc'], tot['eacc2'], tot['iacc'], tot['sacc'], tot['sel'],
-             tot['unm'], tot['far'], tot['park_fail']))
+             tot['unm'], tot['far'], tot['park_fail'], tot['pall'], tot['inv']))
     print('STRICT   column: mean %.3f slots/fn, %.1f%% of plain accesses' % (mean_s, share_s))
     print('ELIGIBLE column: mean %.3f slots/fn, %.1f%% of plain accesses' % (mean_e, share_e))
     print('SENSITIVITY (park across syscall leg): mean %.3f slots/fn, %.1f%%' % (mean_e2, share_e2))

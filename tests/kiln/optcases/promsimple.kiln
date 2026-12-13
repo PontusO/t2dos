@@ -1,0 +1,28 @@
+# opt case (phase 23, Task 4): the promote port's base shape, receipts and
+# law-1 kill in one window. hot() reads its parameter n on every trip and
+# keeps two locals: acc (a folded loop: its park reattribution folds, so the
+# speed face pays it into a channel) and trips (whose store park the
+# reattribution refuses, leaving a non-plain r7 reference at the slot's
+# exact offset - law 1 kills that slot and it keeps its frame cell). The
+# promoted pair grows the save list to `push {r4, r5, r7, lr}` with the
+# symmetric `pop {r4, r5, r7, pc}`, gives the parameter one entry load
+# `ldr rP, [r7, #off+sh]` after the frame trio (cc's hold area, sh = the
+# grown word count) and rewrites every plain access to `mov rD, rP` /
+# `mov rP, rD`. -Os keeps every byte of the plain emission (promote is
+# speed-face-only). The FOLD_SHAPES pins name the receipts; the golden pins
+# the exact bytes; the qemu answer must hold on both faces.
+fn hot(n) -> int {
+  let acc = 0;
+  let trips = 0;
+  while (acc < 8) { acc = acc + n; trips = trips + 1; }
+  return trips;
+}
+
+fn main() -> int {
+  let r = hot(2);
+  putchar(48 + r);
+  putchar(10);
+  exit(0);
+}
+## expect: 4\n
+## opt: bless

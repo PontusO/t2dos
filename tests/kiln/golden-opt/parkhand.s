@@ -3,15 +3,17 @@
 	.text
 	.global	hand
 hand:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
-	sub	sp, #16
+	movw	r1, #16
+	movt	r1, #0
+	sub.w	sp, sp, r1
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	movw	r0, #0
 	str	r0, [r7, #-8]
 	movw	r0, #0
-	str	r0, [r7, #-12]
+	mov	r4, r0
 	subw	r0, r7, #4
 	mov	r1, r0
 	movw	r0, #7
@@ -25,17 +27,17 @@ hand:
 	str	r0, [r1]
 kL1:
 	movw	r0, #2
-	str	r0, [r7, #-12]
+	mov	r4, r0
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	ldr	r0, [r7, #-8]
 	adds	r0, r1, r0
 	mov	r1, r0
-	ldr	r0, [r7, #-12]
+	mov	r0, r4
 	adds	r0, r1, r0
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.global	main
 main:
 	push	{r7, lr}

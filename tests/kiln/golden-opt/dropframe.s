@@ -3,15 +3,19 @@
 	.text
 	.global	twice
 twice:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
-	ldr	r0, [r7, #8]
+	movw	r1, #0
+	movt	r1, #0
+	sub.w	sp, sp, r1
+	ldr	r4, [r7, #12]
+	mov	r0, r4
 	mov	r1, r0
-	ldr	r0, [r7, #8]
+	mov	r0, r4
 	adds	r0, r1, r0
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.global	main
 main:
 	push	{r7, lr}

@@ -3,36 +3,38 @@
 	.text
 	.global	lit
 lit:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	movw	r1, #8
 	movt	r1, #0
 	sub.w	sp, sp, r1
-	ldr	r0, [r7, #8]
+	ldr	r4, [r7, #16]
+	ldr	r0, [r7, #12]
 	str	r0, [r7, #-4]
 	ldr	r0, [r7, #-4]
 	push	{r0}
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	ldr	r1, [sp]
 	str	r0, [r1, #0]
 	movw	r0, #90
 	mov	r1, r0
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	adds	r0, r1, r0
 	ldr	r1, [sp]
 	str	r0, [r1, #4]
 	pop	{r0}
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.global	factory
 factory:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	movw	r1, #16
 	movt	r1, #0
 	sub.w	sp, sp, r1
-	ldr	r0, [r7, #8]
+	ldr	r4, [r7, #16]
+	ldr	r0, [r7, #12]
 	str	r0, [r7, #-12]
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
@@ -65,11 +67,11 @@ kL5:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-8]
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	str	r0, [r1, #0]
-	ldr	r0, [r7, #12]
+	mov	r0, r4
 	mov	r1, r0
 	movw	r0, #2
 	muls	r0, r1
@@ -94,7 +96,7 @@ kL6:
 	str	r1, [r2]
 kL1:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL3:
 	movw	r0, #2
 	push	{r0}

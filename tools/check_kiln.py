@@ -194,9 +194,23 @@ def bad(where, case, want, got):
 
 
 # ------------------------------------------------------------------ the three steps
+def extern_libs(path):
+    """['-lt2'] when the case source declares `extern fn` names: a library
+    call keeps its bl unresolved in the TU (promote's unresolved-callee law
+    pins on exactly that) and libt2.a supplies the definition at link time.
+    Text legs (-S) never see it: nothing links, nothing changes in the .s."""
+    try:
+        with open(os.path.join(ROOT, path) if not os.path.isabs(path)
+                  else path, 'r') as f:
+            return ['-lt2'] if 'extern fn' in f.read() else []
+    except OSError:
+        return []
+
+
 def compile_case(case, out, asm=False):
     """kiln [-S] -o out SRC; the CompletedProcess (kiln writes its errors to stderr)"""
-    cmd = [KILN] + (['-S'] if asm else []) + ['-o', out, case.rel]
+    cmd = [KILN] + (['-S'] if asm else []) + ([] if asm else extern_libs(case.rel)) \
+        + ['-o', out, case.rel]
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=60)
     if verbose:
         print('  $ %s -> %d' % (' '.join(cmd), r.returncode))
@@ -398,6 +412,59 @@ def opt_shape_problems(name, text, leg='plain'):
                 have.add('a park head addw right below a trio')
             if lines[i + 1] == '\tldr\tr0, [r7, #8]':
                 have.add('a trio kept right above the folded park head')
+    # Task 4 (phase 23): the promote port's receipts. Channel registers are
+    # the cc pool; a grown save list carries them in the prologue push and
+    # the epilogue pop, entry loads materialize promoted parameters after
+    # the frame trio, and the reads/writes ride movs.
+    POOLR = ('r4', 'r5', 'r6', 'r10', 'r11')
+
+    def chans(line, last1, last2):
+        m = re.match(r'^\tpush\t\{(.*)\}$' if line.startswith('\tpush')
+                     else r'^\tpop\t\{(.*)\}$', line)
+        if not m:
+            return None
+        toks = m.group(1).split(', ')
+        if last1 not in toks or last2 not in toks:
+            return None
+        return [t for t in toks if t in POOLR]
+
+    saved = []
+    for i, l in enumerate(lines):
+        if l.startswith('\tpush\t{'):
+            ch = chans(l, 'r7', 'lr')
+            if ch:
+                have.add('a grown save list: channel registers in the push')
+                saved.append(ch)
+                if len(ch) == 5:
+                    have.add('a five-register grown save list')
+                if 'r10' in ch and 'r5' not in ch and 'r6' not in ch:
+                    have.add('the unresolved-call pool: r10 after r4, no r5/r6')
+        if l.startswith('\tpop\t{') and saved:
+            ch = chans(l, 'r7', 'pc')
+            if ch and ch in saved:
+                have.add('a grown return: the pop lists its push\'s channels')
+        m = re.match(r'^\tmov\tr[0-3], (r[0-9]+)$', l)
+        if m and m.group(1) in POOLR:
+            have.add('a promoted read: mov rD, rP')
+        m = re.match(r'^\tmov\t(r[0-9]+), r[0-9]$', l)
+        if m and m.group(1) in POOLR:
+            have.add('a promoted write: mov rP, rD')
+        m = re.match(r'^\tldr\t(r[0-9]+), \[r7, #\d{2,}\]$', l)
+        if m and m.group(1) in POOLR:   # an entry load: a channel register
+            j = 1                       # reading its shifted cell straight
+            while i - j >= 0 and j <= 4:  # out of the frame setup
+                pj = lines[i - j]
+                if pj in ('\tsub.w\tsp, sp, r1', '\tmov\tr7, sp') or \
+                        re.match(r'^\t(movw\t|movt\t|ldr\tr[0-9]+, \[r7, #\d+\])',
+                                 pj):
+                    have.add('a promote entry load after the frame setup')
+                    break
+                j += 1
+        if re.match(r'^\tldr\tr0, \[r7, #([1-9][0-9]|[2-9])\]$', l) and \
+                re.match(r'^\tstr\tr0, \[r7, #-', lines[i + 1] or ''):
+            m = re.match(r'^\tldr\tr0, \[r7, #(\d+)\]$', l)
+            if int(m.group(1)) > 8:
+                have.add('a hidden -> buf destination read shifted past [r7, #8]')
     promised = OPT_SHAPES.get(name, []) if leg == 'plain' else FOLD_SHAPES.get(name, [])
     return ['missing %s in the %s .s (the source no longer exercises the shape)'
             % (w, 'plain' if leg == 'plain' else 'optimized')
@@ -421,13 +488,28 @@ OPT_SHAPES = {
     'parkrmw': ['a store park kept: pop {r1} straight into str r0, [r1]'],
     'parkhand': ['a store park kept: pop {r1} straight into str r0, [r1]'],
     'parkrefuse': ['a store park kept: pop {r1} straight into str r0, [r1]'],
+    # stage D (Task 4): the promote fixtures' plain shape: frame trios kept,
+    # stores still riding the emitter's park, and (promparam) the hidden
+    # destination park right below a trio. Plain spells every frame access
+    # through a park anchor, so no direct [r7, #off] form exists yet: the
+    # -O legs pin the folds and channels that create it.
+    'promsimple': ['a surviving movw/movt/sub.w frame trio',
+                   'a store park kept: pop {r1} straight into str r0, [r1]'],
+    'promselect': ['a surviving movw/movt/sub.w frame trio',
+                   'a store park kept: pop {r1} straight into str r0, [r1]'],
+    'promparam': ['a surviving movw/movt/sub.w frame trio',
+                  'a park head addw right below a trio'],
+    'promcall': ['a surviving movw/movt/sub.w frame trio',
+                 'a store park kept: pop {r1} straight into str r0, [r1]'],
+    'prom6b': ['a surviving movw/movt/sub.w frame trio',
+               'a store park kept: pop {r1} straight into str r0, [r1]'],
 }
 
 # the shapes the -O answer must carry (the folds' receipts), checked against
 # the kiln -O -S bytes of the named opt case
 FOLD_SHAPES = {
     'pushfold': ['a push-fold mov r1, r0', 'an [r7, #off] direct frame access'],
-    'ldfold': ['an [r9, #N] direct pool access', 'an [r7, #off] direct frame access'],
+    'ldfold': ['an [r9, #N] direct pool access', 'a promoted read: mov rD, rP'],
     'astore': ['an [r7, #off] direct frame access', 'an [r9, #N] direct pool access'],
     'tor9': ['an [r9, #N] direct pool access',
              'a surviving addw r0, r9 address anchor'],
@@ -437,7 +519,11 @@ FOLD_SHAPES = {
     # sub sp,#8 while main (frame 0, DROP disabled) keeps its trio. bigframe:
     # wide's 528-byte frame stays a trio, main shrinks. bufpark: tag's park
     # keeps its trio (folded head right below it), main shrinks.
-    'shrink': ['a compact sub sp,#N frame reservation',
+    # Task 4 update: scale's hot slot now rides a channel; the grown save
+    # list makes trim decline, so scale keeps a trio too (attribution class
+    # 'trim decline') and the compact-reservation shape moved out of this
+    # case's -O answer.
+    'shrink': ['a grown save list: channel registers in the push',
                'a surviving movw/movt/sub.w frame trio'],
     'dropframe': ['a surviving movw/movt/sub.w frame trio'],
     'bigframe': ['a compact sub sp,#N frame reservation',
@@ -453,6 +539,26 @@ FOLD_SHAPES = {
     'parkrefuse': ['a reattribution fold: a frame store right after a call',
                    'a store park kept: pop {r1} straight into str r0, [r1]'],
     'parkhand': ['a handoff kept: mov r1, r0 ahead of a store through [r1]'],
+    # stage D (Task 4): the promote port's -O answers. promsimple: base
+    # receipts; promselect: the cap; promparam: the shifted hidden dest;
+    # promcall: the unresolved-call pool; prom6b: the load-first params.
+    'promsimple': ['a grown save list: channel registers in the push',
+                   'a grown return: the pop lists its push\'s channels',
+                   'a promote entry load after the frame setup',
+                   'a promoted read: mov rD, rP',
+                   'a promoted write: mov rP, rD'],
+    'promselect': ['a five-register grown save list',
+                   'a grown return: the pop lists its push\'s channels',
+                   'a promoted read: mov rD, rP',
+                   'a promoted write: mov rP, rD'],
+    'promparam': ['a grown save list: channel registers in the push',
+                  'a promote entry load after the frame setup',
+                  'a hidden -> buf destination read shifted past [r7, #8]'],
+    'promcall': ['the unresolved-call pool: r10 after r4, no r5/r6',
+                 'a grown return: the pop lists its push\'s channels',
+                 'a promoted read: mov rD, rP'],
+    'prom6b': ['a promote entry load after the frame setup',
+               'a promoted read: mov rD, rP'],
 }
 
 
@@ -460,7 +566,8 @@ def opt_compile(extra_args, out, src_rel, env=None):
     """kiln [-O] [-S] -o out SRC (the same invocation the check_ports --asm leg
     uses, plus the phase-21 -O); the CompletedProcess, errors on stderr. env
     overrides the child environment (the phase 23 KOPT_TRACE fixture)"""
-    cmd = [KILN] + extra_args + ['-o', out, src_rel]
+    cmd = [KILN] + extra_args + (extern_libs(src_rel) if '-S' not in extra_args else []) \
+        + ['-o', out, src_rel]
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=60,
                        env=env)
     if verbose:

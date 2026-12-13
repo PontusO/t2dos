@@ -260,6 +260,9 @@ int prom_flag(int win, int off) {
   return 0;
 }
 
+#define PM_WNS 40              // window-name stride for promote's closure
+char *bl_wname;              // bl_wname + w * PM_WNS: window w's function
+                             // name as .global NAME spelled it
 int build_lines(char *text, int len) {
   int n; int p; int a; int b; int i; int k; int e; int v; int c;
   int datamode; int pend; int wid;
@@ -277,6 +280,9 @@ int build_lines(char *text, int len) {
   proms = (struct PromFlag *)malloc((n + 2) * sizeof(struct PromFlag));
   promwin = (int *)malloc((n + 2) * 4);   // channel lines are a subset of the
   nprom = 0;                              // lines: n + 2 entries always fit
+  bl_wname = (char *)malloc((n + 2) * PM_WNS);
+  i = 0;
+  while (i < (n + 2) * PM_WNS) { bl_wname[i] = 0; i = i + 1; }
   i = 0;
   while (i < n + 2) { wmain[i] = 0; i = i + 1; }
   lpcap = len + n + 8 + len / 2 + 65536;   // every span plus one NUL per line,
@@ -353,6 +359,12 @@ int build_lines(char *text, int len) {
           if (same(s, e - 1, pendname)) {
             wid = wid + 1;
             if (same(s, e - 1, "main")) wmain[wid] = 1;
+            k = 0;
+            while (k < PM_WNS - 1 && pendname[k]) {   // the closure's name
+              bl_wname[wid * PM_WNS + k] = pendname[k];
+              k = k + 1;
+            }
+            bl_wname[wid * PM_WNS + k] = 0;
           }
           pend = 0;
         }
@@ -998,8 +1010,8 @@ int peep_dce(int i) {
 // rides the @prom channel only the speed face compiles with, and must stay
 // out of the -Os face, whose pinned bytes predate it.
 int in_speed_set(int id) {
-  if (id == 13) return 1;    // the speed set: reattr only
-  return 0;                  // (id: the rule's kfire number)
+  if (id == 13 || id == 14) return 1;   // the speed set: reattr and promote
+  return 0;                            // (id: the rule's kfire number)
 }
 // the gate seam: 1 when the rule with this id may fire on the face compiled.
 // A co-aligned rule fires on both faces; a speed-set rule fires only when
@@ -1607,6 +1619,742 @@ int reattr_pass() {
   return nfold;
 }
 
+// ------------------------------------------------------------------ promote (3b, phase 23)
+// Register promotion of the emitter-attested slots: a port of cc's regs.c
+// promote() (:1041) over the line arrays, with law 1's escape test replaced
+// by the @prom channel. A slot is a candidate only where emit_prom flagged
+// it, and any still-materialised shape of a flagged slot (the residual
+// subw/addw anchor of a refused fold, a str/ldr through a value register
+// outside r0-r3) KILLS that slot (cc's slotw[n] = -1, probed as mis): a slot
+// whose frame cell is still addressed through a live base must not split its
+// state with a channel register. The laws mirror tools/fingerprint_promote.py
+// and tools/probe_promote23.py, which are the verified mirrors of regs.c
+// r7ref() :43, calllive() :971 and promote()'s weight loop, constants and
+// quirks included: weight 8 per while-nest level capped at 100000, the -1
+// parameter penalty from slot 258 up, top 5 per function in cc pool order
+// (regnm: r4, r5, r6, r10, r11), law 6b (a local whose first reference is a
+// LOAD stays in the frame: the channel register would be read uninitialised;
+// parameters are exempt - the entry load initialises theirs), the calllive
+// mirror (a value dead at every call it spans gets no callee-saved
+// register), and the variant C pool (constraint 6): a pool register is
+// refused whole-window when the body names it outside its own balanced
+// push/pop bracket (r4's syscall brackets excepted), and per-window for
+// every callee whose bl-closure writes it unpreserved; an unresolved callee
+// refuses the r5/r6 scanner scratch. blx r8 (the syscall leg) preserves
+// r4-r11 and is no call.
+//
+// The rewrites are cc's verbatim: plain reads become "mov rD, rP", plain
+// writes "mov rP, rD"; every other above-r7 literal shifts by sh = 4*npro
+// (the hidden "-> buf" destination at [r7, #8] included - constraint 8 never
+// special-cases it); the exact "push {r7, lr}" and every "pop {r7, pc}" grow
+// in cc's reglist order (quirk and all: r7 printed after the first three
+// channel registers. push and pop place words by register NUMBER and the two
+// lists are symmetric, so what the shift pays for is the grown word count,
+// not the print order - the pairing of the shifted parameter cells at
+// [r7, #8+sh] with the entry loads follows from the word count alone);
+// each promoted parameter gets one "ldr rP, [r7, #off+sh]" right after the
+// window's "mov r7, sp", in ascending slot order (cc's hold-area loop).
+//
+// Ordering laws: (1) the deleted lines compact away before any analysis - a
+// deleted anchor must not kill the slot whose idiom reattr just folded;
+// (2) every window's own-writes set and the bl closure fixpoint run over
+// pristine text before ANY window rewrites (window w's rewrites could
+// otherwise answer another window's closure); (3) promote passes its pool
+// registers through no frame write, so a promoted slot needs no readback -
+// the caller's cells above r7 are the callee's parameters, read-only to it.
+// The grown push makes trim_fn's exact anchor decline by itself; recognizing
+// the grown entry is Task 5's, exactly as the plan sections it.
+#define PM_POOL 5
+int pm_pool[PM_POOL] = {4, 5, 6, 10, 11};   // cc's regnm order
+int pm_poolmask;               // the pool as a register bitmap
+int *pm_ws; int *pm_we;        // window w's line range [pm_ws[w], pm_we[w])
+int *pm_pdep;                  // per-line while-nest depth (cc's pdep)
+int *pm_own; int *pm_clos;     // unpreserved pool writes, and their bl closure
+int *pm_hcall; int *pm_hunk;   // has_calls / has_unknown (calllive pre-checks)
+char *pm_wname;                // = bl_wname: window names, PM_WNS-strided
+int *pm_iena; int *pm_ienr; int *pm_ieno;   // entry loads after line i: count,
+                               // register, shifted offset (5 slots per line)
+int pm_nent;                   // entry loads to insert in total
+// body of line i: the text with the leading tab skipped (fp's line.body)
+char *pm_body(int i) {
+  char *t;
+  t = lpool + ltext[i];
+  if (*t == '\t') t = t + 1;
+  return t;
+}
+// line i's body is exactly s (fp's fullmatch: the newline ends a body)
+int pm_isbody(int i, char *s) {
+  char *t; int n;
+  t = pm_body(i);
+  n = 0;
+  while (s[n]) { if (t[n] != s[n]) return 0; n = n + 1; }
+  return t[n] == '\n' || t[n] == 0;
+}
+// the mnemonic of body b into m (a word of at most 15 chars, cut longer ones)
+int pm_mnem(char *b, char *m) {
+  int n;
+  n = 0;
+  while (b[n] && b[n] != '\t' && b[n] != ' ') {
+    if (n < 15) m[n] = b[n];
+    n = n + 1;
+  }
+  if (n > 15) n = 15;
+  m[n] = 0;
+  return n;
+}
+// b[w..w+n) is tok as a whole word (IDCH-bounded both sides): the token test
+// behind fp's r7ref scan and the \brN\b law searches
+int pm_tok(char *b, int w, int n, char *tok) {
+  int k;
+  k = 0;
+  while (k < n) { if (b[w + k] != tok[k]) return 0; k = k + 1; }
+  if (w > 0 && idchar(b[w - 1])) return 0;
+  return !idchar(b[w + n]);
+}
+int pm_tokin(char *b, int from, char *tok) {   // token tok at or after from?
+  int n;
+  n = 0;
+  while (tok[n]) n = n + 1;
+  while (b[from]) {
+    if (pm_tok(b, from, n, tok)) return 1;
+    from = from + 1;
+  }
+  return 0;
+}
+void pm_apreg(int r) {          // the register r as "rN" (apnum spells 10, 11)
+  lpool[lppos] = 'r'; lppos = lppos + 1;
+  if (r < 10) { lpool[lppos] = '0' + r; lppos = lppos + 1; }
+  else { lpool[lppos] = '1'; lppos = lppos + 1; lpool[lppos] = '0' + r - 10; lppos = lppos + 1; }
+}
+// regs.c r7ref() over line i (fp's mirror): 0 none or exempt, 1 a known
+// "r7, #off" use (offset in *off, the plain ldr/str r0..r3 form in *plain),
+// 2 the unknown use of r7 that declines the whole function
+int pm_r7ref(int i, int *off, int *plain) {
+  char *b; char *v; char *d; char m[16];
+  int k; int u; int neg; int val;
+  *off = 0; *plain = 0;
+  if (lkind[i] == L_LAB || lkind[i] == L_DIR || lkind[i] == L_DAT || lkind[i] == L_BR)
+    return 0;
+  b = pm_body(i);
+  u = -1;
+  k = 0;
+  while (b[k]) {
+    if (b[k] == 'r' && b[k + 1] == '7') {
+      if ((k == 0 || !idchar(b[k - 1])) && !idchar(b[k + 2])) { u = k; break; }
+    }
+    k = k + 1;
+  }
+  if (u < 0) return 0;
+  if (pm_isbody(i, "push\t{r7, lr}") || pm_isbody(i, "mov\tr7, sp")
+      || pm_isbody(i, "mov\tsp, r7") || pm_isbody(i, "pop\t{r7, pc}")) return 0;
+  if (ispre(b, "push\t{") && pm_tokin(b, 6, "r7")) return 0;   // a grown entry
+  if (ispre(b, "pop\t{") && pm_tokin(b, 5, "pc")) return 0;    // a grown return
+  if (b[u + 2] != ',' || b[u + 3] != ' ' || b[u + 4] != '#') return 2;
+  v = b + u + 5;
+  neg = 0;
+  if (*v == '-') { neg = 1; v = v + 1; }
+  k = 0;
+  d = v;
+  while (*d >= '0' && *d <= '9') { k = k + 1; d = d + 1; if (k > 6) return 2; }
+  if (!k) return 2;
+  val = 0;
+  while (k) { val = val * 10 + (*v - '0'); v = v + 1; k = k - 1; }
+  if (neg) val = -val;
+  pm_mnem(b, m);
+  if (!strcmp(m, "subw")) val = -val;
+  *off = val;
+  // plain: exactly "ldr\trD, [r7, #off]" / "str\trD, [r7, #off]" with D in
+  // r0..r3 and the line ending at the "]" (fp's v[k] == ']' and end test)
+  if ((ispre(b, "ldr\tr") || ispre(b, "str\tr")) && b[5] >= '0' && b[5] <= '3'
+      && ispre(b + 6, ", [r7, #") && *v == ']' && (v[1] == '\n' || v[1] == 0))
+    *plain = 1;
+  return 1;
+}
+int pm_slotix(int off) {
+  int v;
+  v = (off & -4) / 4 + 256;
+  if (v < 0 || v > 511) return -1;
+  return v;
+}
+// fp.writes(body): the registers the line writes as the clobber derivation
+// reads them (bl writes none it tracks, blx writes r0, pop writes its list,
+// everything else writes its first register operand - quirk-for-quirk, with
+// str.w included: over-approximate, and a hazard can only ever refuse)
+int pm_word(char *b, int n, char *w) {   // the word run at b[n) into w, its len
+  int wn;
+  wn = 0;
+  while ((b[n + wn] >= 'a' && b[n + wn] <= 'z') || (b[n + wn] >= 'A' && b[n + wn] <= 'Z')
+         || (b[n + wn] >= '0' && b[n + wn] <= '9')) {
+    if (wn < 3) w[wn] = b[n + wn];
+    wn = wn + 1;
+  }
+  if (wn > 3) wn = 3;
+  w[wn] = 0;
+  return wn;
+}
+int pm_writes(char *b) {
+  char m[16]; char w[4]; char *r;
+  int bits; int n; int rg;
+  pm_mnem(b, m);
+  bits = 0;
+  if (!strcmp(m, "bl")) return 0;
+  if (!strcmp(m, "blx")) return 1;
+  r = b;
+  while (*r && *r != '\t' && *r != ' ') r = r + 1;
+  while (*r == '\t' || *r == ' ') r = r + 1;
+  if (!strcmp(m, "pop")) {
+    n = 0;
+    while (r[n]) {
+      if (r[n] == 'r' || r[n] == 'l' || r[n] == 'p') {
+        n = n + pm_word(r, n, w);
+        rg = regword(w, strlen(w));
+        if (rg > 0 && rg < 15) bits = bits | (1 << rg);
+        continue;
+      }
+      n = n + 1;
+    }
+    return bits;
+  }
+  if (!strcmp(m, "push") || !strcmp(m, "cmp") || !strcmp(m, "cmn")
+      || !strcmp(m, "str") || !strcmp(m, "strb") || !strcmp(m, "b.w")) return 0;
+  if (brcond(m) > -2) return 0;
+  if (ispre(m, "it")) return 0;
+  n = pm_word(r, 0, w);
+  if (r[n] != '\t' && r[n] != ' ' && r[n] != ',') return bits;
+  rg = regword(w, n);
+  if (rg < 0) return bits;
+  if (rg == 13 && ispre(m, "add") && pm_tokin(b, 0, "#4")) return 1 << 13;
+  return 1 << rg;
+}
+// the push/pop-unit scan behind the bracket law (fp._brk_ops for one reg):
+// 1 a push {..reg..} unit, 2 a pop {..reg..} unit, 3 the reg named but no
+// unit, 0 neither
+int pm_brk_op(char *b, int reg) {
+  char tok[4]; char *q; char *z;
+  if (reg < 10) { tok[0] = 'r'; tok[1] = '0' + reg; tok[2] = 0; }
+  else { tok[0] = 'r'; tok[1] = '1'; tok[2] = '0' + reg - 10; tok[3] = 0; }
+  if (ispre(b, "push\t{") || ispre(b, "pop\t{")) {
+    q = b;
+    while (*q && *q != '{') q = q + 1;
+    z = q;
+    while (*z && *z != '}') z = z + 1;
+    if (*z != '}' || (z[1] != '\n' && z[1] != 0)) {   // not the exact unit form
+      if (pm_tokin(b, 0, tok)) return 3;
+      return 0;
+    }
+    if (pm_tokin(q + 1, 0, tok)) {  // the list holds the register's word
+      if (ispre(b, "push")) return 1;
+      return 2;
+    }
+    return 0;
+  }
+  if (pm_tokin(b, 0, tok)) return 3;
+  return 0;
+}
+// fp.bracket_ok: every mention of reg sits inside a balanced push {..reg..} ..
+// pop {..reg..} unit; an open push, a pop without its push, or a bare mention
+// at depth zero all refuse the register (the syscall brackets balance and ride)
+int pm_bracket_ok(int ws, int we, int reg) {
+  int i; int dep; int ok; int op;
+  dep = 0; ok = 1; i = ws;
+  while (i < we) {
+    if (lkind[i] != L_DIR && lkind[i] != L_DAT && lkind[i] != L_LAB) {
+      op = pm_brk_op(pm_body(i), reg);
+      if (op == 1) dep = dep + 1;
+      else if (op == 2) { dep = dep - 1; if (dep < 0) ok = 0; }
+      else if (op == 3 && dep == 0) ok = 0;
+    }
+    i = i + 1;
+  }
+  return ok && dep == 0;
+}
+int pm_stray_bracket(int ws, int we, int reg) {   // an unbalanced reg unit?
+  int i; int dep; int op;
+  dep = 0; i = ws;
+  while (i < we) {
+    op = pm_brk_op(pm_body(i), reg);
+    if (op == 1) dep = dep + 1;
+    else if (op == 2) { dep = dep - 1; if (dep < 0) return 1; }
+    i = i + 1;
+  }
+  return dep != 0;
+}
+int pm_names_reg(int ws, int we, int reg) {
+  int i;
+  i = ws;
+  while (i < we) {
+    if (lkind[i] != L_DIR && lkind[i] != L_DAT && lkind[i] != L_LAB
+        && pm_brk_op(pm_body(i), reg) != 0) return 1;
+    i = i + 1;
+  }
+  return 0;
+}
+// fp.iscallk over the line kinds: bl and blx call (blx r8's syscall leg does
+// not), and a bx - barred, never emitted - counts as one if it appears
+int pm_iscall(int i) {
+  if (lkind[i] != L_BAR) return 0;
+  if (lcond[i] == 3) return 1;
+  return lcond[i] == 1 && !ispre(pm_body(i), "blx\tr8");
+}
+// the name a named bl calls (body after "bl\t") into nm; 0 for other lines.
+// Names longer than PM_WNS are cut: a cut-name collision merges two callees'
+// closures, which can only add hazards - the conservative side
+int pm_blname(int i, char *nm) {
+  char *b; int e;
+  if (lkind[i] != L_BAR || lcond[i] != 1) return 0;
+  b = pm_body(i);
+  if (!ispre(b, "bl\t")) return 0;
+  b = b + 3;
+  e = 0;
+  while (b[e] && b[e] != '\n' && b[e] != '\t' && b[e] != ' ') {
+    if (e < PM_WNS - 1) nm[e] = b[e];
+    e = e + 1;
+  }
+  if (e > PM_WNS - 1) e = PM_WNS - 1;
+  nm[e] = 0;
+  return 1;
+}
+// fp.own_writes: the pool registers some line writes and the bracket law
+// cannot vouchsafe (the scanner's unpreserved r5/r6 writes live here)
+int pm_ownwin(int ws, int we) {
+  int i; int bits; int r; int m;
+  bits = 0; i = ws;
+  while (i < we) {
+    if (lkind[i] != L_DIR && lkind[i] != L_DAT && lkind[i] != L_LAB)
+      bits = bits | pm_writes(pm_body(i));
+    i = i + 1;
+  }
+  m = 0;
+  r = 4;
+  while (r < 12) {
+    if ((bits & (1 << r)) && !pm_bracket_ok(ws, we, r)) m = m | (1 << r);
+    r = r + 1;
+  }
+  return m & pm_poolmask;
+}
+// the window named nm (main never: fp.callee_closures' defs skip it)
+int pm_callee(int w, char *nm) {
+  int p;
+  p = 1;
+  while (p <= nwin) {
+    if (p != w && !wmain[p] && pm_wname[p * PM_WNS]
+        && !strcmp(nm, pm_wname + p * PM_WNS)) return p;
+    p = p + 1;
+  }
+  return -1;
+}
+// the window's variant-C pool (fp.analyze_fn's poolC): avail B minus the
+// hazes of the window's call targets
+int pm_poolwin(int w) {
+  int p; int r; int a; int i; int haz; int t;
+  char nm[PM_WNS];
+  a = 0;
+  p = 0;
+  while (p < PM_POOL) {
+    r = pm_pool[p];
+    if (!pm_names_reg(pm_ws[w], pm_we[w], r)) a = a | (1 << r);
+    else if (r == 4 && !pm_stray_bracket(pm_ws[w], pm_we[w], 4)
+             && pm_bracket_ok(pm_ws[w], pm_we[w], 4)) a = a | (1 << r);
+    p = p + 1;
+  }
+  haz = 0;
+  i = pm_ws[w];
+  while (i < pm_we[w]) {
+    if (pm_blname(i, nm)) {
+      t = pm_callee(w, nm);
+      if (t >= 0) haz = haz | (pm_clos[t] & pm_poolmask);
+      else haz = haz | 96;                  // unresolved: r5 and r6 scratch
+    }
+    i = i + 1;
+  }
+  return a & ~haz;
+}
+// fp.cl_reach mirrored verbatim (regs.c:996) over window w's [s, e]: does
+// control flow get from line s to line e? Labels walk past; a target inside
+// (s, e] or at-or-before s reaches; the epilogue pop ends the walk; cc's
+// quirk - falling THROUGH an unconditional b - stays. A peep-demoted branch
+// (L_INS spelling b<cc>.w kL) is a branch: the probe re-classifies the final
+// text from its words and sees it as one
+int pm_reach(int w, int s, int e) {
+  int i; int t; int br;
+  if (e <= s) return 1;
+  i = s + 1;
+  while (i < pm_we[w] && i <= e) {
+    br = 0;
+    if (lkind[i] == L_BR) br = 1;
+    else if (lkind[i] == L_INS && bra_ins(i)) br = 1;
+    if (br) {
+      if (llab[i] < 0) return 1;            // a branch off no decodable kL
+      t = labat(llab[i]);
+      if (t < 0 || lwin[t] != w) return 1;  // target outside this window
+      if (t <= e && t > i) return 1;
+      if (t < i && t <= s) return 1;
+      if (lkind[i] == L_BR && lcond[i] < 0) { i = i + 1; continue; }
+    }
+    if (lkind[i] == L_BAR && lcond[i] == 2) return 0;
+    i = i + 1;
+  }
+  return i > e;
+}
+// fp.calllive over window w's references to slot n: a LOAD that a call can
+// lie between it and its last STORE (or an earlier reference's) makes the
+// slot live across that call, and a value that is dead at every call it
+// spans gets no register (constraint 6's economy)
+int pm_calllive(int w, int n) {
+  int i; int j; int off; int plain; int k; int c;
+  if (!pm_hcall[w]) return 1;               // call-free: exempt wholesale
+  if (pm_hunk[w]) return 1;                 // an unknown form might be a call
+  j = pm_ws[w];
+  i = pm_ws[w];
+  while (i < pm_we[w]) {
+    k = pm_r7ref(i, &off, &plain);
+    if (k == 2) return 1;                   // promote bails anyway
+    if (k == 1 && pm_slotix(off) == n) {
+      if (*pm_body(i) == 's') j = i;
+      else if (pm_reach(w, j, i)) {
+        c = j + 1;
+        while (c <= i) { if (pm_iscall(c)) return 1; c = c + 1; }
+      }
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+int *pm_sw; int *pm_sf; int *pm_sreg;       // per-window scratch: weights (-1
+                               // killed, -2-k selected), first refs, slot to
+                               // channel register (-1: not selected)
+int *pm_selreg; int *pm_bme; int *pm_np;    // selected k to register, the
+                               // entry-load anchor line, the window's npro
+// the window's law 1 + law 5 walk and the cc selection loop: the flagged
+// slots weigh, the materialised shapes kill, law 6b and calllive refuse, and
+// the top npro slots in pool order take the registers. Returns npro (0: the
+// window keeps its frame slots)
+int pm_weights(int w, int *anch) {
+  int i; int k; int off; int plain; int n; int x; int dep; int t; int r;
+  int m; int npro; int best; int bw; int wt; int cnt; int pool; int popc;
+  i = 0;
+  while (i < 512) { pm_sw[i] = 0; pm_sf[i] = 0; pm_sreg[i] = -1; i = i + 1; }
+  i = pm_ws[w];
+  while (i <= pm_we[w] && i < nlines + 4) { pm_pdep[i] = 0; i = i + 1; }
+  i = pm_ws[w];
+  while (i < pm_we[w]) {                    // a branch back to t loops t..i
+    if (lkind[i] == L_BR || (lkind[i] == L_INS && bra_ins(i))) {
+      if (llab[i] >= 0) {
+        t = labat(llab[i]);
+        if (t >= pm_ws[w] && t < i) {
+          pm_pdep[t] = pm_pdep[t] + 1;
+          pm_pdep[i + 1] = pm_pdep[i + 1] - 1;
+        }
+      }
+    }
+    i = i + 1;
+  }
+  i = pm_ws[w] + 1;
+  while (i < pm_we[w]) { pm_pdep[i] = pm_pdep[i] + pm_pdep[i - 1]; i = i + 1; }
+  i = pm_ws[w];
+  while (i < pm_we[w]) {
+    k = pm_r7ref(i, &off, &plain);
+    if (k == 2) return 0;                   // cc returns: all or nothing
+    if (k == 1) {
+      n = pm_slotix(off);
+      if (n >= 0 && pm_sw[n] >= 0 && prom_flag(w, off)) {
+        if (!plain || (off & 3) || off == 0 || off == 4) pm_sw[n] = -1;
+        else {
+          wt = 1;
+          dep = pm_pdep[i];
+          while (dep > 0 && wt < 100000) { wt = wt * 8; dep = dep - 1; }
+          pm_sw[n] = pm_sw[n] + wt;
+          if (!pm_sf[n]) pm_sf[n] = *pm_body(i);
+        }
+      }
+    }
+    i = i + 1;
+  }
+  pool = pm_poolwin(w);
+  popc = 0;
+  x = 0;
+  while (x < PM_POOL) { if (pool & (1 << pm_pool[x])) popc = popc + 1; x = x + 1; }
+  npro = 0;
+  while (npro < 5 && npro < popc) {         // the cc loop: ascending scan,
+    best = -1; bw = 0; i = 0;               // strict >, ties to the low slot
+    while (i < 512) {
+      wt = pm_sw[i];
+      if (wt > 0) {
+        if (i >= 258) wt = wt - 1;          // a parameter costs the entry load
+        if (wt > 0 && (i - 256) * 4 < 0 && pm_sf[i] == 'l') wt = 0;   // 6b
+        if (wt > 0 && !pm_calllive(w, i)) wt = 0;
+      }
+      if (wt > bw) { bw = wt; best = i; }
+      i = i + 1;
+    }
+    if (best < 0) break;
+    pm_sw[best] = -2 - npro;
+    x = 0; cnt = 0; r = -1;
+    while (x < PM_POOL) {                   // the pool register: k-th survivor
+      if (pool & (1 << pm_pool[x])) {
+        if (cnt == npro) { r = pm_pool[x]; break; }
+        cnt = cnt + 1;
+      }
+      x = x + 1;
+    }
+    pm_sreg[best] = r;
+    pm_selreg[npro] = r;
+    npro = npro + 1;
+  }
+  if (!npro) return 0;
+  // the entry loads need the mov r7, sp anchor (cc's phold); cc's promote
+  // declines the function wholesale without its hold area, and so do we
+  *anch = -1;
+  i = pm_ws[w];
+  while (i < pm_we[w]) {
+    if (lkind[i] == L_INS && pm_isbody(i, "mov\tr7, sp")) { *anch = i; break; }
+    i = i + 1;
+  }
+  if (*anch < 0) return 0;
+  // cc's hold area sits between the frame setup and the first body line:
+  // walk the anchor past the imm2/sub.w reservation trio (kiln's prologue
+  // always spells all three, emit.c:102; a window in no trio shape keeps
+  // the mov r7, sp line as its point - the loads read only r7 above)
+  i = *anch + 1;
+  while (i < pm_we[w] && lwin[i] == w && lkind[i] == L_INS
+         && (preins(i, "movw\tr1, #") || preins(i, "movt\tr1, #")
+             || isins(i, "sub.w\tsp, sp, r1"))) { *anch = i; i = i + 1; }
+  // the rewrite room, checked whole-window so a pset never fails half a
+  // window apart: every rewrite line can grow to ~40 bytes over the capture
+  m = 40 * (pm_we[w] - pm_ws[w]) + 32 * 12;
+  if (!space(m)) return 0;
+  return npro;
+}
+// cc's reglist: "{r4, r5, r6, r7, r10, lr}" with the quirk that prints r7
+// after the first three channel registers (see the section comment: the
+// number-symmetric push/pop makes the print order size-safe)
+int pm_reglist(char *last, int npro) {
+  int k;
+  k = 0;
+  while (k < npro && k < 3) { pm_apreg(pm_selreg[k]); ap(", "); k = k + 1; }
+  ap("r7, ");
+  k = 3;
+  while (k < npro) { pm_apreg(pm_selreg[k]); ap(", "); k = k + 1; }
+  ap(last); ap("}\n"); endl();
+  return 0;
+}
+// the rewrites for window w (scratch still loaded from pm_weights): reads to
+// mov, writes from mov, the sh shift of every other above-r7 literal, the
+// grown save list, and the entry-load records for the rebuild
+int pm_apply(int w, int anch, int sh, int npro) {
+  int i; int k; int off; int plain; int n; char *t;
+  i = pm_ws[w];
+  while (i < pm_we[w]) {
+    k = pm_r7ref(i, &off, &plain);
+    if (k == 1) {
+      n = pm_slotix(off);
+      if (n >= 0 && pm_sreg[n] >= 0 && plain) {
+        t = pm_body(i);                     // plain: the value register is t[5]
+        pset(i);
+        ap("\tmov\t");
+        if (*t == 'l') {
+          lpool[lppos] = 'r'; lpool[lppos + 1] = t[5]; lppos = lppos + 2;
+          ap(", "); pm_apreg(pm_sreg[n]);
+        }
+        else {
+          pm_apreg(pm_sreg[n]);
+          lpool[lppos] = ','; lpool[lppos + 1] = ' ';
+          lpool[lppos + 2] = 'r'; lpool[lppos + 3] = t[5]; lppos = lppos + 4;
+        }
+        ap("\n"); endl();
+      }
+      else if (off > 4) {                   // cc's r7shift: literal plus sh
+        t = lpool + ltext[i];
+        pset(i);
+        while (strncmp(t, "r7, #", 5)) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }
+        ap("r7, #"); apnum(off + sh);
+        t = t + 5;
+        while (*t >= '0' && *t <= '9') t = t + 1;
+        while (*t) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }
+        endl();
+      }
+    }
+    else if (pm_isbody(i, "push\t{r7, lr}")) {
+      pset(i); ap("\tpush\t{"); pm_reglist("lr", npro);
+    }
+    else if (pm_isbody(i, "pop\t{r7, pc}")) {
+      // the epilogue pop is an L_BAR line: isins would never see it, and a
+      // grown push with an ungrown pop returns into garbage
+      pset(i); ap("\tpop\t{"); pm_reglist("pc", npro);
+    }
+    i = i + 1;
+  }
+  // the promoted parameters: one entry load each after the anchor, ascending
+  // slot (cc's hold-area loop); the rebuild materializes them
+  i = 258;
+  while (i < 512) {
+    if (pm_sreg[i] >= 0) {
+      pm_iena[anch] = pm_iena[anch] + 1;
+      pm_ienr[anch * 5 + pm_iena[anch] - 1] = pm_sreg[i];
+      pm_ieno[anch * 5 + pm_iena[anch] - 1] = (i - 256) * 4 + sh;
+      pm_nent = pm_nent + 1;
+    }
+    i = i + 1;
+  }
+  return 1;
+}
+// the pass (speed face, rule id 14): reattr folded every attested slot into
+// plain [r7, #off] form, promote pays the hot ones into callee-saved
+// registers. Every window is analyzed and the closure fixed before ANY
+// window rewrites (a rewrite would feed another window's own-writes law)
+int promote_pass() {
+  int i; int j; int w; int n; int k; int anch; int sh; int pass;
+  int *nk; int *nt; int *nl; int *nc; int *nw;
+  char nm[PM_WNS];
+  // 1. compact away the deleted lines (a deleted anchor must not kill the
+  // slot whose idiom reattr folded), and rebuild labline over the survivors
+  n = 0; i = 0;
+  while (i < nlines) { if (lkind[i] != L_DEL) n = n + 1; i = i + 1; }
+  if (n < nlines) {
+    nk = (int *)malloc((n + 2) * 4); nt = (int *)malloc((n + 2) * 4);
+    nl = (int *)malloc((n + 2) * 4); nc = (int *)malloc((n + 2) * 4);
+    nw = (int *)malloc((n + 2) * 4);
+    j = 0; i = 0;
+    while (i < nlines) {
+      if (lkind[i] != L_DEL) {
+        nk[j] = lkind[i]; nt[j] = ltext[i]; nl[j] = llab[i]; nc[j] = lcond[i];
+        nw[j] = lwin[i]; j = j + 1;
+      }
+      i = i + 1;
+    }
+    lkind = nk; ltext = nt; llab = nl; lcond = nc; lwin = nw; nlines = n;
+    i = 0;
+    while (i < maxlab + 2) { labline[i] = -1; i = i + 1; }
+    i = 0;
+    while (i < nlines) {
+      if (lkind[i] == L_LAB && llab[i] >= 0) labline[llab[i]] = i;
+      i = i + 1;
+    }
+  }
+  // 2. the tables
+  pm_ws = (int *)malloc((nwin + 2) * 4); pm_we = (int *)malloc((nwin + 2) * 4);
+  pm_own = (int *)malloc((nwin + 2) * 4); pm_clos = (int *)malloc((nwin + 2) * 4);
+  pm_hcall = (int *)malloc((nwin + 2) * 4); pm_hunk = (int *)malloc((nwin + 2) * 4);
+  pm_bme = (int *)malloc((nwin + 2) * 4); pm_np = (int *)malloc((nwin + 2) * 4);
+  pm_wname = bl_wname;
+  pm_pdep = (int *)malloc((nlines + 4) * 4);
+  pm_sw = (int *)malloc(512 * 4); pm_sf = (int *)malloc(512 * 4);
+  pm_sreg = (int *)malloc(512 * 4); pm_selreg = (int *)malloc(5 * 4);
+  pm_iena = (int *)malloc((nlines + 2) * 4);
+  pm_ienr = (int *)malloc((nlines + 2) * 5 * 4);
+  pm_ieno = (int *)malloc((nlines + 2) * 5 * 4);
+  pm_nent = 0;
+  pm_poolmask = 0;
+  k = 0;
+  while (k < PM_POOL) { pm_poolmask = pm_poolmask | (1 << pm_pool[k]); k = k + 1; }
+  w = 0;
+  while (w < nwin + 2) {
+    pm_ws[w] = -1; pm_we[w] = 0; pm_own[w] = 0; pm_clos[w] = 0;
+    pm_hcall[w] = 0; pm_hunk[w] = 0; pm_bme[w] = -1; pm_np[w] = 0;
+    w = w + 1;
+  }
+  i = 0;
+  while (i < nlines + 2) { pm_iena[i] = 0; i = i + 1; }
+  i = 0;
+  while (i < nlines) {                      // window ranges, barriers, unknowns
+    w = lwin[i];
+    if (w > 0 && w <= nwin) {
+      if (pm_ws[w] < 0) pm_ws[w] = i;
+      pm_we[w] = i + 1;
+      if (pm_iscall(i)) pm_hcall[w] = 1;
+      if (lkind[i] == L_UNK || (lkind[i] == L_BAR && lcond[i] == 3)) pm_hunk[w] = 1;
+    }
+    i = i + 1;
+  }
+  // 3. own-writes and the bl-closure fixpoint over pristine text (fp's
+  // callee_closures: 32 rounds over the graph, no change no further)
+  w = 1;
+  while (w <= nwin) {
+    pm_own[w] = pm_ownwin(pm_ws[w], pm_we[w]);
+    pm_clos[w] = pm_own[w];
+    w = w + 1;
+  }
+  pass = 0;
+  while (pass < 32) {
+    k = 0;
+    w = 1;
+    while (w <= nwin) {
+      i = pm_ws[w];
+      while (i < pm_we[w]) {
+        if (pm_blname(i, nm)) {
+          j = pm_callee(w, nm);
+          if (j >= 0 && (pm_clos[j] & ~pm_clos[w] & pm_poolmask)) {
+            pm_clos[w] = pm_clos[w] | pm_clos[j];
+            k = 1;
+          }
+        }
+        i = i + 1;
+      }
+      w = w + 1;
+    }
+    if (!k) pass = 32;
+    pass = pass + 1;
+  }
+  // 4. per window: weigh, select, rewrite (the laws read window w's own
+  // pristine lines; the rewrites that follow touch only w's text)
+  w = 1;
+  while (w <= nwin) {
+    if (pm_ws[w] >= 0) {
+      n = pm_weights(w, &anch);
+      if (n) {
+        pm_bme[w] = anch; pm_np[w] = n;
+        sh = 4 * n;
+#ifdef KOPT_TRACE
+        fprintf(stderr, "KOPTSEL %d %d %d\n", w, n, sh);
+        {
+          int s2;
+          s2 = 0;
+          while (s2 < 512) {
+            if (pm_sreg[s2] >= 0)
+              fprintf(stderr, "KOPTSLOT %d %d %d %d\n", w, s2, (s2 - 256) * 4, pm_sreg[s2]);
+            s2 = s2 + 1;
+          }
+        }
+#endif
+        pm_apply(w, anch, sh, n);
+      }
+    }
+    w = w + 1;
+  }
+  // 5. materialize the entry loads: new line arrays with the loads spliced
+  // in after their anchors, and labline rebuilt once more
+  if (!pm_nent) return 0;
+  n = nlines + pm_nent;
+  nk = (int *)malloc((n + 2) * 4); nt = (int *)malloc((n + 2) * 4);
+  nl = (int *)malloc((n + 2) * 4); nc = (int *)malloc((n + 2) * 4);
+  nw = (int *)malloc((n + 2) * 4);
+  j = 0; i = 0;
+  while (i < nlines) {
+    nk[j] = lkind[i]; nt[j] = ltext[i]; nl[j] = llab[i]; nc[j] = lcond[i];
+    nw[j] = lwin[i]; j = j + 1;
+    k = 0;
+    while (k < pm_iena[i]) {                // "\tldr\trP, [r7, #off]\n"
+      space(32);
+      nt[j] = lppos;
+      ap("\tldr\t"); pm_apreg(pm_ienr[i * 5 + k]); ap(", [r7, #");
+      apnum(pm_ieno[i * 5 + k]); ap("]\n"); endl();
+      nk[j] = L_INS; nl[j] = -1; nc[j] = -1; nw[j] = lwin[i];
+      j = j + 1;
+      k = k + 1;
+    }
+    i = i + 1;
+  }
+  lkind = nk; ltext = nt; llab = nl; lcond = nc; lwin = nw; nlines = j;
+  i = 0;
+  while (i < maxlab + 2) { labline[i] = -1; i = i + 1; }
+  i = 0;
+  while (i < nlines) {
+    if (lkind[i] == L_LAB && llab[i] >= 0) labline[llab[i]] = i;
+    i = i + 1;
+  }
+  return pm_nent;
+}
+
 // the whole captured .s text (text, len - no NUL guaranteed), its optimized
 // text out, optolen its length: emit.c writes [answer, answer + optolen) to
 // the fd. The answer is the built lines' texts concatenated with the L_DEL
@@ -1620,6 +2368,10 @@ char *opt_pass(char *text, int len) {
   build_lines(text, len);
   peep();
   if (rule_face(13)) reattr_pass();   // stage C, the speed face's reattribution
+  if (rule_face(14)) promote_pass();  // stage D, the speed face's allocation
+                               // (reatt first: promote's law reads plain
+                               // [r7, #off] accesses, trim after: cc's
+                               // promote-then-trimframe order)
   trim_frames();               // stage B, after the rounds converge (cc's
                                // stmt.c:390: trimframe rides after peep())
   n = 0; i = 0;

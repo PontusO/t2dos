@@ -1,0 +1,29 @@
+# opt case (phase 23, Task 4): the unresolved call refuses the scanner
+# scratch registers. bump() calls digits(), an `extern fn` name the t2
+# library answers at link time: no face of the compiler on this pass ever
+# sees its body, and cc's promote refuses r5 and r6 for a function with an
+# unresolved callee (the scratch the resolver may reuse). Two locals are
+# live across that call (acc and lim, stored before it and read after), so
+# the grown save list reads `push {r4, r10, r7, lr}` with the symmetric
+# `pop {r4, r10, r7, pc}` - r10 directly after r4, r5 and r6 gone from the
+# pool. The third slot (the parameter n) is law-1-killed by its unfolded
+# update park and keeps its frame cell. The FOLD_SHAPES pin is exactly that
+# r10-without-r5/r6 fingerprint; the golden pins the bytes; the pop must
+# pair with the grown push or nothing returns at all. The check_kiln
+# harness links an `extern fn` case against libt2.a so the case also builds
+# its full images (check_kiln.py --opt-asm).
+extern fn digits(v) -> int;         # src/kiln/lib/digits.kiln, via libt2.a
+
+fn bump(n) -> int {
+  let acc = n;
+  let lim = n + 2;
+  digits(lim);
+  while (acc < lim) { acc = acc + 1; n = n + 1; }
+  return acc + lim + n;
+}
+
+fn main() -> int {
+  exit(bump(1));
+}
+## exit: 9
+## opt: bless

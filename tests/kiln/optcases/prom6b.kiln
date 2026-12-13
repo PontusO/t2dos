@@ -1,0 +1,27 @@
+# opt case (phase 23, Task 4): the load-first exemption, pinned as a
+# contract. cc's promote law 6b refuses a LOCAL whose first frame
+# reference is a load (a value that is read before it is ever stored owns
+# nothing a register would pay for), while parameters are exempt: their
+# frame cells are written by the CALLER, so a parameter's first in-body
+# mention is legally a load and the entry load materializes the slot. Here
+# a, b and c are pure reads and hot (touched on every one of the 40 loop
+# trips), so all three land in channels: the receipts are three entry loads
+# `ldr rP, [r7, #off]` after the frame trio and three promoted reads
+# `mov rD, rP`, with no `mov rP, ...` channel write anywhere in the body.
+# Why the LOCAL arm is vacuous by construction: the emitter stores every
+# local at its cell before any body line can read it (a bare `let x;`
+# without an initializer is a parse error), so no local can ever present
+# load-first - the parameter exemption below is the whole law in practice,
+# and a local that WOULD arrive first has nowhere to hide: the FOLD_SHAPES
+# entry-load pin and the golden would both move.
+fn sum3(a, b, c) -> int {
+  let i = 0;
+  while (i < 40) { i = i + a + b + c; }
+  return i;
+}
+
+fn main() -> int {
+  exit(sum3(1, 2, 3));
+}
+## exit: 42
+## opt: bless

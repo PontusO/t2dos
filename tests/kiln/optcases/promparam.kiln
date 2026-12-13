@@ -1,0 +1,30 @@
+# opt case (phase 23, Task 4): the hidden `-> buf` destination rides the
+# shift. rep() returns a region string, so the caller's destination word
+# lives at [r7, #8] and emit parks a read of it right after the prologue
+# (reattr first folds the park head to the plain `ldr r0, [r7, #8]`). The
+# loop makes the parameter n hot, so the speed face pays it into a channel:
+# the save list grows by one word, every above-r7 literal follows the grown
+# word count - the destination read becomes `ldr r0, [r7, #12]`, constraint
+# 8 never special-cases the hidden slot - and n's entry load reads its
+# parameter from its shifted cell one word further up. The local i is
+# law-1-killed by its unfolded update park and keeps its frame cell. The
+# FOLD_SHAPES pins name the entry load and the shifted destination read;
+# the golden pins the exact shift; both faces print the same string.
+fn rep(n) -> buf {
+  let i = 0;
+  region r {
+    let g = "kiln" in r;
+    while (i < n) { i = i + 1; }
+    return g;
+  }
+}
+
+fn main() -> int {
+  region z {
+    let t = rep(2) in z;
+    print(t);
+    exit(0);
+  }
+}
+## expect: kiln
+## opt: bless

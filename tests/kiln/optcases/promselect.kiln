@@ -1,0 +1,31 @@
+# opt case (phase 23, Task 4): the promotion cap. seven() carries eight
+# promotable slots (four parameters a-d, four locals e-h, every one of them
+# touched on every loop trip), more than cc's promote takes: the selection
+# caps at five channels and the grown save list holds exactly five pool
+# registers (`push {r4, r5, r6, r10, r11, r7, lr}` with the symmetric pop),
+# in cc's weight order over the pool order (the list prints r7 after the
+# first three channel registers: `push {r4, r5, r6, r7, r10, r11, lr}`, the
+# cc reglist quirk). The losers keep their
+# frame cells and their [r7, #off] accesses (shifted by the grown word
+# count). The FOLD_SHAPES pin counts the channel registers; the golden
+# pins which five won; the exit code below must hold on both faces.
+fn seven(a, b, c, d) -> int {
+  let e = a + b;
+  let f = c + d;
+  let g = 0;
+  let h = 0;
+  while (g < 8) {
+    g = g + 1;
+    h = h + a;
+    e = e + b;
+    f = f + c;
+    d = d - 1;
+  }
+  return e + f + h + d;
+}
+
+fn main() -> int {
+  exit(seven(1, 2, 3, 4));
+}
+## exit: 54
+## opt: bless

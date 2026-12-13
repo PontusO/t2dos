@@ -6,10 +6,13 @@
 	.global	msg
 	.global	mkp
 mkp:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
-	sub	sp, #40
-	ldr	r0, [r7, #8]
+	movw	r1, #40
+	movt	r1, #0
+	sub.w	sp, sp, r1
+	ldr	r4, [r7, #12]
+	mov	r0, r4
 	mov	r1, r0
 	movw	r0, #200
 	cmp	r1, r0
@@ -33,9 +36,9 @@ mkp:
 	str	r0, [r1]
 	subw	r0, r7, #4
 	push	{r0}
-	ldr	r0, [r7, #12]
+	ldr	r0, [r7, #16]
 	push	{r0}
-	ldr	r0, [r7, #8]
+	mov	r0, r4
 	push	{r0}
 	ldr	r0, [r7, #-4]
 	push	{r0}
@@ -69,7 +72,7 @@ kL1:
 kL2:
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
-	ldr	r0, [r7, #8]
+	mov	r0, r4
 	cmp	r1, r0
 	ite	lt
 	movlt	r0, #1
@@ -116,7 +119,7 @@ kL5:
 	str	r3, [r2, #4]
 kL6:
 	ldr	r0, [r7, #-8]
-	addw	r1, r7, #12
+	addw	r1, r7, #16
 	ldr	r1, [r1]
 	ldr	r2, [r1]
 	cmp	r0, r2
@@ -214,7 +217,7 @@ kL17:
 	str	r0, [r7, #-16]
 	subw	r0, r7, #20
 	mov	r1, r0
-	ldr	r0, [r7, #8]
+	mov	r0, r4
 	str	r0, [r1]
 kL18:
 	ldr	r0, [r7, #-20]
@@ -738,7 +741,7 @@ kL51:
 	movw	r0, #0
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL39:
 	push	{r0}
 	addw	r0, r9, #2100
