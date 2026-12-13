@@ -749,13 +749,17 @@ def opt_asm_main():
                                      % (name, face, os.path.relpath(gold, ROOT)))
                         bad = True
                         continue
-                    pins = [ogold]
                     if face == '-Os' and os.path.exists(osgold):
-                        pins.append(osgold)   # the faces split: -Os has its pin
+                        pins = [osgold]    # the faces split: -Os grades STRICTLY
+                                           # against its own pin - a rule-face
+                                           # gate regression must not hide in
+                                           # the -O golden's bytes
+                    else:
+                        pins = [ogold]
                     if not any(open(p, 'rb').read() == got for p in pins):
-                        fails.append('case %s: kiln %s -S differs from both %s and %s'
-                                     % (name, face, os.path.relpath(gold, ROOT),
-                                        os.path.relpath(osgold if len(pins) > 1 else ogold, ROOT)))
+                        fails.append('case %s: kiln %s -S differs from %s and from '
+                                     'the plain golden' % (name, face,
+                                                           os.path.relpath(pins[0], ROOT)))
                         bad = True
                         continue
             if bad:

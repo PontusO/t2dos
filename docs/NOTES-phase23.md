@@ -271,6 +271,15 @@ a read still wants the address the fold deletes); it ends clean (accepted)
 where a line ONLY writes B (a later [rB] belongs to that new value), or stops
 at a barrier (label, branch, call clobbering r0-r3, epilogue pop, bx, it) and
 is then accepted only with `dead(B, stop)` - peep_astore's own tail law. A
+branch a peep rewrite DEMOTED to L_INS (`pset` keeps its `b<cc>.w kL<n>` text
+and its llab target) is barrier-like too, never an instruction: a label walls
+a value's entries, not its exits, so the taken edge must be audited. The
+chain crosses such a line only when `dead(B)` holds AT the branch AND at its
+landing (the line after the target label); an undecodable target or a taken
+path that reads B refuses the whole chain (RS_BRA), a live fall-through stops
+it there under the same tail law. reattr_x collects demoted branches inside X
+and audits them against the closing pop's target (both edges, `dead`) before
+accepting the park. A
 clean-write end is disqualified inside an it/ite block (`in_it`): `moveq r1,
 #0` leaves r1 the address on the other path (dead() has the same ite law).
 Park's X: instructions and `bl` only; NO line mentioning sp (a syscall's
@@ -290,29 +299,38 @@ folds moved an -Os byte (the rule is gated off there) and no -O golden moved
 except the 20 attributed folds below.
 
 Corpus census (KOPT_TRACE build, `kiln -O -S` over 17 apps + 16 optcases +
-199 goldened cases, one sweep each):
-  folds (FIRE 13) 20   NOFLAG 1913   OFF 198   XBAR 31   XSP 164
-  POISON 198   ENDDEAD 804   (XUNK/XPOP/DEAD/NOACC/SPACE: 0)
+199 goldened cases, one sweep each; recount AFTER the review-fix law):
+  folds (FIRE 13) 19   NOFLAG 1913   OFF 198   XBAR 31   XSP 164
+  POISON 198   ENDDEAD 803   BRA 2   (XUNK/XPOP/DEAD/NOACC/SPACE: 0)
 ENDDEAD dominates (the label wall peep_astore also honors); NOFLAG is the
 compound/region base pairs (every var_base/array anchor); OFF and POISON are
 almost all bigframe (frame slots past -252 do not encode; its loops use r1
 as scratch); XSP is syscall frames and arg-cleanup `add sp`; XBAR the
 short-circuit parks. Shape (i) fires ZERO times: peep_ld/peep_r1fr already
 eat the r0/r1 spellings and the rX>=2 bases are compounds (NOFLAG). Shape
-(ii) fires exactly once corpus-wide (wck.kiln): its chain ends clean at the
-NEXT handoff's `mov r1, r0` - a cross-rule window peep's own era could not
-re-audit (peep_astore had refused the park while the ite block after it was
-still an L_BR wall; peep_ite later rewrote that block into an inert L_INS
-line the chain lawfully crosses - the label still walls every real entry).
-The park shape (iii) accounts for the other 19.
+(ii) also fires ZERO times under the review-fix law: its only old instance
+(wck.kiln, `subw r0, r7, #72; mov r1, r0; str r0, [r1]` in a loop body)
+crossed the demoted `bne.w kL74` loop edge transparently to reach the next
+handoff's `mov r1, r0` as its clean end - a cross-rule window peep's own era
+could not re-audit (peep_astore had refused the park while the ite block
+after it was still an L_BR wall; peep_ite later rewrote that block into an
+inert L_INS line). That crossing is exactly the Critical-1 shape: the taken
+edge can skip the clean end, and the loop top reads [r1] each iteration, so
+`dead(r1)` fails at the landing and the chain refuses (KOPTSKIP 12). The
+second BRA refusal (writek, chain anchor 480 crossing a demoted edge at 485)
+answers the same verdict the old walk reached as ENDDEAD - no fold was lost
+there, its bytes are unmoved. The park shape (iii) accounts for all 19 folds.
 
-Pins and the face split: 20 folds moved exactly five -O pins - edit 12,
-wck 1, bigframe 1, constok 1, retreg 1 (+ parkrmw 3, parkrefuse 1 fixtures)
+Pins and the face split: 19 folds moved exactly four -O pins - edit 12,
+bigframe 1, constok 1, retreg 1 (+ parkrmw 3, parkrefuse 1 fixtures)
 - every diff line mechanically reviewed: ONLY deletions of `subw/push/pop/
 mov` anchor lines and `str r0, [rB]` -> `str r0, [r7, #off]` rewrites. -Os
-stayed byte-frozen; the five split sources carry the new NAME.os.s sibling
+stayed byte-frozen; the four split sources carry the new NAME.os.s sibling
 pins (check_kiln --bless-optasm writes/removes them; each equals the old
-golden bytes exactly). parkhand.kiln pins the handoff REFUSAL arm (both
+golden bytes exactly). The review fix dropped the wck fold delta: its -O pin
+reverted to the pre-fold bytes (== its old golden, byte-identical to the
+removed sibling) and wck rejoined faces. parkhand.kiln pins the handoff
+REFUSAL arm (both
 chains stop at the block-exit label alive, KOPTSKIP 9; its faces agree, so
 one golden pins both). parkrmw/parkrefuse pin the fold + all three refusal
 arms; the same binaries answer identically under qemu (parkrmw `46`/`46`,

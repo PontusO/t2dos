@@ -1221,6 +1221,15 @@ int trim_frames() {
 //     never a partial fold. A stop is accepted only when dead(B) holds from
 //     it, peep_astore's own tail law (the label wall is why the pinned
 //     goldens stay unmoved: their parks end at a label, alive);
+//   - a peep-rewritten branch that pset demoted to L_INS (peep_br, peep_ite:
+//     the text still spells "b<cc>.w kL<n>" and llab still holds the target)
+//     is barrier-like, not an instruction: a label walls a value's ENTRIES,
+//     never its EXITS, so a taken edge that skips the chain's clean end must
+//     be audited too. The chain crosses such a line only when dead(B) holds
+//     at the branch AND dead(B) holds at its landing (the line after the
+//     target label); an undecodable target or a taken path that reads B
+//     refuses the whole chain (RS_BRA), a live fall-through stops the chain
+//     at the branch under the same dead tail law as any other barrier;
 //   - (ii) additionally needs dead(X) from after the mov (the deleted anchor
 //     must feed no later read), (iii) dead(X) from after the push, peep_astore's
 //     law spelled for any register;
@@ -1230,7 +1239,10 @@ int trim_frames() {
 //     push's "add sp, #4" cleanup: the pushed word and the spill slots live at
 //     those addresses), inner pushes/pops balanced by their word counts (a
 //     single-register pop at depth 0 is the park's own; anything else closing
-//     the region is a refusal), and no store of B into itself.
+//     the region is a refusal), demoted peep branches inside X collected and
+//     audited for the pop's target the way the chain audits them once the
+//     target is known (an unauditable one refuses the park), and no store of
+//     B into itself.
 // Refusals are per idiom, never per slot: a chain that must stay keeps its
 // anchor, and the KOPT_TRACE face prints "KOPTSKIP <why> <line>" at each one
 // (the census in NOTES-phase23 aggregates those).
@@ -1247,6 +1259,7 @@ int ra_stop;                       // reattr_chain's barrier line (end 3)
 #define RS_ENDDEAD 9               // the chain stopped with B still alive
 #define RS_NOACC 10                // no foldable access before the end
 #define RS_SPACE 11                // no room in the line pool for the rewrite
+#define RS_BRA 12                  // a demoted peep branch: edge unauditable or reads B
 #ifdef KOPT_TRACE
 int rskip(int why, int ln) {
   fprintf(stderr, "KOPTSKIP %d %d\n", why, ln);
@@ -1406,12 +1419,42 @@ int in_it(int i) {
   }
   return 0;
 }
+// the line i is a peep-rewritten branch that pset demoted to L_INS (peep_br
+// and peep_ite pset their btext): the text still spells "\tb<cc>.w\tkL<n>"
+// and llab still points at its target. Such a line is control flow that the
+// kind no longer tells, so reattr audits it by its text; a label walls a
+// value's entries, never its exits.
+int bra_ins(int i) {
+  char *t; int n; char c;
+  if (i >= nlines || lkind[i] != L_INS) return 0;
+  t = lpool + ltext[i];
+  if (t[0] != '\t' || t[1] != 'b') return 0;
+  n = 2;
+  while (1) {
+    c = t[n];
+    if (c == 0 || c == '\n') return 0;
+    if (c == '\t') break;
+    if (!((c >= 'a' && c <= 'z') || c == '.')) return 0;
+    n = n + 1;
+  }
+  return ispre(t + n + 1, "kL");
+}
+// the line a branch-like line i takes its edge to: the line after its target
+// label; -1 when that edge cannot be audited at all (no decodable kL target,
+// or the label is gone).
+int bralab(int i) {
+  int t;
+  if (llab[i] < 0) return -1;
+  t = labat(llab[i]);
+  if (t < 0) return -1;
+  return nx(t);
+}
 // the chain of [rB] accesses from the line that established B as the slot
 // address: records the foldable ones (ra_*), returns 2 for a clean end at a
 // line that only writes B, 3 for a barrier stop (ra_stop - the caller asks
 // dead()), and 0 for a refusal of the whole chain.
 int reattr_chain(int j, int w, int b, int off) {
-  int sz; int rd; int bs; int i;
+  int sz; int rd; int bs; int i; int t;
   ra_n = 0; ra_stop = -1;
   i = j;
   while (1) {
@@ -1422,6 +1465,13 @@ int reattr_chain(int j, int w, int b, int off) {
       ra_stop = i; return 3;
     }
     if (lkind[i] != L_INS) return rskip(RS_XUNK, i);
+    if (bra_ins(i)) {                       // a demoted peep branch: barrier-like,
+      t = bralab(i);                        // its taken edge is audited too
+      if (t < 0) return rskip(RS_BRA, i);   // no target to audit: refuse outright
+      if (!dead(b, t, 0)) return rskip(RS_BRA, i);   // the taken path reads B
+      if (!dead(b, i, 0)) { ra_stop = i; return 3; } // the fall-through needs it
+      i = nx(i); continue;                  // both edges audit clean: cross
+    }
     sz = accform(i, &rd, &bs);
     if (sz && bs == b) {
       if (rd == b) return rskip(RS_POISON, i);      // str rB, [rB]: stores the address
@@ -1447,8 +1497,9 @@ int reattr_chain(int j, int w, int b, int off) {
 // pushes balanced by word count); the closing pop's line in *pop and register
 // in *bg.
 int reattr_x(int j, int w, int *pop, int *bg) {
-  int dep; int i; int cnt; int r0; int one; char *t;
-  dep = 0; i = j;
+  int dep; int i; int cnt; int r0; int one; char *t; int k; int xbn;
+  int xb[16];
+  dep = 0; i = j; xbn = 0;
   while (1) {
     if (i >= nlines || lwin[i] != w) return rskip(RS_XPOP, i);
     if (lkind[i] == L_BAR) {
@@ -1458,6 +1509,10 @@ int reattr_x(int j, int w, int *pop, int *bg) {
       i = nx(i); continue;
     }
     if (lkind[i] != L_INS) return rskip(RS_XBAR, i);   // a label or branch fences X
+    if (bra_ins(i)) {                         // a demoted peep branch inside X:
+      if (xbn >= 16) return rskip(RS_XUNK, i);   // crossable, but only dead in
+      xb[xbn] = i; xbn = xbn + 1;             // the pop's target on both edges
+    }                                         // (B is unknown until then)
     if (sptext(i)) return rskip(RS_XSP, i);
     cnt = stkregs(i, &r0, &one);
     if (cnt > 0) {
@@ -1465,7 +1520,16 @@ int reattr_x(int j, int w, int *pop, int *bg) {
       if (ispre(t, "push")) { dep = dep + cnt; i = nx(i); continue; }
       if (dep == 0) {
         if (!one) return rskip(RS_XPOP, i);         // a wider pop would take the slot too
-        *pop = i; *bg = r0; return 1;
+        *pop = i; *bg = r0;
+        k = 0;
+        while (k < xbn) {                           // the fold deletes the anchor,
+          t = bralab(xb[k]);                        // the push and the pop: each
+          if (t < 0) return rskip(RS_BRA, xb[k]);   // branch inside X must leave
+          if (!dead(r0, xb[k], 0)) return rskip(RS_BRA, xb[k]);     // r0's old value
+          if (!dead(r0, t, 0)) return rskip(RS_BRA, xb[k]);         // auditable too
+          k = k + 1;
+        }
+        return 1;
       }
       dep = dep - cnt;
       if (dep < 0) return rskip(RS_XPOP, i);        // X's push never closed
