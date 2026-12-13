@@ -1,0 +1,43 @@
+# opt case (phase 23, Task 3a): reattribution of the store-to-name park across
+# a call. emit_assign parks a scalar destination (`subw rA, r7, #N ; push {rA}`),
+# evaluates the value - here a plain `bl` call - and stores through the popped
+# address (`pop {rB} ; str rV, [rB]`). peep_astore refuses the park outright
+# when X crosses a call (bl is an L_BAR line and its walk is instructions
+# only), so -Os keeps every line. reattr (speed face only) folds the park when
+# the slot carries a `@prom` line (scalar, esc = 0): callees preserve sp, so a
+# balanced X whose only barrier is a call cannot touch the parked word. The
+# fold rewrites every access to the plain `ldr/str rV, [r7, #off]` form and
+# deletes the anchor, push and pop lines.
+# GRADED PROOF that the splice drives the fold: the -O face folds exactly the
+# flagged parks below and nothing else, and parkrefuse.kiln refuses the parks
+# whose X breaks the safety law under the same flags - the fold needs the
+# channel (unflagged anchors answer KOPTSKIP 1) and the law together. -O and
+# -Os differ here, so NAME.s pins the -O bytes and NAME.os.s the -Os bytes;
+# the folded binary answers the same behavior under qemu (the same `46` exit
+# the -Os build does, checked in the task round).
+fn probe() -> int {
+  return 40 + 2;
+}
+
+fn probe2() -> int {
+  return probe() + 1;
+}
+
+fn probe3(int p) -> int {
+  return p * 2;
+}
+
+fn main() -> int {
+  let x = 0;
+  let y = 0;
+  x = probe();                      # the store park across a bare bl: folds
+  y = probe2();                     # a park whose callee parks too
+  y = probe3(y);                    # the parameter park: arg push, add sp:
+                                    # X's push is unmatched by a pop: REFUSES
+  x = x + probe();                  # RMW park across a call: folds
+  putchar(48 + (x % 10));           # x = 48, y = 87
+  putchar(48 + (y % 10));
+  putchar(10);
+  exit(0);
+}
+## opt: bless

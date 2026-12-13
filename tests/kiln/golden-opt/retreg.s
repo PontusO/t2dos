@@ -199,11 +199,8 @@ kL11:
 	movw	r0, #5000
 	cmp	r1, r0
 	bge.w	kL12
-	subw	r0, r7, #8
-	push	{r0}
 	bl	leak
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	subw	r0, r7, #4
 	push	{r0}
 	ldr	r0, [r7, #-4]

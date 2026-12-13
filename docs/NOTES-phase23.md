@@ -251,3 +251,69 @@ ESCAPING set: soundness belts, each on a slot the kind tag already refused.
     no env), the speed face prints per function close, to STDERR only, one
     line per parameter and local: `prom <name> off=<n> <p|l> esc=<0|1>`
     with `<n>` the same signed frame offset as the channel.
+
+## Task 3a: idiom reattribution (reattr, speed face, rule id 13)
+
+What: `reattr_pass()` (src/kiln/optk.c, after `peep()` converges, gated
+`rule_face(13)` so ONLY -O runs it) folds address-materialization idioms of
+`@prom`-flagged slots to plain `ldr/str rV, [r7, #off]`. Shapes:
+  (i)   `subw/addw rX, r7, #N` ; access `mn rV, [rX]` ...
+  (ii)  handoff: the anchor, an adjacent `mov rB, rX`, accesses via rB
+  (iii) park: anchor ; `push {rX}` ; X ; `pop {rB}` ; accesses via rB
+The law (all shapes): anchor off must be ATTESTED - `prom_flag(win, off)`
+answers 1 (no flag: refuse RS_NOFLAG: compound/region/static slots have no
+scalar flag, so their base idioms are structurally refused; a scalar with
+esc = 1 cannot exist - the checker refuses `&name` for scalars). Every folded
+access must pass `offok(off, sz)`. The chain from the line establishing B
+records exact `mn rV, [rB]` accesses and refuses the WHOLE group (never
+partial) if any line reads B outside the recorded accesses (RS_POISON: such
+a read still wants the address the fold deletes); it ends clean (accepted)
+where a line ONLY writes B (a later [rB] belongs to that new value), or stops
+at a barrier (label, branch, call clobbering r0-r3, epilogue pop, bx, it) and
+is then accepted only with `dead(B, stop)` - peep_astore's own tail law. A
+clean-write end is disqualified inside an it/ite block (`in_it`): `moveq r1,
+#0` leaves r1 the address on the other path (dead() has the same ite law).
+Park's X: instructions and `bl` only; NO line mentioning sp (a syscall's
+`mov r2, sp`/`mov sp, r4` frame, an arg push's `add sp, #4`: the parked word
+lives at those addresses - RS_XSP); no label/branch/epilogue/blx/bx (RS_XBAR:
+a `||` short-circuit fences X); inner pushes/pops balanced by word count, a
+single-register pop at depth 0 closes the park (any other closer: RS_XPOP);
+`dead(X)` from after the push (peep_astore's law spelled for any register)
+and from after the mov in (ii). Fires print `KOPTFIRE 13 <line>`, refusals
+`KOPTSKIP <why> <line>` on the KOPT_TRACE face (codes RS_* in optk.c).
+
+Why it survives the 12-case golden freeze: peep_astore refuses a park whose X
+contains ANY L_BAR line - every `bl` is one - so the call-crossing parks are
+exactly what peep leaves; the surviving label-tailed parks (the 12 goldens)
+answer ENDDEAD under the same dead() wall both rules share. Nothing reattr
+folds moved an -Os byte (the rule is gated off there) and no -O golden moved
+except the 20 attributed folds below.
+
+Corpus census (KOPT_TRACE build, `kiln -O -S` over 17 apps + 16 optcases +
+199 goldened cases, one sweep each):
+  folds (FIRE 13) 20   NOFLAG 1913   OFF 198   XBAR 31   XSP 164
+  POISON 198   ENDDEAD 804   (XUNK/XPOP/DEAD/NOACC/SPACE: 0)
+ENDDEAD dominates (the label wall peep_astore also honors); NOFLAG is the
+compound/region base pairs (every var_base/array anchor); OFF and POISON are
+almost all bigframe (frame slots past -252 do not encode; its loops use r1
+as scratch); XSP is syscall frames and arg-cleanup `add sp`; XBAR the
+short-circuit parks. Shape (i) fires ZERO times: peep_ld/peep_r1fr already
+eat the r0/r1 spellings and the rX>=2 bases are compounds (NOFLAG). Shape
+(ii) fires exactly once corpus-wide (wck.kiln): its chain ends clean at the
+NEXT handoff's `mov r1, r0` - a cross-rule window peep's own era could not
+re-audit (peep_astore had refused the park while the ite block after it was
+still an L_BR wall; peep_ite later rewrote that block into an inert L_INS
+line the chain lawfully crosses - the label still walls every real entry).
+The park shape (iii) accounts for the other 19.
+
+Pins and the face split: 20 folds moved exactly five -O pins - edit 12,
+wck 1, bigframe 1, constok 1, retreg 1 (+ parkrmw 3, parkrefuse 1 fixtures)
+- every diff line mechanically reviewed: ONLY deletions of `subw/push/pop/
+mov` anchor lines and `str r0, [rB]` -> `str r0, [r7, #off]` rewrites. -Os
+stayed byte-frozen; the five split sources carry the new NAME.os.s sibling
+pins (check_kiln --bless-optasm writes/removes them; each equals the old
+golden bytes exactly). parkhand.kiln pins the handoff REFUSAL arm (both
+chains stop at the block-exit label alive, KOPTSKIP 9; its faces agree, so
+one golden pins both). parkrmw/parkrefuse pin the fold + all three refusal
+arms; the same binaries answer identically under qemu (parkrmw `46`/`46`,
+parkrefuse `A1 2`, parkhand exit 20).

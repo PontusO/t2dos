@@ -1712,11 +1712,8 @@ kL1:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	bl	wide
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	movw	r0, #48
 	push	{r0}
 	ldr	r0, [r7, #-4]

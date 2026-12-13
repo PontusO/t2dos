@@ -1,0 +1,28 @@
+# opt case (phase 23, Task 3a): the HANDOFF idiom of store-to-name emission:
+# a park that peep_astore refuses at its tail (the line after `str r0, [rB]`
+# is alive) while peep_push still converts it, leaving `subw rX, r7, #N ;
+# mov rB, rX ; ... ; str rV, [rB]`. reattr (speed face only, slots flagged by
+# the @prom channel) folds that chain to direct `str rV, [r7, #off]` accesses
+# when the chain ends clean: a later line WRITES rB (the address is gone), or
+# it stops at a barrier with dead(rB) - never across a label with rB alive.
+# This file pins the REFUSAL arm: two handoffs (main's a and b, the if body)
+# whose chains stop at the block-exit label with r1 still holding the address
+# (KOPTSKIP 9), so the -O face answers byte-identically to -Os and one golden
+# pins both (no NAME.os.s sibling for this case). The fold arm of the same
+# rule - a chain that ends where the NEXT handoff's `mov r1, r0` writes the
+# base - fires in wck.kiln: tests/ports/optasm/wck.s pins it and check_ports
+# --pc --opt grades it by behavior.
+fn hand(int k) -> int {
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  a = 7;                          # handoff: chain stops at kL1, r1 alive: refuses
+  if (a) { b = 1; }               # handoff in the if body: same refusal
+  c = 2;
+  return a + b + c;
+}
+
+fn main() -> int {
+  exit(hand(1) + hand(0));
+}
+## opt: bless

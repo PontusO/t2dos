@@ -1894,11 +1894,8 @@ pos_at_col:
 	push	{r7, lr}
 	mov	r7, sp
 	sub	sp, #16
-	subw	r0, r7, #4
-	push	{r0}
 	bl	tlen
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	subw	r0, r7, #8
 	mov	r1, r0
 	movw	r0, #0
@@ -2071,11 +2068,8 @@ more_below:
 	push	{r7, lr}
 	mov	r7, sp
 	sub	sp, #16
-	subw	r0, r7, #4
-	push	{r0}
 	bl	tlen
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	ldr	r0, [r9, #1064]
 	str	r0, [r7, #-8]
 	subw	r0, r7, #12
@@ -2917,11 +2911,8 @@ draw:
 	movw	r0, #0
 	cmp	r1, r0
 	blt.w	kL178
-	subw	r0, r7, #8
-	push	{r0}
 	bl	sels
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	subw	r0, r7, #12
 	push	{r0}
 	bl	sele
@@ -2941,11 +2932,8 @@ kL178:
 	push	{r0}
 	bl	csi
 	add	sp, #8
-	subw	r0, r7, #16
-	push	{r0}
 	bl	tlen
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 	ldr	r0, [r9, #1064]
 	str	r0, [r7, #-20]
 	movw	r0, #1
@@ -4240,11 +4228,8 @@ save:
 kL272:
 	movw	r0, #0
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	push	{r0}
 	bl	tlen
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	ldr	r0, [r9, #1044]
 	mov	r1, r0
 	movw	r0, #0
@@ -5167,16 +5152,10 @@ kL323:
 	movw	r0, #0
 	cmp	r1, r0
 	blt.w	kL324
-	subw	r0, r7, #4
-	push	{r0}
 	bl	sels
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #8
-	push	{r0}
+	str	r0, [r7, #-4]
 	bl	sele
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	subw	r0, r7, #12
 	mov	r1, r0
 	movw	r0, #0
@@ -5339,16 +5318,10 @@ kL330:
 	movw	r0, #0
 	cmp	r1, r0
 	blt.w	kL331
-	subw	r0, r7, #4
-	push	{r0}
 	bl	sels
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #8
-	push	{r0}
+	str	r0, [r7, #-4]
 	bl	sele
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	subw	r0, r7, #12
 	mov	r1, r0
 	movw	r0, #0
@@ -5685,11 +5658,8 @@ kL348:
 	push	{r0}
 	bl	flush
 	add	sp, #4
-	subw	r0, r7, #4
-	push	{r0}
 	bl	getkey
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #1010
@@ -6052,11 +6022,8 @@ findfrom:
 	push	{r7, lr}
 	mov	r7, sp
 	sub	sp, #16
-	subw	r0, r7, #4
-	push	{r0}
 	bl	tlen
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	ldr	r0, [r9, #1128]
 	mov	r1, r0
 	movw	r0, #0
@@ -8614,11 +8581,8 @@ kL551:
 	push	{r0}
 	bl	draw
 	add	sp, #8
-	subw	r0, r7, #48
-	push	{r0}
 	bl	getkey
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-48]
 	ldr	r0, [r7, #-16]
 	push	{r0}
 	ldr	r0, [r7, #-20]

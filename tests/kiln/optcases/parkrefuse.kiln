@@ -1,0 +1,44 @@
+# opt case (phase 23, Task 3a): the park refusals. emit_assign parks a scalar
+# destination across its value expression; reattr may fold the park only when
+# nothing between the push and the pop names the stack the pushed word lives
+# on. This file pins all three refused shapes UNCHANGED in the -O golden, next
+# to one control park that DOES fold - the pair proves the pass distinguishes
+# them (the -O face differs from -Os only at the control, so NAME.s pins -O
+# and NAME.os.s pins the co-aligned -Os bytes).
+#   inner push: m = take(3) pushes its argument inside X and cleans it with
+#     add sp,#4 there - X's push has no matching pop and the cleanup names sp:
+#   sp frame:   m = write(1, &buf, 1) runs the syscall sequence (mov r2, sp,
+#     push {r4}, mov sp, r4, blx r8) inside X: every stack reference refuses;
+#   barrier:    c = one() || one() short-circuits through a label and a branch
+#     INSIDE X: a fence line in X refuses (a branch into the region could
+#     reach the popped word's slot).
+# The control x = one() has a bare bl in X: callees preserve sp, no line
+# names the stack, so it folds to `bl one ; str r0, [r7, #off]`.
+fn one() -> int {
+  return 1;
+}
+
+fn take(int n) -> int {
+  return n - 1;
+}
+
+fn main() -> int {
+  let x = 0;
+  let m = 0;
+  let c = 0;
+  region r {
+    let buf = [byte; 4] in r;
+    buf[0] = 65;
+    m = write(1, &buf, 1);            # sp frame inside X: REFUSES
+    putchar(m);                       # 65
+    c = one() || one();               # a label and a branch inside X: REFUSES
+    x = one();                        # a bare bl: FOLDS
+    putchar(48 + c);                  # 49
+    putchar(10);
+    m = take(3);                      # argument push + add sp inside X: REFUSES
+    putchar(48 + m);                  # 50
+    putchar(10);
+    exit(0);
+  }
+}
+## opt: bless

@@ -104,11 +104,8 @@ kL1:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	bl	key
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	subw	r0, r7, #8
 	push	{r0}
 	movw	r0, #2

@@ -43,14 +43,19 @@ must happen; everything after them is the program:
                        phase 23 (no qemu, no goldens written): every optimized
                        compile runs on BOTH faces - `kiln -O -S` (the speed
                        face) and `kiln -Os -S` (the size face) - and each face
-                       must answer the SAME bytes the leg names. At the split
-                       the two faces are byte-identical by construction (the
-                       speed set is empty), so the goldens below pin both.
+                       must answer the SAME bytes the leg names. While a
+                       source's faces agree, one golden pins both; once a
+                       speed-set rule (reattr) fires there they split, and
+                       NAME.s pins -O while the optional sibling NAME.os.s
+                       pins -Os (--bless-optasm writes and removes it with
+                       the faces).
                        (1) the app corpus - every src/kiln/apps/*.kiln is compiled
                        with `kiln -O -S` and `kiln -Os -S` and each face is
                        compared, byte for byte, against the blessed -O golden
-                       tests/ports/optasm/NAME.s; a missing golden fails with a
-                       hint to run --bless-optasm. Per app it also prints the
+                       tests/ports/optasm/NAME.s (its NAME.os.s sibling, when
+                       the faces split, pins the -Os bytes); a missing golden
+                       fails with a hint to run --bless-optasm. Per app it
+                       also prints the
                        .s size delta (plain bytes - -O bytes) and a TOTAL line:
                        the size ledger for the phase-21 report.
                        (2) the case goldens - every tests/kiln case that has a
@@ -80,6 +85,9 @@ must happen; everything after them is the program:
   check_kiln.py --bless-optasm    write the -O goldens: every app's `kiln -O -S` to
                        tests/ports/optasm/NAME.s, every goldened case's and every
                        `## opt: bless` opt case's to tests/kiln/golden-opt/NAME.s.
+                       Where an app's or opt case's -Os bytes differ from its -O
+                       ones the -Os face gets the NAME.os.s sibling pin (and a
+                       sibling whose faces have agreed again is removed).
                        Bless only after attributing the -O bytes (a firing for
                        every delta), and re-run --opt-asm after it.
 
@@ -353,6 +361,16 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('an [r7, #off] direct frame access')
     if '\tmov\tr1, r0' in lines:
         have.add('a push-fold mov r1, r0')
+    for i in range(len(lines) - 1):
+        if lines[i] == '\tpop\t{r1}' and lines[i + 1] == '\tstr\tr0, [r1]':
+            have.add('a store park kept: pop {r1} straight into str r0, [r1]')
+        if (lines[i].startswith('\tbl\t')
+                and re.match(r'^\tstr\tr[0-9]+, \[r7, #(-)?[0-9]+\]$', lines[i + 1])):
+            have.add('a reattribution fold: a frame store right after a call')
+    if any(lines[i] == '\tmov\tr1, r0'
+           and '\tstr\tr0, [r1]' in lines[i + 1:i + 5]
+           for i in range(len(lines) - 1)):
+        have.add('a handoff kept: mov r1, r0 ahead of a store through [r1]')
     if any(l.startswith('\tite\t') for l in lines):
         have.add('a surviving ite line')
     if any(l.startswith('\tblt.w\t') for l in lines):
@@ -399,6 +417,10 @@ OPT_SHAPES = {
     'bigframe': ['a surviving movw/movt/sub.w frame trio'],
     'bufpark': ['a surviving movw/movt/sub.w frame trio',
                 'a park head addw right below a trio'],
+    # stage C (Task 3): the reattribution fixtures' plain shape: parks intact
+    'parkrmw': ['a store park kept: pop {r1} straight into str r0, [r1]'],
+    'parkhand': ['a store park kept: pop {r1} straight into str r0, [r1]'],
+    'parkrefuse': ['a store park kept: pop {r1} straight into str r0, [r1]'],
 }
 
 # the shapes the -O answer must carry (the folds' receipts), checked against
@@ -419,9 +441,18 @@ FOLD_SHAPES = {
                'a surviving movw/movt/sub.w frame trio'],
     'dropframe': ['a surviving movw/movt/sub.w frame trio'],
     'bigframe': ['a compact sub sp,#N frame reservation',
-                 'a surviving movw/movt/sub.w frame trio'],
+                 'a surviving movw/movt/sub.w frame trio',
+                 'a reattribution fold: a frame store right after a call'],
     'bufpark': ['a compact sub sp,#N frame reservation',
                 'a trio kept right above the folded park head'],
+    # stage C (Task 3): reattr's -O answers. parkrmw: the parks across bl fold.
+    # parkrefuse: the control folds while all three refused parks stay put.
+    # parkhand: the handoffs refuse (label wall), bigframe: its bl park folds.
+    'parkrmw': ['a reattribution fold: a frame store right after a call',
+                'an [r7, #off] direct frame access'],
+    'parkrefuse': ['a reattribution fold: a frame store right after a call',
+                   'a store park kept: pop {r1} straight into str r0, [r1]'],
+    'parkhand': ['a handoff kept: mov r1, r0 ahead of a store through [r1]'],
 }
 
 
@@ -448,6 +479,23 @@ def opt_contract(path):
     return None
 
 
+def sync_os_pin(gold, outos):
+    """keep the optional NAME.os.s sibling of a blessed -O golden in step with
+    the -Os face: a speed-set rule firing on this source splits the faces, and
+    then NAME.s pins -O while NAME.os.s pins the co-aligned -Os bytes; while
+    the faces agree, one golden pins both and a stale sibling must go. Returns
+    the bless line's suffix."""
+    osb = open(outos, 'rb').read()
+    pin = os.path.splitext(gold)[0] + '.os.s'
+    if osb == open(gold, 'rb').read():
+        if os.path.exists(pin):
+            os.remove(pin)
+            return ' (stale %s removed)' % os.path.relpath(pin, ROOT)
+        return ''
+    open(pin, 'wb').write(osb)
+    return ' and %s' % os.path.relpath(pin, ROOT)
+
+
 def opt_bless_main():
     """write every -O golden (docstring): apps to tests/ports/optasm, goldened
     cases and `## opt: bless` opt cases to tests/kiln/golden-opt"""
@@ -471,7 +519,14 @@ def opt_bless_main():
                 return 1
             gold = os.path.join(OPTASM, name + '.s')
             open(gold, 'wb').write(open(out, 'rb').read())
-            print('  blessed %s' % os.path.relpath(gold, ROOT))
+            outos = os.path.join(tmp, name + '.os.s')
+            r = opt_compile(['-Os', '-S'], outos, rel)
+            if r.returncode != 0:
+                print('  FAIL app %s: kiln -Os -S exit %d: %s'
+                      % (name, r.returncode, r.stderr.strip()))
+                return 1
+            extra = sync_os_pin(gold, outos)
+            print('  blessed %s%s' % (os.path.relpath(gold, ROOT), extra))
             n += 1
         for gold in sorted(glob.glob(os.path.join(GOLDEN, '*.s'))):
             name = os.path.splitext(os.path.basename(gold))[0]
@@ -486,6 +541,13 @@ def opt_bless_main():
                       % (name, r.returncode, r.stderr.strip()))
                 return 1
             open(os.path.join(GOLDEN_OPT, name + '.s'), 'wb').write(open(out, 'rb').read())
+            outos = os.path.join(tmp, name + '.case.os.s')
+            r = opt_compile(['-Os', '-S'], outos, rel)
+            if r.returncode != 0:
+                print('  FAIL case %s: kiln -Os -S exit %d: %s'
+                      % (name, r.returncode, r.stderr.strip()))
+                return 1
+            sync_os_pin(os.path.join(GOLDEN_OPT, name + '.s'), outos)
             n += 1
         for src in sorted(glob.glob(os.path.join(OPTCASES, '*.kiln'))):
             name = os.path.splitext(os.path.basename(src))[0]
@@ -498,8 +560,15 @@ def opt_bless_main():
                 print('  FAIL opt case %s: kiln -O -S exit %d: %s'
                       % (name, r.returncode, r.stderr.strip()))
                 return 1
+            outos = os.path.join(tmp, name + '.optcase.os.s')
+            r = opt_compile(['-Os', '-S'], outos, rel)
+            if r.returncode != 0:
+                print('  FAIL opt case %s: kiln -Os -S exit %d: %s'
+                      % (name, r.returncode, r.stderr.strip()))
+                return 1
             open(os.path.join(GOLDEN_OPT, name + '.s'), 'wb').write(open(out, 'rb').read())
-            print('  blessed %s' % os.path.relpath(os.path.join(GOLDEN_OPT, name + '.s'), ROOT))
+            extra = sync_os_pin(os.path.join(GOLDEN_OPT, name + '.s'), outos)
+            print('  blessed %s%s' % (os.path.relpath(os.path.join(GOLDEN_OPT, name + '.s'), ROOT), extra))
             n += 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -616,11 +685,17 @@ def opt_asm_main():
                 fails.append('app %s: kiln -O -S differs from %s'
                              % (name, os.path.relpath(gold, ROOT)))
                 continue
-            if goldb != osb:
+            ogold = os.path.splitext(gold)[0] + '.os.s'
+            if os.path.exists(ogold):
+                wantos = open(ogold, 'rb').read()   # speed set fired here: -Os
+            else:                                   # keeps its own pinned bytes
+                wantos = goldb
+            if wantos != osb:
                 fails.append('app %s: kiln -Os -S differs from %s (the -Os face '
-                             'is the co-aligned rule set and must answer the '
-                             'pinned -O bytes at the split)'
-                             % (name, os.path.relpath(gold, ROOT)))
+                             'is the co-aligned rule set and must answer its '
+                             'own pinned bytes)'
+                             % (name, os.path.relpath(ogold if os.path.exists(ogold)
+                                                      else gold, ROOT)))
                 continue
             plain_tot += len(plain)
             opt_tot += len(optb)
@@ -657,6 +732,7 @@ def opt_asm_main():
                 continue
             want = open(gold, 'rb').read()
             ogold = os.path.join(GOLDEN_OPT, name + '.s')
+            osgold = os.path.join(GOLDEN_OPT, name + '.os.s')
             bad = False
             for face, fn in (('-O', out), ('-Os', out2)):
                 got = open(fn, 'rb').read()
@@ -673,10 +749,13 @@ def opt_asm_main():
                                      % (name, face, os.path.relpath(gold, ROOT)))
                         bad = True
                         continue
-                    if open(ogold, 'rb').read() != got:
+                    pins = [ogold]
+                    if face == '-Os' and os.path.exists(osgold):
+                        pins.append(osgold)   # the faces split: -Os has its pin
+                    if not any(open(p, 'rb').read() == got for p in pins):
                         fails.append('case %s: kiln %s -S differs from both %s and %s'
                                      % (name, face, os.path.relpath(gold, ROOT),
-                                        os.path.relpath(ogold, ROOT)))
+                                        os.path.relpath(osgold if len(pins) > 1 else ogold, ROOT)))
                         bad = True
                         continue
             if bad:
@@ -754,10 +833,17 @@ def opt_asm_main():
                     fails.append('opt case %s: kiln -O -S differs from %s'
                                  % (name, os.path.relpath(ogold, ROOT)))
                     continue
-                if goldb != osb:
-                    fails.append('opt case %s: kiln -Os -S differs from %s (the -Os '
-                                 'face must answer the pinned -O bytes at the split)'
-                                 % (name, os.path.relpath(ogold, ROOT)))
+                osgold = os.path.splitext(ogold)[0] + '.os.s'
+                if os.path.exists(osgold):
+                    wantos = open(osgold, 'rb').read()   # reattr fires here:
+                else:                                    # -Os keeps its own pin
+                    wantos = goldb
+                if wantos != osb:
+                    fails.append('opt case %s: kiln -Os -S differs from %s (the '
+                                 '-Os face is the co-aligned rule set and must '
+                                 'answer its own pinned bytes)'
+                                 % (name, os.path.relpath(osgold if os.path.exists(osgold)
+                                                          else ogold, ROOT)))
                     continue
             problems = opt_shape_problems(name, plain.decode('utf-8', 'replace'))
             problems += opt_shape_problems(name, optb.decode('utf-8', 'replace'),

@@ -987,10 +987,8 @@ kL72:
 	str	r0, [r7, #-100]
 	movw	r0, #0
 	str	r0, [r7, #-104]
-	subw	r0, r7, #108
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-108]
 	ldr	r0, [r7, #-84]
 	cmp	r0, #0
 	bne.w	kL74

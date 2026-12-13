@@ -988,17 +988,19 @@ int peep_dce(int i) {
 // deletes or shortens bytes and never trades them (the kbench ledger: -12..-15%
 // bytes on every rule, none slower) - so all of them belong to both faces and
 // the pinned tests/kiln/golden-opt goldens grade both. The speed set, the rules
-// that may trade bytes for speed (Tasks 4/5's promote and reattribution), is
-// EMPTY at the split: in_speed_set answers 0 for every rule id, rule_face
-// answers 1 everywhere, and the gates below skip nothing yet - which is what
-// makes -O and -Os emit byte-identically. A later task lists its rule's id in
-// in_speed_set and that rule then runs only under -O; the -Os face keeps
-// answering the pinned bytes forever. The ids are peep()'s kfire numbers
+// that may trade bytes for speed, started EMPTY at the split (in_speed_set
+// answered 0 everywhere, so -O and -Os emitted byte-identically); a task lists
+// its rule's id in in_speed_set and that rule then runs only under -O while
+// the -Os face keeps answering the pinned bytes forever. The ids are peep()'s kfire numbers
 // (1 br, 2 push/push2, 4 r1fr, 5 ite, 6 astore, 7 ld, 8 tor9, 9 dce,
-// 10 trim SHRINK, 11 trim DROP).
+// 10 trim SHRINK, 11 trim DROP, 13 reattr). Task 3 opened the set with the
+// reattribution rule: it trades anchor/push/pop lines for direct accesses,
+// rides the @prom channel only the speed face compiles with, and must stay
+// out of the -Os face, whose pinned bytes predate it.
 int in_speed_set(int id) {
-  return 0;                  // the speed set is empty at the split: no id rides
-}                            // it yet (id: the rule's kfire number)
+  if (id == 13) return 1;    // the speed set: reattr only
+  return 0;                  // (id: the rule's kfire number)
+}
 // the gate seam: 1 when the rule with this id may fire on the face compiled.
 // A co-aligned rule fires on both faces; a speed-set rule fires only when
 // optSpeed. Always 1 today (in_speed_set answers 0), so the dispatch reads as
@@ -1185,6 +1187,362 @@ int trim_frames() {
   return 0;
 }
 
+// ------------------------------------------------------------ idiom reattribution (3a)
+// The emitter materialises a stack slot's address (var_addr) and works through
+// it: the direct "subw/addw rX, r7, #N" plus access pair, a handoff that moves
+// that register into rB, and the park an assignment to a local makes (push the
+// address, evaluate the right side, pop it back, store). The phase-23 profile
+// measures ~16 handoffs and ~26 parks per 1000 emitted lines. In the speed face
+// reattr folds what the peep rules left into plain "ldr/str rV, [r7, #off]"
+// accesses - but only for slots the emitter ATTESTED: a fold that deletes the
+// anchor also deletes the only line spelling the slot's frame offset, so a slot
+// with no "@prom" flag line (emit_prom) keeps its materialised address (a slot
+// the escape census marked esc keeps its indirection; a compound slot never
+// carries a scalar flag and its base idioms are refused the same way).
+//
+// The three shapes and their law (the corpus walks that pinned them are in
+// docs/NOTES-phase23.md):
+//   (i)   anchor  "subw/addw rX, r7, #N" ; ACCESS rV, [rX] ...
+//   (ii)  handoff anchor ; "mov rB, rX" ; ACCESS rV, [rB] ...   (the mov adjacent)
+//   (iii) park    anchor ; "push {rX}" ; X ; "pop {rB}" ; ACCESS rV, [rB] ...
+// For every shape (rB is the register the accesses read - X, the mov's or the
+// pop's target):
+//   - the anchor is ANY register's subw/addw against r7 (froff reads only the
+//     r0 spellings the peep rules dispatch on; what survives those is r1-r15);
+//   - prom_flag answers 1 for the anchor's offset in its window, and every
+//     folded access encodes: offok(off, size) (as rejects misaligned and
+//     out-of-range [r7, #off] spellings);
+//   - from the line that establishes B, the chain records every exact
+//     "mn rV, [rB]" data access (ldr/ldrb/ldrh/str/strb/strh - a base with its
+//     own displacement names another idiom) until B is ONLY written (clean
+//     end), a barrier stops it (branch, label, call clobbering r0-r3, epilogue,
+//     bx), or a line READS B outside the folded accesses - that read would
+//     still want the address the fold deletes: the whole chain is refused,
+//     never a partial fold. A stop is accepted only when dead(B) holds from
+//     it, peep_astore's own tail law (the label wall is why the pinned
+//     goldens stay unmoved: their parks end at a label, alive);
+//   - (ii) additionally needs dead(X) from after the mov (the deleted anchor
+//     must feed no later read), (iii) dead(X) from after the push, peep_astore's
+//     law spelled for any register;
+//   - park's X region: instructions and bl calls only - no label, branch,
+//     epilogue, bx or blx (a "one() || one()" short-circuit fences X off), no
+//     line mentioning sp at all (a syscall's "mov r2, sp" frame, an argument
+//     push's "add sp, #4" cleanup: the pushed word and the spill slots live at
+//     those addresses), inner pushes/pops balanced by their word counts (a
+//     single-register pop at depth 0 is the park's own; anything else closing
+//     the region is a refusal), and no store of B into itself.
+// Refusals are per idiom, never per slot: a chain that must stay keeps its
+// anchor, and the KOPT_TRACE face prints "KOPTSKIP <why> <line>" at each one
+// (the census in NOTES-phase23 aggregates those).
+int ra_l[64]; int ra_r[64]; int ra_m[64]; int ra_n;   // the chain's recorded accesses
+int ra_stop;                       // reattr_chain's barrier line (end 3)
+#define RS_NOFLAG 1                // the refusal codes, in KOPTSKIP order
+#define RS_OFF 2                   // (a folded access would not encode)
+#define RS_XBAR 3                  // X fence: label, branch, non-bl call, epilogue
+#define RS_XSP 4                   // X mentions sp
+#define RS_XUNK 5                  // X line of an unknown kind
+#define RS_XPOP 6                  // X's push never closes, or a wrong pop does
+#define RS_DEAD 7                  // the anchor register is read past the fold
+#define RS_POISON 8                // B read outside the folded accesses
+#define RS_ENDDEAD 9               // the chain stopped with B still alive
+#define RS_NOACC 10                // no foldable access before the end
+#define RS_SPACE 11                // no room in the line pool for the rewrite
+#ifdef KOPT_TRACE
+int rskip(int why, int ln) {
+  fprintf(stderr, "KOPTSKIP %d %d\n", why, ln);
+  return 0;
+}
+#else
+int rskip(int why, int ln) { return 0; }
+#endif
+// line i is "\tmn\trV, [rB]" with mn a data access and the "]" at the line's
+// end: the access size, rd in *rd, base in *bs, and the mnemonic's index in
+// accmn; 0 for every other line (a "[rB, #D]" base names another idiom).
+int accmn;
+int accform(int i, int *rd, int *bs) {
+  char *t; int n; int sz; int a; int b;
+  *rd = -1; *bs = -1;
+  if (i >= nlines || lkind[i] != L_INS) return 0;
+  t = lpool + ltext[i];
+  if (*t != '\t') return 0;
+  t = t + 1;
+  sz = 0; accmn = 0;
+  if (ispre(t, "ldr\t")) { sz = 4; accmn = 0; }
+  else if (ispre(t, "ldrb\t")) { sz = 1; accmn = 1; }
+  else if (ispre(t, "ldrh\t")) { sz = 2; accmn = 2; }
+  else if (ispre(t, "str\t")) { sz = 4; accmn = 3; }
+  else if (ispre(t, "strb\t")) { sz = 1; accmn = 4; }
+  else if (ispre(t, "strh\t")) { sz = 2; accmn = 5; }
+  else return 0;
+  while (*t != 9) { if (!*t) return 0; t = t + 1; }
+  t = t + 1;
+  n = 0; while (t[n] && t[n] != ',') n = n + 1;
+  a = regword(t, n); if (a < 0) return 0;
+  t = t + n;
+  if (t[0] != ',' || t[1] != ' ' || t[2] != '[') return 0;
+  t = t + 3;
+  n = 0; while (t[n] && t[n] != ']') n = n + 1;
+  b = regword(t, n); if (b < 0) return 0;
+  if (t[n] != ']' || (t[n + 1] != '\n' && t[n + 1] != 0)) return 0;
+  *rd = a; *bs = b;
+  return sz;
+}
+char *accmns(int k) {
+  if (k == 1) return "ldrb";
+  if (k == 2) return "ldrh";
+  if (k == 3) return "str";
+  if (k == 4) return "strb";
+  if (k == 5) return "strh";
+  return "ldr";
+}
+// "\tmn\trV, [r7, #off]\n" for a register spelled by number (lsoff's any-rd twin)
+int lsoffr(char *mn, int rd, int off) {
+  ap("\t"); ap(mn); ap("\t"); ap("r"); apnum(rd); ap(", [r7, #"); apnum(off); ap("]\n"); endl();
+  return 0;
+}
+// line i is "subw/addw rX, r7, #N" for ANY register X: the signed frame offset
+// froff answers for the r0 spelling (subw negates), X in *rg; 1 (odd, never a
+// valid offset) when the line is not that shape.
+int frparse(int i, int *rg) {
+  char *t; int n; int v; int sgn; int r;
+  *rg = -1;
+  if (i >= nlines || lkind[i] != L_INS) return 1;
+  t = lpool + ltext[i];
+  if (*t != '\t') return 1;
+  t = t + 1;
+  sgn = 0;
+  if (ispre(t, "subw\t")) { sgn = -1; t = t + 5; }
+  else if (ispre(t, "addw\t")) { sgn = 1; t = t + 5; }
+  else return 1;
+  n = 0; while (t[n] && t[n] != ',') n = n + 1;
+  r = regword(t, n); if (r < 0) return 1;
+  t = t + n;
+  if (t[0] != ',' || t[1] != ' ' || !ispre(t + 2, "r7, #")) return 1;
+  t = t + 7;
+  v = 0; n = 0;
+  while (*t >= '0' && *t <= '9') { if (v > 100000) return 1; v = v * 10 + *t - '0'; t = t + 1; n = n + 1; }
+  if (!n) return 1;
+  if (*t != '\n' && *t != 0) return 1;
+  *rg = r;
+  return sgn * v;
+}
+// line i is "mov rB, rA" for two registers: B in *bd, A in *ad; 0 otherwise.
+int movreg(int i, int *bd, int *ad) {
+  char *t; int n; int a; int b;
+  *bd = -1; *ad = -1;
+  if (i >= nlines || lkind[i] != L_INS) return 0;
+  t = lpool + ltext[i];
+  if (*t != '\t') return 0;
+  if (!ispre(t + 1, "mov\t")) return 0;
+  t = t + 5;
+  n = 0; while (t[n] && t[n] != ',') n = n + 1;
+  b = regword(t, n); if (b < 0) return 0;
+  t = t + n;
+  if (t[0] != ',' || t[1] != ' ') return 0;
+  t = t + 2;
+  n = 0; while (t[n] && t[n] != '\n' && t[n] != 0 && t[n] != ' ') n = n + 1;
+  a = regword(t, n); if (a < 0) return 0;
+  if (t[n] != '\n' && t[n] != 0) return 0;
+  *bd = b; *ad = a;
+  return 1;
+}
+// 1 when the line's text names the stack pointer: any "sp" not glued to the
+// word before it (a function named "spaced" is no register).
+int sptext(int i) {
+  char *t; char c;
+  t = lpool + ltext[i];
+  c = 0;
+  while (*t) {
+    if (t[0] == 's' && t[1] == 'p' && c != '_'
+        && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9')) return 1;
+    c = *t; t = t + 1;
+  }
+  return 0;
+}
+// the line i is a push or a pop of a register list: the list's word count, its
+// first register in *r0 and 1 in *one when the list holds exactly one; -1 for
+// any other line.
+int stkregs(int i, int *r0, int *one) {
+  char *t; int cnt; int first; int n; int r;
+  *r0 = -1; *one = 0;
+  if (i >= nlines || lkind[i] != L_INS) return -1;
+  t = lpool + ltext[i];
+  if (*t != '\t') return -1;
+  t = t + 1;
+  if (ispre(t, "push\t{")) t = t + 6;
+  else if (ispre(t, "pop\t{")) t = t + 5;
+  else return -1;
+  cnt = 0; first = -1;
+  while (1) {
+    n = 0; while (t[n] && t[n] != ',' && t[n] != '}') n = n + 1;
+    r = -1;
+    if (n == 2 && t[0] == ' ' && t[1] == 'r') { r = regword(t + 1, 1); }
+    else r = regword(t, n);
+    if (r < 0) return -1;
+    if (!cnt) first = r;
+    cnt = cnt + 1;
+    if (t[n] != ',') break;
+    t = t + n + 1;
+  }
+  if (t[n] != '}' || (t[n + 1] != '\n' && t[n + 1] != 0) || !cnt) return -1;
+  *r0 = first; *one = cnt == 1;
+  return cnt;
+}
+// 1 when line i sits inside an it/ite block (peep_astore's dead() refuses a
+// conditional write: moveq rB, #0 leaves rB the address on the other path, so
+// the chain may not call such a line a clean end). Walking back is conservative
+// by construction: the block is at most four instructions, and any label,
+// branch or non-line in between proves this line starts fresh.
+int in_it(int i) {
+  int k; int d;
+  k = i; d = 0;
+  while (d < 10) {
+    k = k - 1;
+    while (k >= 0 && (lkind[k] == L_DEL || k < 0)) k = k - 1;
+    if (k < 0 || lkind[k] != L_INS) return 0;
+    opinfo(k);
+    if (opkind == 3) return 1;
+    d = d + 1;
+  }
+  return 0;
+}
+// the chain of [rB] accesses from the line that established B as the slot
+// address: records the foldable ones (ra_*), returns 2 for a clean end at a
+// line that only writes B, 3 for a barrier stop (ra_stop - the caller asks
+// dead()), and 0 for a refusal of the whole chain.
+int reattr_chain(int j, int w, int b, int off) {
+  int sz; int rd; int bs; int i;
+  ra_n = 0; ra_stop = -1;
+  i = j;
+  while (1) {
+    if (i >= nlines || lwin[i] != w) return rskip(RS_XUNK, i);   // no speaking past the window
+    if (lkind[i] == L_LAB || lkind[i] == L_BR) { ra_stop = i; return 3; }
+    if (lkind[i] == L_BAR) {
+      if (lcond[i] == 1 && b > 3) { i = nx(i); continue; }   // a call B survives
+      ra_stop = i; return 3;
+    }
+    if (lkind[i] != L_INS) return rskip(RS_XUNK, i);
+    sz = accform(i, &rd, &bs);
+    if (sz && bs == b) {
+      if (rd == b) return rskip(RS_POISON, i);      // str rB, [rB]: stores the address
+      if (!offok(off, sz)) return rskip(RS_OFF, i);
+      if (ra_n >= 64) return rskip(RS_XUNK, i);
+      ra_l[ra_n] = i; ra_r[ra_n] = rd; ra_m[ra_n] = accmn; ra_n = ra_n + 1;
+      i = nx(i); continue;
+    }
+    opinfo(i);
+    if (opkind >= 2) { ra_stop = i; return 3; }     // return, it, bx, unknown
+    if (opkind == 1 && b > 3) { i = nx(i); continue; }
+    if (opkind == 1) { ra_stop = i; return 3; }
+    if (oprd == b && oppw) {                       // B written only: clean end
+      if (in_it(i)) { ra_stop = i; return 3; }     // unless it is conditional
+      return 2;
+    }
+    if (oprd == b || (opmask & (1 << b))) return rskip(RS_POISON, i);
+    i = nx(i);
+  }
+}
+// the park's X region: 1 when every line from j to the single-register pop that
+// closes the slot push obeys the X law (instructions and bl calls, no sp, inner
+// pushes balanced by word count); the closing pop's line in *pop and register
+// in *bg.
+int reattr_x(int j, int w, int *pop, int *bg) {
+  int dep; int i; int cnt; int r0; int one; char *t;
+  dep = 0; i = j;
+  while (1) {
+    if (i >= nlines || lwin[i] != w) return rskip(RS_XPOP, i);
+    if (lkind[i] == L_BAR) {
+      if (lcond[i] != 1) return rskip(RS_XBAR, i);
+      t = lpool + ltext[i];
+      if (!ispre(t + 1, "bl\t") && !ispre(t + 1, "bl.w\t")) return rskip(RS_XBAR, i);
+      i = nx(i); continue;
+    }
+    if (lkind[i] != L_INS) return rskip(RS_XBAR, i);   // a label or branch fences X
+    if (sptext(i)) return rskip(RS_XSP, i);
+    cnt = stkregs(i, &r0, &one);
+    if (cnt > 0) {
+      t = lpool + ltext[i] + 1;
+      if (ispre(t, "push")) { dep = dep + cnt; i = nx(i); continue; }
+      if (dep == 0) {
+        if (!one) return rskip(RS_XPOP, i);         // a wider pop would take the slot too
+        *pop = i; *bg = r0; return 1;
+      }
+      dep = dep - cnt;
+      if (dep < 0) return rskip(RS_XPOP, i);        // X's push never closed
+      i = nx(i); continue;
+    }
+    opinfo(i);
+    if (opkind >= 2) return rskip(RS_XUNK, i);
+    if (opkind == 1) return rskip(RS_XBAR, i);      // an L_INS call form is no bl
+    i = nx(i);
+  }
+}
+// apply a fold: rewrite the recorded accesses, delete anchor, establisher and
+// (for a park) the push; 0 with a refusal when the pool has no room.
+int reattr_off;
+int reattr_fold(int a, int e, int p, int del3) {
+  int k;
+  k = 0;
+  while (k < ra_n) {
+    if (!space(32)) { rskip(RS_SPACE, a); return 0; }
+    pset(ra_l[k]); lsoffr(accmns(ra_m[k]), ra_r[k], reattr_off);
+    k = k + 1;
+  }
+  pdel(a); pdel(e);
+  if (del3) pdel(p);
+#ifdef KOPT_TRACE
+  fprintf(stderr, "KOPTFIRE 13 %d\n", a);
+#endif
+  return 1;
+}
+// the pass (speed face only, rule id 13): fold every attested idiom the peep
+// rules left. Folds delete and rewrite but never create an anchor, so one
+// sweep is the fixed point; trim_frames runs after it, as it does after peep.
+int reattr_pass() {
+  int i; int w; int off; int rx; int rb; int b; int p; int end; int r0; int one;
+  int nfold;
+  nfold = 0;
+  i = 0;
+  while (i < nlines) {
+    off = frparse(i, &rx);
+    if (off == 1 || rx > 12 || !lwin[i]) { i = i + 1; continue; }   // no sp/lr/pc anchors
+    w = lwin[i];
+    if (!prom_flag(w, off)) { rskip(RS_NOFLAG, i); i = nx(i); continue; }
+    b = nx(i);
+    if (b < nlines && lwin[b] == w && stkregs(b, &r0, &one) == 1 && one
+        && r0 == rx && ispre(lpool + ltext[b] + 1, "push")) {
+      if (!dead(rx, nx(b), 0)) { rskip(RS_DEAD, i); i = nx(b); continue; }
+      if (!reattr_x(nx(b), w, &p, &rb)) { i = nx(i); continue; }
+      if (rb > 12) { rskip(RS_XPOP, p); i = nx(i); continue; }   // pop {sp/lr/pc}
+      end = reattr_chain(nx(p), w, rb, off);
+      if (!end) { i = nx(i); continue; }
+      if (!ra_n) { rskip(RS_NOACC, i); i = nx(i); continue; }
+      if (end == 3 && !dead(rb, ra_stop, 0)) { rskip(RS_ENDDEAD, i); i = nx(i); continue; }
+      reattr_off = off;
+      if (reattr_fold(i, b, p, 1)) nfold = nfold + 1;
+      i = nx(i); continue;
+    }
+    if (b < nlines && lwin[b] == w && movreg(b, &rb, &p) && p == rx && rb != rx) {
+      if (!dead(rx, nx(b), 0)) { rskip(RS_DEAD, i); i = nx(b); continue; }
+      end = reattr_chain(nx(b), w, rb, off);
+      if (!end) { i = nx(i); continue; }
+      if (!ra_n) { rskip(RS_NOACC, i); i = nx(i); continue; }
+      if (end == 3 && !dead(rb, ra_stop, 0)) { rskip(RS_ENDDEAD, i); i = nx(i); continue; }
+      reattr_off = off;
+      if (reattr_fold(i, b, 0, 0)) nfold = nfold + 1;
+      i = nx(i); continue;
+    }
+    end = reattr_chain(nx(i), w, rx, off);
+    if (!end) { i = nx(i); continue; }
+    if (!ra_n) { rskip(RS_NOACC, i); i = nx(i); continue; }
+    if (end == 3 && !dead(rx, ra_stop, 0)) { rskip(RS_ENDDEAD, i); i = nx(i); continue; }
+    reattr_off = off;
+    if (reattr_fold(i, i, 0, 0)) nfold = nfold + 1;   // (i): the anchor is its own establisher
+    i = nx(i);
+  }
+  return nfold;
+}
+
 // the whole captured .s text (text, len - no NUL guaranteed), its optimized
 // text out, optolen its length: emit.c writes [answer, answer + optolen) to
 // the fd. The answer is the built lines' texts concatenated with the L_DEL
@@ -1197,6 +1555,7 @@ char *opt_pass(char *text, int len) {
   if (len <= 0) { optolen = 0; return text; }
   build_lines(text, len);
   peep();
+  if (rule_face(13)) reattr_pass();   // stage C, the speed face's reattribution
   trim_frames();               // stage B, after the rounds converge (cc's
                                // stmt.c:390: trimframe rides after peep())
   n = 0; i = 0;
