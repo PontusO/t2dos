@@ -5,9 +5,7 @@
 main:
 	push	{r4, r5, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}
@@ -67,20 +65,16 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	movw	r0, #5
-	mov	r5, r0
-	movw	r0, #3
-	mov	r4, r0
-	mov	r0, r5
-	mov	r1, r0
+	movw	r5, #5
+	movw	r4, #3
+	mov	r1, r5
 	movw	r0, #7
 	cmp	r1, r0
 	blt.w	kL2
 	movs	r0, #0
 	b.w	kL3
 kL2:
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #9
 	cmp	r1, r0
 	ite	lt
@@ -108,16 +102,14 @@ kL3:
 	pop	{r4}
 	add	sp, #4
 kL4:
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #2
 	cmp	r1, r0
 	bgt.w	kL5
 	movs	r0, #0
 	b.w	kL6
 kL5:
-	mov	r0, r5
-	mov	r1, r0
+	mov	r1, r5
 	movw	r0, #1
 	cmp	r1, r0
 	ite	gt

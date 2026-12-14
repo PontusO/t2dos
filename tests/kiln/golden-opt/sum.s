@@ -5,9 +5,7 @@
 main:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #24
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #24
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}
@@ -130,8 +128,7 @@ kL5:
 	ldr	r0, [r7, #-16]
 	sdiv	r0, r1, r0
 	mov	r4, r0
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #0
 	cmp	r1, r0
 	ble.w	kL7
@@ -164,8 +161,7 @@ kL9:
 	beq.w	kL10
 	movw	r0, #48
 	push	{r0}
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1

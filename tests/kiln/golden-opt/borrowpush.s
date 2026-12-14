@@ -5,9 +5,7 @@
 fill:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r4, [r7, #12]
 	subw	r0, r7, #4
 	mov	r1, r0

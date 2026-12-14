@@ -38,9 +38,7 @@ kL2:
 main:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}
@@ -100,8 +98,7 @@ kL3:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	movw	r0, #0
-	mov	r4, r0
+	movw	r4, #0
 	movw	r0, #0
 	str	r0, [r7, #-8]
 	bl	probe
@@ -120,12 +117,10 @@ kL3:
 	push	{r0}
 	bl	probe
 	pop	{r1}
-	adds	r0, r1, r0
-	mov	r4, r0
+	adds	r4, r1, r0
 	movw	r0, #48
 	push	{r0}
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1

@@ -5,9 +5,7 @@
 scale:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r0, [r7, #12]
 	mov	r1, r0
 	movw	r0, #3
@@ -15,8 +13,7 @@ scale:
 	mov	r4, r0
 	subw	r0, r7, #8
 	push	{r0}
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
 	pop	{r1}

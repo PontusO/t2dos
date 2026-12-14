@@ -133,8 +133,7 @@ kL9:
 kL10:
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
-	mov	r0, r4
-	cmp	r1, r0
+	cmp	r1, r4
 	bge.w	kL11
 	subw	r0, r7, #4
 	push	{r0}

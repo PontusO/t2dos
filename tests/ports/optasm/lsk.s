@@ -5,15 +5,11 @@
 append_int:
 	push	{r4, r5, r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r5, [r7, #16]
 	ldr	r0, [r7, #20]
-	ldr	r0, [r0]
-	mov	r4, r0
-	mov	r0, r5
-	mov	r1, r0
+	ldr	r4, [r0]
+	mov	r1, r5
 	movw	r0, #0
 	cmp	r1, r0
 	ite	lt
@@ -71,8 +67,7 @@ kL4:
 	add	r2, #1
 	str	r2, [r1]
 kL1:
-	mov	r0, r5
-	str	r0, [r7, #-8]
+	str	r5, [r7, #-8]
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
 	movw	r0, #0
@@ -262,8 +257,7 @@ kL13:
 	ldr	r0, [r7, #20]
 	ldr	r0, [r0]
 	mov	r1, r0
-	mov	r0, r4
-	subs	r0, r1, r0
+	subs	r0, r1, r4
 kL0:
 	mov	sp, r7
 	pop	{r4, r5, r7, pc}
@@ -386,9 +380,7 @@ kL24:
 zpad:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r4, [r7, #16]
 	subw	r0, r7, #4
 	push	{r0}
@@ -444,9 +436,7 @@ kL25:
 stamp:
 	push	{r4, r5, r7, lr}
 	mov	r7, sp
-	movw	r1, #48
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #48
 	ldr	r0, [r7, #16]
 	mov	r1, r0
 	movw	r0, #42496
@@ -498,10 +488,8 @@ kL32:
 	movw	r0, #0
 	b.w	kL28
 kL31:
-	ldr	r0, [r7, #16]
-	mov	r4, r0
-	mov	r0, r4
-	mov	r1, r0
+	ldr	r4, [r7, #16]
+	mov	r1, r4
 	movw	r0, #20864
 	movt	r0, #1
 	sdiv	r0, r1, r0
@@ -640,8 +628,7 @@ kL35:
 	subs	r0, r1, r0
 	mov	r1, r0
 	movw	r0, #1
-	adds	r0, r1, r0
-	mov	r5, r0
+	adds	r5, r1, r0
 	ldr	r0, [r7, #-36]
 	str	r0, [r7, #-44]
 	ldr	r0, [r7, #-36]
@@ -772,8 +759,7 @@ kL42:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #12
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #3600
 	sdiv	r0, r1, r0
 	mov	r1, r0
@@ -809,8 +795,7 @@ kL43:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #12
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #60
 	sdiv	r0, r1, r0
 	mov	r1, r0
@@ -965,9 +950,7 @@ kL45:
 file_line:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r4, [r7, #16]
 	subw	r0, r7, #4
 	push	{r0}
@@ -1176,9 +1159,7 @@ kL51:
 list:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #48
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #48
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
@@ -1382,8 +1363,7 @@ kL67:
 	str	r1, [r2]
 	b.w	kL52
 kL70:
-	movw	r0, #0
-	mov	r4, r0
+	movw	r4, #0
 	subw	r0, r7, #28
 	mov	r1, r0
 	movw	r0, #0
@@ -1810,11 +1790,9 @@ kL104:
 	push	{r0}
 	bl	file_line
 	add	sp, #8
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
-	adds	r0, r1, r0
-	mov	r4, r0
+	adds	r4, r1, r0
 	subw	r0, r7, #28
 	push	{r0}
 	ldr	r0, [r7, #-28]
@@ -2209,10 +2187,8 @@ kL112:
 kL114:
 	mov	r0, r2
 kL115:
-	ldr	r0, [r9, #2344]
-	mov	r4, r0
-	mov	r0, r4
-	mov	r1, r0
+	ldr	r4, [r9, #2344]
+	mov	r1, r4
 	movw	r0, #2
 	cmp	r1, r0
 	bge.w	kL117
@@ -2340,8 +2316,7 @@ kL117:
 kL126:
 	ldr	r0, [r7, #-12]
 	mov	r1, r0
-	mov	r0, r4
-	cmp	r1, r0
+	cmp	r1, r4
 	bge.w	kL127
 	ldr	r0, [r7, #-12]
 	push	{r0}
@@ -2349,8 +2324,7 @@ kL126:
 	push	{r0}
 	bl	argz
 	add	sp, #8
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #2
 	cmp	r1, r0
 	ble.w	kL128

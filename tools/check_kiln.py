@@ -465,6 +465,18 @@ def opt_shape_problems(name, text, leg='plain'):
             m = re.match(r'^\tldr\tr0, \[r7, #(\d+)\]$', l)
             if int(m.group(1)) > 8:
                 have.add('a hidden -> buf destination read shifted past [r7, #8]')
+    # Task 5 (harvest): peep_hsrc/peep_tohi fold a promoted read/write into
+    # the instruction that consumed it, so the channel register is spelled
+    # right there in the data instruction (no mov rD, rP survives). Reads:
+    # a channel as a source operand of a plain data op; writes: a channel
+    # as the destination of an op neither the emitter nor promote ever
+    # spells into a channel (a mov rP, rD stays a promoted-write shape).
+    if any(re.match(r'^\t(?:adds|subs|cmp|cmn|ands|orrs|eors)\tr[0-9]+, .*'
+                    r'\br(?:4|5|6|10|11)$', l) for l in lines):
+        have.add('a harvest-folded channel read: an instruction operand spelling a channel register')
+    if any(re.match(r'^\t(?:movw|adds|subs|ands|orrs|eors|muls|add\.w|sub\.w)'
+                    r'\tr(?:4|5|6|10|11),', l) for l in lines):
+        have.add('a harvest-folded channel write: an instruction destination spelling a channel register')
     promised = OPT_SHAPES.get(name, []) if leg == 'plain' else FOLD_SHAPES.get(name, [])
     return ['missing %s in the %s .s (the source no longer exercises the shape)'
             % (w, 'plain' if leg == 'plain' else 'optimized')
@@ -503,6 +515,8 @@ OPT_SHAPES = {
                  'a store park kept: pop {r1} straight into str r0, [r1]'],
     'prom6b': ['a surviving movw/movt/sub.w frame trio',
                'a store park kept: pop {r1} straight into str r0, [r1]'],
+    # Task 5: plain keeps every trio (no promote, so nothing is grown)
+    'promtrim': ['a surviving movw/movt/sub.w frame trio'],
 }
 
 # the shapes the -O answer must carry (the folds' receipts), checked against
@@ -520,10 +534,12 @@ FOLD_SHAPES = {
     # wide's 528-byte frame stays a trio, main shrinks. bufpark: tag's park
     # keeps its trio (folded head right below it), main shrinks.
     # Task 4 update: scale's hot slot now rides a channel; the grown save
-    # list makes trim decline, so scale keeps a trio too (attribution class
-    # 'trim decline') and the compact-reservation shape moved out of this
-    # case's -O answer.
+    # list made trim decline, so scale kept a trio too (attribution class
+    # 'trim decline'). Task 5 recognition restores the answer: scale's frame
+    # 8 shrinks again, now THROUGH the grown list (promtrim pins both
+    # answers); the trio shape survives on main, whose DROP stays disabled.
     'shrink': ['a grown save list: channel registers in the push',
+               'a compact sub sp,#N frame reservation',
                'a surviving movw/movt/sub.w frame trio'],
     'dropframe': ['a surviving movw/movt/sub.w frame trio'],
     'bigframe': ['a compact sub sp,#N frame reservation',
@@ -546,11 +562,13 @@ FOLD_SHAPES = {
                    'a grown return: the pop lists its push\'s channels',
                    'a promote entry load after the frame setup',
                    'a promoted read: mov rD, rP',
-                   'a promoted write: mov rP, rD'],
+                   # Task 5 harvest: tohi folded this case's promoted writes
+                   # into their producers (movw r4, #0 / adds r4, r4, r5).
+                   'a harvest-folded channel write: an instruction destination spelling a channel register'],
     'promselect': ['a five-register grown save list',
                    'a grown return: the pop lists its push\'s channels',
                    'a promoted read: mov rD, rP',
-                   'a promoted write: mov rP, rD'],
+                   'a harvest-folded channel write: an instruction destination spelling a channel register'],
     'promparam': ['a grown save list: channel registers in the push',
                   'a promote entry load after the frame setup',
                   'a hidden -> buf destination read shifted past [r7, #8]'],
@@ -558,7 +576,19 @@ FOLD_SHAPES = {
                  'a grown return: the pop lists its push\'s channels',
                  'a promoted read: mov rD, rP'],
     'prom6b': ['a promote entry load after the frame setup',
-               'a promoted read: mov rD, rP'],
+               # Task 5 harvest: hsrc folded every promoted read into the
+               # instruction that consumed it, so the -O answer no longer
+               # carries a mov rD, rP here - the channel rides the adds.
+               'a harvest-folded channel read: an instruction operand spelling a channel register'],
+    # stage B ride (Task 5): the trim's two answers THROUGH a grown anchor.
+    # leaf: SHRINK (frame 8) under the grown push, above the entry load;
+    # thr: DROP (frame 0), mov r7, sp straight into the entry load. The
+    # decline path refused both and kept the trios.
+    'promtrim': ['a grown save list: channel registers in the push',
+                 'a grown return: the pop lists its push\'s channels',
+                 'a promote entry load after the frame setup',
+                 'a compact sub sp,#N frame reservation',
+                 'a prologue whose reservation is gone'],
 }
 
 

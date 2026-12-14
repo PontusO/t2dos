@@ -5,15 +5,12 @@
 hand:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	movw	r0, #0
 	str	r0, [r7, #-4]
 	movw	r0, #0
 	str	r0, [r7, #-8]
-	movw	r0, #0
-	mov	r4, r0
+	movw	r4, #0
 	subw	r0, r7, #4
 	mov	r1, r0
 	movw	r0, #7
@@ -26,15 +23,13 @@ hand:
 	movw	r0, #1
 	str	r0, [r1]
 kL1:
-	movw	r0, #2
-	mov	r4, r0
+	movw	r4, #2
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	ldr	r0, [r7, #-8]
 	adds	r0, r1, r0
 	mov	r1, r0
-	mov	r0, r4
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 kL0:
 	mov	sp, r7
 	pop	{r4, r7, pc}

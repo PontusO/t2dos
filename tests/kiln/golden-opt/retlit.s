@@ -18,8 +18,7 @@ lit:
 	str	r0, [r1, #0]
 	movw	r0, #90
 	mov	r1, r0
-	mov	r0, r4
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 	ldr	r1, [sp]
 	str	r0, [r1, #4]
 	pop	{r0}
@@ -71,8 +70,7 @@ kL5:
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	str	r0, [r1, #0]
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #2
 	muls	r0, r1
 	subw	r1, r7, #8

@@ -5,27 +5,19 @@
 hot:
 	push	{r4, r5, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	ldr	r5, [r7, #16]
-	movw	r0, #0
-	mov	r4, r0
+	movw	r4, #0
 	subw	r0, r7, #8
 	mov	r1, r0
 	movw	r0, #0
 	str	r0, [r1]
 kL1:
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #8
 	cmp	r1, r0
 	bge.w	kL2
-	mov	r0, r4
-	mov	r1, r0
-	mov	r0, r5
-	adds	r0, r1, r0
-	mov	r4, r0
+	adds	r4, r4, r5
 	subw	r0, r7, #8
 	push	{r0}
 	ldr	r0, [r7, #-8]

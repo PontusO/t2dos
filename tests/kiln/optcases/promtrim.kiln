@@ -1,0 +1,36 @@
+# opt case (phase 23, Task 5): trim recognition through the GROWN prologue.
+# promote runs before the trim (cc's order), so the trim sweep meets windows
+# whose anchor it must recognize, not decline: leaf() pays its hot local acc
+# and its parameter n into r4/r5, growing the save list to `push {r4, r5,
+# r7, lr}` and splicing the parameter's entry load `ldr r5, [r7, #16]` after
+# the frame trio; its frame stays 8 (the law-1-killed trips slot lives there)
+# so the trim's SHRINK answer must land THROUGH the grown list: the trio
+# becomes the compact `sub sp, #8` under the grown push, above the entry
+# load, with the symmetric `pop {r4, r5, r7, pc}` epilogue. thr() has frame
+# 0 with only a promoted pure-read parameter, so the trim's DROP answer
+# deletes the trio right there: `mov r7, sp` is followed by the entry load
+# (which reads r7, exactly like the folded parameter reads that survived the
+# plain DROP) and the grown pop returns. Before Task 5 both windows DECLINED
+# at the grown push anchor and kept their trios; the FOLD_SHAPES pins name
+# the answers the decline refused. -Os never promotes, so its faces keep the
+# plain trios (its own sibling pins). qemu grades the same answer on plain,
+# -O and -Os: leaf(3) = 4 trips, thr(2) = 6.
+fn leaf(n) -> int {
+  let acc = 0;
+  let trips = 0;
+  while (acc < 12) { acc = acc + n; trips = trips + 1; }
+  return trips;
+}
+
+fn thr(n) -> int { return n + n + n; }
+
+fn main() -> int {
+  let a = leaf(3);
+  let b = thr(2);
+  putchar(48 + a % 10);
+  putchar(48 + b % 10);
+  putchar(10);
+  exit(0);
+}
+## expect: 46\n
+## opt: bless

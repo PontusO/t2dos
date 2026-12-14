@@ -441,3 +441,69 @@ bisect-hack ban hook that used them is gone), make check rc 0, check_ref
 38 identical / 0 different, check_kiln --pc 495, --opt-asm 17 apps + 199
 goldens + 21 opt cases, check_edit --pc 14, check_libs 12, check_ports
 --pc 228/0 and --pc --opt 456/0 with zero signal deaths.
+
+## Task 5: trim recognition of the promoted frame, harvest peep pass
+
+Trim recognition (recognition only, no new trim behavior). promote runs
+before the trim (cc's order), so trim_fn now recognizes what promote grew:
+  - the anchor accepts the exact `push {r7, lr}` (unchanged) or a grown
+    list whose extras are exactly promote's pool channels (r4/r5/r6/r10/
+    r11, lr printed last, r7 present, no doubles): trim_grown parses it
+    into trim_push_mask and returns the channel count;
+  - up to one entry load per channel, `\tldr\trP, [r7, #N]` with P one of
+    THIS anchor's channels and N >= 8 + sh, is skipped after the trio
+    before the first body line and the park guard are read (cc's hold
+    area);
+  - park_at takes the head offset 8 + sh: pm_apply shifted the park's
+    addw/ldr head with every other above-r7 literal.
+SHRINK and DROP answers are unchanged; a grown window now trims exactly
+like its ungrown self. bufpark stays a park decline: the park SCAN keeps
+its HEAD strictness (a relaxed scan made park fire where it declined, a
+behavior change; reverted).
+
+Parsing lesson: pnum requires digits at the line end, so `... #8]` lines
+never match it; prnum parses `<digits>]` for the bracketed forms. A park
+scan silently mis-parsing through the entry loads cost bufpark's park
+decline until a shape-pin FAIL caught it. Same family: kiln line texts
+carry the leading tab, so mov register operands start at text index 5;
+an off-by-one there gave peep_tohi zero firings until fixed.
+
+Harvest peep pass: peep_hsrc (rule id 15) and peep_tohi (rule id 16)
+ported from licm.c as harvest arms that run in the final peep() after
+trim_frames. They are stricter than the C originals: the source register
+must be a channel of the window's OWN grown push (per-window hp_mask
+table rebuilt by hp_channels() each peep() call), never bare pool
+membership, which protects the emitter's syscall-bracket r4. Both ids
+are in in_speed_set, so -Os never fires them; they cannot fire in the
+first peep (no grown lists exist before promote), so first-pass bytes
+are structurally unchanged.
+Firings census over the corpus (KOPT_TRACE build): hsrc 552, tohi 210,
+both > 0 so both arms stay dispatched. Phase 22's probe had predicted
+417 + 71; the harvest pass fires where the probe counted frame
+movs plus what promote newly created.
+
+Pins: FOLD_SHAPES moved where the harvest legitimately folded shapes:
+prom6b lost 'promoted read', promsimple and promselect lost 'promoted
+write'; two harvest-fold detectors were added to check_kiln.py. Pin-delta
+audit over all changed pins, 0 residuals: trim SHRINK 160 + DROP 9 (169
+trios = 338 movw/movt + 169 sub.w deleted, exact), harvest mov deletions
+752, register re-spells 731. The -Os face stayed byte-frozen: zero -Os
+sibling pins moved; only the new promtrim pins are new files. Ledger
+-O face 555348 -> 551676 (whole phase: 616585 -> 551676, -10.5%).
+
+Fixture tests/kiln/optcases/promtrim.kiln (RED first, 2 shape-pin FAILs
+pre-fix): leaf is a grown frame with a SHRINK target, thr a frame-0 grown
+window with a DROP target; plain, -O and -Os all qemu-grade "46".
+
+Push/pop pairing re-verified across every golden and golden-opt pin:
+142 grown push/pop pairs and 1703 plain pairs, 0 mismatches (two scan
+artifacts fixed on the way: a tab, not a space, precedes the register
+brace, and inner kL labels must not close a window).
+
+Freeze for the round: make rc 0 with the committed cc rebuilding
+root/bin/kiln.bin from the new optk.c, make check rc 0, check_ref 38
+identical / 0 different, check_kiln --pc 495, --opt-asm 17 apps + 199
+goldens + 22 opt cases, check_edit --pc 14, check_libs 12, check_ports
+--pc 228/0 and --pc --opt 456/0 with zero signal deaths; root/bin/
+editk.bin 227f09f8 37865 B and plain build/lib/libt2.a c90178bb 2874 B
+unmoved.

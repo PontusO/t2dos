@@ -5,14 +5,9 @@
 twice:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #0
-	movt	r1, #0
-	sub.w	sp, sp, r1
 	ldr	r4, [r7, #12]
-	mov	r0, r4
-	mov	r1, r0
-	mov	r0, r4
-	adds	r0, r1, r0
+	mov	r1, r4
+	adds	r0, r1, r4
 kL0:
 	mov	sp, r7
 	pop	{r4, r7, pc}

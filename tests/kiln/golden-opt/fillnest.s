@@ -5,15 +5,11 @@
 append_int:
 	push	{r4, r5, r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r5, [r7, #16]
 	ldr	r0, [r7, #20]
-	ldr	r0, [r0]
-	mov	r4, r0
-	mov	r0, r5
-	mov	r1, r0
+	ldr	r4, [r0]
+	mov	r1, r5
 	movw	r0, #0
 	cmp	r1, r0
 	ite	lt
@@ -71,8 +67,7 @@ kL4:
 	add	r2, #1
 	str	r2, [r1]
 kL1:
-	mov	r0, r5
-	str	r0, [r7, #-8]
+	str	r5, [r7, #-8]
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
 	movw	r0, #0
@@ -262,8 +257,7 @@ kL13:
 	ldr	r0, [r7, #20]
 	ldr	r0, [r0]
 	mov	r1, r0
-	mov	r0, r4
-	subs	r0, r1, r0
+	subs	r0, r1, r4
 kL0:
 	mov	sp, r7
 	pop	{r4, r5, r7, pc}

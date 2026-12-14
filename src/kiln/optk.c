@@ -993,6 +993,146 @@ int peep_dce(int i) {
   if (oprd >= 0 && oprd <= 3 && mnis("mov") && dead(oprd, nx(i), 0)) { pdel(i); return 1; }
   return 0;
 }
+// ------------------------------------------------------------------ harvest (Task 5)
+// cc's harvest laws, the peep arms that reap what promote sows: a promoted
+// read is a copy around a use (`mov rA, rP ; X` reading rA - peep_hsrc makes
+// X read rP), a promoted write a copy after a def (`X` writing only rA ;
+// `mov rP, rA` - peep_tohi makes X write rP). Phase 21 dropped both as
+// zero-hit rules (kiln had no channels before promote); Task 5 re-admits
+// them on the firing census under the harvest sweep, docs/NOTES-phase23.md
+// carries the counts. They ride the speed set (ids 15 and 16), so the first
+// peep() - which converges before reattr/promote/trim - can never fire them,
+// and -Os stays byte-frozen; the harvest sweep after trim_frames does.
+// The channel test is stricter than cc's bare pool membership (regs.c:39):
+// rP must be a channel of the WINDOW's own grown save list, so a fold can
+// never reach the emitter's own r4 (the syscall brackets) or a register a
+// window never took. push/pop pairing is untouched: neither arm rewrites a
+// save-list line, and the folds only move values between r0-r3 and a channel
+// the window already saves.
+int *hp_mask;                  // per-window channel bitmap (harvest arms)
+int trim_grown(int p);         // the trim anchor's grown-list parser (below)
+int trim_push_mask;            // its out-param: the anchor's channel bitmap
+int hp_channels() {            // (re)build it from the grown save lists
+  int i; int w; int m;
+  if (!hp_mask) hp_mask = (int *)malloc((nwin + 2) * 4);
+  i = 0;
+  while (i < nwin + 2) { hp_mask[i] = 0; i = i + 1; }
+  i = 0;
+  while (i < nlines) {
+    w = lwin[i];
+    if (w > 0 && preins(i, "push\t{")) {
+      m = trim_grown(i);                        // parses the grown list
+      if (m > 0) hp_mask[w] = hp_mask[w] | trim_push_mask;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+int hp_regname(int r, char *out) {              // "r4".."r11", NUL-terminated
+  out[0] = 'r';
+  if (r < 10) { out[1] = '0' + r; out[2] = 0; return 2; }
+  out[1] = '0' + r / 10; out[2] = '0' + r % 10; out[3] = 0; return 3;
+}
+// the instructions that take r4-r6, r10, r11 in any register operand (the
+// wide encodings) - cc's hiok (licm.c:384), same list
+int hiok() {
+  return mnis("ldr") || mnis("ldrb") || mnis("ldrh") || mnis("ldrsb.w") || mnis("ldrsh.w") || mnis("str") || mnis("strb")
+    || mnis("strh") || mnis("cmp") || mnis("mov") || mnis("movw") || mnis("addw") || mnis("subw") || mnis("add.w")
+    || mnis("adds") || mnis("subs");
+}
+// line i with every mention of register rf (r0-r3) spelled to - cc's renreg
+// (licm.c:390) over the tab-led kiln line: mnemonic copied untouched,
+// nothing inside a #imm and nothing inside id-chars touched; skip=1 leaves
+// the first operand's two chars alone (cc's shape: rA prints "rA")
+int renreg(int i, int rf, char *to, int skip) {
+  char *t; int prev;
+  t = lpool + ltext[i]; pset(i); prev = 0;
+  while (*t && *t != 9) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }   // the tab
+  if (*t) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }
+  while (*t && *t != 9) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }   // the mnemonic
+  if (*t) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }
+  if (skip) { lpool[lppos] = t[0]; lpool[lppos + 1] = t[1]; lppos = lppos + 2; prev = t[1]; t = t + 2; }
+  while (*t) {
+    if (*t == '#') { while (*t && *t != ',' && *t != ']') { lpool[lppos] = *t; lppos = lppos + 1; prev = *t; t = t + 1; } }
+    else if (t[0] == 'r' && t[1] == '0' + rf && !idchar(t[2]) && !idchar(prev)) { ap(to); t = t + 2; prev = '0'; }
+    else { lpool[lppos] = *t; lppos = lppos + 1; prev = *t; t = t + 1; }
+  }
+  endl();
+  return 0;
+}
+// line i "mn\trX, ..." with rd for the first operand - cc's redest
+// (opt.c:236) over the tab-led kiln line (the operand is exactly two chars:
+// its r0-r3 spelling)
+int hp_redest(int i, char *rd) {
+  char *t;
+  t = lpool + ltext[i]; pset(i);
+  while (*t && *t != 9) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }   // the tab
+  if (*t) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }
+  while (*t && *t != 9) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }   // the mnemonic
+  if (*t) { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }
+  ap(rd); ap(t + 2);
+  endl();
+  return 0;
+}
+// the register word at t (letters/digits to the next delimiter), or -1
+int hp_wordreg(char *t) {
+  int n;
+  n = 0;
+  while ((t[n] >= 'a' && t[n] <= 'z') || (t[n] >= 'A' && t[n] <= 'Z')
+         || (t[n] >= '0' && t[n] <= '9') || t[n] == '_') n = n + 1;
+  return regword(t, n);
+}
+// mov rA, rP ; X -> X reading rP in place of rA (rP a channel of the window,
+// rA r0-r3 not read after X; X also writing rA keeps its first operand and
+// dies through it, cc's oppw arm) - cc's peep_hsrc (licm.c:405)
+int peep_hsrc(int a) {
+  int j; int ra; int rp; char *t; char to[4];
+  if (!hp_mask || !lwin[a] || !space(64)) return 0;
+  t = lpool + ltext[a];                       // "\tmov\trA, rP"
+  if (t[6] < '0' || t[6] > '3' || t[7] != ',' || t[8] != ' ') return 0;
+  rp = hp_wordreg(lpool + ltext[a] + 9);
+  if (rp < 0 || !(hp_mask[lwin[a]] & (1 << rp))) return 0;
+  ra = t[6] - '0';
+  hp_regname(rp, to);
+  j = nx(a);
+  if (j >= nlines || lkind[j] != L_INS || lwin[j] != lwin[a]) return 0;
+  opinfo(j);
+  if (opkind != 0 || !hiok() || !(opmask & (1 << ra))) return 0;
+  if (oprd == ra) {
+    if (!oppw) return 0;                      // rA also read: no fold
+    renreg(j, ra, to, 1);
+  }
+  else {
+    if (!dead(ra, nx(j), 0)) return 0;        // the copy must be the last use
+    renreg(j, ra, to, 0);
+  }
+  pdel(a);
+  return 1;
+}
+// X rA, ... ; mov rP, rA -> X rP, ... (rP a channel of the window, X writes
+// rA only, rA not read afterwards) - cc's peep_tohi (licm.c:420)
+int peep_tohi(int a) {
+  int b; int ra; int rp; char *u; char to[4];
+  if (!hp_mask || !lwin[a] || !space(64)) return 0;
+  b = nx(a);
+  if (b >= nlines || lkind[b] != L_INS || lwin[b] != lwin[a]) return 0;
+  if (!preins(b, "mov\tr")) return 0;
+  u = lpool + ltext[b] + 5;                   // "rP, rA" (tab, mov, tab)
+  rp = hp_wordreg(u);
+  if (rp < 0) return 0;
+  while (*u && *u != ',') u = u + 1;
+  if (*u != ',' || u[1] != ' ') return 0;
+  ra = hp_wordreg(u + 2);
+  if (ra < 0 || ra > 3 || !(hp_mask[lwin[a]] & (1 << rp))) return 0;
+  opinfo(a);
+  if (opkind != 0 || oprd != ra || !oppw || !hiok()) return 0;
+  if (!dead(ra, nx(b), 0)) return 0;
+  hp_regname(rp, to);
+  hp_redest(a, to);
+  pdel(b);
+  return 1;
+}
+
 // ------------------------------------------------------------------ flag axes
 // (phase 23 Task 1): the two optimized faces share this file. -Os arrives with
 // optO set and optSpeed clear: the SIZE face. -O sets both: the SPEED face,
@@ -1005,12 +1145,17 @@ int peep_dce(int i) {
 // its rule's id in in_speed_set and that rule then runs only under -O while
 // the -Os face keeps answering the pinned bytes forever. The ids are peep()'s kfire numbers
 // (1 br, 2 push/push2, 4 r1fr, 5 ite, 6 astore, 7 ld, 8 tor9, 9 dce,
-// 10 trim SHRINK, 11 trim DROP, 13 reattr). Task 3 opened the set with the
+// 10 trim SHRINK, 11 trim DROP, 13 reattr, 14 promote, and from Task 5 the
+// harvest folds 15 hsrc / 16 tohi). Task 3 opened the set with the
 // reattribution rule: it trades anchor/push/pop lines for direct accesses,
 // rides the @prom channel only the speed face compiles with, and must stay
 // out of the -Os face, whose pinned bytes predate it.
 int in_speed_set(int id) {
   if (id == 13 || id == 14) return 1;   // the speed set: reattr and promote
+  if (id == 15 || id == 16) return 1;   // plus the harvest folds (Task 5):
+                                // they ride channels, so -Os can never fire
+                                // them - and the harvest sweep itself gates
+                                // on rule_face(15) in opt_pass
   return 0;                            // (id: the rule's kfire number)
 }
 // the gate seam: 1 when the rule with this id may fire on the face compiled.
@@ -1032,6 +1177,7 @@ int rule_face(int id) {
 // the speed set is empty).
 int peep() {
   int i; int round; int k; int hit;
+  hp_channels();                 // the harvest arms' per-window channel table
   pchg = 1; round = 0;
   while (pchg && round < 16) {
     pchg = 0;
@@ -1040,12 +1186,15 @@ int peep() {
       k = lkind[i]; hit = 0; kfire = 0;
       if (k == L_BR) { kfire = 1; hit = rule_face(1) && peep_br(i); }
       else if (k == L_INS && lwin[i]) {
-        if (preins(i, "mov\tr")) { kfire = 9; hit = rule_face(9) && peep_dce(i); }
-        else if (isins(i, "push\t{r0}")) { kfire = 2; hit = rule_face(2) && peep_push(i); }
-        else if (preins(i, "ite\t")) { kfire = 5; hit = rule_face(5) && peep_ite(i); }
-        else if (froff(i) != 1) { kfire = 6; hit = rule_face(6) && peep_astore(i); if (!hit) { kfire = 7; hit = rule_face(7) && peep_ld(i); } }
-        else if (preins(i, "subw\tr1, r7, #") || preins(i, "addw\tr1, r7, #")) { kfire = 4; hit = rule_face(4) && peep_r1fr(i); }
-        else if (preins(i, "addw\tr0, r9, #")) { kfire = 8; hit = rule_face(8) && tor9(i); }
+        hit = 0;
+        if (preins(i, "mov\tr")) { kfire = 15; hit = rule_face(15) && peep_hsrc(i); }
+        if (!hit) { kfire = 16; hit = rule_face(16) && peep_tohi(i); }
+        if (!hit && preins(i, "mov\tr")) { kfire = 9; hit = rule_face(9) && peep_dce(i); }
+        if (!hit && isins(i, "push\t{r0}")) { kfire = 2; hit = rule_face(2) && peep_push(i); }
+        if (!hit && preins(i, "ite\t")) { kfire = 5; hit = rule_face(5) && peep_ite(i); }
+        if (!hit && froff(i) != 1) { kfire = 6; hit = rule_face(6) && peep_astore(i); if (!hit) { kfire = 7; hit = rule_face(7) && peep_ld(i); } }
+        if (!hit && (preins(i, "subw\tr1, r7, #") || preins(i, "addw\tr1, r7, #"))) { kfire = 4; hit = rule_face(4) && peep_r1fr(i); }
+        if (!hit && preins(i, "addw\tr0, r9, #")) { kfire = 8; hit = rule_face(8) && tor9(i); }
       }
 #ifdef KOPT_TRACE                // PC debug build (-DKOPT_TRACE): every firing as
       if (hit) fprintf(stderr, "KOPTFIRE %d %d\n", kfire, i);   // id and line
@@ -1118,9 +1267,90 @@ int peep() {
 //     through the frame.)
 //   - a frame over 508 (or not word-granular: kiln's are always % 8) keeps
 //     the movw/movt/sub.w trio: sub sp, #sz cannot spell it.
-int park_at(int e, int w) {         // the window's first body line opens a park?
+// Task 5 recognition (no new trim BEHAVIOR): promote runs before the trim
+// (cc's order), so the anchor meets two promoted shapes it must recognize
+// instead of declining at the exact push line:
+//   - the GROWN save list: "\tpush\t{r4, ..., r7, lr}" - the anchor is the
+//     plain push or a list whose extra members are exactly promote's pool
+//     channels (printed in pm_reglist order, lr last, no doubles); the rest
+//     of the anchor and both answers are unchanged. SHRINK keeps the
+//     reservation's exact size, so the grown words, the entry loads and
+//     every [r7, #off] access land exactly where they were; DROP deletes
+//     only the trio, and the entry loads read r7 through the kept mov.
+//   - the entry loads (cc's hold area): spliced right after the trio, up to
+//     one per channel - "\tldr\trP, [r7, #N]" with P one of THIS anchor's
+//     channels and N at or above the first shifted parameter cell (8+sh).
+//     The first body line, and the park guard, are read past them.
+//   - the hidden-slot park of a promoted window reads its shifted head:
+//     addw/ldr off [r7, #8+sh] (pm_apply shifts every above-r7 literal; the
+//     local below r7 keeps its offset). park_at takes the head offset.
+// (trim_push_mask, the anchor's channel bitmap, is defined above, with the
+// harvest arms that read grown lists too.)
+int trim_ispro(int r) { return r == 4 || r == 5 || r == 6 || r == 10 || r == 11; }
+// parse the window's first push: 0 for the exact plain "push {r7, lr}"
+// (mask 0), the channel count for a grown save list (mask into
+// trim_push_mask), -1 for anything else - a body-mimic or a foreign
+// prologue declines exactly as the ungrown anchor always declined.
+int trim_grown(int p) {
+  char *t; char *u; int n; int r; int mask; int nch; int seven; int after;
+  if (isins(p, "push\t{r7, lr}")) { trim_push_mask = 0; return 0; }
+  if (!preins(p, "push\t{")) { trim_push_mask = 0; return -1; }
+  t = lpool + ltext[p] + 7;        // past "\tpush\t{"
+  mask = 0; nch = 0; seven = 0; after = 0;
+  while (1) {
+    u = t; n = 0;
+    while (u[n] && u[n] != ',' && u[n] != '}') n = n + 1;
+    if (u[n] != ',' && u[n] != '}') { trim_push_mask = 0; return -1; }
+    r = regword(u, n);
+    if (r < 0 || (after && r != 14)) { trim_push_mask = 0; return -1; }
+    if (r == 14) after = 1;        // lr prints last (pm_reglist); sp/pc/r8/r9
+    else if (mask & (1 << r)) { trim_push_mask = 0; return -1; }   // doubles
+    else if (trim_ispro(r)) { mask = mask | (1 << r); nch = nch + 1; }
+    else if (r != 7) { trim_push_mask = 0; return -1; }            // and r0-r3
+    else if (seven) { trim_push_mask = 0; return -1; }
+    else seven = 1;
+    if (u[n] == ',') { t = u + n + 2; }   // the comma and the space
+    else {                                 // the closing brace: "}\n" ends it
+      if (u[n + 1] != '\n' && u[n + 1] != 0) { trim_push_mask = 0; return -1; }
+      break;
+    }
+  }
+  if (!seven) { trim_push_mask = 0; return -1; }
+  trim_push_mask = mask;
+  return nch;
+}
+// line i is one of THIS window's entry loads: prnum pins the exact ldr spell-
+// ing of a channel in the anchor's mask, digits to the bracket; the offset
+// sits at or above the first shifted parameter cell (8 + sh).
+int prnum(int i, char *s);       // defined below, with the park guard
+int trim_entload(int i, int minoff) {
+  int v;
+  v = -1;
+  if (trim_push_mask & 16) v = prnum(i, "ldr\tr4, [r7, #");
+  if (v < 0 && (trim_push_mask & 32)) v = prnum(i, "ldr\tr5, [r7, #");
+  if (v < 0 && (trim_push_mask & 64)) v = prnum(i, "ldr\tr6, [r7, #");
+  if (v < 0 && (trim_push_mask & 1024)) v = prnum(i, "ldr\tr10, [r7, #");
+  if (v < 0 && (trim_push_mask & 2048)) v = prnum(i, "ldr\tr11, [r7, #");
+  if (v < 0) return 0;
+  return v >= minoff;
+}
+// pnum for bracketed operands: line i is "\t" s <decimal> "]" "\n" - the
+// number, else -1 (pnum needs the digits at the line end; [r7, #off] ends
+// with the closing bracket)
+int prnum(int i, char *s) {
+  char *t; int v;
+  if (!preins(i, s)) return -1;
+  t = lpool + ltext[i] + 1;
+  while (*s) { if (*t != *s) return -1; t = t + 1; s = s + 1; }
+  if (*t < '0' || *t > '9') return -1;
+  v = 0;
+  while (*t >= '0' && *t <= '9') { if (v > 100000) return -1; v = v * 10 + *t - '0'; t = t + 1; }
+  if (*t != ']' || (t[1] != '\n' && t[1] != 0)) return -1;
+  return v;
+}
+int park_at(int e, int w, int head) {  // the window's first body line opens a park?
   int j;
-  if (isins(e, "addw\tr0, r7, #8")) {              // the raw park: four lines
+  if (pnum(e, "addw\tr0, r7, #") == head) {   // the raw park: four lines
     j = nx(e);
     if (j >= nlines || lwin[j] != w || !isins(j, "ldr\tr0, [r0]")) return 0;
     j = nx(j);
@@ -1128,7 +1358,7 @@ int park_at(int e, int w) {         // the window's first body line opens a park
     j = nx(j);
     return j < nlines && lwin[j] == w && isins(j, "str\tr0, [r1]");
   }
-  if (isins(e, "ldr\tr0, [r7, #8]")) {             // peep_ld folded the head
+  if (prnum(e, "ldr\tr0, [r7, #") == head) {  // peep_ld folded the head
     j = nx(e);
     if (j >= nlines || lwin[j] != w) return 0;
     if (preins(j, "str\tr0, [r7, #-")) return 1;   // fully folded park pair
@@ -1139,9 +1369,11 @@ int park_at(int e, int w) {         // the window's first body line opens a park
   return 0;
 }
 int trim_fn(int p) {                // p: the window's first instruction line
-  int a; int b; int c; int d; int e; int sz; int v; int w;
+  int a; int b; int c; int d; int e; int sz; int v; int w; int nch; int sh;
   w = lwin[p];
-  if (!isins(p, "push\t{r7, lr}")) return 0;
+  nch = trim_grown(p);              // plain 0, grown: the channel count
+  if (nch < 0) return 0;
+  sh = 4 * nch;
   a = nx(p);
   if (a >= nlines || lwin[a] != w || !isins(a, "mov\tr7, sp")) return 0;
   b = nx(a);
@@ -1157,7 +1389,11 @@ int trim_fn(int p) {                // p: the window's first instruction line
   d = nx(c);
   if (d >= nlines || lwin[d] != w || !isins(d, "sub.w\tsp, sp, r1")) return 0;
   e = nx(d);
-  if (e < nlines && lwin[e] == w && park_at(e, w)) {
+  while (nch > 0 && e < nlines && lwin[e] == w && trim_entload(e, 8 + sh)) {
+    e = nx(e);                     // past the promoted parameters' entry loads
+    nch = nch - 1;
+  }
+  if (e < nlines && lwin[e] == w && park_at(e, w, 8 + sh)) {
 #ifdef KOPT_TRACE
     fprintf(stderr, "KOPTFIRE 12 %d\n", e);        // the park decline
 #endif
@@ -1662,8 +1898,9 @@ int reattr_pass() {
 // otherwise answer another window's closure); (3) promote passes its pool
 // registers through no frame write, so a promoted slot needs no readback -
 // the caller's cells above r7 are the callee's parameters, read-only to it.
-// The grown push makes trim_fn's exact anchor decline by itself; recognizing
-// the grown entry is Task 5's, exactly as the plan sections it.
+// Task 5's trim recognition reads right through the grown push, the entry
+// loads and the shifted park head: the promoted windows trim on both
+// answers; the trim section documents the recognized shapes.
 #define PM_POOL 5
 int pm_pool[PM_POOL] = {4, 5, 6, 10, 11};   // cc's regnm order
 int pm_poolmask;               // the pool as a register bitmap
@@ -2374,6 +2611,14 @@ char *opt_pass(char *text, int len) {
                                // promote-then-trimframe order)
   trim_frames();               // stage B, after the rounds converge (cc's
                                // stmt.c:390: trimframe rides after peep())
+  if (rule_face(15) && rule_face(16)) peep();
+                               // the harvest sweep (cc runs it at flush):
+                               // reattr/promote/trim rewrote and deleted
+                               // lines the converged peep never saw, and
+                               // the channel movs meet their folds (ids 15
+                               // and 16) here. Speed-set gate as its own
+                               // seam: the co-aligned arms have converged
+                               // for -Os and -Os has no channels at all
   n = 0; i = 0;
   while (i < nlines) {
     if (lkind[i] != L_DEL) { t = lpool + ltext[i]; while (*t) { n = n + 1; t = t + 1; } }

@@ -5,9 +5,7 @@
 main:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	movw	r1, #8
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #8
 	movw	r0, #0
 	movt	r0, #16
 	push	{r0}
@@ -69,13 +67,10 @@ kL0:
 	str	r1, [r2]
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
-	movw	r0, #3
-	mov	r4, r0
-	mov	r0, r4
-	mov	r1, r0
+	movw	r4, #3
+	mov	r1, r4
 	movw	r0, #2
-	adds	r0, r1, r0
-	mov	r4, r0
+	adds	r4, r1, r0
 	mov	r0, r4
 	subw	r1, r7, #4
 	ldr	r1, [r1]

@@ -274,25 +274,18 @@ kL15:
 joinf:
 	push	{r4, r10, r7, lr}
 	mov	r7, sp
-	movw	r1, #16
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #16
 	ldr	r0, [r7, #20]
 	ldr	r0, [r0]
 	mov	r1, r0
 	movw	r0, #1
-	subs	r0, r1, r0
-	mov	r4, r0
+	subs	r4, r1, r0
 	ldr	r0, [r7, #16]
 	ldr	r0, [r0]
 	mov	r1, r0
 	movw	r0, #1
-	subs	r0, r1, r0
-	mov	r10, r0
-	mov	r0, r4
-	mov	r1, r0
-	mov	r0, r10
-	adds	r0, r1, r0
+	subs	r10, r1, r0
+	adds	r0, r4, r10
 	mov	r1, r0
 	movw	r0, #2
 	adds	r0, r1, r0
@@ -460,16 +453,14 @@ kL27:
 	str	r0, [r1]
 	b.w	kL20
 kL21:
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #0
 	cmp	r1, r0
 	bne.w	kL29
 	movs	r0, #1
 	b.w	kL30
 kL29:
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	subs	r0, r1, r0
 	addw	r1, r7, #20
@@ -752,9 +743,7 @@ kL26:
 rm1:
 	push	{r4, r10, r7, lr}
 	mov	r7, sp
-	movw	r1, #40
-	movt	r1, #0
-	sub.w	sp, sp, r1
+	sub	sp, #40
 	ldr	r4, [r7, #16]
 	ldr	r10, [r7, #20]
 	ldr	r0, [r9, #0]
@@ -998,8 +987,7 @@ kL70:
 	str	r1, [r2]
 	b.w	kL48
 kL69:
-	mov	r0, r4
-	cmp	r0, #0
+	cmp	r4, #0
 	bne.w	kL71
 	addw	r1, r9, #1388
 	push	{r1}

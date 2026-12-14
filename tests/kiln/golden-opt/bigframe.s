@@ -124,16 +124,11 @@ wide:
 	str	r0, [r7, #-228]
 	movw	r0, #58
 	str	r0, [r7, #-232]
-	movw	r0, #59
-	mov	r11, r0
-	movw	r0, #60
-	mov	r10, r0
-	movw	r0, #61
-	mov	r6, r0
-	movw	r0, #62
-	mov	r5, r0
-	movw	r0, #63
-	mov	r4, r0
+	movw	r11, #59
+	movw	r10, #60
+	movw	r6, #61
+	movw	r5, #62
+	movw	r4, #63
 	subw	r0, r7, #256
 	mov	r1, r0
 	movw	r0, #64
@@ -933,8 +928,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	mov	r0, r11
-	adds	r0, r1, r0
+	adds	r0, r1, r11
 	pop	{r1}
 	str	r0, [r1]
 	subw	r0, r7, #524
@@ -942,8 +936,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	mov	r0, r10
-	adds	r0, r1, r0
+	adds	r0, r1, r10
 	pop	{r1}
 	str	r0, [r1]
 	subw	r0, r7, #524
@@ -951,8 +944,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	mov	r0, r6
-	adds	r0, r1, r0
+	adds	r0, r1, r6
 	pop	{r1}
 	str	r0, [r1]
 	subw	r0, r7, #524
@@ -960,8 +952,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	mov	r0, r5
-	adds	r0, r1, r0
+	adds	r0, r1, r5
 	pop	{r1}
 	str	r0, [r1]
 	subw	r0, r7, #524
@@ -969,8 +960,7 @@ wide:
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
-	mov	r0, r4
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 	pop	{r1}
 	str	r0, [r1]
 	subw	r0, r7, #524

@@ -37,8 +37,7 @@ kL4:
 	mov	r0, r4
 	ldr	r1, [sp]
 	str	r0, [r1, #0]
-	mov	r0, r4
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
 	ldr	r1, [sp]
