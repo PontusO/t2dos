@@ -542,6 +542,11 @@ def check_selfhost():
     import time
     r = Remote()
     put_tools(r)
+    # /src is this mode's scratch and was never wiped (check_board wipes its own):
+    # leftovers from earlier runs piled up until the kiln2.bin link hit ENOSPC mid
+    # write ("ld: cannot write /src/kiln2.bin"). Wipe first; rm -rf over a few MB
+    # of littlefs takes tens of seconds, hence the long wait.
+    r.run('rm -rf /src', 180.0)
     r.run('mkdir /src')
     r.run('mkdir /lib')
     for f in ('sys.h', 'src/lib/t2obj.h', 'src/lib/t2obj.c', 'src/lib/net.c'):
