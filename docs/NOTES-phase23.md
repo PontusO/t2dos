@@ -567,7 +567,7 @@ planning time. The no-twin-worse-than-+10% clause is evaluated against
 the re-measured per-twin baseline above: worst twin +0.7%.
 
 Gate: against the owner's pre-registered number (3064, `>= 5%` down,
-i.e. <= 2910.6) the head lands 2552 = -16.7% with digests equal: PASS,
+i.e. <= 2910.8) the head lands 2552 = -16.7% with digests equal: PASS,
 and promote stays on the speed set with zero code change. As a CAUSAL
 claim the same session refuses that number: head against the same commit
 timed beside it is -0.35%, all twins within +/-1% - the speed set is
@@ -633,3 +633,57 @@ clean, check_libs 12 + direct-cO. Frozen files: root/bin/editk.bin
 227f09f8 / 37865 B and plain build/lib/libt2.a c90178bb / 2874 B
 (sha256/bytes) unmoved; root/bin/kiln.bin 5797e706 / 393803 B (the
 phase-23 restatement), build/lib/libt2o.a 4971edbe / 2612 B.
+
+## CLOSE (2026-12-14): the phase ships
+
+Ship decision as executed at Task 6: the gate PASSes on the owner's
+pre-registered rule (2552 ms best-of-3 vs the recorded 3064 = -16.7%,
+<= 2910.8 threshold, worst twin +0.7%, digests equal) BUT the same-session
+re-time of the baseline commit measures 2561, so the causal reading is
+TIME-NEUTRAL (-0.35%, noise). No speed-win claim is written anywhere; the
+delivered wins are the size ledger and the register-allocation
+infrastructure, and the board legs will give the true-machine answer
+(HANDOVER 0ai., TIME GATE RECORD).
+
+Ledger totals slip corrected per the ledger note: the task-6 gate line
+printed `<= 2910.6`; the registered threshold is 3064 * 0.95 = 2910.8,
+used above. The task-6 commit message stays as committed; the ledger
+records the slip; the gate section above and the task-6 report now read
+2910.8.
+
+Drift lesson for every future time gate: re-time the kbench baseline
+IN-SESSION before comparing anything against a recorded number. The 3064
+was a loaded-machine ~20% outlier (every committed k-O record sits in
+2360-2610), and it nearly sold this phase a 16.7% speed win that measures
+-0.35% beside the same commit.
+
+kiln.bin restatement (phase law, forced committed-cc double build): at
+the close-out head `make clean && make` (gcc builds src/compiler/cc from
+the committed sources, that cc builds root/bin/kiln.bin), then delete
+root/bin/kiln.bin and rebuild it once more with the same committed
+src/compiler/cc - `cmp` clean, byte-identical. Restated root/bin/kiln.bin
+sha256 5797e70616271989d3afff8683cc8bafc6061cc57148008234aa543732903ad0,
+393803 B - the new --selfhost re-baseline. root/bin is gitignored; this
+receipt and HANDOVER 0ai. are the record.
+
+PENDING board legs (NOT run at this close-out, no-board by plan;
+owner-gated, one at a time):
+  - `check_toolchain.py --selfhost` seven tools IDENTICAL, kiln
+    re-baselined at 5797e706 / 393803 B;
+  - `check_ports.py --board --opt` re-grading the ports on hardware;
+  - `bench_kiln.py --board` re-measuring the 1.85x vs cc -O on the
+    shipping face - the time claim is unclaimed until this runs.
+Reminder carried from phase 22: any board leg that links `-O` must stage
+`build/lib/libt2o.a` into the board's `/lib` first.
+
+Freeze receipts at the close-out head (all green): make + make host +
+make ref green; make check rc 0; check_ref identical 38 / different 0;
+check_kiln --pc 495; check_kiln --opt-asm 17 apps + 199 goldens + 22 opt
+cases, ledger 616585 -> 551676 (-10.5%), every pin as-is (no bless run);
+check_edit --pc 14; check_ports --pc 228/0 and --pc --opt 456/0, zero
+signal deaths; check_basic --pc 140, ASan clean; check_libs 12 +
+direct-cO; bench_kiln --pc digests equal across all five builds, k-O text
+total 23692 B, k-O ms total 2583 (the same noise band as Task 6's
+2552-2614). Frozen files: root/bin/editk.bin sha256 227f09f8... / 37865 B
+and plain build/lib/libt2.a c90178bb... / 2874 B UNMOVED;
+build/lib/libt2o.a 4971edbe / 2612 B.

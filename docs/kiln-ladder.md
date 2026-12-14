@@ -215,6 +215,36 @@ The qemu caveats, stated before anyone quotes a ratio:
   the optimized members). The ms ratios moved inside the noise band stated
   above; the headline ratio stays the board's 1.85x until a board rerun on
   this face runs (owner-gated, PENDING).
+- Phase 23 restatement (promote rides `-O`; same harness at this head):
+  the `-O` face is now the speed set - the phase 21/22 rules plus reattr,
+  cc-law promote (82 slots into r4/r5/r6/r10/r11 over 49 of 112 corpus
+  windows) and the harvest sweep - and `-Os` is pinned byte-for-byte as
+  the old co-aligned set. Rerun, qemu best-of-3, digests equal across all
+  five builds:
+
+  ```
+               cc ms  cc-O ms  kiln ms   k-O ms     cc B  cc-O B   kiln B   k-O B
+  argwalk        607      203      672      472     2318     1192     5262     4520
+  checksum       659      228      748      524      764      430     4470     3906
+  hexfmt         531      154      696      465     1826     1016     6146     5318
+  linecount      711      321      791      517     1186      646     4982     4274
+  wordfreq       628      217      649      605     2058      984     6698     5674
+  total         3136     1123     3556     2583     8152     4268    27558    23692
+  kiln/cc 1.13x  kiln-O/cc-O 2.30x  kiln-O/cc 0.82x  (ms totals, qemu)
+  ```
+
+  The k-O text total is 23692 B where phase 22 recorded 23782 B (-90 B,
+  the promoted twins and the harvest); the size law against cc `-O` is
+  5.55x where it was 5.6x. The ms ratios sit inside the noise band stated
+  above, and the time reading that matters is Task 6's same-session pair:
+  head 2552 against baseline `fbd9d92` timed beside it at 2561, so the
+  speed set is TIME-NEUTRAL on these shapes (-0.35%) and the -16.7%
+  landing on the recorded 3064 gate number is machine drift, not promote
+  (HANDOVER 0ai., TIME GATE RECORD). The board matrix for the shipping
+  face does not exist yet: the headline stays the board's 1.85x until
+  `bench_kiln --board` re-measures on this face (owner-gated, PENDING;
+  stage `build/lib/libt2o.a` into the board's `/lib` before any board
+  `-O` link).
 
 The honest reading. On time, kiln `-O` beats cc plain (0.89x on the board,
 0.82x on qemu), which is the
@@ -231,9 +261,13 @@ peephole over finished text (the builder check's correction, spec goal 1;
 tried to shortcut that from the text side and measured before writing: cc's
 promote laws mirrored over kiln's emitted `-O` text project at best 0.11%
 suite-wide against a 3% gate (tools/fingerprint_promote.py, NO-GO, see
-docs/NOTES-phase22.md and the register below). The emitter-side promote
-mirror stays the follow-up, and its size is still the 1.85x board gap
-(2.27x under qemu).
+docs/NOTES-phase22.md and the register below). Phase 23 built the emitter-side
+promote for real, off the emitter's own escape flags (the `@prom` channel):
+it ships on `-O` (82 slots in 49 of 112 windows), the PC time reading is
+unchanged (same-session re-time -0.35%, TIME-NEUTRAL, HANDOVER 0ai.), and
+the banked win is the -10.5% app `.s` ledger. The 1.85x board gap (2.27x
+under qemu) stays the number to beat until `bench_kiln --board` re-runs on
+this face (owner-gated, PENDING).
 
 The size gap decomposes into a runtime floor plus per-line codegen, and a
 two-compile probe puts numbers on the floor (ladder probe, one build each,
@@ -389,6 +423,23 @@ Priority order; sizes are the measurements above or the reviews' own words.
    binaries. Each new face grades against the same committed goldens;
    every candidate rule gets priced on both axes (kbench ms and the app
    `.s` ledger bytes) before it joins a set.
+   PHASE 23 RESTATEMENT (not closure): the emitter-side promote shipped
+   on the PC face as `-O` rule 14 - the `@prom` side channel plus the
+   cc-law port (HANDOVER 0ai.): 82 slots promoted into r4/r5/r6/r10/r11
+   over 49 of 112 app-corpus windows, with the 3a reattribution and the
+   harvest sweep behind it. The size side of this item is banked: `-O`
+   app `.s` 616585 -> 551676 (-10.5% vs plain, -3415 B vs `-Os`), linked
+   text 132262 -> 111990, `-O <= -Os <= plain` on every app with zero
+   growth. The time side stays UNCLAIMED: the same-session qemu re-time
+   reads the speed set as time-neutral on the kbench shapes (-0.35%),
+   and the 1.85x board gap this item was sized by has NOT been
+   re-measured on the shipping face. PENDING, owner-gated, one at a
+   time: `bench_kiln --board` re-measuring the 1.85x vs cc `-O`,
+   `check_toolchain --selfhost` seven tools IDENTICAL at the restated
+   kiln baseline `5797e706...`/393803, `check_ports --board --opt`
+   re-grading the ports on hardware. Any board `-O` link must stage
+   `build/lib/libt2o.a` into the board's `/lib` first (phase-22
+   reminder, still true). Closure waits for the card's answer.
 2. park-decline widening (Stage B). The decline of RETStruct/RETBuf parked
    frames is prescribed conservatism, not safety: SHRINK with a park is
    provably safe (same-size reservation), and the cost is 121 windows kept

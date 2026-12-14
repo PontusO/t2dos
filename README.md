@@ -2244,12 +2244,13 @@ written in: regions and owned buffers instead of `malloc`, its own builtins
 instead of the C library.
 
 ```
-kiln [-o out] [-S|-c] [-O] [-L dir] [-l name] file.kiln
+kiln [-o out] [-S|-c] [-O|-Os] [-L dir] [-l name] file.kiln
 ```
 
 The options mean what they mean for `cc`: `-S` and `-c` stop at assembly or
 an object file, `-l name` links `libname.a` (`-lt2` brings in the shared
-kiln helpers). `-O` optimizes the generated assembly; it is opt-in, and
+kiln helpers). `-O` optimizes the generated assembly, keeping hot locals in
+registers; `-Os` runs only the size-aligned passes. `-O` is opt-in, and
 without it the output is byte for byte what it always was, which is the
 contract the shipped programs are graded under. An `-O` link takes the
 matching optimized helper archive (`-lt2o`); the plain link keeps `libt2.a`
