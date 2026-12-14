@@ -370,7 +370,9 @@ emit.c census comment. Post-fix baseline: fns=112 bail=0 scalar_slots=439
 strict=148 eligible=348 (task 0 pre-fix: 340/3.036; post-fix 348/3.107,
 share 84.4%) sel=159 unmapped=0 far=0 parks_refused=137 inv=0 GATE 1 PASS.
 
-Cross-check (tools/tmp_xcheck.py, scratch for the round): the C pass's own
+Cross-check (scratch tools/tmp_xcheck.py in the round, revived by Task 6
+as tools/xcheck_promote23.py - one command, self-checking exit code): the
+C pass's own
 KOPTSEL picks over the whole corpus stay WITHIN the probe's eligible set -
 c_selected=82, probe_eligible=348, out_of_eligible=0 over fns=112. The
 divergences all run the other way and every class is understood: the probe
@@ -385,8 +387,23 @@ eligible, not selected); calllive (a slot dead at every call it spans gets
 no register - a pure-read loop parameter whose first load precedes every
 call is NOT live by cc's cl_reach, loop-carried liveness included); and the
 syscall r4-bracket exception. Per-function register census: 49 of the 112
-windows carry channels, 82 slots total (census table regenerated with the
-cross-check).
+windows carry channels, 82 slots total.
+
+Basis of that receipt (Task 6): the probe analyzes EMITTED TEXT, and
+promote rewrites the very accesses the classifier reads (plain reads
+become `mov rD, rP`, harvest folds more), so 348/0 was a snapshot taken
+on the pre-harvest -O face. At this head the same -O basis is
+self-consuming (the probe reads 248 eligible there and 78 of the 82 picks
+have had their evidence rewritten in the analyzed text), so the committed
+tool fixes the population to the -Os face - what promote meets at its
+pass entry. There `python3 tools/xcheck_promote23.py` prints at this head
+c_selected=82 probe_eligible=340 out_of_eligible=5 channel_authority=5
+hard_violations=0 windows=49 fns=112: 77 of 82 picks are direct members,
+the 5 out-of-set ones are the first divergence class above (the probe's
+text scan flags their accesses `mis` while the @prom channel flags the
+same variable at the same offset scalar esc=0 - all five are `n`/`s0`/`c`
+params in edit.kiln), zero picks are unattributed, zero pick a flagged
+escape. The pick census (82/49/112) is unchanged from this round.
 
 The reglist quirk (r7 printed after the first three channel registers) was
 verified SIZE-SAFE before porting: push and pop place words by register
@@ -421,7 +438,14 @@ a parse error, so the parameter exemption IS the whole law in practice).
 check_kiln's link legs grew `extern_libs()`: a case that declares
 `extern fn` links libt2.a, text legs never see the flag.
 
-Pins: 132 of 216 -O pins moved, every line mechanically attributed
+Pins: 132 of 216 -O pins moved (counting basis, stated once for the
+whole phase: the 216 are the blessed -O review surfaces the report counts
+pins against - 17 app goldens in tests/ports/optasm plus 199 case goldens
+in tests/kiln/golden-opt; the 22 tests/kiln/optcases are the third
+check_kiln --opt-asm leg, pinned by their `## opt:` contract and shape
+pins, 21 of them with blessed golden-opt bytes - counting those too gives
+238, which is why the review-side pin counts and the report counts differ
+by the opt-case set), every line mechanically attributed
 (0 residuals; the attributor pairs over the whole moved set because
 SequenceMatcher walks the entry-load inserts as delete-here-insert-there):
 grown push 170, grown pop 170, entry loads 147, promoted reads 599,
@@ -507,3 +531,101 @@ goldens + 22 opt cases, check_edit --pc 14, check_libs 12, check_ports
 --pc 228/0 and --pc --opt 456/0 with zero signal deaths; root/bin/
 editk.bin 227f09f8 37865 B and plain build/lib/libt2.a c90178bb 2874 B
 unmoved.
+
+## Task 6: time gate, size ledger, the ship decision
+
+Harness: `bench_kiln.py --pc --verbose`, three suite runs per tree; the
+best-of-3 table takes the per-twin minimum across the three invocations
+(the recorded matrix's best-of-3 semantics; every raw run is in
+`.superpowers/sdd/2026-12-13-kiln-phase23-promote-with-emitter-knowledge/task-6-report.md`).
+Baseline tree: a fresh detached checkout of fbd9d92 with its own `make`
+and `make host`, timed in the same session as the head runs. The
+recorded 3064 matrix has no committed per-twin table (kiln-ladder
+section 2 is the phase-21 2562 table; the phase-22 close-out records a
+2.09x ratio, not a table), so per the task ruling the totals are
+recorded against the re-measured baseline and that gap is noted.
+
+k-O ms (best-of-3; per-run totals head 2577/2563/2614, baseline
+2564/2586/2610; digests equal across all five builds in every run,
+harness-enforced):
+
+    twin          fbd9d92   head   delta
+    argwalk          468     458   -2.1%
+    checksum         521     523   +0.4%
+    hexfmt           456     459   +0.7%
+    linecount        511     512   +0.2%
+    wordfreq         605     600   -0.8%
+    total           2561    2552   -0.35%
+
+The 3064 baseline does not reproduce (the finding of this round): fbd9d92
+timed here measures 2564-2610 per run, and its k-O binaries total 23782
+text bytes - byte-exactly the phase-22 recorded kbench k-O text - so the
+tree and the harness are the right ones. Every committed kbench k-O
+record sits in 2360-2610 (phase 21: 2562; phase 22 close-out: 2.09x),
+which makes 3064 a ~20% outlier consistent with a loaded machine at
+planning time. The no-twin-worse-than-+10% clause is evaluated against
+the re-measured per-twin baseline above: worst twin +0.7%.
+
+Gate: against the owner's pre-registered number (3064, `>= 5%` down,
+i.e. <= 2910.6) the head lands 2552 = -16.7% with digests equal: PASS,
+and promote stays on the speed set with zero code change. As a CAUSAL
+claim the same session refuses that number: head against the same commit
+timed beside it is -0.35%, all twins within +/-1% - the speed set is
+time-neutral on the kbench shapes and the 16.7% is machine drift, not
+promote. The record therefore ships on the pre-registered gate and
+prices the phase honestly: what shipped is the byte ledger, the flag
+axes, the `@prom` channel, reattr, and an allocator that is free on
+time - not a speed win on these twins. Twin classes match the promote
+census: the twins with the most promotions are the ones that improved -
+wordfreq 4 slots (-0.8%), argwalk 3 (-2.1%) - and the three whose only
+promotions are the two shared append_int slots moved +0.2..+0.7%;
+app-side the census concentrates where the phase's text win is (edit 21
+slots, grepk 15, lsk 8, cmpk 6 of the corpus's 82). The MISS branch was
+NOT taken, and its stated mechanics would not work on the current code:
+removing id 14 from in_speed_set makes rule_face(14) always 1, so
+promote still fires on -O, while -Os keeps answering the channel-less
+no-op - the faces and every pin stay byte-identical. A real un-ship
+would need the dispatch gate re-cut plus the six promote fixtures
+unwound and the -O pins re-blessed; if the owner rules MISS on the
+drift finding, that is a follow-up task, not this one's edit.
+
+Size ledger, honest and complete (per-app table in the task-6 report;
+growth reported, there is none): app .s suite totals plain 616585,
+-Os 555091 (-10.0%), -O 551676 (-10.5% overall, -3415 B under -Os);
+linked binary text totals 132262 / 115328 / 111990 (all 17 apps satisfy
+-O <= -Os <= plain on both measures); kbench k-O text 23782 -> 23692
+(-90 B). promote's entry loads and grown lists cost bytes locally and
+pay back more through harvest folds and the trim it declines - no app
+grew on any face.
+
+Cross-check receipt landed: tools/xcheck_promote23.py (the committed
+form of the round's never-committed tmp_xcheck.py) reproduces the Task 4
+numbers with one command - c_selected=82 probe_eligible=348
+out_of_eligible=0 windows=49 fns=112 - by reading the population from the
+pinned pre-port face (fb9eb9b, peep+reattr, rebuilt from git history;
+348/148/439 reproduce there exactly) and joining the head trace's 82
+picks to it. Population-basis is the law, not bookkeeping: analyzing
+post-port text is self-consuming (the task-4 tree's own -O face reads
+259 eligible with 78 of its 82 picks' evidence rewritten; the head's -O
+face 248/78, harvest's re-spells eroding further). The tool's head-only
+self-check (no history needed) joins the picks to the -Os pass-entry
+face: 340 eligible, 77 direct members, 5 channel-authority (the
+divergence class recorded in Task 4: probe `mis`-flags their -Os
+accesses while the `@prom` channel flags the same var at the same off
+esc=0 - all five are edit.kiln params reattr folds plain at the 348
+face), 0 hard violations; exit code gates it. The Task 4 NOTES citation
+now points at the tool with the basis stated, and the counting basis of
+the pin census (216 = 17 app + 199 case goldens; the 22 optcases are the
+third leg, 238 counting those) is stated once there.
+
+Receipt (full run at this head): make rc 0 with the committed cc
+rebuilding root/bin/kiln.bin, make check rc 0, check_ref identical 38 /
+different 0, check_kiln --pc 495, check_kiln --opt-asm 17 apps + 199
+goldens + 22 opt cases at the -10.5% ledger with every pin passing
+as-is (no bless was run or needed - Step 1 is a no-op this round, per
+the per-task bless ruling), check_edit --pc 14, check_ports --pc 228/0
+and --pc --opt 456/0 zero signal deaths, check_basic --pc 140 with ASan
+clean, check_libs 12 + direct-cO. Frozen files: root/bin/editk.bin
+227f09f8 / 37865 B and plain build/lib/libt2.a c90178bb / 2874 B
+(sha256/bytes) unmoved; root/bin/kiln.bin 5797e706 / 393803 B (the
+phase-23 restatement), build/lib/libt2o.a 4971edbe / 2612 B.
