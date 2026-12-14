@@ -453,28 +453,39 @@ Priority order; sizes are the measurements above or the reviews' own words.
    re-grading the ports on hardware. Any board `-O` link must stage
    `build/lib/libt2o.a` into the board's `/lib` first (phase-22
    reminder, still true). Closure waits for the card's answer.
-2. park-decline widening (Stage B). The decline of RETStruct/RETBuf parked
+2. Harvest liveness proof vs demoted peep branches (whole-branch review
+   I1, 2026-12-14): `dead()`, the liveness proof behind the harvest folds
+   `peep_hsrc`/`peep_tohi`, steps transparently over the `b<cc>.w` lines
+   `peep_br`/`peep_ite` demoted - the hazard Task 3a legislated against
+   in reattr (`bra_ins`/`bralab`: a label walls a value's ENTRIES, never
+   its EXITS). Post-merge fix, either shape: reclassify the demoted
+   branches so `dead()` sees their edges, or audit both edges at
+   harvest's proof point. Accepted un-fixed: an in-branch fix moves the
+   byte-frozen `-Os` pins; the fold is adjacent-pair-local, its 762
+   firings line-audited 0 residuals, 456/0 graded behavior. Priority
+   below the board-leg items unless the board numbers say otherwise.
+3. park-decline widening (Stage B). The decline of RETStruct/RETBuf parked
    frames is prescribed conservatism, not safety: SHRINK with a park is
    provably safe (same-size reservation), and the cost is 121 windows kept
    wide (86 files, trace id 12) (T4 concerns, NOTES Task 4). Needs a law
    decision, and the folded-pair false-decline question rides with it.
-3. cc's full sz==0 frame-pointer dismantle. kiln keeps `mov sp, r7` and
+4. cc's full sz==0 frame-pointer dismantle. kiln keeps `mov sp, r7` and
    `mov r7, sp` where cc removes them plus a branch-to-pop duplication
    pass; four bytes a function and one real branch-rewrite rule left on
    the table by design, with the rationale written down (T4 concerns,
    NOTES Task 4).
-4. `check_ports --asm` raw-archive upgrade (carried from phase 20): the
+5. `check_ports --asm` raw-archive upgrade (carried from phase 20): the
    asm leg grades member `.s`, not the linked `-lt2` binary face.
-5. `edit.kiln` libt2 migration (carried from phase 20): its `msg` copy
+6. `edit.kiln` libt2 migration (carried from phase 20): its `msg` copy
    stays inline (PORTS, gap 4 after phase 20); doing it moves the frozen
    `editk.bin` face, so it needs its own ruling.
-6. census micro-fix: the rung-3 sugar bullet (`++` 127, `sizeof` 9) is the
+7. census micro-fix: the rung-3 sugar bullet (`++` 127, `sizeof` 9) is the
    one count in the census shipped without its reproducible command; add
    it for completeness (CENSUS rung-3 section).
-7. `tests/kbench/hexfmt.c:5` self-reference comment ("it must match
+8. `tests/kbench/hexfmt.c:5` self-reference comment ("it must match
    hexfmt.c" in hexfmt.c itself; should name the kiln twin): the same
    class as the stale comments T5's fix round cleaned, parked there.
-8. `peep_dce` keep-or-drop at the next adjudication: structurally
+9. `peep_dce` keep-or-drop at the next adjudication: structurally
    unobservable in the current dialect (mutation probe 0/224, T3), kept as
    the zero-cost cc mirror with no claim on it.
 
