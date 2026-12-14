@@ -602,9 +602,13 @@ Cross-check receipt landed: tools/xcheck_promote23.py (the committed
 form of the round's never-committed tmp_xcheck.py) reproduces the Task 4
 numbers with one command - c_selected=82 probe_eligible=348
 out_of_eligible=0 windows=49 fns=112 - by reading the population from the
-pinned pre-port face (fb9eb9b, peep+reattr, rebuilt from git history;
-348/148/439 reproduce there exactly) and joining the head trace's 82
-picks to it. Population-basis is the law, not bookkeeping: analyzing
+pinned pre-port face (the Task 3a review fix eef6837, peep+reattr, the
+last compiler before the port - the round's census was taken on its
+corrected reattr law; rebuilt from git history, 348/148/439 reproduce
+there exactly; the pre-review fb9eb9b totals the same, the removed wck
+fold re-spells one window without moving the counts) and joining the
+head trace's 82 picks to it. Population-basis is the law, not
+bookkeeping: analyzing
 post-port text is self-consuming (the task-4 tree's own -O face reads
 259 eligible with 78 of its 82 picks' evidence rewritten; the head's -O
 face 248/78, harvest's re-spells eroding further). The tool's head-only

@@ -14,15 +14,19 @@ Receipt line (the Task 4 numbers, reproducible):
 
   c_selected=82 probe_eligible=348 out_of_eligible=0 windows=49 fns=112
 
-BASIS, part 1 - why the population comes from the pinned task-3 face.
+BASIS, part 1 - why the population comes from the pinned pre-port face.
 The probe analyzes EMITTED TEXT, and promote rewrites the very accesses
 the classifier reads (plain reads become mov rD, rP; Task 5's harvest
 folds and re-spells more). So the population must be read from text the
 speed set's allocation pass never touched: the -O face of the pinned
-population commit POP_COMMIT (Task 3a, the last compiler before the port
-- peep + reattr + trim). That is exactly how the round measured it, and
-this tool rebuilds that compiler from git history into
-build/probe23/pop-face/ (gcc host build only; the shipping
+population commit POP_COMMIT - the Task 3a REVIEW fix (eef6837), the
+last compiler before the port (peep + reattr + trim), whose corrected
+reattr law and removed wck fold are the state the Task-4 round measured
+its 348 census against. The pre-review Task-3a head fb9eb9b emits the
+same population (both faces total 348/148/439 - the removed fold
+re-spells one wck window without moving any count), but eef6837 is the
+true basis and is pinned. This tool rebuilds that compiler from git
+history into build/probe23/pop-face/ (gcc host build only; the shipping
 build/host/kiln is never touched). Analyzing post-port text instead is
 self-consuming: the task-4 tree's own -O face reads 259 eligible with 78
 of its 82 picks' evidence already rewritten, and the head's -O face 248
@@ -68,7 +72,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import fingerprint_promote as fp   # noqa: E402  (build_lines + slotoff)
 import probe_promote23 as p23      # noqa: E402  (corpus, parse, analyze)
 
-POP_COMMIT = 'fb9eb9b'              # Task 3a: the pre-port -O face = population
+POP_COMMIT = 'eef6837'              # Task 3a review: the pre-port -O face
 LAW_COMMIT = '30a487b'              # Task 4: the probe law mirror of the record
 POP_DIR = os.path.join(p23.OUT, 'task3-pop')
 OUT_POP = os.path.join(p23.OUT, 'pop-face')
