@@ -608,9 +608,9 @@ corrected reattr law; rebuilt from git history, 348/148/439 reproduce
 there exactly; the pre-review fb9eb9b totals the same, the removed wck
 fold re-spells one window without moving the counts) and joining the
 head trace's 82 picks to it. Population-basis is the law, not
-bookkeeping: analyzing
-post-port text is self-consuming (the task-4 tree's own -O face reads
-259 eligible with 78 of its 82 picks' evidence rewritten; the head's -O
+bookkeeping: analyzing post-port text is self-consuming (the task-4
+tree's own -O face reads 259 eligible with 78 of its 82 picks' evidence
+rewritten; the head's -O
 face 248/78, harvest's re-spells eroding further). The tool's head-only
 self-check (no history needed) joins the picks to the -Os pass-entry
 face: 340 eligible, 77 direct members, 5 channel-authority (the

@@ -17,8 +17,12 @@ optimization, at 1.85x cc `-O`'s time and 5.6x cc `-O`'s text size (qemu
 said 0.82x and 2.27x; the board is the authoritative timing). The
 distance to "replace C completely" is three named, sized things, and they
 are not the keywords the language lacks: cc's promote-grade register
-allocation on the emitter side (that is the 1.85x board time gap), the syscall
-surface exports that stand between kiln and 13 of the 19 unported tools
+allocation on the emitter side (that is the 1.85x board time gap; PHASE 23
+RESTATEMENT: promote shipped on the `-O` face at kiln-23 - 82 slots in 49
+windows, same-session time-neutral, app `.s` -10.5% - and what is left of
+this lever is the board re-measurement of the gap, owner-gated, PENDING),
+the syscall surface exports that stand between kiln and 13 of the 19 unported
+tools
 (one plumbing phase), and two storage shapes (file-scope data segments,
 arrays of owning structs) that stand between kiln and `sh` and between kiln
 and any toolchain rewrite. The toolchain itself uses 0 `switch`, 0 `goto`
@@ -253,8 +257,10 @@ unoptimized incumbent on port-shaped work. The gap that matters is against
 cc `-O`: 1.85x time on the board (2.27x on qemu) and 5.6x size. The time gap has a named cause. cc `-O`
 runs `promote`, which keeps up to five word-sized locals and parameters in
 registers (r4, r5, r6, r10, r11; README section 7, "Optimization"); kiln
-keeps every local in its r7 frame slot and reloads it at every access. The
-Stage A folds make each access cheaper but never make the value live in a
+keeps every local in its r7 frame slot and reloads it at every access (the
+pre-phase-23 face; PHASE 23 RESTATEMENT: `-O` now runs the promote port
+below). The Stage A folds make each access cheaper but never make the value
+live in a
 register across accesses, and that job belongs to the emitter, not to a
 peephole over finished text (the builder check's correction, spec goal 1;
 "approach C", named there as the follow-up and not implemented). Phase 22
@@ -362,7 +368,11 @@ three things, in the order the numbers put them:
     to cc `-O` is 1.85x in time (2.27x under qemu) and the bulk of 5.6x in size (section 2,
     decomposition included). This is approach C, pre-named as a follow-up
     by the spec; it now has its price tag. Emitter-side ownership work,
-    not a line-array rule.
+    not a line-array rule. PHASE 23 RESTATEMENT: this shipped on the
+    `-O` face at kiln-23 - 82 slots in 49 windows, same-session
+    time-neutral, app `.s` -10.5% (section 2, register item 1) - and
+    what is left of (a) is the board re-measurement of the time gap,
+    owner-gated, PENDING.
 
 (b) Syscall surface exports, for rung 2's bulk. 13 tools stand on sys.h
     numbers that simply are not in kiln's builtins string (27 distinct
