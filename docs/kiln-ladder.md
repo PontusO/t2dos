@@ -283,7 +283,10 @@ roughly 265 bytes of entry glue plus reachable prelude per program: about
 1.3 kB across the five twins, against a total size gap of 19626 bytes, so
 around 7% of the gap. The remaining 93% is per-line codegen: frame traffic
 at every access and no register allocation, the same missing lever as the
-time gap. The size story is therefore not a runtime tax; it is the emitter.
+time gap (the pre-phase-23 face; post-23: promote rides `-O` over 49 of
+112 windows and the app `.s` ledger is -10.5%, what the lever still leaves
+on the table is what the board leg will price, PENDING). The size story is
+therefore not a runtime tax; it is the emitter.
 
 ## 3. The ladder verdict, rung by rung
 
