@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Phase-24 size probe: the chores census (column 3) over the kiln `-Os` corpus.
+"""Phase-24 size probe over the kiln `-Os` corpus (columns shipped so far: the
+licm mirror, column 1, and the chores census, column 3).
 
 One command, reproducible (the fingerprint_promote law): every table in
 docs/NOTES-phase24.md must equal this probe's printed output byte-for-byte.
@@ -18,6 +19,21 @@ NAME: opens a window, optk.c:109/358), the branch-cond table (brcond,
 optk.c:165-178), the mnemonic set (mnemok, optk.c:207-226), the operand scan
 (opinfo, optk.c:509-550) and the liveness walk (dead, optk.c:560-611) are
 re-implemented here from the assembly text, pinned by tests/probes/sz24/.
+
+Column 1 - licm mirror (spec 2026-12-15-kiln-phase24-size-probe-design.md):
+  a law-for-law text mirror of cc's src/compiler/licm.c over the -Os text: the
+  c..b region law (licm.c:158-170, c walks back over branches landing on the
+  head), pass 1's skip-whole-loop refusals plus the outl[] entry-reachability
+  fixpoint that fails closed on unresolvable labels (licm.c:171-255), pass 2's
+  wmask/cstack walk with the licm_mnem set copied verbatim and the r9-token
+  requirement of licm_rtext (licm.c:256-318), and the move: one line per round
+  bottommost-first, copy inserted above the head, body rewritten in place with
+  rB (same length), never moved twice (licm_loops + licm_to, licm.c:325-381).
+  static = the hoist law's bytes ONLY (+copy above the head, licm.c:376-378
+  keeps the body line). reachable = static + the FOLDSET folds printed verbatim
+  beside it. Sign law: every byte projection is delta = final - initial:
+  POSITIVE is growth, NEGATIVE is shrink. The r4-r6 callee-saved and r7
+  frame-base variants are FICTION columns, never in the non-fiction sums.
 
 Column 3 - chores (spec 2026-12-15-kiln-phase24-size-probe-design.md):
   park_decline  windows whose trim declined on the hidden-slot park: the
@@ -45,12 +61,13 @@ Column 3 - chores (spec 2026-12-15-kiln-phase24-size-probe-design.md):
 Usage (every table prints the command that regenerates it):
   python3 tools/fingerprint_size24.py --emit         emit the corpus to build/fp24
   python3 tools/fingerprint_size24.py --fixtures     run tests/probes/sz24 pins
-  python3 tools/fingerprint_size24.py --column 3     one column over the corpus
+  python3 tools/fingerprint_size24.py --column N     one column over the corpus
   python3 tools/fingerprint_size24.py                full run (all shipped columns)
 """
 import glob
 import hashlib
 import os
+import re
 import subprocess
 import sys
 
@@ -62,6 +79,8 @@ KBENCH = os.path.join(ROOT, 'tests', 'kbench')
 FIXDIR = os.path.join(ROOT, 'tests', 'probes', 'sz24')
 REGEN = ('python3 tools/fingerprint_size24.py --emit && '
          'python3 tools/fingerprint_size24.py --column 3')
+REGEN1 = ('python3 tools/fingerprint_size24.py --emit && '
+          'python3 tools/fingerprint_size24.py --column 1')
 
 # line kinds, literal mirror of optk.c's enum { L_INS..L_DEL } (:93) minus
 # L_DEL (a text-only probe never sees a deletion mark)
@@ -448,6 +467,489 @@ def col3(text):
             'dce_firable': col_dce_firable(lines)}
 
 
+# ------------------------------------------------------------------ column 1
+# the licm mirror. cc's src/compiler/licm.c is the law; nothing is imported,
+# this is a text re-implementation pinned by tests/probes/sz24/licmhoist and
+# licmrefuse. licm_mnem copied verbatim from licm.c:14-20 (mnis() there matches
+# the line's mnemonic against exactly this list; movw.16 is a dead spelling cc
+# never emits - kiln neither - kept because the law lists it):
+LICM_MNEM = frozenset('''mov movw movt movw.16 add adds add.w addw sub subs subw
+    mul muls lsls lsrs'''.split())
+
+# FOLDSET: the folds the `reachable` projection assumes licensed onto -Os,
+# printed verbatim wherever reachable prints (the projection never blends them
+# into static). Each entry is traceable to the optk rule it names.
+FOLDSET = (
+    'FOLDSET (folds reachable assumes licensed onto -Os, one entry per line):\n'
+    '  hsrc(15) peep_hsrc, optk.c:1088: after a licm hoist the readers of the\n'
+    '    hoisted pool base fold to the direct LD/ST r?, [r9, #N] form (the\n'
+    '    harvest arm, speed-set today; the rewrite shape is tor9\'s rendering,\n'
+    '    optk.c:956)\n'
+    '  tohi(16) peep_tohi, optk.c:1114: the hoisted base write folds into its\n'
+    '    consumers the same way (harvest arm, speed-set today)\n'
+    '  dce(9) peep_dce grammar, optk.c:990-995: a materialization whose readers\n'
+    '    have all folded is dead and dies, body line and hoisted copy; the\n'
+    '    strict grammar is mov-only, the projection extends it to the hoisted\n'
+    '    addw/mov line')
+
+# byte widths (phase-22 encoding law), per the spellings the corpus text uses:
+# ADDW/MOVW/MOVT take only the 32-bit encoding: `addw	r1, r9, #4` and
+# `movw	r0, #1` stand in every app (build/fp24/apps/edit.s) -> ENC_WIDE = 4.
+# A base+imm access is 2 B whenever the 16-bit T1 form encodes it and 4 B
+# otherwise, same spelling either way: `ldr	r0, [r9, #0]` is 2 B while
+# `ldr	r0, [r9, #1044]` (both build/fp24/apps/edit.s) needs the 32-bit form.
+# The T1 windows: words 0..124 step 4, bytes 0..31. licm_mnem register/immediate
+# spellings kiln emits are 16-bit: `adds	r0, r9, r1` is 2 B.
+ENC_WIDE = 4
+ENC_NARROW = 2
+
+_MAT_RE = re.compile(r'^\t(addw|mov)\tr(\d), r(\d), #(\d+)\n$')
+_MAT_RE2 = re.compile(r'^\tmov\tr(\d), r(\d)\n$')
+_RD_RE = re.compile(r'^\t(ldr|ldrb|str|strb)\t(r\d+), \[r(\d+)(, #(-?\d+))?\]\n$')
+
+
+def _toks(text):
+    """identifier tokens of a line, idstart/idchar law (optk licm_rtext's scan:
+    a token starts at a letter or _, continues over letters, digits and _)."""
+    out = []
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if c.isalpha() and c.isascii() or c == '_':
+            j = i
+            while j < len(text) and (text[j].isalnum() and text[j].isascii()
+                                     or text[j] == '_'):
+                j += 1
+            out.append(text[i:j])
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def _reads_tok(text, tok):
+    """does the line read a register token spelled exactly tok (licm pass 2's
+    token walk, licm.c:297-307: t2 - w == 2 && w[0] == 'r' && w[1] == '9')."""
+    return tok in _toks(text)
+
+
+def _mat_shape(text, base):
+    """(rd, off) when the candidate is a pool-base materialization the fold set
+    can act on: `addw rD, rBase, #N`, or `mov rD, rBase` (offset 0); None for
+    any other licm candidate (those get no fold: reachable keeps their static
+    bytes)."""
+    m = _MAT_RE.match(text)
+    if m:
+        if int(m.group(3)) != base:
+            return None
+        return int(m.group(2)), int(m.group(4))
+    m = _MAT_RE2.match(text)
+    if m and int(m.group(2)) == base:
+        return int(m.group(1)), 0
+    return None
+
+
+def _access_bytes(mn, off):
+    """bytes of `mn rX, [rB, #off]`: the 16-bit T1 LDR/STR immediate form when
+    it encodes (words 0..124 step 4, bytes 0..31), else the 32-bit form."""
+    if mn in ('ldr', 'str'):
+        return ENC_NARROW if 0 <= off <= 124 and off % 4 == 0 else ENC_WIDE
+    return ENC_NARROW if 0 <= off <= 31 else ENC_WIDE      # ldrb/strb
+
+
+def _fold_ok(mn, off):
+    """can the reader fold to [base, #off] at all: tor9's own range law
+    (optk.c:974-975): words 0..4092 step 4, bytes 0..255."""
+    if off < 0:
+        return False
+    if mn in ('ldr', 'str'):
+        return off <= 4092 and off % 4 == 0
+    return off <= 255
+
+
+def _licm_line_bytes(text):
+    """bytes of a licm candidate line as spelled: the wide-only mnemonics
+    (addw/movw/movt) and any .w spelling are 4 B, the 16-bit spellings
+    (adds/mov/add/...) kiln emits for the licm_mnem classes are 2 B."""
+    t = text[1:]
+    mn = re.split(r'[\t ]', t, 1)[0]
+    if mn in ('addw', 'subw', 'movw', 'movt', 'movw.16') or mn.endswith('.w'):
+        return ENC_WIDE
+    return ENC_NARROW
+
+
+def _labat(L, tid):
+    """the index of the label line carrying tid in this window's line list,
+    or None (cc labat(): a label no line carries points nowhere)."""
+    for j, l in enumerate(L):
+        if l['kind'] == LAB and l['target'] == tid:
+            return j
+    return None
+
+
+def _win_slices(lines):
+    """per function window: (win, its line list, first index in `lines`).
+    cc runs licm per function (stmt.c:390 flushes per function); the trailing
+    .data lines share the last window's id but not its line array, so the
+    slice stops at the first directive line."""
+    out = []
+    for w in range(1, n_fns(lines) + 1):
+        start = None
+        end = len(lines)
+        for i, l in enumerate(lines):
+            if l['win'] == w:
+                if start is None:
+                    start = i
+            elif start is not None:
+                end = i
+                break
+        if start is None:
+            continue
+        L = lines[start:end]
+        for i, l in enumerate(L):
+            if l['kind'] == DIR:
+                L = L[:i]
+                break
+        out.append((w, L, start))
+    return out
+
+
+def licm_regions(lines):
+    """the c..b regions cc's licm law recognizes (licm.c:158-170): a back
+    branch to a label at or before it makes a loop; c walks back over the
+    branches landing on the head's label, b is the last branch that reaches
+    the head again. Returned as (c, b) indices into `lines`, head order."""
+    regions = []
+    for w, L, off in _win_slices(lines):
+        heads = set()
+        for i, l in enumerate(L):
+            if l['kind'] == BR and l['target'] is not None:
+                k = _labat(L, l['target'])
+                if k is not None and k < i:
+                    heads.add(k)
+        for hl in sorted(heads):
+            c = hl
+            while c > 0:
+                p = L[c - 1]
+                if p['kind'] != BR or p['target'] is None \
+                        or _labat(L, p['target']) != hl:
+                    break
+                c -= 1
+            b = -1
+            for i, l in enumerate(L):
+                if i > hl and l['kind'] == BR and l['target'] is not None \
+                        and _labat(L, l['target']) == hl:
+                    b = i
+            if b > hl:
+                regions.append((off + c, off + b))
+    return regions
+
+
+def _licm_round(L, hl, base, dest_max, calls_refuse):
+    """one licm() call (licm.c:155-382) over the window's working line list L;
+    moves at most the bottommost marked candidate, licm_loops style (the next
+    round resces and skips it by its rB mark). base: the data-base token's
+    register (9 for the law, 7 for the fiction); dest_max: 3 for the safe r0-r3
+    contract, 12 for the licm gate alone; calls_refuse: cc's move rule that a
+    body call kills an r0-r3 destination (licm.c:337) - waived for the r4-r6
+    fiction, which hoists into callee-saved space. Answers the moved line's
+    dict when something moved, else None."""
+    if L[hl]['kind'] != LAB:
+        return None
+    btok = 'r%d' % base
+    c = hl                                     # region law, licm.c:158-163
+    while c > 0:
+        p = L[c - 1]
+        if p['kind'] != BR or p['target'] is None \
+                or _labat(L, p['target']) != hl:
+            break
+        c -= 1
+    b = -1                                     # the last branch back, :164-169
+    for i, l in enumerate(L):
+        if i > hl and l['kind'] == BR and l['target'] is not None \
+                and _labat(L, l['target']) == hl:
+            b = i
+    if b < 0 or b <= hl:
+        return None
+    dmask = 0                                  # pass 1, licm.c:171-207
+    calls = False
+    outl = []
+    m = L[hl]['target']                        # the head's own label: a body
+    if m is not None:                          # branch to it enters below the
+        outl.append(m)                         # hoisted line
+    i = c
+    while i < b:
+        l = L[i]
+        k = l['kind']
+        if k == INS:
+            mn, kind, rd, mask = opinfo(l['text'])
+            if kind == 1:
+                calls = True
+            elif kind != 0:
+                return None                    # an it block: skip the loop
+            if mn == 'pop':                    # a pop writes its list (dmask
+                for t in _toks(l['text']):     # feeds nothing else here, like
+                    r = _regword(t)            # cc's unread dmask: kept for
+                    if r is not None:          # fidelity
+                        dmask |= 1 << r
+            if l['text'][1:2] == 'v':
+                return None                    # float code stays put
+            if rd >= 0:
+                dmask |= 1 << rd
+        elif k != LAB and k != BR:
+            # a call is a line with opkind 1 there, not a skip; every other
+            # non-line kind (an epilogue pop, a bx, an unknown line, a
+            # directive) is cc's opkind != 0: the loop is skipped whole
+            if k == BAR and l['cond'] == 1:
+                calls = True                   # bl/blx: r0-r3, r12 die
+            else:
+                return None
+        i += 1
+    i = hl                                     # outl seeds, licm.c:216-226
+    while i <= b:
+        l = L[i]
+        if l['kind'] == BR and l['target'] is not None:
+            t = _labat(L, l['target'])
+            if t is None or t < c or t > b:    # a target outside the loop:
+                if len(outl) < 64:             # where an entry would be
+                    outl.append(l['target'])
+        i += 1
+    while True:                                # the entry fixpoint, :227-255
+        changed = False
+        r = 0
+        while r < len(outl):
+            m = outl[r]
+            r += 1
+            t = _labat(L, m)
+            if t is None:
+                return None                    # no line carries the label:
+                                               # fail closed
+            i = c
+            while i < b:                       # fall-through into m from an
+                k = i + 1                      # INS line in c..b is an entry
+                if L[i]['kind'] == INS and t == k:
+                    return None
+                i = k
+            n = -1
+            i = c
+            while i < len(L):                  # what branches to m: at or
+                l = L[i]                       # after the head it enters
+                if l['kind'] == BR and l['target'] is not None \
+                        and _labat(L, l['target']) == m:   # below the head
+                    if i > hl:
+                        return None
+                    if n < 0:
+                        n = i
+                i += 1
+            if n >= 0:
+                if len(outl) < 64:
+                    outl.append(L[n]['target'])
+                changed = True
+        if not changed:
+            break
+    wmask = 1 << base                          # pass 2, licm.c:256-318
+    moved = 0
+    cstack = 0
+    marks = []
+    i = c
+    while i < b:
+        l = L[i]
+        if l['kind'] == BAR and l['cond'] == 1:
+            calls = True                       # licm.c:268 again in pass 2
+            i += 1
+            continue
+        if l['kind'] == INS:
+            mn, kind, rd, mask = opinfo(l['text'])
+            if kind == 1:
+                calls = True
+            if mn == 'push':                   # a push reads its source here
+                cstack |= mask                 # and hands it to the pop
+            if mn == 'pop':
+                for t in _toks(l['text']):
+                    r = _regword(t)
+                    if r is not None and (cstack >> r) & 1:
+                        cstack &= ~(1 << r)
+            if l['moved']:                     # licm.c:291-296: a line whose
+                i += 1                         # text carries the mark stands
+                continue                       # for the base: never move twice
+            if not _reads_tok(l['text'], btok):
+                i += 1                         # no base read: leave it
+                continue
+            if mn in LICM_MNEM and 0 <= rd <= 12 \
+                    and not (cstack & ((1 << rd) | mask)):
+                mm = mask
+                n = 0
+                while n < 16:                  # every source fixed at the head
+                    if (mm & (1 << n)) and not (wmask & (1 << n)):
+                        break
+                    n += 1
+                if n == 16 and rd <= dest_max:
+                    marks.append(i)
+                    moved += 1
+                wmask |= 1 << rd               # both arms mark the dest fixed
+        i += 1
+    if not moved:
+        return None
+    j = marks[-1]                              # the bottommost candidate,
+                                               # licm.c:325-329
+    if calls_refuse and calls and L[j]['rd'] <= 3:
+        return None                            # bl clobbers r0-r3 and r12,
+                                               # licm.c:337
+    jtext = L[j]['text']
+    h = {'win': L[j]['win'], 'line': L[j], 'rd': L[j]['rd'], 'text': jtext,
+         'shape': _mat_shape(jtext, base)}
+    body = L[j]
+    body['text'] = re.sub(r'\br%d\b' % base, 'rB', jtext)
+    body['moved'] = True                       # the licm_to body copy, same
+    copy = {'kind': INS, 'text': jtext, 'target': None, 'cond': None,
+            'win': L[j]['win'], 'moved': False, 'rd': L[j]['rd']}
+    L.insert(hl, copy)                         # licm_to at the head: the mark
+    return h                                   # reads the base again
+
+
+def _fold_delta(h, L, base):
+    """the FOLDSET's byte delta for one hoist h whose line sits in the final
+    working list L; base is the data base (9 or 7)."""
+    if h['shape'] is None:
+        return None                            # no fold model for this line
+    rd, off = h['shape']
+    pos = None
+    for i, l in enumerate(L):
+        if l is h['line']:
+            pos = i
+            break
+    if pos is None:
+        return None
+    readers = []
+    for l in L[pos + 1:]:                      # reads live until the next
+        if l is h['line']:                     # write of rd
+            continue
+        mn, kind, rd2, mask = opinfo(l['text'])
+        if kind != 0:
+            return None                        # a call/barrier past the base:
+        if mask & (1 << rd):                   # every reader must be foldable
+            m = _RD_RE.match(l['text'])
+            if not m or int(m.group(3)) != rd:
+                return None
+            rmn, x, M = m.group(1), int(m.group(2)[1:]), \
+                int(m.group(5)) if m.group(5) else 0
+            if x == rd and rmn in ('str', 'strb'):
+                return None                    # str r0, [r0] stores the
+                                               # address itself (tor9 law,
+            if not _fold_ok(rmn, off + M):     # optk.c:973; ldr r1, [r1] is
+                return None                    # a fold and tor9 allows it)
+            readers.append((rmn, M))
+        if rd2 == rd:
+            break                              # the value dies at the redef
+    if not readers:
+        return None                            # licm alone gained nothing
+    delta = 0
+    for rmn, M in readers:
+        delta += _access_bytes(rmn, off + M) - _access_bytes(rmn, M)
+    # dce(9): the materialization dies - the rB body line and the hoisted copy
+    # are both deleted: -2 line widths on top of the reader rewrites (static
+    # already carries the copy's +width, so reachable lands at
+    # +copy +readers -body -copy = readers - one width).
+    return delta - 2 * _licm_line_bytes(h['text'])
+
+
+def col1(text_or_lines):
+    """column 1: licm's law over the -Os text. static = the hoist law only,
+    reachable = static + FOLDSET, both as deltas (POSITIVE = growth). The
+    FICTION columns run the same scan widened: fic_r4r6 hoists into callee-
+    saved space (licm's dest gate r0-r12, the call-clobber refusal waived) and
+    fic_r7 reads the frame base r7 instead of r9; each pays 4 B per function
+    that newly needs a pushed register (one that pushes no r4-r6 / no r7)."""
+    lines = text_or_lines if isinstance(text_or_lines, list) \
+        else load_lines(text_or_lines)
+    res = {'static': 0, 'reachable': 0, 'fic_r4r6': 0, 'fic_r7': 0,
+           'hoists': 0, 'hoists_fic_r4r6': 0, 'hoists_fic_r7': 0,
+           'foldset': FOLDSET}
+    for name, kw in (('safe', dict(base=9, dest_max=3, calls_refuse=True)),
+                     ('fic_r4r6', dict(base=9, dest_max=12,
+                                       calls_refuse=False)),
+                     ('fic_r7', dict(base=7, dest_max=3, calls_refuse=True))):
+        static, hs = _col1_run(lines, **kw)
+        if name == 'safe':
+            res['static'] = static
+            res['reachable'] = static + _col1_folds(lines, hs, 9)
+            res['hoists'] = len(hs)
+        else:
+            folds = _col1_folds(lines, hs, kw['base'])
+            pro = _prologue_term(lines, hs, kw['base'])
+            res[name] = static + folds + pro
+            res['hoists_' + name] = len(hs)
+    return res
+
+
+def _prologue_term(lines, hs, base):
+    """the fiction's prologue-growth term: 4 B per function that hoists and
+    pushes no register of the callee-saved set it would need (r4-r6 for a
+    r9-base column, r7 for the frame-base one). A fiction term, always
+    negative in the number (it is growth subtracted into the projection)."""
+    if not hs:
+        return 0
+    need = (4, 5, 6) if base == 9 else (7,)
+    pushed = {}
+    for l in lines:
+        if l['kind'] == INS and l['text'].startswith('\tpush\t{'):
+            for t in _toks(l['text']):
+                r = _regword(t)
+                if r is not None:
+                    pushed.setdefault(l['win'], set()).add(r)
+    grows = set()
+    for h in hs:
+        have = pushed.get(h['win'], set())
+        if not any(n in have for n in need):
+            grows.add(h['win'])
+    return -ENC_WIDE * len(grows)
+
+
+def _col1_run(lines, base, dest_max, calls_refuse):
+    """licm_loops over every window: rounds until nothing moves; answers
+    (static bytes, hoists). The simulation keeps its own line list per window
+    so insertions shift region/label lines exactly as licm.c's array does."""
+    static = 0
+    hs = []
+    for w, L0, off in _win_slices(lines):
+        L = [dict(l) for l in L0]              # fresh per scan: the rewrites
+        for l in L:                            # below must not leak into the
+            l['moved'] = False                 # fiction columns' runs
+            mn, kind, rd, mask = opinfo(l['text']) if l['kind'] == INS \
+                else (None, None, -1, None)
+            l['rd'] = rd
+        rounds = 0
+        moved = True
+        while moved and rounds < 512:          # licm_loops' round cap
+            moved = False
+            rounds += 1
+            i = 0
+            while i < len(L):
+                l = L[i]
+                if l['kind'] == BR and l['target'] is not None:
+                    k = _labat(L, l['target'])
+                    if k is not None and k < i:
+                        h = _licm_round(L, k, base, dest_max, calls_refuse)
+                        if h is not None:
+                            h['final'] = L
+                            hs.append(h)
+                            static += _licm_line_bytes(h['text'])
+                            moved = True
+                            break
+                i += 1
+    return static, hs
+
+
+def _col1_folds(lines, hs, base):
+    """the fold deltas of every hoist on its window's final working list."""
+    tot = 0
+    for h in hs:
+        d = _fold_delta(h, h['final'], base)
+        if d:
+            tot += d
+    return tot
+
+
 # ------------------------------------------------------------------ corpus
 def kiln(args, out, src):
     r = subprocess.run([KILN] + args + ['-o', out, src], capture_output=True,
@@ -496,6 +998,11 @@ def fixture_view(name, lines):
         return 'sz0: fns=%d pairs=%d\n' % (n_fns(lines), col_sz0_pairs(lines))
     if name == 'dcefix':
         return 'dce: fns=%d firable=%d approx\n' % (n_fns(lines), col_dce_firable(lines))
+    if name in ('licmhoist', 'licmrefuse'):
+        rec = col1(lines)
+        return ('licm: regions=%d hoists=%d static=%+d reachable=%+d\n%s\n'
+                % (len(licm_regions(lines)), rec['hoists'], rec['static'],
+                   rec['reachable'], rec['foldset']))
     sys.exit('fingerprint_size24: fixture %s.s names no column view' % name)
 
 
@@ -568,6 +1075,38 @@ def col3_census():
     print('corpus %s' % corpus_digest())
 
 
+def col1_census():
+    paths = corpus_paths()
+    if not paths:
+        sys.exit('fingerprint_size24: no .s files in %s (run with --emit)' % FP)
+    print('== column 1: licm mirror over the kiln -Os corpus (cc licm.c law; '
+          'sign: + is growth, - shrink) ==')
+    print('regenerate: %s' % REGEN1)
+    print('%-22s %8s %8s %11s' % ('name', 'hoists', 'static', 'reachable'))
+    tot = {'hoists': 0, 'static': 0, 'reachable': 0, 'fic_r4r6': 0, 'fic_r7': 0,
+           'hoists_fic_r4r6': 0, 'hoists_fic_r7': 0}
+    for p in paths:
+        with open(p) as f:
+            rec = col1(f.read())
+        for k in tot:
+            tot[k] += rec[k]
+        print('%-22s %8d %+8d %+11d'
+              % (os.path.relpath(p, FP), rec['hoists'], rec['static'],
+                 rec['reachable']))
+    print('%-22s %8d %+8d %+11d' % ('TOTAL', tot['hoists'], tot['static'],
+                                    tot['reachable']))
+    print('FICTION fic_r4r6 (hoists into callee-saved r4-r6, call-clobber law '
+          'waived, 4 B/function prologue included; never in the TOTAL above):')
+    print('  fic_r4r6: hoists=%d bytes=%+d'
+          % (tot['hoists_fic_r4r6'], tot['fic_r4r6']))
+    print('FICTION fic_r7 (frame base r7 instead of r9, 4 B/function prologue '
+          'included; never in the TOTAL above):')
+    print('  fic_r7: hoists=%d bytes=%+d'
+          % (tot['hoists_fic_r7'], tot['fic_r7']))
+    print(FOLDSET)
+    print('corpus %s' % corpus_digest())
+
+
 def main():
     argv = sys.argv[1:]
     _path_form_check()               # load_lines(path) must work before anything
@@ -589,13 +1128,15 @@ def main():
     if argv:
         sys.exit('fingerprint_size24: unknown argument %s' % argv[0])
     if not columns:
-        columns = ['3']              # every column shipped so far
-    for c in columns:
-        if c == '3':
+        columns = ['1', '3']           # every column shipped so far
+    for c in sorted(columns):
+        if c == '1':
+            col1_census()
+        elif c == '3':
             col3_census()
-        elif c in ('1', '2'):
-            sys.exit('fingerprint_size24: column %s lands in a later task '
-                     '(1: licm mirror, 2: trap census)' % c)
+        elif c == '2':
+            sys.exit('fingerprint_size24: column 2 (trap census) lands in a '
+                     'later task')
         else:
             sys.exit('fingerprint_size24: no column %s' % c)
 

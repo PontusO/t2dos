@@ -1,0 +1,12 @@
+licm: regions=1 hoists=0 static=+0 reachable=+0
+FOLDSET (folds reachable assumes licensed onto -Os, one entry per line):
+  hsrc(15) peep_hsrc, optk.c:1088: after a licm hoist the readers of the
+    hoisted pool base fold to the direct LD/ST r?, [r9, #N] form (the
+    harvest arm, speed-set today; the rewrite shape is tor9's rendering,
+    optk.c:956)
+  tohi(16) peep_tohi, optk.c:1114: the hoisted base write folds into its
+    consumers the same way (harvest arm, speed-set today)
+  dce(9) peep_dce grammar, optk.c:990-995: a materialization whose readers
+    have all folded is dead and dies, body line and hoisted copy; the
+    strict grammar is mov-only, the projection extends it to the hoisted
+    addw/mov line

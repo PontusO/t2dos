@@ -45,6 +45,39 @@ fingerprint_size24.py --emit && python3 tools/fingerprint_size24.py --column 3`)
   the whole corpus too. The keep-or-drop question (phase 21's 0/224) stays
   parked: nothing is being left on the table by keeping the rule.
 
+## Column 1 - licm mirror (Task 2)
+
+Regenerate: `python3 tools/fingerprint_size24.py --emit && python3 tools/fingerprint_size24.py --column 1`
+(corpus digest e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e).
+Sign law: every byte projection is delta = final - initial; + is growth, - is
+shrink. Totals over the 17-app + 5-kbench `-Os` corpus, the cc licm.c law
+mirrored law-for-law (c..b region, outl[] entry fixpoint failing closed,
+wmask/cstack/call/branch walks, one line moved per round bottommost-first):
+
+- hoists TOTAL 5, static TOTAL +20 B (hoist law alone is pure growth: licm
+  keeps the body line and adds a copy above the head).
+- reachable TOTAL -16 B, only with the printed FOLDSET (hsrc 15 / tohi 16 /
+  dce-9 grammar) licensed onto -Os: readers of the hoisted base fold to direct
+  `LD/ST r?, [r9, #N]` and the dead materialization dies (2 line widths off
+  per hoist). The 5 hoists are the multi-reader tor9 refuses; per-hoist
+  reachable is -4 where the folded [r9,#N] stays 2-byte narrow (cpk, mkdirk,
+  rmk x2) and 0 where the far pool offsets widen both readers (wordfreq
+  #1044). Back-to-owner fork territory: the column is KILLED by static (+20)
+  unless the owner licenses the FOLDSET folds onto -Os.
+- FICTION (never in the totals above): fic_r4r6 hoists 24 bytes -8 (call-
+  clobber law waived, 4 B/function prologue term included); fic_r7 hoists 57
+  bytes +188 (frame-base variant; 52 of its 57 candidates are `subw rX, r7,
+  #N`, for which no fold spelling is modeled).
+- Why the census is small on -Os: of the 79 loop regions containing an
+  `addw rX, r9, #N` line, 34 bail whole on an it block in the body (cc's
+  opkind!=0 skip, licm.c:182), most of the rest are call-locked (bl kills an
+  r0-r3 destination at move time, licm.c:337) or stack-locked (cstack,
+  licm.c:308); kiln's in-loop `movw+adds rX, r9, rY` chains never hoist under
+  licm's own wmask law (the movw half reads no r9 and never marks, licm.c:297
+  -315) - pinned by tests/probes/sz24/licmrefuse. Tor9 had already folded the
+  rest: 1012 of the corpus's 1408 `addw r?, r9, #N` lines stand outside any
+  loop at all.
+
 ## Ruled out
 
 (nothing yet beyond the two empty items above: park-decline widening and
@@ -52,6 +85,7 @@ peep_dce are measured empty on the probe corpus at this head)
 
 ## Next
 
-Column 1 (the licm mirror over the same -Os text, static + reachable
-projections + the labeled fictions) as Task 2; the column-3 rows above move
-into the phase ledger once all three columns print.
+Column 2 (the trap-branch census) as Task 3; the column-1 and column-3 rows
+above move into the phase ledger once all three columns print. The column-1
+SIZE-gate conversation is the FOLDSET licensing question (back-to-owner fork,
+spec Goals 1), not the static number.
