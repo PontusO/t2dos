@@ -9,7 +9,13 @@
 # bhi.w kL15, the syscall-fit arm: a just-pushed slot read against a literal
 # bound), build/fp24/apps/edit.s:469-471 (ldr r2, [r1] / cmp r0, r2 /
 # bhs.w kL37, the Buf len arm) and build/fp24/apps/catk.s:94-96 (subs r1,
-# r1, r0 / blo.w kL7, the pool fit). Hand-computed pins: total=6
+# r1, r0 / blo.w kL7, the pool fit). The kL8 loop copies the live
+# loop_bounded shape at build/fp24/apps/cmpk.s: frame-slot counter checked
+# at cmpk.s:1588-1592 (ldr r0, [r7, #-48] / movw r1, #2048 / movt r1, #0 /
+# cmp r0, r1 / bhs.w kL115) and bumped at cmpk.s:1792-1796 (ldr r0,
+# [r7, #-48] / mov r1, r0 / movw r0, #1 / adds r0, r1, r0 / str r0,
+# [r7, #-48]); kL6 keeps the register-bump spelling. Hand-computed pins:
+# total=6
 # const_idx=1 (site kL1) loop_bounded=2 (kL6, kL8) fresh_len=1 (kL9)
 # other=2 (kL10, kL11); the bne.w kL2 pair is the fold-shape mimic that must
 # NOT count (its target stands before the epilogue: a user branch, no tail).
@@ -43,15 +49,20 @@ kL6:
 	ldr	r3, [r2]
 	adds	r0, #1
 	b.w	kL5
-	mov	r1, #100
-	mov	r0, #0
 kL7:
+	ldr	r0, [r7, #-48]
+	movw	r1, #2048
+	movt	r1, #0
 	cmp	r0, r1
 	bhs.w	kL40
 kL8:
 	ldr	r2, [r7, #8]
 	ldr	r3, [r2]
-	adds	r0, #1
+	ldr	r0, [r7, #-48]
+	mov	r1, r0
+	movw	r0, #1
+	adds	r0, r1, r0
+	str	r0, [r7, #-48]
 	b.w	kL7
 	movw	r0, #4096
 	push	{r0}
