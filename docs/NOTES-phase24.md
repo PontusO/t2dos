@@ -386,3 +386,19 @@ STOP at the owner gate (spec Goal 3: the SIZE gate is pre-registered on the
 probe's printed numbers, and the phase implements the winning column only
 after that). Record the ruling here as `OWNER GATE (date): ...` and commit.
 No code changes were made by the probe phase through this task.
+
+## OWNER GATE (2026-12-15)
+
+Ruling by the owner, answered through the gate menu above:
+
+- (a) Column 3's sz==0 frame-pointer pair dismantle SHIPS as the phase's
+  implementation. Column 1 is a measured kill: no implementation, and the
+  column-2 emitter-phase ban stands (its price stays banked for a future
+  phase).
+- (b) Size gate: 0.015% of the 555091 B `-Os` ledger (83 B apps,
+  encodings). The probe forecast 92 B apps (0.017%); if the shipped rule
+  cannot show that win with every moved pin attributed, the phase closes
+  as a measured kill after all.
+- (c) FOLDSET licensing onto `-Os` is REFUSED. Rules 15/16 and the
+  peep_dce extension stay speed-set; the phase-23 axes ruling stands.
+
