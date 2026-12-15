@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Phase-24 size probe over the kiln `-Os` corpus (columns shipped so far: the
-licm mirror, column 1, and the chores census, column 3).
+licm mirror, column 1, the trap-branch census, column 2, and the chores
+census, column 3).
 
 One command, reproducible (the fingerprint_promote law): every table in
 docs/NOTES-phase24.md must equal this probe's printed output byte-for-byte.
@@ -62,6 +63,18 @@ Column 3 - chores (spec 2026-12-15-kiln-phase24-size-probe-design.md):
                 branch is resolved there; here any BR is alive), and there are
                 no visit marks. The print labels it approx.
 
+Column 2 - trap-branch census (spec 2026-12-15-kiln-phase24-size-probe-design.md):
+  the bounds/fit/OOM trap idiom as -Os leaves it: a cmp/subs check line plus
+  its conditional b<cc>.w to a TRAP label, where a trap label is one defined
+  after the window's epilogue pop (emit.c:2712-2800; the trio emit.c writes
+  is folded to this shape by peep_br, co-aligned so it fires on -Os). Sites
+  are classified text-side only into const_idx / loop_bounded / fresh_len /
+  other (the laws spelled out at the column-2 block), each printed with its
+  needs-emitter-channel tag from the fixed NEEDS_CHANNEL table (all classes
+  yes except const_idx). The census prints counts only - no byte projections;
+  one avg check+branch encoding size, measured from the text, rides along as
+  the constant the verdict (Task 4) cites.
+
 Usage (every table prints the command that regenerates it):
   python3 tools/fingerprint_size24.py --emit         emit the corpus to build/fp24
   python3 tools/fingerprint_size24.py --fixtures     run tests/probes/sz24 pins
@@ -85,6 +98,8 @@ REGEN = ('python3 tools/fingerprint_size24.py --emit && '
          'python3 tools/fingerprint_size24.py --column 3')
 REGEN1 = ('python3 tools/fingerprint_size24.py --emit && '
           'python3 tools/fingerprint_size24.py --column 1')
+REGEN2 = ('python3 tools/fingerprint_size24.py --emit && '
+          'python3 tools/fingerprint_size24.py --column 2')
 
 # line kinds, literal mirror of optk.c's enum { L_INS..L_DEL } (:93) minus
 # L_DEL (a text-only probe never sees a deletion mark)
@@ -955,6 +970,418 @@ def _col1_folds(lines, hs, base):
     return tot
 
 
+# ------------------------------------------------------------------ column 2
+# the trap-branch census (spec 2026-12-15-kiln-phase24-size-probe-design.md
+# Goal 1): count the bounds/fit/OOM trap idiom in the -Os text and classify
+# its provability text-side ONLY. Ground truth is emit.c's trap emission:
+# emit_bounds (:2455) `cmp r0, r1` + `blo.w ok` + `b.w kL<trap>`; the Buf-len
+# arms (:1032, :1576, :1592) `ldr r2, [r1]` + `cmp r0, r2` + the same trio;
+# the syscall-fit arms (:2390-2409) read the count from the just-pushed stack
+# slot (`ldr r0, [sp, #N]`) against a literal (`imm2(1, lim)`) or the live
+# Buf len; the pool bump/fit tests (:303-316, :560-573) ride `subs`/`cmp`.
+# emit_bounds' trio lands as `cmp r0, r1` + `blo.w kLok` + `b.w kLtrap` +
+# `kLok:`; peep_br (rule id 1, co-aligned so it fires on -Os, optk.c:872)
+# folds that trio to `cmp r0, r1` + `b<inverted>.w kLtrap` + the orphan ok
+# label (kiln keeps every label, optk.c:852). So the -Os text idiom is: the
+# check line (cmp/subs) + a CONDITIONAL b<cc>.w to the trap label, the old
+# ok label on the line below. The trap label's text fingerprint: kiln emits
+# the bounds/fit/dyn/OOM tails after the window epilogue (emit.c:2712-2800),
+# so a label DEFINED AFTER the window's last `pop {r7, pc}` is exactly a trap
+# tail label (a label no line defines cannot be branched to; user code never
+# gets a tail). A site is thus a conditional BR whose target is a trap-tail
+# label, with a cmp/subs INS line directly before it - at this head all 497
+# corpus tail-branches carry that cmp/subs. An UNCONDITIONAL b.w into a tail
+# (11 corpus sites, all the argv-copy fit throw after `mov r2, r5`,
+# emit.c:1928) is a raise with no check to prove: not a site.
+#
+# The four classes (spec text-side list + other), each printed with its
+# needs-emitter-channel tag from the fixed NEEDS_CHANNEL table below:
+#   const_idx    A `cmp` whose every operand is a literal materialization
+#                reachable straight-line from the check (mov/movs/movw, or a
+#                movw+movt pair; a cmp-immediate counts as a literal): both
+#                numbers stand in the text, so the future rule can decide
+#                there - the only class NOT needing the channel.
+#   loop_bounded A `cmp` whose site stands inside a licm_regions region
+#                (the Task 2 law - the spec's one authoritative region law;
+#                measured at this head the simple head..last-back-edge law
+#                adds ZERO extra trap sites over it, 218 = 218, so the
+#                census rides licm_regions as-is). The index side is a
+#                COUNTER: a register the region writes only by constant-step
+#                bumps (and no call inside clobbers it), or a frame-slot
+#                counter - the operand's reaching def is `ldr rX, [r7, #-N]`
+#                and every region write of [r7, #-N] is kiln's canonical
+#                constant-step bump lowering (kiln has no register
+#                allocation: its loop counters live in local slots, and the
+#                pure-register form reads ZERO sites on this corpus - the
+#                slot form is the brief's allowed text-side recognition,
+#                documented here). The bound side: a cmp-immediate, or a
+#                literal the straight-line walk from the check reaches (over
+#                INS lines only, crossing only the region head's label).
+#                Entry value, trip count and pointer aliasing are the proof
+#                the future rule owes the emitter: needs the channel.
+#   fresh_len    A `cmp` with an operand defined by `ldr rX, [sp, #N]` whose
+#                stack slot the walk proves was written by a just-prior
+#                `push {list}` (depth model: [sp, #4j] is list[j] counted
+#                back over the pushes since any depth-changing line), or by
+#                `ldr rX, [rB, #off]` whose latest same-(rB,off) write is a
+#                `str rV, [rB, #off]`. The walks are straight-line (a LAB/BR/
+#                BAR stops them; so does a write of the base reg or any
+#                pop/push on the [rB, #off] leg) - slot ALIASING through
+#                another base is exactly the proof the emitter owns: needs
+#                the channel.
+#   other        every remaining site (pool-cursor `subs` checks, Buf-len
+#                checks whose len-read found no fresh write, ...).
+CHECK_MN = ('cmp', 'subs')
+EPI_POP = '\tpop\t{r7, pc}\n'
+
+# fixed table (the plan's interface): the classes whose future rule needs
+# the @prom-style emitter channel before it can act (spec Goal 1b: column 2
+# PRICES a future emitter phase, it is not implementable as an optk rule on
+# this phase). Only const_idx is decidable from the text alone.
+NEEDS_CHANNEL = {'const_idx': 'no', 'loop_bounded': 'yes',
+                 'fresh_len': 'yes', 'other': 'yes'}
+
+_C2_CMP_RE = re.compile(r'^\tcmp\tr(\d{1,2}), r(\d{1,2})\n$')
+_C2_CMPIM_RE = re.compile(r'^\tcmp\tr(\d{1,2}), #(\d+)\n$')
+_C2_MOV_RE = re.compile(r'^\tmov[s]?\tr(\d{1,2}), #(-?\d+)\n$')
+_C2_MOVW_RE = re.compile(r'^\tmovw\tr(\d{1,2}), #(-?\d+)\n$')
+_C2_MOVT_RE = re.compile(r'^\tmovt\tr(\d{1,2}), #(-?\d+)\n$')
+_C2_BUMP_RE = re.compile(r'^\t(?:add|adds|add\.w|sub|subs|subw)\t'
+                         r'r(\d{1,2})(?:, r(\d{1,2}))?, #(-?\d+)\n$')
+_C2_LDRSP_RE = re.compile(r'^\tldr\tr(\d{1,2}), \[sp(?:, #(\d+))?\]\n$')
+_C2_LDREB_RE = re.compile(r'^\tldr\tr(\d{1,2}), \[r(\d{1,2})(?:, #(-?\d+))?\]\n$')
+_C2_STREB_RE = re.compile(r'^\tstr\tr(\d{1,2}), \[r(\d{1,2})(?:, #(-?\d+))?\]\n$')
+_C2_PUSH_RE = re.compile(r'^\tpush\t\{([^}]*)\}\n$')
+_C2_ADD3_RE = re.compile(r'^\t(?:adds|add|add\.w|subs|sub|sub\.w|subw)\t'
+                         r'r(\d{1,2}), r(\d{1,2}), r(\d{1,2})\n$')
+
+
+def _c2_trap_labs(lines):
+    """per window: the label ids defined after the window's last epilogue
+    pop - the bounds/fit/dyn/OOM tails (emit.c:2712-2800), the text
+    fingerprint of a trap label."""
+    epi = {}
+    for i, l in enumerate(lines):
+        if l['win'] and l['text'] == EPI_POP:
+            epi[l['win']] = i
+    labs = {}
+    for i, l in enumerate(lines):
+        if l['win'] and l['kind'] == LAB and l['win'] in epi \
+                and i > epi[l['win']]:
+            labs.setdefault(l['win'], set()).add(l['target'])
+    return labs
+
+
+def _c2_sites(lines):
+    """the trap sites: (check-line, branch-line) index pairs - a conditional
+    BR into a tail label with a cmp/subs INS directly before it, same window
+    (a branch cannot cross windows, and neither does its check)."""
+    labs = _c2_trap_labs(lines)
+    out = []
+    for i, l in enumerate(lines):
+        if l['kind'] != BR or l['cond'] is None or l['cond'] < 0 \
+                or l['target'] is None:
+            continue
+        if l['target'] not in labs.get(l['win'], ()):
+            continue
+        p = lines[i - 1] if i else None
+        if p is not None and p['kind'] == INS and p['win'] == l['win'] \
+                and opinfo(p['text'])[0] in CHECK_MN:
+            out.append((i - 1, i))
+    return out
+
+
+def _c2_writes(text, reg):
+    """does this INS line write rX? opinfo's dest plus the pop list (opinfo
+    zeroes pop's mask, so the list is parsed here)."""
+    mn, kind, rd, _ = opinfo(text)
+    if rd == reg:
+        return True
+    if mn == 'pop':
+        return ('r%d' % reg) in _toks(text)
+    return False
+
+
+def _c2_imm_val(lines, j):
+    """the literal value defined at line j (mov/movs/movw immediate, or a
+    movw+movt pair - pair start reported as the movw's value), None for any
+    other write shape."""
+    if not (0 <= j < len(lines)) or lines[j]['kind'] != INS:
+        return None
+    t = lines[j]['text']
+    m = _C2_MOVT_RE.match(t)
+    if m and j > 0:
+        p = _C2_MOVW_RE.match(lines[j - 1]['text'])
+        if p and p.group(1) == m.group(1) and lines[j - 1]['win'] == lines[j]['win']:
+            return (int(m.group(2)) << 16) + int(p.group(2))
+        return None
+    m = _C2_MOV_RE.match(t) or _C2_MOVW_RE.match(t)
+    return int(m.group(2)) if m else None
+
+
+def _c2_back_def(lines, i, reg, cross=None):
+    """the line index of rX's latest write before line i, walking straight
+    back in the window: any LAB/BR/BAR/UNK line stops the walk (fail closed),
+    except the single LAB line index `cross` (the licm region head a loop
+    counter's init stands above). None if no def is reached."""
+    w = lines[i]['win']
+    j = i - 1
+    while j >= 0 and lines[j]['win'] == w:
+        k = lines[j]['kind']
+        if k == LAB:
+            if j == cross:
+                j -= 1
+                continue
+            return None
+        if k != INS:
+            return None
+        if _c2_writes(lines[j]['text'], reg):
+            return j
+        j -= 1
+    return None
+
+
+def _c2_bump(text, reg):
+    """a constant-step counter bump of rX: add(s)/add.w/sub(s)/subw rX[, rX],
+    #N (the 3-operand form must keep its destination)."""
+    m = _C2_BUMP_RE.match(text)
+    return bool(m) and int(m.group(1)) == reg \
+        and (m.group(2) is None or int(m.group(2)) == reg)
+
+
+def _c2_slot_write(lines, j):
+    """the reg whose value the `ldr` at line j reads, if the walk proves the
+    slot's latest write: a `push {list}` for a [sp, #N] slot (depth model:
+    [sp, #4d] is list[d] of the d-th-from-last push, any pop/push-depth or
+    sp write, str to [sp], LAB/BR/BAR stopping it), or a `str rV, [rB, #off]`
+    matching a [rB, #off] slot (any pop/push, a base-reg write or a LAB/BR/
+    BAR stopping it; a str to ANOTHER slot spells no aliasing proof - the
+    channel owns that). The pushed/stored reg itself, or None."""
+    t = lines[j]['text']
+    w = lines[j]['win']
+    m = _C2_LDRSP_RE.match(t)
+    if m:
+        depth = int(m.group(2) or 0) // 4
+        if int(m.group(2) or 0) % 4:
+            return None
+        p = j - 1
+        while p >= 0 and lines[p]['win'] == w:
+            l = lines[p]
+            if l['kind'] != INS:
+                return None
+            pt = l['text']
+            pm = _C2_PUSH_RE.match(pt)
+            if pm:
+                lst = [x.strip() for x in pm.group(1).split(',')]
+                if depth < len(lst):
+                    return _regword(lst[depth])
+                depth -= len(lst)
+                p -= 1
+                continue
+            if pt.startswith('\tpop') or pt.startswith('\tstr'):
+                return None
+            if opinfo(pt)[2] == 13:            # any write of sp shifts slots
+                return None
+            p -= 1
+        return None
+    m = _C2_LDREB_RE.match(t)
+    if m:
+        base, off = int(m.group(2)), int(m.group(3) or 0)
+        p = j - 1
+        while p >= 0 and lines[p]['win'] == w:
+            l = lines[p]
+            if l['kind'] != INS:
+                return None
+            pt = l['text']
+            sm = _C2_STREB_RE.match(pt)
+            if sm and int(sm.group(2)) == base \
+                    and int(sm.group(3) or 0) == off:
+                return int(sm.group(1))
+            if pt.startswith('\tpush') or pt.startswith('\tpop'):
+                return None
+            if _c2_writes(pt, base):           # the base moved: stale slot id
+                return None
+            p -= 1
+        return None
+    return None
+
+
+def _c2_slot_bump(lines, p):
+    """lines[p] stores kiln's canonical constant-step bump into its frame
+    slot [r7, #off]: `ldr rX, [r7, #off] / [mov rY, rX /] mov[w] rZ, #k /
+    adds rD, rY|rX, rZ / str rD, [r7, #off]` (kiln has no register
+    allocation, so its loop counters live in local slots; this is the
+    emit_expr lowering as it stands in the -Os text). The four lines above
+    the store must be INS lines of the same window."""
+    sm = _C2_STREB_RE.match(lines[p]['text'])
+    if not sm or int(sm.group(2)) != 7 or p < 3:
+        return False
+    off, d = int(sm.group(3) or 0), int(sm.group(1))
+    w = lines[max(0, p - 4):p]
+    if any(l['kind'] != INS or l['win'] != lines[p]['win'] for l in w):
+        return False
+    m = _C2_ADD3_RE.match(lines[p - 1]['text'])
+    if not m or int(m.group(1)) != d or int(m.group(2)) == int(m.group(3)):
+        return False
+    x, y = int(m.group(2)), int(m.group(3))
+    imm_hit = slot_hit = False
+    for l in w:
+        lm = _C2_MOV_RE.match(l['text']) or _C2_MOVW_RE.match(l['text'])
+        if lm and int(lm.group(1)) in (x, y):
+            imm_hit = True
+        lm = _C2_LDREB_RE.match(l['text'])
+        if lm and int(lm.group(2)) == 7 and int(lm.group(3) or 0) == off:
+            src = int(lm.group(1))
+            if src in (x, y):
+                slot_hit = True
+            else:                        # the canonical `mov rY, rX` copy
+                for l2 in w:
+                    mm = re.match(r'^\tmov\tr(\d{1,2}), r(\d{1,2})\n$',
+                                  l2['text'])
+                    if mm and int(mm.group(2)) == src \
+                            and int(mm.group(1)) in (x, y):
+                        slot_hit = True
+    return imm_hit and slot_hit
+
+
+def _c2_loop_ok(lines, ci, cnt, bnd, region):
+    """the loop_bounded law for one operand pair (bnd None = cmp-immediate):
+    the site is inside `region` and the index side is a counter - a register
+    the region writes only by constant-step bumps and no call clobbers, or a
+    frame-slot counter the region writes only by canonical bumps (index
+    operand's reaching def the matching [r7, #off] load, at least one bump
+    per region). The bound side: a cmp-immediate, or a literal the
+    straight-line walk from the check reaches across the region head (a LAB
+    stops it, so no branch can jump into the def..check span). The counter's
+    entry value, the trip count and aliasing writes through pointers are
+    exactly the proof the future rule owes the emitter channel - the class
+    tag is yes - so the census does not chase the init above the head."""
+    c, b = region
+    dj = _c2_back_def(lines, ci, cnt)
+    slot = None
+    if dj is not None:
+        m = _C2_LDREB_RE.match(lines[dj]['text'])
+        if m and int(m.group(2)) == 7:
+            slot = int(m.group(3) or 0)
+    p = c
+    bumps = 0
+    while p <= b:
+        l = lines[p]
+        if l['kind'] == BAR and slot is None:
+            return False                 # a call clobbers a register counter
+        if l['kind'] == INS:
+            if slot is None:
+                if _c2_writes(l['text'], cnt):
+                    if _c2_bump(l['text'], cnt):
+                        bumps += 1
+                    elif _c2_imm_val(lines, p) is None:
+                        return False     # not a counter write
+            else:
+                sm = _C2_STREB_RE.match(l['text'])
+                if sm and int(sm.group(2)) == 7 \
+                        and int(sm.group(3) or 0) == slot:
+                    if not _c2_slot_bump(lines, p):
+                        return False     # a non-bump write of the counter
+                    bumps += 1
+        p += 1
+    if bumps == 0:
+        return False                     # nothing counts: no counter here
+    if bnd is not None:
+        db = _c2_back_def(lines, ci, bnd, cross=c)
+        if db is None or _c2_imm_val(lines, db) is None:
+            return False                 # the bound is not a literal
+    return True
+
+
+def _c2_class(lines, ci, bi, regions):
+    t = lines[ci]['text']
+    m = _C2_CMP_RE.match(t)
+    m2 = _C2_CMPIM_RE.match(t)
+    if not (m or m2):
+        return 'other'                         # subs checks (pool cursor) and
+                                               # any other shape: census-only
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        ops = [a, b]
+    else:
+        a = int(m2.group(1))
+        ops = [a]
+    # const_idx: every operand a straight-line literal
+    full = True
+    for op in ops:
+        dj = _c2_back_def(lines, ci, op)
+        if dj is None or _c2_imm_val(lines, dj) is None:
+            full = False
+            break
+    if full:
+        return 'const_idx'
+    # loop_bounded: one operand the counter, the other (or the immediate) the
+    # literal bound, inside a licm region
+    regs = [r for r in regions if r[0] <= ci and bi <= r[1]]
+    pairs = [(a, int(m.group(2))) for _ in [0]] if m else [(a, None)]
+    if m:
+        pairs.append((int(m.group(2)), a))
+    for cnt, bnd in pairs:
+        if cnt == bnd:
+            continue
+        if any(_c2_loop_ok(lines, ci, cnt, bnd, rg) for rg in regs):
+            return 'loop_bounded'
+    # fresh_len: an operand read from a slot whose latest write the walk sees
+    for op in ops:
+        dj = _c2_back_def(lines, ci, op)
+        if dj is None:
+            continue
+        v = _c2_slot_write(lines, dj)
+        if v is not None:
+            return 'fresh_len'
+    return 'other'
+
+
+def _c2_idiom_bytes(lines, ci):
+    """the measured encoding size of one trap idiom: the check line plus its
+    conditional branch. kiln emits branches only in .w spellings (BRCOND's
+    keys, the 32-bit B/B<cc>) -> 4 B. The cmp/subs land in the 16-bit T1 form
+    only as 2-operand lo8 register compares (or a cmp-immediate with imm
+    0..255 and an lo8 base); every 3-operand subs and every high-register
+    form is the 4 B T2 encoding."""
+    t = lines[ci]['text'][1:].rstrip('\n')
+    mn, ops = (t.split('\t', 1) + [''])[:2]
+    parts = [p.strip() for p in ops.split(',')] if ops else []
+    def lo8(s):
+        return s[0] == 'r' and s[1:2].isdigit() and len(s) == 2
+    n = 4                                      # the branch
+    if len(parts) == 2 and mn == 'cmp' and lo8(parts[0]) \
+            and (lo8(parts[1]) or (parts[1].startswith('#')
+                                   and parts[1][1:].isdigit()
+                                   and int(parts[1][1:]) <= 255)):
+        n += 2
+    elif len(parts) == 2 and mn == 'subs' and lo8(parts[0]) and lo8(parts[1]):
+        n += 2
+    else:
+        n += 4
+    return n
+
+
+def _col2_sites_classified(lines):
+    """every site with its class: [(check_i, branch_i, cls)]."""
+    regions = licm_regions(lines)
+    return [(ci, bi, _c2_class(lines, ci, bi, regions))
+            for ci, bi in _c2_sites(lines)]
+
+
+def col2(lines):
+    """column 2: the trap-branch census over loaded lines - the five counts
+    the plan's interface names (total, the three provability classes, other).
+    Text-side ceilings only: see the column-2 block above and the
+    needs-emitter-channel tags the census prints."""
+    rec = {'total': 0, 'const_idx': 0, 'loop_bounded': 0,
+           'fresh_len': 0, 'other': 0}
+    for _, _, cls in _col2_sites_classified(lines):
+        rec['total'] += 1
+        rec[cls] += 1
+    return rec
+
+
 # ------------------------------------------------------------------ corpus
 def kiln(args, out, src):
     r = subprocess.run([KILN] + args + ['-o', out, src], capture_output=True,
@@ -1008,6 +1435,12 @@ def fixture_view(name, lines):
         return ('licm: regions=%d hoists=%d static=%+d reachable=%+d\n%s\n'
                 % (len(licm_regions(lines)), rec['hoists'], rec['static'],
                    rec['reachable'], rec['foldset']))
+    if name == 'traps':
+        rec = col2(lines)
+        return ('trap: fns=%d total=%d const_idx=%d loop_bounded=%d '
+                'fresh_len=%d other=%d\n'
+                % (n_fns(lines), rec['total'], rec['const_idx'],
+                   rec['loop_bounded'], rec['fresh_len'], rec['other']))
     sys.exit('fingerprint_size24: fixture %s.s names no column view' % name)
 
 
@@ -1115,6 +1548,59 @@ def col1_census():
     print('corpus %s' % corpus_digest())
 
 
+def col2_census():
+    paths = corpus_paths()
+    if not paths:
+        sys.exit('fingerprint_size24: no .s files in %s (run with --emit)' % FP)
+    print('== column 2: trap-branch census over the kiln -Os corpus (the '
+          'bounds/fit/OOM check + b<cc>.w-to-tail idiom) ==')
+    print('honest limit: TEXT-SIDE CEILINGS ONLY. The classifier reads the '
+          'emitted text; a site counted here is an idiom a proof MIGHT reach, '
+          'not one a rule can fire. The real proof for loop_bounded, '
+          'fresh_len and other needs the @prom-style emitter channel (spec '
+          'Goal 1b), so column 2 PRICES a future emitter phase: it is not '
+          'implementable as an -Os optk rule this phase.')
+    print('regenerate: %s' % REGEN2)
+    print('%-22s %6s %10s %13s %10s %6s'
+          % ('name', 'total', 'const_idx', 'loop_bounded', 'fresh_len',
+             'other'))
+    tot = {'total': 0, 'const_idx': 0, 'loop_bounded': 0, 'fresh_len': 0,
+           'other': 0}
+    idiom_bytes = 0
+    for p in paths:
+        with open(p) as f:
+            lines = load_lines(f.read())
+        sites = _col2_sites_classified(lines)
+        rec = {'total': len(sites), 'const_idx': 0, 'loop_bounded': 0,
+               'fresh_len': 0, 'other': 0}
+        for ci, bi, cls in sites:
+            rec[cls] += 1
+            idiom_bytes += _c2_idiom_bytes(lines, ci)
+        for k in tot:
+            tot[k] += rec[k]
+        print('%-22s %6d %10d %13d %10d %6d'
+              % (os.path.relpath(p, FP), rec['total'], rec['const_idx'],
+                 rec['loop_bounded'], rec['fresh_len'], rec['other']))
+    print('%-22s %6d %10d %13d %10d %6d'
+          % ('TOTAL', tot['total'], tot['const_idx'], tot['loop_bounded'],
+             tot['fresh_len'], tot['other']))
+    if tot['total'] == 0:
+        sys.exit('fingerprint_size24: column 2 read ZERO trap sites - the '
+                 'recognizer is wrong, the idiom is known-present')
+    print('ceiling = TOTAL (every trap check the -Os text keeps); the '
+          'text-provable slice is const_idx alone: %d of %d sites.'
+          % (tot['const_idx'], tot['total']))
+    print('needs-emitter-channel (fixed table): %s'
+          % ' | '.join('%s %s' % (c, NEEDS_CHANNEL[c])
+                       for c in ('const_idx', 'loop_bounded', 'fresh_len',
+                                 'other')))
+    print('trap idiom measured from the corpus text (a constant for the '
+          'verdict): avg check+branch = %.2f B/site over %d sites (cmp/subs '
+          'T1/T2 2-4 B + the .w branch 4 B).'
+          % (idiom_bytes / tot['total'], tot['total']))
+    print('corpus %s' % corpus_digest())
+
+
 def main():
     argv = sys.argv[1:]
     _path_form_check()               # load_lines(path) must work before anything
@@ -1136,15 +1622,14 @@ def main():
     if argv:
         sys.exit('fingerprint_size24: unknown argument %s' % argv[0])
     if not columns:
-        columns = ['1', '3']           # every column shipped so far
+        columns = ['1', '2', '3']           # every column shipped so far
     for c in sorted(columns):
         if c == '1':
             col1_census()
         elif c == '3':
             col3_census()
         elif c == '2':
-            sys.exit('fingerprint_size24: column 2 (trap census) lands in a '
-                     'later task')
+            col2_census()
         else:
             sys.exit('fingerprint_size24: no column %s' % c)
 

@@ -95,3 +95,101 @@ Column 2 (the trap-branch census) as Task 3; the column-1 and column-3 rows
 above move into the phase ledger once all three columns print. The column-1
 SIZE-gate conversation is the FOLDSET licensing question (back-to-owner fork,
 spec Goals 1), not the static number.
+
+## Column 2 - trap-branch census (Task 3)
+
+Regenerate: `python3 tools/fingerprint_size24.py --emit && python3 tools/fingerprint_size24.py --column 2`
+(corpus digest e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e).
+
+The law: a site is a `cmp`/`subs` line with a conditional `b<cc>.w` directly
+after it whose target is a TRAP label, recognized in the text as a label
+defined after the window's epilogue pop - exactly where kiln emits the
+bounds/fit/dyn/OOM tails (emit.c:2712-2800). The emit sites mirrored:
+emit_bounds (:2455), the Buf-len arms (:1032, :1576, :1592), the syscall-fit
+arms that read the count from the just-pushed stack slot (:2390-2409), the
+pool bump/fit tests (:303-316, :560-573). emit.c writes the trio
+check + `blo.w ok` + `b.w trap` + ok label; peep_br (id 1, co-aligned, fires
+on -Os, optk.c:872) folds it to check + inverted conditional into the trap
+label, the orphan ok label kept (kiln's label law) - so that IS the -Os
+text shape. An unconditional `b.w` into a tail (11 corpus sites, all the
+argv-copy fit throw after `mov r2, r5`, emit.c:1928) is a raise with no
+check to prove and does not count. Sites are classified text-side ONLY,
+pinned by tests/probes/sz24/traps.s (total=6: const_idx 1, loop_bounded 2
+(the register-bump and the hoisted-bound spellings), fresh_len 1, other 2;
+its `bne.w kL2` fold-shape mimics are the negative pins: shape alone would
+count 30 user branches per corpus run, the tail-label law is what separates
+them). Regions: licm_regions (Task 2) - the spec's one authoritative region
+law, and measured at this head the simpler head..last-back-edge law adds
+ZERO trap sites over it (218 = 218). loop_bounded: the index is a register
+the region writes only by constant-step bumps (no call inside), or a
+FRAME-SLOT counter - kiln has no register allocation, so its loop counters
+live in `[r7, #-N]` slots and the pure-register law reads ZERO sites on the
+corpus; the census therefore recognizes kiln's canonical slot-bump lowering
+(`ldr slot / mov / movw #k / adds / str slot`) as the brief's allowed
+text-side recognition, documented here and in the module. The bound must be
+a literal the straight-line walk from the check reaches, crossing the
+region head's label line only.
+
+The probe's printed table, byte for byte:
+
+```
+name                    total  const_idx  loop_bounded  fresh_len  other
+apps/catk.s                 6          0             0          3      3
+apps/cmpk.s                21          1             3          3     14
+apps/cpk.s                 22          1             0          4     17
+apps/echok.s                2          0             0          0      2
+apps/edit.s                60          2             0          7     51
+apps/freek.s               12          0             0          9      3
+apps/grepk.s               27          1             1          5     20
+apps/headk.s               21          1             0          5     15
+apps/hexdumpk.s            29         16             0          3     10
+apps/lsk.s                 39         15             0         10     14
+apps/mkdirk.s              20          2             0          0     18
+apps/mvk.s                  4          0             0          0      4
+apps/rmdirk.s               2          0             0          0      2
+apps/rmk.s                 26          1             0          0     25
+apps/tailk.s               28          1             0          8     19
+apps/wck.s                 22          3             0          3     16
+apps/writek.s              10          0             0          3      7
+kbench/argwalk.s           53         37             0          2     14
+kbench/checksum.s          12          0             0          4      8
+kbench/hexfmt.s            40         16             8          4     12
+kbench/linecount.s         12          0             0          4      8
+kbench/wordfreq.s          29          0             0          4     25
+TOTAL                     497         97            12         81    307
+ceiling = TOTAL (every trap check the -Os text keeps); the text-provable slice is const_idx alone: 97 of 497 sites.
+needs-emitter-channel (fixed table): const_idx no | loop_bounded yes | fresh_len yes | other yes
+trap idiom measured from the corpus text (a constant for the verdict): avg check+branch = 6.10 B/site over 497 sites (cmp/subs T1/T2 2-4 B + the .w branch 4 B).
+corpus e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e
+```
+
+- ceiling = TOTAL 497: every trap check the -Os text keeps. Sanity law
+  holds (the probe refuses a zero census): 497 equals the independent
+  count of conditional branches into after-epilogue labels.
+- The text-provable slice is const_idx ALONE (97 sites): both operands are
+  literal materializations in the text (e.g. `movw r0, #1` against
+  `movw r1, #3` + `movt r1, #0`), so a future rule decides with no emitter
+  help. The value decision from those literals: all 97 sites evaluate
+  idx < bound at this head (checked independently), so every const_idx
+  site is a dead trap - the one priced item that needs no emitter
+  confirmation. needs-emitter-channel: const_idx no | loop_bounded yes |
+  fresh_len yes | other yes - the other three classes need entry values,
+  trip counts, aliasing or slot freshness ACROSS control flow, exactly
+  what the `@prom`-style channel carries (spec Goal 1b): column 2 PRICES a
+  future EMITTER phase, it is not implementable as an -Os optk rule this
+  phase.
+- loop_bounded 12 (cmpk 3, grepk 1, hexfmt 8): Buf-scan loop checks whose
+  counter is a frame slot bumped only by the canonical `+1` lowering in a
+  licm region, against a literal bound (`movw r1, #2048`/`movt r1, #0`).
+- fresh_len 81: mostly the syscall-fit `ldr r0, [sp, #0]` shape (the count
+  read from the stack slot a just-prior `push {r0}` wrote - catk.s:230-236,
+  the site the fixture mirrors) and Buf-len `ldr r2, [r1]` reads with a
+  proven just-prior `str` to the same slot.
+- Measured from the corpus text (the constant the verdict multiplies):
+  avg check+branch = 6.10 B/site over 497 sites (cmp/subs T1/T2 2-4 B plus
+  the always-.w conditional branch, 4 B). Column 2 prints no byte
+  projections: that framing is the verdict's (Task 4).
+- Honest limit, restated as printed: every number above is a TEXT-SIDE
+  CEILING - a counted site is an idiom a proof MIGHT reach, not one a rule
+  can fire; the real proof for the channel classes needs the emitter
+  channel, and no -Os rule of this phase consumes this column.
