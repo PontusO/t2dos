@@ -182,14 +182,22 @@ def opinfo(text):
     return mn, kind, rd, mask
 
 
-def load_lines(text):
+def load_lines(path_or_text):
     """Split emitted .s text into line dicts {kind, text, target, cond, win}
     mirroring optk build_lines() (:266): the datamode latch (.data to the end),
     the directive/label/branch/call/barrier classification, and the window law
     (.global NAME + a following NAME: head opens a window; lines before the
     first head sit in window 0). optk DROPS @prom flag lines from the arrays;
     the -Os face never emits them, so here one would classify UNK - a barrier,
-    never a false hit."""
+    never a false hit.
+
+    Takes a PATH or the emitted text itself (the brief's interface names
+    load_lines(path); callers may hand either): a newline-free string naming an
+    existing file is read first, so a path never degrades into one UNK line."""
+    text = path_or_text
+    if '\n' not in text and os.path.exists(text):
+        with open(text) as f:
+            text = f.read()
     out = []
     datamode = False
     pend = None                       # the .global name a head may still open
@@ -502,8 +510,13 @@ def run_fixtures():
         exp_path = os.path.join(FIXDIR, name + '.expect')
         if not os.path.exists(exp_path):
             sys.exit('fingerprint_size24: fixture %s.s has no .expect' % name)
-        with open(path) as f:
-            got = fixture_view(name, load_lines(f.read()))
+        lines = load_lines(path)      # the path form: what Tasks 2-4 call
+        if len(lines) < 2 or all(l['kind'] == UNK for l in lines):
+            ok = False
+            print('%-12s FAIL  load_lines(path) read no real lines from %s'
+                  % (name, path))
+            continue
+        got = fixture_view(name, lines)
         with open(exp_path) as f:
             exp = f.read()
         if got == exp:
@@ -515,6 +528,20 @@ def run_fixtures():
     print('fixtures: %d/%d PASS' % (npass, len(files)))
     if not ok:
         sys.exit(1)
+
+
+def _path_form_check():
+    """pin the load_lines(path) contract on real .s files: the path form must
+    read the file (never the one-UNK-line degradation), on both corpus groups
+    when emitted and always on the fixtures."""
+    probes = sorted(glob.glob(os.path.join(FP, 'apps', '*.s')))[:1] \
+        + sorted(glob.glob(os.path.join(FP, 'kbench', '*.s')))[:1] \
+        + sorted(glob.glob(os.path.join(FIXDIR, '*.s')))[:1]
+    for path in probes:
+        lines = load_lines(path)
+        if len(lines) < 2 or all(l['kind'] == UNK for l in lines):
+            sys.exit('fingerprint_size24: load_lines(%s) read no real lines - '
+                     'the path contract is broken' % path)
 
 
 # ------------------------------------------------------------------ report
@@ -543,6 +570,7 @@ def col3_census():
 
 def main():
     argv = sys.argv[1:]
+    _path_form_check()               # load_lines(path) must work before anything
     columns = []
     if '--fixtures' in argv:
         argv.remove('--fixtures')
