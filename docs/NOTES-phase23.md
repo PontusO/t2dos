@@ -666,15 +666,27 @@ sha256 5797e70616271989d3afff8683cc8bafc6061cc57148008234aa543732903ad0,
 393803 B - the new --selfhost re-baseline. root/bin is gitignored; this
 receipt and HANDOVER 0ai. are the record.
 
-PENDING board legs (NOT run at this close-out, no-board by plan;
-owner-gated, one at a time):
-  - `check_toolchain.py --selfhost` seven tools IDENTICAL, kiln
-    re-baselined at 5797e706 / 393803 B;
-  - `check_ports.py --board --opt` re-grading the ports on hardware;
-  - `bench_kiln.py --board` re-measuring the 1.85x vs cc -O on the
-    shipping face - the time claim is unclaimed until this runs.
-Reminder carried from phase 22: any board leg that links `-O` must stage
-`build/lib/libt2o.a` into the board's `/lib` first.
+PENDING board legs - RUN 2026-12-15, owner go-ahead, one at a time, ALL
+PASS (receipts in HANDOVER 0ai. and the ladder section 2 board table):
+  - `check_toolchain.py --selfhost` `ok: selfhost` twice, seven tools
+    byte-IDENTICAL at 5797e706 / 393803 B; the first attempt died on
+    flash-full `/src` (selfhost never wiped its scratch; ~4.5 MB of old
+    leftovers left no room for the 394 KB kiln2.bin link), fixed by
+    backing up the 14 non-repo files, wiping `/src`, and a checker commit
+    to wipe before staging (77253f2);
+  - rootfs sync (owner ruling): all 61 root/bin/*.bin pushed to /bin,
+    the card moved from the Dec 2 kiln (143559 B) to the shipped face;
+  - `check_ports.py --board` `ok: 178 A/B case(s), 50 skipped, 1
+    card-path disclosure(s)`, zero FAIL; the register's `--opt` wording
+    is a flag-trap (the board path returns before --opt is consulted;
+    on-card `-O` correctness rides the bench digest gate, phase-22
+    convention) - parked as a harness follow-up;
+  - `bench_kiln.py --board` digests equal across all five builds ON THE
+    CARD, totals ms cc 94324, cc -O 45642, kiln 101814, kiln -O 83573 =
+    kiln-O/cc-O 1.83x (was 1.85x), kiln -O -0.9% against the phase-21
+    card - inside single-run noise: THE CARD CONFIRMS TIME-NEUTRAL, the
+    residual gap is not register allocation. The phase-22 staging
+    reminder was not owed: bench_kiln --board links on the PC.
 
 Freeze receipts at the close-out head (all green): make + make host +
 make ref green; make check rc 0; check_ref identical 38 / different 0;

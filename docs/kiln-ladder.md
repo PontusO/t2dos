@@ -13,14 +13,18 @@ to the goldens blessed from the C tools (228 cases, `check_ports --pc --opt`)
 and the 17th, edit, is graded behaviorally plain-only by `check_edit`
 (14 cases). On the board, `kiln -O` runs the port-shaped
 workloads in 0.89x cc's plain time, meaning faster than cc without
-optimization, at 1.85x cc `-O`'s time and 5.6x cc `-O`'s text size (qemu
-said 0.82x and 2.27x; the board is the authoritative timing). The
+optimization, at 1.83x cc `-O`'s time and 5.55x cc `-O`'s text size (the
+kiln-23 board re-run, 2026-12-15; qemu says 0.82x and 2.30x; the board is
+the authoritative timing). The
 distance to "replace C completely" is three named, sized things, and they
 are not the keywords the language lacks: cc's promote-grade register
 allocation on the emitter side (that is the 1.85x board time gap; PHASE 23
 RESTATEMENT: promote shipped on the `-O` face at kiln-23 - 82 slots in 49
-windows, same-session time-neutral, app `.s` -10.5% - and what is left of
-this lever is the board re-measurement of the gap, owner-gated, PENDING),
+windows, same-session time-neutral, app `.s` -10.5% - and the board
+re-measurement has since ANSWERED on the shipping face: 1.83x,
+time-neutral on silicon, so the shipped promote did not move the gap and
+what is left of this lever is no longer a named cause - a fresh causal
+probe, not more allocation, HANDOVER 0ai.),
 the syscall surface exports that stand between kiln and 13 of the 19 unported
 tools
 (one plumbing phase), and two storage shapes (file-scope data segments,
@@ -50,10 +54,13 @@ Every size number in section 1 is a PC assembly size graded by
 table is a qemu-arm/`host_linux` timing; the board's own timing table is
 recorded below the caveats. Behavior is graded on `-O` binaries at the
 binary level (`check_ports --pc --opt`) AND on hardware: the four board
-legs ran at close-out and all passed - `--selfhost` seven tools byte-
-IDENTICAL on the card (kiln at the restated baseline `fd3ad433...`/333727),
-`check_ports --board` 178/178 on-card A/B, `check_edit --board` 16 cases,
-`bench_kiln --board` digests equal across all builds on the card.
+legs ran at the phase-21 close-out and all passed - `--selfhost` seven
+tools byte-IDENTICAL on the card (kiln at the restated baseline
+`fd3ad433...`/333727), `check_ports --board` 178/178 on-card A/B,
+`check_edit --board` 16 cases, `bench_kiln --board` digests equal across
+all builds on the card. The kiln-23 shipping face re-ran its three
+outstanding legs on 2026-12-15, all PASS: section 2's board matrix and
+register item 1 carry the receipts.
 
 ## 1. What `-O` did
 
@@ -218,7 +225,8 @@ The qemu caveats, stated before anyone quotes a ratio:
   k-O text total 23782 B where phase 21 measured 23894 B (the -112 B are
   the optimized members). The ms ratios moved inside the noise band stated
   above; the headline ratio stays the board's 1.85x until a board rerun on
-  this face runs (owner-gated, PENDING).
+  this face runs (owner-gated, PENDING; since answered by the 2026-12-15
+   kiln-23 card run in the next bullet).
 - Phase 23 restatement (promote rides `-O`; same harness at this head):
   the `-O` face is now the speed set - the phase 21/22 rules plus reattr,
   cc-law promote (82 slots into r4/r5/r6/r10/r11 over 49 of 112 corpus
@@ -244,17 +252,37 @@ The qemu caveats, stated before anyone quotes a ratio:
   head 2552 against baseline `fbd9d92` timed beside it at 2561, so the
   speed set is TIME-NEUTRAL on these shapes (-0.35%) and the -16.7%
   landing on the recorded 3064 gate number is machine drift, not promote
-  (HANDOVER 0ai., TIME GATE RECORD). The board matrix for the shipping
-  face does not exist yet: the headline stays the board's 1.85x until
-  `bench_kiln --board` re-measures on this face (owner-gated, PENDING;
-  stage `build/lib/libt2o.a` into the board's `/lib` before any board
-  `-O` link).
+  (HANDOVER 0ai., TIME GATE RECORD). The board answered the same question
+  on 2026-12-15 (owner go-ahead; one timed run per build, digests equal
+  across all five builds ON the card):
+
+  ```
+               cc ms  cc-O ms  kiln ms   k-O ms     cc B  cc-O B   kiln B   k-O B
+  argwalk       15167     5689    16138    13388     2318     1192     5262     4520
+  checksum      26171    14803    28459    23560      764      430     4470     3906
+  hexfmt        16500     8183    18232    15020     1826     1016     6146     5318
+  linecount     20600    10796    21779    18059     1186      646     4982     4274
+  wordfreq      15886     6171    17206    13546     2058      984     6698     5674
+  total         94324    45642   101814    83573     8152     4268    27558    23692
+  kiln/cc 1.08x  kiln-O/cc-O 1.83x  kiln-O/cc 0.89x  (ms totals, board)
+  ```
+
+  The headline gap moves 1.85x -> 1.83x: `kiln -O` lands at 83573 ms
+  against the phase-21 card's 84369 (-0.9%, inside the single-run noise
+  stated above), so SILICON CONFIRMS the same-session reading: promote is
+  TIME-NEUTRAL on the shipping face. The size law rides the same bins:
+  k-O 23692 vs cc-O 4268 = 5.55x on the card too. No board `/lib` staging
+  was owed: this leg builds and links all five faces on the PC and puts
+  finished binaries to `/tmp/kbench`; the phase-22 reminder holds for legs
+  that LINK on the card.
 
 The honest reading. On time, kiln `-O` beats cc plain (0.89x on the board,
 0.82x on qemu), which is the
 result the ladder asked for: the optimized new language already outruns the
 unoptimized incumbent on port-shaped work. The gap that matters is against
-cc `-O`: 1.85x time on the board (2.27x on qemu) and 5.6x size. The time gap has a named cause. cc `-O`
+cc `-O`: 1.85x time on the board (2.27x on qemu; kiln-23 re-run: 1.83x and
+2.30x) and 5.6x size. The time gap had a named cause, and phase 23 shipped
+it to see what would happen: cc `-O`
 runs `promote`, which keeps up to five word-sized locals and parameters in
 registers (r4, r5, r6, r10, r11; README section 7, "Optimization"); kiln
 keeps every local in its r7 frame slot and reloads it at every access (the
@@ -271,9 +299,13 @@ docs/NOTES-phase22.md and the register below). Phase 23 built the emitter-side
 promote for real, off the emitter's own escape flags (the `@prom` channel):
 it ships on `-O` (82 slots in 49 of 112 windows), the PC time reading is
 unchanged (same-session re-time -0.35%, TIME-NEUTRAL, HANDOVER 0ai.), and
-the banked win is the -10.5% app `.s` ledger. The 1.85x board gap (2.27x
-under qemu) stays the number to beat until `bench_kiln --board` re-runs on
-this face (owner-gated, PENDING).
+the banked win is the -10.5% app `.s` ledger. The board gap on the
+shipping face is now measured: 1.83x on the card (2.30x under qemu), and
+`kiln -O` is -0.9% there against the phase-21 card - inside the single-run
+noise, so the gap did NOT move with promote. The 1.83x stays the number to
+beat, and beating it is no longer a promote question: register allocation
+is in, and the residual gap is per-line codegen, the 93% side of the size
+decomposition below.
 
 The size gap decomposes into a runtime floor plus per-line codegen, and a
 two-compile probe puts numbers on the floor (ladder probe, one build each,
@@ -284,8 +316,10 @@ roughly 265 bytes of entry glue plus reachable prelude per program: about
 around 7% of the gap. The remaining 93% is per-line codegen: frame traffic
 at every access and no register allocation, the same missing lever as the
 time gap (the pre-phase-23 face; post-23: promote rides `-O` over 49 of
-112 windows and the app `.s` ledger is -10.5%, what the lever still leaves
-on the table is what the board leg will price, PENDING). The size story is
+112 windows and the app `.s` ledger is -10.5%; the board leg has since
+priced what the lever left: 1.83x on the card, time-neutral, so the size
+gap's 93% and the time gap now point at the same thing, per-line codegen).
+The size story is
 therefore not a runtime tax; it is the emitter.
 
 ## 3. The ladder verdict, rung by rung
@@ -375,7 +409,10 @@ three things, in the order the numbers put them:
     `-O` face at kiln-23 - 82 slots in 49 windows, same-session
     time-neutral, app `.s` -10.5% (section 2, register item 1) - and
     what is left of (a) is the board re-measurement of the time gap,
-    owner-gated, PENDING.
+    which ran on 2026-12-15: 1.83x, kiln -O -0.9% on the card,
+    TIME-NEUTRAL on silicon. (a) is DELIVERED on size and REFUTED as the
+    time cause: the gap kept its number while its named lever shipped;
+    the residual 1.83x needs a new causal probe, not more allocation.
 
 (b) Syscall surface exports, for rung 2's bulk. 13 tools stand on sys.h
     numbers that simply are not in kiln's builtins string (27 distinct
@@ -452,7 +489,32 @@ Priority order; sizes are the measurements above or the reviews' own words.
    kiln baseline `5797e706...`/393803, `check_ports --board --opt`
    re-grading the ports on hardware. Any board `-O` link must stage
    `build/lib/libt2o.a` into the board's `/lib` first (phase-22
-   reminder, still true). Closure waits for the card's answer.
+   reminder, still true). CLOSED 2026-12-15, the card answered: all three
+   legs PASS with the owner's go-ahead, one at a time. `--selfhost`
+   `ok: selfhost` twice back to back, seven tools byte-IDENTICAL at the
+   restated `5797e706`/393803 baseline, test4..12 + test15 PASS (the
+   first attempt died on `ld: cannot write /src/kiln2.bin` with the flash
+   full, 6804/7168 KB: selfhost's `/src` scratch was never wiped and ~4.5
+   MB of Dec scaffolding left no room for the 394 KB link - environment,
+   not codegen; leftovers backed up, `/src` wiped, the checker now wipes
+   first, commit `77253f2`). The rootfs was synced before the rest (owner
+   ruling, all 61 `root/bin/*.bin`: the card had run kiln from Dec 2,
+   143559 B). `check_ports --board` `ok: 178 A/B case(s), 50 skipped, 1
+   card-path disclosure(s)`, zero FAIL, the phase-22 counts exactly;
+   flag-trap recorded and PARKED: the `--board` path short-circuits
+   before the `--opt` branch, so passing `--opt` there is silently
+   ignored - the on-card `-O` face rides the bench digest gate (phase-22
+   convention); wire it for real or refuse it loudly. `bench_kiln
+   --board` digests equal across all five builds ON the card, totals ms
+   cc 94324, cc -O 45642, kiln 101814, kiln -O 83573 = kiln-O/cc -O
+   1.83x (the phase-21 card said 1.85x), kiln -O -0.9% against its own
+   84369 - inside single-run noise, so THE CARD CONFIRMS TIME-NEUTRAL:
+   the promote shipped and the gap held its number. What closes here is
+   the item's premise: the residual time gap is NOT register allocation
+   anymore, and the next probe of the 1.83x must not presuppose it.
+   No board `/lib` staging was owed - `bench_kiln --board` links all
+   five faces on the PC; the reminder holds for legs that link on the
+   card. Full receipts: HANDOVER 0ai., NOTES-phase23 CLOSE.
 2. Harvest liveness proof vs demoted peep branches (whole-branch review
    I1, 2026-12-14): `dead()`, the liveness proof behind the harvest folds
    `peep_hsrc`/`peep_tohi`, steps transparently over the `b<cc>.w` lines
