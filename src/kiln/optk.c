@@ -1403,15 +1403,22 @@ int park_at(int e, int w, int head) {  // the window's first body line opens a p
 //     which keeps its target in llab) whose live kL target is at or before
 //     the drain refuses, and a dead target (labat -1) refuses too.
 //   - no L_UNK/L_DIR/L_DAT line between head and window end (an unreadable
-//     form could write r7 or sp); the one excused directive is the next
-//     window's `.global NAME` marker, which the builder leaves in this
-//     window's tail (windows switch at the label).
-// Calls (L_BAR) are allowed through: a callee sets and restores its own r7
-// behind its own push/pop pair and returns with the caller's sp where the ABI
-// put it, so a call reads neither. main and the hidden-slot park never reach
-// here (their DROP is disabled); a grown save list only ever closes with its
-// exact plain pop under the drain law, and its entry loads mention r7, so
-// promoted windows refuse by the scan itself.
+//     form could write r7 or sp); the only excused directive is a `.global`
+//     line, any name (a bare extern ref included: directives are never
+//     executed and write no register), which the builder leaves in this
+//     window's tail because windows switch at the label.
+//   - calls REFUSE. Every L_BAR the scan meets - bl, blx rX, the blx r8
+//     tool-shape, bx, any pop that is not the matched epilogue one - lands
+//     in the default refuse arm, so a window with a call keeps its pair
+//     (parkrmw's probe2 is that pin: the fired probe's shape plus a `bl`).
+//     Letting a call ride through on the ABI's word (a callee restores r7
+//     and sp behind its own pair and returns with the caller's sp where the
+//     ABI put it) is NOT implemented: it is a priced future extension that
+//     moves golden bytes and needs its own attribution run and owner call.
+// main and the hidden-slot park never reach here (their DROP is disabled);
+// a grown save list only ever closes with its exact plain pop under the
+// drain law, and its entry loads mention r7, so promoted windows refuse by
+// the scan itself.
 int fp17_idc(int c) {           // identifier char bordering an r7/sp word
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
