@@ -477,6 +477,20 @@ def opt_shape_problems(name, text, leg='plain'):
     if any(re.match(r'^\t(?:movw|adds|subs|ands|orrs|eors|muls|add\.w|sub\.w)'
                     r'\tr(?:4|5|6|10|11),', l) for l in lines):
         have.add('a harvest-folded channel write: an instruction destination spelling a channel register')
+    # phase 24 (rule 17): the sz==0 frame-pointer pair, head and tail. plain
+    # keeps every pair; the dismantle shows as push {r7, lr} going straight
+    # into the body and the epilogue pop landing on its merge label.
+    for i in range(len(lines) - 1):
+        if lines[i] == '\tpush\t{r7, lr}':
+            if lines[i + 1] == '\tmov\tr7, sp':
+                have.add('a kept frame-pointer head: push {r7, lr} into mov r7, sp')
+            else:
+                have.add('a dismantled head: push {r7, lr} straight into the body')
+        if lines[i] == '\tmov\tsp, r7' and lines[i + 1] == '\tpop\t{r7, pc}':
+            have.add('a kept frame-pointer tail: mov sp, r7 into pop {r7, pc}')
+        if (lines[i] == '\tpop\t{r7, pc}' and i >= 1
+                and lines[i - 1] != '\tmov\tsp, r7' and KL_DEF.match(lines[i - 1])):
+            have.add('a dismantled tail: pop {r7, pc} on its merge label')
     promised = OPT_SHAPES.get(name, []) if leg == 'plain' else FOLD_SHAPES.get(name, [])
     return ['missing %s in the %s .s (the source no longer exercises the shape)'
             % (w, 'plain' if leg == 'plain' else 'optimized')
@@ -517,6 +531,10 @@ OPT_SHAPES = {
                'a store park kept: pop {r1} straight into str r0, [r1]'],
     # Task 5: plain keeps every trio (no promote, so nothing is grown)
     'promtrim': ['a surviving movw/movt/sub.w frame trio'],
+    # phase 24 (rule 17): plain keeps every frame-pointer pair, head and tail
+    'sz24fp': ['a kept frame-pointer head: push {r7, lr} into mov r7, sp',
+               'a kept frame-pointer tail: mov sp, r7 into pop {r7, pc}',
+               'a surviving movw/movt/sub.w frame trio'],
 }
 
 # the shapes the -O answer must carry (the folds' receipts), checked against
@@ -589,6 +607,13 @@ FOLD_SHAPES = {
                  'a promote entry load after the frame setup',
                  'a compact sub sp,#N frame reservation',
                  'a prologue whose reservation is gone'],
+    # phase 24 (rule 17): pick's pair is gone on both optimized faces, while
+    # thrice (reads r7), scale (frame 8) and main (DROP disabled) still ride
+    # their pairs - the refusals share the same golden bytes.
+    'sz24fp': ['a dismantled head: push {r7, lr} straight into the body',
+               'a dismantled tail: pop {r7, pc} on its merge label',
+               'a kept frame-pointer head: push {r7, lr} into mov r7, sp',
+               'a kept frame-pointer tail: mov sp, r7 into pop {r7, pc}'],
 }
 
 

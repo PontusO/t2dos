@@ -1,0 +1,44 @@
+# opt case (phase 24, Task 5): the sz==0 frame-pointer pair dismantle (rule 17).
+# A zero-local fn DROPs its reservation trio and keeps the frame-pointer pair
+# `mov r7, sp` at the head, `mov sp, r7` right above `pop {r7, pc}` at the tail.
+# Rule 17 deletes the pair when the window provably never reads or writes r7
+# between the two (optk.c fp17). pick reads only the globals lo/hi and moves no
+# sp, so its head goes straight into the body and the epilogue pop lands on the
+# merge label its branches aim at - on BOTH optimized faces (rule 17 is
+# co-aligned, size set: -O and -Os alike; plain keeps every pair).
+# The keeps pin the refusals: thrice has frame 0 but reads its parameter
+# through [r7, #8] - the head is load-bearing, the pair stays; scale has frame
+# 8 (two lets) - SHRINK territory, the pair is not a sz==0 pair, untouched;
+# main is frame 0 too but its DROP stays disabled (entry glue), so its trio and
+# pair both stand. Header shapes: plain promises the kept head and tail on
+# every fn; the optimized answer promises pick's dismantled head and tail next
+# to the kept pair thrice still rides.
+# check_kiln.py --opt-asm compares `kiln -O -S` (and the -Os sibling) against
+# tests/kiln/golden-opt/sz24fp.s.
+int lo;
+int hi;
+
+fn pick() -> int {
+  if (lo < hi) {
+    return lo;
+  }
+  return hi;
+}
+
+fn thrice(int x) -> int {
+  return x + x + x;
+}
+
+fn scale(int v) -> int {
+  let a = v * 3;
+  let b = a + 1;
+  return b;
+}
+
+fn main() -> int {
+  putchar(48 + pick() % 10);
+  putchar(48 + thrice(2) % 10);
+  putchar(48 + scale(2) % 10);
+  exit(0);
+}
+## opt: bless
