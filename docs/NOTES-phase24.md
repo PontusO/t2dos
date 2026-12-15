@@ -402,3 +402,125 @@ Ruling by the owner, answered through the gate menu above:
 - (c) FOLDSET licensing onto `-Os` is REFUSED. Rules 15/16 and the
   peep_dce extension stay speed-set; the phase-23 axes ruling stands.
 
+## OWNER GATE 2 (2026-12-15)
+
+The gate's 83 B floor fired before any code went in. The task-5 audit ran
+on the probe's own recognizers BEFORE coding, over all 33 pair windows: 30
+of 33 read parameters through r7 (`ldr [r7, #8+]` or `addw rX, r7, #N`) and
+must keep the pair - the keep-decision law at optk.c:1234-1236 exists for
+exactly those windows. 3 windows were r7-clean; one of them (edit.s
+`resized`) also moves sp mid-body, and the fail-closed belt refuses it. The
+true win was 12 B (3 clean pairs x 4 B encodings) against the 83 B floor,
+so the gate's kill clause fired: nothing was committed and the finding went
+back to the owner.
+
+Ruling by the owner, option (b): SHIP the strict rule under an explicit
+waiver of the 83 B floor. The win is 2-3 firings (~12 B); the waiver is
+explicit and full attribution is required: every moved golden line names
+its firing (KOPTFIRE 17), zero residuals.
+
+## CLOSE (2026-12-15)
+
+The phase closes with rule 17 shipped under that waiver and two measured
+kills banked: column 1 (licm mirror, killed by its static +20 B with the
+FOLDSET refused) and the two empty column-3 chores (park_decline 0,
+dce_firable 0). Column 2 stays a priced future emitter phase. Axis law all
+phase: spend on SIZE, graded on `-Os`; no time claim is written anywhere.
+
+What shipped: optk rule 17 (`fp17`, the trim DROP arm, SIZE set - fires on
+`-Os` AND `-O`, never plain; plain cannot fire structurally since opt_pass
+is entered only under -O/-Os). It deletes the head `mov r7, sp` and the
+tail `mov sp, r7` only when the window is r7-clean AND sp-balanced: any
+call, any other r7 use, any mid-body sp change refuses. Ride-through of
+calls is NOT implemented - it is named as a priced future extension that
+needs an owner call and its own attribution run. Commits `62bff29` (RED
+fixtures sz24fp + shape detectors + pre-rule goldens), `eeb2b03` (the rule
++ 24 re-blessed goldens + 2 new sz24fp goldens), `16700f9` (comment-truth
+fix from review).
+
+Attribution: 32 pins moved = 16 sources x 2 faces; every moved line is a
+pair deletion; head count = tail count = the KOPTFIRE 17 count (21 firings
+a face); zero residuals. edit.s `tlen` + `sels` fire; plain fires zero.
+Probe re-check: sz0_pairs 33 -> 31 (edit.s alone), columns 1 and 2 unmoved,
+corpus digest `e390d186...` ->
+`8ca19deb525e4a2a990e18cb16477f25b0ee51fce252b4e8acc6e5df4bb6670c`. The
+app win: 2 pair firings = 8 B of machine encodings and 48 B of `.s` text a
+face; the ledgers move with edit.s alone, `-Os` 555091 -> 555043 B and
+`-O` 551676 -> 551628 B (the `-O` number is measured by
+`check_kiln --opt-asm`).
+
+kiln.bin restated (the bootstrap law, forced committed-cc double build):
+`./src/compiler/cc -I src/kiln -o /tmp/.../kiln.b1.cbin src/kiln/*.c`
+twice, `cmp` clean and equal to make's binary; sha256
+`3232829e8f6fa79a1fbb2f1ed67edcae6af802bf8141eb49661bc8db9829b7b9`,
+396211 B. `root/bin` is gitignored - this section is the receipt.
+
+## CLOSE receipt run (2026-12-15, head `16700f9`, clean tree)
+
+```
+make                                   -> make: Nothing to be done for 'all'.
+make check                             -> ok: 14 case(s)   (suite end, all green)
+make ref && python3 tools/check_ref.py -> identical: 38, excluded (init code): 4,
+                                          excluded (newer builtins): 12,
+                                          excluded (static syntax): 1,
+                                          different: 0 (rc 0)
+python3 tools/check_kiln.py --pc       -> ok: 495 case(s)
+python3 tools/check_kiln.py --opt-asm  -> ok: 17 app(s), 199 golden(s), 23 opt case(s)
+                                          app .s size: 616585 -> 551628 bytes
+                                          (-64957, -10.5%)
+python3 tools/check_ports.py --pc        -> ok: 224 case(s), 4 fail (repo mount)
+python3 tools/check_ports.py --pc --opt  -> ok: 448 case(s), 8 fail (repo mount)
+sha256sum root/bin/editk.bin  -> 227f09f8... 37865 B (frozen, unmoved)
+sha256sum build/lib/libt2.a   -> c90178bb... 2874 B  (frozen, unmoved)
+sha256sum root/bin/kiln.bin   -> 3232829e8f6fa79a... 396211 B
+```
+
+The 4 `--pc` fails and their 8 `-O`-face twins are exactly the known ls
+cases (dir-dates, dir-mixed, longname-1100, root-listing): listing-ORDER
+diffs only, this mount's ext4 directory order against the bless machine's
+(reproduced at the gate commit with byte-identical binaries, C leg == port
+leg on every failing case; the goldens are NOT re-blessed here - they are
+correct on the bless machine, see the parked item 7). Full-matrix receipts
+at this head from a detached worktree on the sandbox's other ext4 partition
+(`/tmp/opencode/wt24` at `16700f9`, `make` + `make host` run there):
+`check_ports.py --pc` `ok: 228 case(s), 0 fail, 0 signal death(s),
+0 timeout(s)` and `check_ports.py --pc --opt` `ok: 456 case(s), 0 fail,
+0 signal death(s), 0 timeout(s)`.
+
+Board legs stay owner-gated and are NOT part of this phase's plan.
+
+## PARKED (phase 24 close)
+
+1. Column-2 emitter-phase on-ramp: an `@prom`-style channel, with the
+   channel-free const_idx dead-trap slice first (97 sites, all provably
+   dead traps, ~592 B banked at 6.10 B/site, plus unpriced orphan tails);
+   loop_bounded 12, fresh_len 81 and other 307 need the channel.
+2. cc's licm is dead code: its livo guards (licm.c:319-324, 342-344)
+   reject the marks pass 2 itself places, so committed cc hoists nothing.
+   A cc-side finding worth its own look; kiln phase 24 found it by
+   mirroring.
+3. fp17 ABI call ride-through (let calls pass the r7-clean window on the
+   ABI's word, a callee restoring r7 and sp behind its own pair): a priced
+   future extension; owner call + its own attribution run. The shipped rule
+   refuses calls (pin: parkrmw's probe2, commit `16700f9`).
+4. peep_dce stays parked: 0/224 (phase-21 mutation probe) and 0 corpus
+   firings twice over (engine id 9 zero times over the 517-source case
+   corpus, probe text count 0).
+5. The full frameless dismantle (rewrite the r7 reads sp-relative, cc's
+   branch-to-pop form): the only road past the pair win on this item;
+   phase 21's parked frameless item (ladder register item 4).
+6. `check_ports --board --opt` flag trap (the `--board` path short-circuits
+   before the `--opt` branch): documented at the phase-23 close, unchanged.
+7. The ls goldens pin the bless machine's ext4 dir order: the 4
+   `check_ports --pc` ls fails on this sandbox mount are that dependence
+   (reproduced at the gate commit with byte-identical binaries; NOT
+   re-blessed). Possible papercut: sort `ls` output, owner's call.
+8. `build/ref/cc` cannot compile `src/kiln/optk.c` at any recent head (the
+   kiln C dialect postdates the ref dialect; it fails identically on the
+   untouched file at the ref commit). The bootstrap proof for kiln is the
+   committed-cc double build + `check_ref` 38/0, not the ref cc.
+
+Record honesty: task 5 ran without a written brief - its branch depended on
+the owner-gate answer, so the dispatch text carried the requirements. Kept
+here so the record says so.
+

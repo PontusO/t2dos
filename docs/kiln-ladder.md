@@ -101,6 +101,18 @@ the trimframe anchor; the shipped `-lt2` binaries have no glue in the member
 and do get the main SHRINK, graded behaviorally by `check_ports --pc --opt`
 (T4). Stage A did the work (-9.5%); Stage B adds -0.48%.
 
+Phase 24 restatement (2026-12-15, HANDOVER 0aj., NOTES-phase24 CLOSE): the
+size-axis probe shipped optk rule 17, the sz==0 frame-pointer pair dismantle
+(`fp17`, the trim DROP arm, SIZE set - fires `-Os` AND `-O`, never plain, so
+plain bytes stay byte-frozen). It moves one app file: edit.s loses 2 pairs
+(`tlen`, `sels`), 48 B a face, fully attributed to KOPTFIRE 17. The `-Os`
+ledger is 555091 -> 555043 B and the `-O` ledger 551676 -> 551628 B (the
+`-O` number measured by `check_kiln --opt-asm` at close-out). The ladder's
+size face entry for the compiler itself, `root/bin/kiln.bin`, restates to
+396211 B, sha256 `3232829e8f6fa79a...`: forced committed-cc double build,
+byte-identical; `root/bin` is gitignored, so this line plus the NOTES CLOSE
+section and HANDOVER 0aj. are the receipt.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 
@@ -531,11 +543,25 @@ Priority order; sizes are the measurements above or the reviews' own words.
    provably safe (same-size reservation), and the cost is 121 windows kept
    wide (86 files, trace id 12) (T4 concerns, NOTES Task 4). Needs a law
    decision, and the folded-pair false-decline question rides with it.
+   CLOSED 2026-12-15 (kiln phase 24, measured, no law decision needed):
+   park_decline is 0 on the 22-file `-Os` gate corpus (no source there
+   defines a RETStruct/RETBuf function), and the probe's text recognizer is
+   engine-checked exact on the 517-file case corpus (123 vs 123 id-12
+   firings). A SHRINK+park law buys nothing on the app corpus; the
+   folded-pair question went with it. NOTES-phase24 column 3.
 4. cc's full sz==0 frame-pointer dismantle. kiln keeps `mov sp, r7` and
    `mov r7, sp` where cc removes them plus a branch-to-pop duplication
    pass; four bytes a function and one real branch-rewrite rule left on
    the table by design, with the rationale written down (T4 concerns,
-   NOTES Task 4).
+   NOTES Task 4). SHIPPED IN PART 2026-12-15 (kiln phase 24 rule 17, under
+   the owner's gate-2 waiver of the 83 B floor): the pair itself now dies
+   when the window is provably r7-clean and sp-balanced - 2 firings on the
+   app corpus (edit.s `tlen`/`sels`), 8 B of encodings and 48 B of `-Os`
+   `.s` (the audit's 12 B best case is what the floor was waived against);
+   HANDOVER 0aj. The rest of this item stays OPEN and is the only road past
+   that win: 30 of the 33 corpus pairs read parameters through r7 and can
+   only go when a frameless rewrite makes those reads sp-relative, with
+   cc's branch-to-pop form. NOTES-phase24 OWNER GATE 2 + CLOSE.
 5. `check_ports --asm` raw-archive upgrade (carried from phase 20): the
    asm leg grades member `.s`, not the linked `-lt2` binary face.
 6. `edit.kiln` libt2 migration (carried from phase 20): its `msg` copy
@@ -549,7 +575,38 @@ Priority order; sizes are the measurements above or the reviews' own words.
    class as the stale comments T5's fix round cleaned, parked there.
 9. `peep_dce` keep-or-drop at the next adjudication: structurally
    unobservable in the current dialect (mutation probe 0/224, T3), kept as
-   the zero-cost cc mirror with no claim on it.
+   the zero-cost cc mirror with no claim on it. Re-measured 2026-12-15
+   (kiln phase 24): the engine fires id 9 zero times over the 517-file case
+   corpus and the `-Os` text count is 0 too - keeping it leaves nothing on
+   the table. Stays parked.
+10. Column-2 emitter-phase on-ramp (kiln-24 column 2, priced, HANDOVER
+    0aj.): 497 trap-check sites on `-Os`, avg idiom 6.10 B, ceiling
+    ~3032 B = 0.55% of the ledger. First leg is channel-free: the
+    const_idx dead-trap slice (97 sites, all provably dead traps, ~592 B
+    banked, plus unpriced orphan tails); loop_bounded 12, fresh_len 81 and
+    other 307 need an `@prom`-style emitter channel first. NOTES-phase24
+    column 2.
+11. cc's licm is dead code: its livo guards (licm.c:319-324, 342-344)
+    reject the marks pass 2 itself places, so committed cc hoists nothing.
+    A cc-side finding worth its own look; kiln phase 24 found it by
+    mirroring (column 1 priced that dormant law, confirmed twice in
+    review). NOTES-phase24 column 1.
+12. fp17 ABI call ride-through: let calls pass the r7/sp pair window on the
+    ABI's word (a callee restores r7 and sp behind its own pair). It moves
+    golden bytes, so it needs an owner call and its own attribution run;
+    the shipped rule 17 refuses calls (pin: parkrmw's probe2, kiln-24
+    commit `16700f9`).
+13. The ls goldens pin the bless machine's ext4 dir order: `ls/dir-dates`,
+    `dir-mixed`, `longname-1100`, `root-listing` fail on listing order
+    alone on mounts whose directory hash order differs (this sandbox's repo
+    mount; the 456-case `-O` matrix doubles the 4); binaries byte-identical,
+    C leg == port leg. NOT re-blessed (they are correct on the bless
+    machine). Possible papercut: sort `ls` output, owner's call.
+14. `build/ref/cc` cannot compile `src/kiln/optk.c` at any recent head (the
+    kiln C dialect postdates the ref dialect; it fails identically on the
+    untouched file at the ref commit): the bootstrap proof for kiln is the
+    committed-cc double build + `check_ref` 38/0, not the ref cc.
+    kiln-24 close disclosure.
 
 The phase-20 parked items that did not move this phase are carried in
 `docs/HANDOVER.md`: the `emit.c` `!libmode` gate and the transport
