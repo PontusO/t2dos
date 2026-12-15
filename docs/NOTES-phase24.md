@@ -51,7 +51,11 @@ Regenerate: `python3 tools/fingerprint_size24.py --emit && python3 tools/fingerp
 (corpus digest e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e).
 Sign law: every byte projection is delta = final - initial; + is growth, - is
 shrink. Totals over the 17-app + 5-kbench `-Os` corpus, the cc licm.c law
-mirrored law-for-law (c..b region, outl[] entry fixpoint failing closed,
+mirrored with one named exclusion: the livo guards at licm.c:319-324 and
+342-344 are deliberately NOT mirrored; review independently confirmed that
+as committed they reject the marks pass 2 itself places, so committed cc
+licm hoists nothing and column 1 prices that dormant law, not cc behavior.
+The rest is law-for-law (c..b region, outl[] entry fixpoint failing closed,
 wmask/cstack/call/branch walks, one line moved per round bottommost-first):
 
 - hoists TOTAL 5, static TOTAL +20 B (hoist law alone is pure growth: licm
@@ -65,9 +69,11 @@ wmask/cstack/call/branch walks, one line moved per round bottommost-first):
   #1044). Back-to-owner fork territory: the column is KILLED by static (+20)
   unless the owner licenses the FOLDSET folds onto -Os.
 - FICTION (never in the totals above): fic_r4r6 hoists 24 bytes -8 (call-
-  clobber law waived, 4 B/function prologue term included); fic_r7 hoists 57
-  bytes +188 (frame-base variant; 52 of its 57 candidates are `subw rX, r7,
-  #N`, for which no fold spelling is modeled).
+  clobber law waived, 4 B/function prologue term included, charged 0 B here:
+  every corpus function's push lists mention an r4-r6 somewhere, and every
+  prologue already pushes r7, so the term never fires on this corpus);
+  fic_r7 hoists 57 bytes +188 (frame-base variant; 52 of its 57 candidates
+  are `subw rX, r7, #N`, for which no fold spelling is modeled).
 - Why the census is small on -Os: of the 79 loop regions containing an
   `addw rX, r9, #N` line, 34 bail whole on an it block in the body (cc's
   opkind!=0 skip, licm.c:182), most of the rest are call-locked (bl kills an

@@ -29,6 +29,10 @@ Column 1 - licm mirror (spec 2026-12-15-kiln-phase24-size-probe-design.md):
   requirement of licm_rtext (licm.c:256-318), and the move: one line per round
   bottommost-first, copy inserted above the head, body rewritten in place with
   rB (same length), never moved twice (licm_loops + licm_to, licm.c:325-381).
+  Deliberate exclusion: the livo guards at licm.c:319-324 and 342-344 are
+  NOT mirrored (confirmed independently in review): as committed they reject
+  the marks pass 2 itself placed, so committed cc licm hoists nothing, and
+  column 1 prices that dormant law rather than cc's present behavior.
   static = the hoist law's bytes ONLY (+copy above the head, licm.c:376-378
   keeps the body line). reachable = static + the FOLDSET folds printed verbatim
   beside it. Sign law: every byte projection is delta = final - initial:
@@ -886,7 +890,8 @@ def _prologue_term(lines, hs, base):
     """the fiction's prologue-growth term: 4 B per function that hoists and
     pushes no register of the callee-saved set it would need (r4-r6 for a
     r9-base column, r7 for the frame-base one). A fiction term, always
-    negative in the number (it is growth subtracted into the projection)."""
+    positive in the number: a function that must newly push a register is
+    4 B of GROWTH (delta = final - initial, the sign law)."""
     if not hs:
         return 0
     need = (4, 5, 6) if base == 9 else (7,)
@@ -902,7 +907,7 @@ def _prologue_term(lines, hs, base):
         have = pushed.get(h['win'], set())
         if not any(n in have for n in need):
             grows.add(h['win'])
-    return -ENC_WIDE * len(grows)
+    return ENC_WIDE * len(grows)
 
 
 def _col1_run(lines, base, dest_max, calls_refuse):
@@ -1081,6 +1086,9 @@ def col1_census():
         sys.exit('fingerprint_size24: no .s files in %s (run with --emit)' % FP)
     print('== column 1: licm mirror over the kiln -Os corpus (cc licm.c law; '
           'sign: + is growth, - shrink) ==')
+    print('caveat: the mirror omits licm.c:319-324/342-344 (livo guards that '
+          'reject pass 2\'s own marks, so committed cc licm hoists nothing): '
+          'column 1 prices the dormant law, not cc behavior.')
     print('regenerate: %s' % REGEN1)
     print('%-22s %8s %8s %11s' % ('name', 'hoists', 'static', 'reachable'))
     tot = {'hoists': 0, 'static': 0, 'reachable': 0, 'fic_r4r6': 0, 'fic_r7': 0,
