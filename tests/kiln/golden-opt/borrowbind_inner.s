@@ -12,10 +12,8 @@ kL0:
 	.global	glob
 glob:
 	push	{r7, lr}
-	mov	r7, sp
 	addw	r0, r9, #8
 kL1:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	main
 main:

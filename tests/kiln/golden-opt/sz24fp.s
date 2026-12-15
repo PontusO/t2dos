@@ -4,7 +4,6 @@
 	.global	pick
 pick:
 	push	{r7, lr}
-	mov	r7, sp
 	ldr	r0, [r9, #8]
 	mov	r1, r0
 	ldr	r0, [r9, #12]
@@ -15,7 +14,6 @@ pick:
 kL1:
 	ldr	r0, [r9, #12]
 kL0:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	thrice
 thrice:

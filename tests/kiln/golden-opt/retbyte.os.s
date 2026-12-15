@@ -377,26 +377,20 @@ kL24:
 	.global	big
 big:
 	push	{r7, lr}
-	mov	r7, sp
 	movw	r0, #200
 kL25:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	small
 small:
 	push	{r7, lr}
-	mov	r7, sp
 	movw	r0, #7
 kL26:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	folded
 folded:
 	push	{r7, lr}
-	mov	r7, sp
 	movw	r0, #250
 kL27:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	main
 main:

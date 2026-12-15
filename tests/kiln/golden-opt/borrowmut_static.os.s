@@ -377,10 +377,8 @@ kL24:
 	.global	sborrowm
 sborrowm:
 	push	{r7, lr}
-	mov	r7, sp
 	addw	r0, r9, #1044
 kL25:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	main
 main:

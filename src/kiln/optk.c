@@ -1146,7 +1146,8 @@ int peep_tohi(int a) {
 // the -Os face keeps answering the pinned bytes forever. The ids are peep()'s kfire numbers
 // (1 br, 2 push/push2, 4 r1fr, 5 ite, 6 astore, 7 ld, 8 tor9, 9 dce,
 // 10 trim SHRINK, 11 trim DROP, 13 reattr, 14 promote, and from Task 5 the
-// harvest folds 15 hsrc / 16 tohi). Task 3 opened the set with the
+// harvest folds 15 hsrc / 16 tohi, and from phase 24 the pair dismantle 17,
+// a trim arm in the size set so it never lands here). Task 3 opened the set with the
 // reattribution rule: it trades anchor/push/pop lines for direct accesses,
 // rides the @prom channel only the speed face compiles with, and must stay
 // out of the -Os face, whose pinned bytes predate it.
@@ -1235,7 +1236,7 @@ int peep() {
 //   r7 (set by the kept mov r7, sp), not the reservation: a parameter's
 //   addw rX, r7, #8+ still addresses the caller's words.
 //
-//   kiln KEEPS the frame-pointer dance (push {r7, lr} / mov r7, sp at the
+//   kiln kept the frame-pointer dance (push {r7, lr} / mov r7, sp at the
 //   head, mov sp, r7 / pop {r7, pc} at the tail) that cc's sz == 0 arm also
 //   dismantles (its frameless() + regs.c:944-949: mov sp, r7 goes, mov
 //   r7, sp goes when nothing reads r7, and regs.c:950-968 rewrites forward
@@ -1246,6 +1247,13 @@ int peep() {
 //   lcond 2) and for the peep corpus's shapes, and mirroring the full cc
 //   dismantle is a second, branch-rewriting rule with no correctness win
 //   for four bytes a function. docs/NOTES-phase21.md carries the census.
+//   Phase 24 reopens that ruling for the dead half of it: rule 17 (fp17
+//   below the guards) deletes the pair right here, only for a window where
+//   nothing between head and tail reads or writes r7 and the body never
+//   moves sp - the branch-rewriting frameless() half stays parked exactly
+//   as it was, lists untouched. The census (NOTES-phase24) is what sized
+//   the dead pair set: 33 in the -Os app corpus, almost all reading their
+//   parameters through r7 and therefore kept by this same law.
 //
 // Guards, all conservative (a decline costs bytes, never meaning):
 //   - the hidden-slot park (the RETStruct/RETBuf prologue words, emit.c:
@@ -1368,6 +1376,100 @@ int park_at(int e, int w, int head) {  // the window's first body line opens a p
   }
   return 0;
 }
+// rule 17 (phase 24, shipped under the owner's waiver below the pre-set gate):
+// the sz==0 frame-pointer pair dismantle. Fired from the DROP arm the moment
+// the trio is gone: with no reservation the frame base moved nothing, so the
+// head `mov r7, sp` is dead unless a line reads r7, and the tail `mov sp, r7`
+// is dead unless some path reaches the epilogue pop with sp moved. The scan
+// runs the whole window from the head out, fail-closed (a line the rule
+// cannot read refuses the window, and a decline costs 4 bytes, never meaning):
+//   - exactly one `mov sp, r7` in the window, and its next live line is the
+//     return barrier `pop {r7, pc}`: a second drain (a trap tail that pops
+//     its own way out reads r7 after the head is gone) or a drain not sitting
+//     on the return refuses. The head `mov r7, sp` is excused (it is the
+//     deletion target); every OTHER line mentioning r7 refuses - cc's r7ref
+//     law (regs.c:43) excuses only the save-list and pair shapes, and the
+//     corpus's dominant r7 read is a parameter's `ldr rX, [r7, #8+]`, which
+//     is exactly what the kept head exists for (the stage B comment above).
+//     The epilogue pop is L_BAR and only WRITES r7 (restoring the caller's),
+//     paired with the untouched push: lists stay exactly as they are, the
+//     priced two-line scope.
+//   - the sp belt: before the drain, no line mentions sp and none pushes or
+//     pops - with no sp write in the body the drain had nothing to drain and
+//     the pop returns on the entry sp. After the drain a trap tail may do
+//     anything with sp: it raises and never returns to the pop, unless a
+//     branch after the drain aims back at or across it - that would re-enter
+//     the drained region with sp moved, so any branch (or peep-demoted one,
+//     which keeps its target in llab) whose live kL target is at or before
+//     the drain refuses, and a dead target (labat -1) refuses too.
+//   - no L_UNK/L_DIR/L_DAT line between head and window end (an unreadable
+//     form could write r7 or sp); the one excused directive is the next
+//     window's `.global NAME` marker, which the builder leaves in this
+//     window's tail (windows switch at the label).
+// Calls (L_BAR) are allowed through: a callee sets and restores its own r7
+// behind its own push/pop pair and returns with the caller's sp where the ABI
+// put it, so a call reads neither. main and the hidden-slot park never reach
+// here (their DROP is disabled); a grown save list only ever closes with its
+// exact plain pop under the drain law, and its entry loads mention r7, so
+// promoted windows refuse by the scan itself.
+int fp17_idc(int c) {           // identifier char bordering an r7/sp word
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+int fp17_word(char *t, char *w) {   // the 2-char word w appears in t as a word
+  char *u;
+  u = t;
+  while (*u) {
+    if (u[0] == w[0] && u[1] == w[1] && !fp17_idc(u[2])
+        && (u == t || !fp17_idc(*(u - 1)))) return 1;
+    u = u + 1;
+  }
+  return 0;
+}
+int fp17(int a, int w) {        // a: the window's `mov r7, sp`. 1: the pair went.
+  char *t; int i; int n; int tail; int pop; int l;
+  tail = -1; pop = -1;
+  i = nx(a);
+  while (i < nlines && lwin[i] == w) {
+    if (i == pop) { i = nx(i); continue; }        // the matched epilogue pop
+    if (lkind[i] == L_INS) {
+      if (tail < 0 && isins(i, "mov\tsp, r7")) {
+        n = nx(i);
+        if (n < nlines && lwin[n] == w && lkind[n] == L_BAR) {
+          t = lpool + ltext[n];
+          if (ispre(t, "\tpop\t{r7, pc}")) { tail = i; pop = n; i = nx(i); continue; }
+        }
+        return 0;               // a drain not sitting on the return pop
+      }
+      if (fp17_word(lpool + ltext[i], "r7")) return 0;
+      if (tail < 0 && (preins(i, "push\t{") || preins(i, "pop\t{")
+          || fp17_word(lpool + ltext[i], "sp"))) return 0;
+      if (tail >= 0 && llab[i] >= 0) {   // a peep-demoted branch past the drain
+        l = labat(llab[i]);
+        if (l < 0 || l <= tail) return 0;
+      }
+    }
+    else if (lkind[i] == L_BR) {
+      if (tail >= 0) {
+        l = labat(llab[i]);
+        if (l < 0 || l <= tail) return 0;
+      }
+    }
+    else if (lkind[i] == L_DIR) {
+      // the builder switches windows at the NAME: label, so the NEXT
+      // window's `.global NAME` directive stands in this one's tail: a
+      // directive, executed by nobody. Any other directive refuses.
+      if (!ispre(lpool + ltext[i], "\t.global")) return 0;
+    }
+    else if (lkind[i] != L_LAB) return 0;    // L_UNK/L_DAT: unreadable
+    i = nx(i);
+  }
+  if (tail < 0) return 0;       // no epilogue pair: nothing this rule knows
+  pdel(a); pdel(tail);
+#ifdef KOPT_TRACE               // one firing deletes the two lines; own trace
+  fprintf(stderr, "KOPTFIRE 17 %d\n", a);      // line, like the id 12 decline
+#endif
+  return 1;
+}
 int trim_fn(int p) {                // p: the window's first instruction line
   int a; int b; int c; int d; int e; int sz; int v; int w; int nch; int sh;
   w = lwin[p];
@@ -1410,6 +1512,9 @@ int trim_fn(int p) {                // p: the window's first instruction line
   if (wmain[w]) return 0;                          // main: DROP disabled
   pdel(b); pdel(c); pdel(d);                       // DROP
   kfire = 11;
+  if (rule_face(17)) fp17(a, w);   // phase 24: the id 17 pair dismantle rides
+                                   // this firing's window: the trio is gone,
+                                   // the frame is proven 0; own KOPT_TRACE line
   return 1;
 }
 // the sweep: the trim is considered at each window's first instruction only -
