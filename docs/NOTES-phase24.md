@@ -524,3 +524,21 @@ Record honesty: task 5 ran without a written brief - its branch depended on
 the owner-gate answer, so the dispatch text carried the requirements. Kept
 here so the record says so.
 
+## Next phase first touch (from the final whole-branch review, 2026-12-16)
+
+Three wording/coverage nits, none merge-gating, to land as one small
+docs/comment commit on top of the merge:
+
+- HANDOVER 0aj. and NOTES CLOSE: "32 pins = 16 sources x 2 faces" - the
+  true split is 18 sources (8 both-face + 10 one-face), 21 firings on
+  `-O`, 11 on `-Os`; add the split so nobody re-derives it painfully.
+- optk.c `in_speed_set` header: the inserted "pair dismantle 17" sits in
+  a sentence enumerating peep()'s kfire numbers; 17 is a trim-arm id with
+  its own KOPTFIRE line - reword the list.
+- sz24fp.kiln: the sp-belt refusal (the `resized` shape) has no small
+  labeled case of its own (pinned only inside the edit port golden);
+  add a `moved` fn if the dialect can spell a frame-0 body push, so all
+  four refusals (r7 reader, call, drain-not-on-return, sp traffic) each
+  have a small labeled case.
+
+
