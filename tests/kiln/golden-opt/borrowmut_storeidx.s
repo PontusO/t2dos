@@ -4,10 +4,8 @@
 	.global	sborrowm
 sborrowm:
 	push	{r7, lr}
-	mov	r7, sp
 	addw	r0, r9, #8
 kL0:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	main
 main:

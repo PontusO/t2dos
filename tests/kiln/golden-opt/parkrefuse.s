@@ -4,10 +4,8 @@
 	.global	one
 one:
 	push	{r7, lr}
-	mov	r7, sp
 	movw	r0, #1
 kL0:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	take
 take:

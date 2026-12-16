@@ -4,10 +4,8 @@
 	.global	idx
 idx:
 	push	{r7, lr}
-	mov	r7, sp
 	movw	r0, #2
 kL0:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	pick
 pick:

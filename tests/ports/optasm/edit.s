@@ -1323,7 +1323,6 @@ kL74:
 	.global	tlen
 tlen:
 	push	{r7, lr}
-	mov	r7, sp
 	ldr	r0, [r9, #1044]
 	mov	r1, r0
 	ldr	r0, [r9, #1052]
@@ -1332,7 +1331,6 @@ tlen:
 	ldr	r0, [r9, #1048]
 	subs	r0, r1, r0
 kL77:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	at
 at:
@@ -2117,7 +2115,6 @@ kL122:
 	.global	sels
 sels:
 	push	{r7, lr}
-	mov	r7, sp
 	ldr	r0, [r9, #1096]
 	mov	r1, r0
 	ldr	r0, [r9, #1056]
@@ -2128,7 +2125,6 @@ sels:
 kL127:
 	ldr	r0, [r9, #1056]
 kL126:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	sele
 sele:
