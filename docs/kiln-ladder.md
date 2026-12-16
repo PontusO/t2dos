@@ -4,7 +4,7 @@ The owner's question, asked at the start of phase 21: how far can we take
 kiln, can it be a viable replacement for C. This phase is the first probe
 that answers it with numbers instead of vibes: `kiln -O` built as the
 instrument, every shipped port benched against its C twin, and every
-unported tool censused for what it actually needs.
+unported tool counted for what it actually needs.
 
 **The verdict up front.** At this head kiln is a viable replacement for C
 at the application-tool rung, and the measurement says it is close. All 17
@@ -43,7 +43,7 @@ Source shorthand used throughout:
 | cite | file |
 |---|---|
 | NOTES | `docs/NOTES-phase21.md` (fingerprint table and adjudication: Task 0; Stage A: Task 3 and its fix round; Stage B: Task 4; the matrix: Task 5) |
-| CENSUS | `docs/kiln-census.md` |
+| COUNT | `docs/kiln-census.md` |
 | T3, T4, T5 | `task-3-report.md`, `task-4-report.md`, `task-5-report.md` under `.superpowers/sdd/2026-12-12-kiln-phase21-measured-probe/` |
 | PORTS | `docs/kiln-ports.md` |
 | spec | `docs/superpowers/specs/2026-12-12-kiln-phase21-measured-probe-design.md` |
@@ -336,8 +336,8 @@ therefore not a runtime tax; it is the emitter.
 
 ## 3. The ladder verdict, rung by rung
 
-The rungs are the spec's ladder table; the verdicts are the census and the
-port records. The census is data, not a plan (its words): every count below
+The rungs are the spec's ladder table; the verdicts are the count and the
+port records. The count is data, not a plan (its words): every count below
 has its command or probe in `docs/kiln-census.md`.
 
 Rung 1, the app ports: done, and measured done. 17 ports, 2377 lines of
@@ -350,7 +350,7 @@ port"). All 16 `-lt2` port binaries now also compile under `-O` and answer
 the same goldens (`check_ports --pc --opt` 228/0, T3). Verdict: at this
 rung kiln replaces C, at the price recorded in section 2.
 
-Rung 2, the 19 unported tools (CENSUS): the bulk is plumbing, with one real
+Rung 2, the 19 unported tools (COUNT): the bulk is plumbing, with one real
 wall and three non-portable concerns.
 
 | verdict | count | tools |
@@ -367,23 +367,23 @@ own Bufs, and the checker refuses it outright (probe_jobbuf FAIL: "a struct
 that owns Bufs does not live in an array yet"); the flattened form compiles
 (probe_jobflat PASS). sh additionally needs 7 job-control syscalls on the
 same row. The 13 NEEDS SYSCALLS rows turn on sys.h numbers missing from
-kiln's builtins string: the census counts 27 distinct absent sys.h
+kiln's builtins string: the count counts 27 distinct absent sys.h
 numbers across all 19 tools, and the net family
 (81, 83, 84, 85) plus one port of `net.c` carries the five tools whose
-transfers ride `net_ask` (get, rcd, rcp, rls, send). The census's
+transfers ride `net_ask` (get, rcd, rcp, rls, send). The count's
 "cheapest next" list ranks them with LOC and citations.
 
-Rung 3, the toolchain itself (CENSUS, rung-3 section): the keywords kiln
+Rung 3, the toolchain itself (COUNT, rung-3 section): the keywords kiln
 lacks are not the keywords the toolchain uses. Across `compiler/*.c`,
 `assembler/as.c` and `linker/ld.c`: `switch` 0, `goto` 0, function-pointer
-uses 0 (each with its grep command in the census). The walls the census
+uses 0 (each with its grep command in the count). The walls the count
 names instead:
 
 - float: 29 hits (`cat compiler/*.c assembler/as.c | grep -cE '\bfloat\b'`),
   and kiln has no float type at all (spec section 5: int and byte only),
   with the maths syscalls 112-130 unexported. This is the wall for a cc
   rewrite and for `fp.c` whole.
-- file-scope data segments: 96 lines of column-0 globals (the census gives
+- file-scope data segments: 96 lines of column-0 globals (the count gives
   the exact grep/awk command and the per-file split), and kiln file scope
   takes only Bufs, structs and fns (probe_fscope_arr FAIL). Every one of
   the 96 becomes a region array or a Buf pool; the restatement compiles
@@ -395,7 +395,7 @@ names instead:
   as.c): mechanical, the same class as `for`, which the ports restructure
   today (PORTS).
 - malloc/free growth: excluded from kiln on purpose, with reserve/pool as
-  the exported growth path (CENSUS, rung-3 section).
+  the exported growth path (COUNT, rung-3 section).
 
 Verdict: a rung-3 rewrite is an expression problem in two storage shapes
 and a non-starter only where float is load-bearing. It is a rewrite-appetite
@@ -407,7 +407,7 @@ Arduino; this phase never touched it).
 ## 4. The bottleneck verdict
 
 This data does not indict the missing keywords. The rung-3 target uses zero
-of the three keywords kiln lacks (CENSUS), and the ports already absorb
+of the three keywords kiln lacks (COUNT), and the ports already absorb
 every ergonomic gap in kiln's favor (PORTS law 4). The real bottleneck is
 three things, in the order the numbers put them:
 
@@ -428,18 +428,18 @@ three things, in the order the numbers put them:
 
 (b) Syscall surface exports, for rung 2's bulk. 13 tools stand on sys.h
     numbers that simply are not in kiln's builtins string (27 distinct
-    absent numbers across the census's 19 tools; the net family pays for
+    absent numbers across the count's 19 tools; the net family pays for
     five tools at once). This is one
     plumbing phase: a table-string edit per number, an M-contract shape
     that stat and readdir already carry, and no compiler or language work
-    (CENSUS verdict column).
+    (COUNT verdict column).
 
 (c) Two language features, for `sh` and for rung 3: file-scope data
     segments (96 lines of toolchain globals; probe_fscope_arr FAIL) and
     arrays of owned structs (sh's `jb` table, as.c's Sym arena;
     probe_jobbuf FAIL). Until both exist, "replace C completely" has a
     named counterexample: sh, the biggest tool kiln cannot express at
-    all, 838 LOC (CENSUS).
+    all, 838 LOC (COUNT).
 
 The next rung the data points at is rung 2 by way of (b): thirteen tools
 for one surface-export phase is the largest behavioral win per unit of
@@ -460,7 +460,7 @@ Priority order; sizes are the measurements above or the reviews' own words.
    (spec goal 1). RESIZED by phase 22's probe: the text-side mirror (cc's
    promote laws over the emitted `.s`) is measured NO-GO, 0.11% best
    variant against a 3% gate, and it GROWS text in 3 of 17 apps. The
-   binding constraint is the escape census: 1284 escape lines against 278
+   binding constraint is the escape count: 1284 escape lines against 278
    surviving candidate slots, because kiln's own read-modify-write idiom
    (`subw rX, r7, #N` alias materialization) counts as an escape under
    cc's law while the emitter knows an internal alias store is not one.
@@ -567,9 +567,9 @@ Priority order; sizes are the measurements above or the reviews' own words.
 6. `edit.kiln` libt2 migration (carried from phase 20): its `msg` copy
    stays inline (PORTS, gap 4 after phase 20); doing it moves the frozen
    `editk.bin` face, so it needs its own ruling.
-7. census micro-fix: the rung-3 sugar bullet (`++` 127, `sizeof` 9) is the
-   one count in the census shipped without its reproducible command; add
-   it for completeness (CENSUS rung-3 section).
+7. count micro-fix: the rung-3 sugar bullet (`++` 127, `sizeof` 9) is the
+   one count in the count shipped without its reproducible command; add
+   it for completeness (COUNT rung-3 section).
 8. `tests/kbench/hexfmt.c:5` self-reference comment ("it must match
    hexfmt.c" in hexfmt.c itself; should name the kiln twin): the same
    class as the stale comments T5's fix round cleaned, parked there.

@@ -15,7 +15,7 @@ NEGATIVE number is a shrink, a good one.
 
 Measure before writing the pass: column 3 (park declines, sz==0 frame-pointer
 pairs, peep_dce keep-or-drop) first; column 1 (licm mirror) and column 2
-(trap census) land in later tasks on the same module seams (load_lines,
+(trap count) land in later tasks on the same module seams (load_lines,
 col3-style column fns, the fixtures harness at tests/probes/sz24/). The
 verdict section below closes the probe; the phase stops at the owner gate.
 
@@ -93,7 +93,7 @@ corpus e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e
   prologue already pushes r7, so the term never fires on this corpus);
   fic_r7 hoists 57 bytes +188 (frame-base variant; 52 of its 57 candidates
   are `subw rX, r7, #N`, for which no fold spelling is modeled).
-- Why the census is small on -Os: of the 79 loop regions containing an
+- Why the count is small on -Os: of the 79 loop regions containing an
   `addw rX, r9, #N` line, 34 bail whole on an it block in the body (cc's
   opkind!=0 skip, licm.c:182), most of the rest are call-locked (bl kills an
   r0-r3 destination at move time, licm.c:337) or stack-locked (cstack,
@@ -103,7 +103,7 @@ corpus e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e
   rest: 1012 of the corpus's 1408 `addw r?, r9, #N` lines stand outside any
   loop at all.
 
-## Column 2 - trap-branch census (Task 3)
+## Column 2 - trap-branch count (Task 3)
 
 Regenerate: `python3 tools/fingerprint_size24.py --emit && python3 tools/fingerprint_size24.py --column 2`
 (corpus digest e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e).
@@ -133,7 +133,7 @@ ZERO trap sites over it (218 = 218). loop_bounded: the index is a register
 the region writes only by constant-step bumps (no call inside), or a
 FRAME-SLOT counter - kiln has no register allocation, so its loop counters
 live in `[r7, #-N]` slots and the pure-register law reads ZERO sites on the
-corpus; the census therefore recognizes kiln's canonical slot-bump lowering
+corpus; the count therefore recognizes kiln's canonical slot-bump lowering
 (`ldr slot / mov / movw #k / adds / str slot`) as the brief's allowed
 text-side recognition, documented here and in the module. The bound must be
 a literal the straight-line walk from the check reaches, crossing the
@@ -173,7 +173,7 @@ corpus e390d186de4d33ac10a694246ff0f4f4d5c3470068a34f6fcc86528aba63f86e
 ```
 
 - ceiling = TOTAL 497: every trap check the -Os text keeps. Sanity law
-  holds (the probe refuses a zero census): 497 equals the independent
+  holds (the probe refuses a zero count): 497 equals the independent
   count of conditional branches into after-epilogue labels.
 - The text-provable slice is const_idx ALONE (97 sites): both operands are
   literal materializations in the text (e.g. `movw r0, #1` against

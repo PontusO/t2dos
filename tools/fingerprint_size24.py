@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase-24 size probe over the kiln `-Os` corpus (columns shipped so far: the
-licm mirror, column 1, the trap-branch census, column 2, and the chores
-census, column 3).
+licm mirror, column 1, the trap-branch count, column 2, and the chores
+count, column 3).
 
 One command, reproducible (the fingerprint_promote law): every table in
 docs/NOTES-phase24.md must equal this probe's printed output byte-for-byte.
@@ -49,7 +49,7 @@ Column 3 - chores (spec 2026-12-15-kiln-phase24-size-probe-design.md):
                 shapes (optk park_at, :1351, head offset 8: -Os has no promote
                 channels, so the anchor is only the plain push and sh is 0).
                 This is what trace id 12 fires on (optk.c:1396-1401); the
-                phase-21 census read 121 declines on the -O face.
+                phase-21 count read 121 declines on the -O face.
   sz0_pairs     the frame-pointer pair the sz==0 trim keeps by decision
                 (optk.c:1240-1248): window-head `push {r7, lr}` + `mov r7, sp`
                 with no reservation line after it (neither the `movw r1, #N`
@@ -63,7 +63,7 @@ Column 3 - chores (spec 2026-12-15-kiln-phase24-size-probe-design.md):
                 branch is resolved there; here any BR is alive), and there are
                 no visit marks. The print labels it approx.
 
-Column 2 - trap-branch census (spec 2026-12-15-kiln-phase24-size-probe-design.md):
+Column 2 - trap-branch count (spec 2026-12-15-kiln-phase24-size-probe-design.md):
   the bounds/fit/OOM trap idiom as -Os leaves it: a cmp/subs check line plus
   its conditional b<cc>.w to a TRAP label, where a trap label is one defined
   after the window's epilogue pop (emit.c:2712-2800; the trio emit.c writes
@@ -71,7 +71,7 @@ Column 2 - trap-branch census (spec 2026-12-15-kiln-phase24-size-probe-design.md
   are classified text-side only into const_idx / loop_bounded / fresh_len /
   other (the laws spelled out at the column-2 block), each printed with its
   needs-emitter-channel tag from the fixed NEEDS_CHANNEL table (all classes
-  yes except const_idx). The census prints counts only - no byte projections;
+  yes except const_idx). This column prints counts only - no byte projections;
   one avg check+branch encoding size, measured from the text, rides along as
   the constant the verdict (Task 4) cites.
 
@@ -971,7 +971,7 @@ def _col1_folds(lines, hs, base):
 
 
 # ------------------------------------------------------------------ column 2
-# the trap-branch census (spec 2026-12-15-kiln-phase24-size-probe-design.md
+# the trap-branch count (spec 2026-12-15-kiln-phase24-size-probe-design.md
 # Goal 1): count the bounds/fit/OOM trap idiom in the -Os text and classify
 # its provability text-side ONLY. Ground truth is emit.c's trap emission:
 # emit_bounds (:2455) `cmp r0, r1` + `blo.w ok` + `b.w kL<trap>`; the Buf-len
@@ -1005,7 +1005,7 @@ def _col1_folds(lines, hs, base):
 #                (the Task 2 law - the spec's one authoritative region law;
 #                measured at this head the simple head..last-back-edge law
 #                adds ZERO extra trap sites over it, 218 = 218, so the
-#                census rides licm_regions as-is). The index side is a
+#                count rides licm_regions as-is). The index side is a
 #                COUNTER: a register the region writes only by constant-step
 #                bumps (and no call inside clobbers it), or a frame-slot
 #                counter - the operand's reaching def is `ldr rX, [r7, #-N]`
@@ -1255,7 +1255,7 @@ def _c2_loop_ok(lines, ci, cnt, bnd, region):
     stops it, so no branch can jump into the def..check span). The counter's
     entry value, the trip count and aliasing writes through pointers are
     exactly the proof the future rule owes the emitter channel - the class
-    tag is yes - so the census does not chase the init above the head."""
+    tag is yes - so the column does not chase the init above the head."""
     c, b = region
     dj = _c2_back_def(lines, ci, cnt)
     slot = None
@@ -1299,7 +1299,7 @@ def _c2_class(lines, ci, bi, regions):
     m2 = _C2_CMPIM_RE.match(t)
     if not (m or m2):
         return 'other'                         # subs checks (pool cursor) and
-                                               # any other shape: census-only
+                                               # any other shape: count-only
     if m:
         a, b = int(m.group(1)), int(m.group(2))
         ops = [a, b]
@@ -1370,10 +1370,10 @@ def _col2_sites_classified(lines):
 
 
 def col2(lines):
-    """column 2: the trap-branch census over loaded lines - the five counts
+    """column 2: the trap-branch count over loaded lines - the five counts
     the plan's interface names (total, the three provability classes, other).
     Text-side ceilings only: see the column-2 block above and the
-    needs-emitter-channel tags the census prints."""
+    needs-emitter-channel tags the column prints."""
     rec = {'total': 0, 'const_idx': 0, 'loop_bounded': 0,
            'fresh_len': 0, 'other': 0}
     for _, _, cls in _col2_sites_classified(lines):
@@ -1490,7 +1490,7 @@ def _path_form_check():
 
 
 # ------------------------------------------------------------------ report
-def col3_census():
+def col3_report():
     paths = corpus_paths()
     if not paths:
         sys.exit('fingerprint_size24: no .s files in %s (run with --emit)' % FP)
@@ -1513,7 +1513,7 @@ def col3_census():
     print('corpus %s' % corpus_digest())
 
 
-def col1_census():
+def col1_report():
     paths = corpus_paths()
     if not paths:
         sys.exit('fingerprint_size24: no .s files in %s (run with --emit)' % FP)
@@ -1548,11 +1548,11 @@ def col1_census():
     print('corpus %s' % corpus_digest())
 
 
-def col2_census():
+def col2_report():
     paths = corpus_paths()
     if not paths:
         sys.exit('fingerprint_size24: no .s files in %s (run with --emit)' % FP)
-    print('== column 2: trap-branch census over the kiln -Os corpus (the '
+    print('== column 2: trap-branch count over the kiln -Os corpus (the '
           'bounds/fit/OOM check + b<cc>.w-to-tail idiom) ==')
     print('honest limit: TEXT-SIDE CEILINGS ONLY. The classifier reads the '
           'emitted text; a site counted here is an idiom a proof MIGHT reach, '
@@ -1625,11 +1625,11 @@ def main():
         columns = ['1', '2', '3']           # every column shipped so far
     for c in sorted(columns):
         if c == '1':
-            col1_census()
+            col1_report()
         elif c == '3':
-            col3_census()
+            col3_report()
         elif c == '2':
-            col2_census()
+            col2_report()
         else:
             sys.exit('fingerprint_size24: no column %s' % c)
 
