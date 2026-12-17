@@ -75,7 +75,9 @@ Column 3: apps/kbench splits, % of the apps -Os ledger, the gate arithmetic,
           the loader single-reader tally with its sensitivity line, and the
           reconciliation against the phase-24 banked numbers.
 """
+import math
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -117,7 +119,7 @@ def emit_all():
     for g in ('apps', 'kbench'):
         os.makedirs(os.path.join(FPO, g), exist_ok=True)
     for group, srcdir in (('apps', fp24.APPS), ('kbench', fp24.KBENCH)):
-        for src in fp24.glob_src(srcdir) if False else _srcs(srcdir):
+        for src in _srcs(srcdir):
             name = os.path.basename(src)[:-5]
             fp24.kiln(['-O', '-S'], os.path.join(FPO, group, name + '.s'),
                       os.path.relpath(src, ROOT))
@@ -128,18 +130,331 @@ def _srcs(srcdir):
     return sorted(g.glob(os.path.join(srcdir, '*.kiln')))
 
 
-# RED (Task 1 step 1, TDD law): the six fixtures at tests/probes/traps25/
-# and their hand-computed .expect files land BEFORE the law is implemented,
-# so --fixtures shows the FAILs first. The recognizers below are the next
-# commit; this stub only proves the pins and the harness are wired.
+# ---------------------------------------------------------------- the law
+def taken(cond, a, b):
+    """polarity table: condition index (BRCOND order) over the two literal
+    values; unsigned for beq..bls, signed int32 for bge..ble, 32-bit masked.
+    bhs is >=, NOT the bhi >: emit_bounds' peep_br folds invert blo into bhs."""
+    ua, ub = a & 0xFFFFFFFF, b & 0xFFFFFFFF
+    sa = ua - (1 << 32) if ua >= (1 << 31) else ua
+    sb = ub - (1 << 32) if ub >= (1 << 31) else ub
+    return [ua == ub, ua != ub, ua >= ub, ua < ub, ua > ub, ua <= ub,
+            sa >= sb, sa < sb, sa > sb, sa <= sb][cond]
+
+
+_LO = re.compile(r'^r[0-7]$')
+
+
+def line_bytes(text, kind):
+    """extended per-line encoding law (every spelling cross-checked against
+    the GNU arm-none-eabi-as oracle); None = refuse to price, never guess."""
+    t = text[1:].rstrip('\n')
+    if kind == BR:
+        mn = t.split('\t')[0].split(' ')[0]
+        return 4 if mn in fp24.BRCOND else None
+    mn, _, ops = t.partition('\t')
+    parts = [p.strip() for p in ops.split(',')] if ops else []
+    if mn in ('addw', 'subw', 'movw', 'movt') or mn.endswith('.w'):
+        return 4
+    if mn == 'bl':
+        return 4
+    if mn in ('blx', 'bx'):
+        return 2 if len(parts) == 1 and fp24._regword(parts[0]) is not None \
+            else None
+    if mn in ('mov', 'movs'):
+        if len(parts) == 2:
+            d, s = parts
+            if s.startswith('#'):
+                v = s[1:]
+                return 2 if _LO.match(d) and v.isdigit() and int(v) <= 255 \
+                    else None
+            rd, rs = fp24._regword(d), fp24._regword(s)
+            if rd is not None and rs is not None and rs != 15:
+                return 2
+        return None
+    if mn == 'push':
+        if len(parts) == 1 and ops.startswith('{') and ops.endswith('}'):
+            lst = [x.strip() for x in ops[1:-1].split(',')]
+            if all(x == 'lr' or _LO.match(x) for x in lst):
+                return 2
+        return None
+    if mn == 'pop':
+        if len(parts) == 1 and ops.startswith('{') and ops.endswith('}'):
+            lst = [x.strip() for x in ops[1:-1].split(',')]
+            if all(x == 'pc' or _LO.match(x) for x in lst):
+                return 2
+        return None
+    if mn in ('add', 'sub') and len(parts) == 2 and parts[1].startswith('#'):
+        if parts[0] == 'sp':
+            v = parts[1][1:]
+            if v.isdigit() and int(v) and int(v) % 4 == 0 and int(v) <= 1020:
+                return 2
+        return None
+    if mn == 'add' and len(parts) == 3 and parts[2].startswith('#'):
+        rd, rn = fp24._regword(parts[0]), fp24._regword(parts[1])
+        v = parts[2][1:]
+        if rd is not None and rd <= 7 and rn is not None \
+                and (rn <= 7 or rn == 13) and v.isdigit() and int(v) <= 7:
+            return 2
+        return None
+    if mn in ('adds', 'subs'):
+        if len(parts) == 3:
+            regs = [fp24._regword(p) for p in parts]
+            if all(r is not None for r in regs):
+                return 2 if all(r <= 7 for r in regs) else 4
+            return None
+        if len(parts) == 2 and parts[1].startswith('#'):
+            rd = fp24._regword(parts[0])
+            v = parts[1][1:]
+            if rd is not None and rd <= 7 and v.isdigit() and int(v) <= 255:
+                return 2
+            return None
+        if len(parts) == 2:
+            rd, rs = fp24._regword(parts[0]), fp24._regword(parts[1])
+            if rd is None or rs is None:
+                return None
+            return 2 if rd <= 7 and rs <= 7 else 4
+        return None
+    if mn in ('cmp', 'cmn'):
+        if len(parts) == 2 and _LO.match(parts[0]):
+            s = parts[1]
+            if _LO.match(s):
+                return 2
+            if s.startswith('#') and s[1:].isdigit() and int(s[1:]) <= 255:
+                return 2
+            return 4
+        return 4 if len(parts) == 2 else None
+    if mn in ('ldr', 'ldrb', 'str', 'strb'):
+        m = re.match(r'^(r\d{1,2}), \[(r\d{1,2}|sp|lr)(?:, #(-?\d+))?\]$', ops)
+        if not m or not _LO.match(m.group(1)):
+            return None
+        off = int(m.group(3) or 0)
+        if mn in ('ldr', 'str'):
+            return 2 if 0 <= off <= 124 and off % 4 == 0 else 4
+        return 2 if 0 <= off <= 31 else 4
+    return None
+
+
+def _lit(lines, i, reg):
+    j = fp24._c2_back_def(lines, i, reg)
+    if j is None:
+        return None
+    return fp24._c2_imm_val(lines, j)
+
+
+def _reads(lines, j, reg):
+    l = lines[j]
+    if l['kind'] in (LAB, DIR, DAT):
+        return False
+    if l['kind'] == INS:
+        _, kind, _, mask = fp24.opinfo(l['text'])
+        if mask & (1 << reg):
+            return True
+        if kind != 0:
+            return ('r%d' % reg) in fp24._toks(l['text'])
+        return False
+    return ('r%d' % reg) in fp24._toks(l['text'])
+
+
+def _loaders_and_blocker(lines, ci, reg, lifetime_only):
+    """(loader line list, blocking reader line) for one compared register.
+    The controller's law: the site's cmp must be the register's ONLY reader
+    across the whole window (opinfo masks, fail closed). lifetime_only=True
+    is the SENSITIVITY variant: readers only between loader and site count."""
+    dj = fp24._c2_back_def(lines, ci, reg)
+    if dj is None or fp24._c2_imm_val(lines, dj) is None:
+        return None, None                    # immediate operand: no loader
+    loaders = [dj]
+    if fp24._C2_MOVT_RE.match(lines[dj]['text']):
+        loaders.append(dj - 1)
+    lo = min(loaders) + 1 if lifetime_only else 0
+    hi = ci if lifetime_only else len(lines)
+    for j in range(lo, hi):
+        if lines[j]['win'] != lines[ci]['win'] or j == ci or j in loaders:
+            continue
+        if _reads(lines, j, reg):
+            return None, j
+    return loaders, None
+
+
 def analyze(lines):
-    raise NotImplementedError('traps25 law not implemented yet (fixtures-RED)')
+    """one file's fresh deadness + pricing view; see the docstring's law."""
+    regions = fp24.licm_regions(lines)
+    all_sites = fp24._c2_sites(lines)
+    const = [(ci, bi) for ci, bi in all_sites
+             if fp24._c2_class(lines, ci, bi, regions) == 'const_idx']
+    v = dict(total_sites=len(all_sites), sites=len(const), dead=0, live=0,
+             unk=0, site=0, loader=0, loader_pairs=0, sens_loader=0,
+             sens_pairs=0,
+             fns=len({lines[ci]['win'] for ci, _ in const}),
+             tail_blocks=0, orphan_blocks=0, tail_bytes=0,
+             unpriced_blocks=0, unpriced_lines=0,
+             loader_refusals=[], block_rows=[])
+    verdicts = {}
+    for ci, bi in const:
+        t = lines[ci]['text']
+        m1 = fp24._C2_CMP_RE.match(t)
+        m2 = fp24._C2_CMPIM_RE.match(t)
+        cond = lines[bi]['cond']
+        if not (m1 or m2) or cond is None or cond < 0:
+            verdicts[bi] = 'unknown'
+            v['unk'] += 1
+            continue
+        if m1:
+            ra, rb = int(m1.group(1)), int(m1.group(2))
+            va, vb = _lit(lines, ci, ra), _lit(lines, ci, rb)
+            regs = [ra, rb]
+        else:
+            ra = int(m2.group(1))
+            va, vb = _lit(lines, ci, ra), int(m2.group(2))
+            regs = [ra]
+        if va is None or vb is None:
+            verdicts[bi] = 'unknown'
+            v['unk'] += 1
+            continue
+        if taken(cond, va, vb):
+            verdicts[bi] = 'live'
+            v['live'] += 1
+            continue
+        verdicts[bi] = 'dead'
+        v['dead'] += 1
+        v['site'] += fp24._c2_idiom_bytes(lines, ci)
+        for r in regs:
+            loaders, blocker = _loaders_and_blocker(lines, ci, r, False)
+            if loaders is None and blocker is None:
+                continue                     # immediate operand: no loader
+            if blocker is not None:
+                v['loader_refusals'].append(
+                    (bi + 1, lines[bi]['text'].strip(), lines[bi]['target'],
+                     r, blocker + 1, lines[blocker]['text'].strip()))
+            else:
+                b, ok = 0, True
+                for lj in loaders:
+                    bb = line_bytes(lines[lj]['text'], INS)
+                    if bb is None:
+                        ok = False
+                    else:
+                        b += bb
+                if ok:
+                    v['loader'] += b
+                    v['loader_pairs'] += 1
+            sl, _ = _loaders_and_blocker(lines, ci, r, True)
+            if sl is not None:
+                sb, sok = 0, True
+                for lj in sl:
+                    bb = line_bytes(lines[lj]['text'], INS)
+                    if bb is None:
+                        sok = False
+                    else:
+                        sb += bb
+                if sok:
+                    v['sens_loader'] += sb
+                    v['sens_pairs'] += 1
+    # tail blocks: every trap label, body to next LAB/DIR/DAT/window end
+    labs = fp24._c2_trap_labs(lines)
+    blocks = {}
+    for i, l in enumerate(lines):
+        w = l['win']
+        if w and l['kind'] == LAB and l['target'] is not None \
+                and l['target'] in labs.get(w, ()):
+            body = []
+            j = i + 1
+            while j < len(lines) and lines[j]['win'] == w \
+                    and lines[j]['kind'] not in (LAB, DIR, DAT):
+                body.append(j)
+                j += 1
+            blocks[l['target']] = (i, body)
+    branchers = {}
+    for i, l in enumerate(lines):
+        if l['kind'] == BR and l['target'] is not None:
+            branchers.setdefault(l['target'], []).append(i)
+    # candidate blocks: every brancher is a dead site this rule deletes
+    cand = []
+    for tid, (li, body) in blocks.items():
+        brs = branchers.get(tid, [])
+        n_dead = sum(1 for b in brs if verdicts.get(b) == 'dead')
+        if brs and n_dead == len(brs):
+            v['tail_blocks'] += 1
+            cand.append((li, tid, body))
+        elif n_dead:
+            v['block_rows'].append(
+                dict(tid=tid, line=li + 1, brs=len(brs), dead=n_dead,
+                     run='-', above='-', status='kept', bytes=0,
+                     why='a live or non-site brancher still reaches it'))
+    # consecutive all-dead blocks merge into ONE run (the next label line
+    # directly after the previous body's last line: only each other between)
+    cand.sort()
+    runs = []
+    for li, tid, body in cand:
+        end = body[-1] if body else li
+        if runs and runs[-1][1] + 1 == li:
+            runs[-1][1] = end
+            runs[-1][2].append((li, tid, body))
+        else:
+            runs.append([li, end, [(li, tid, body)]])
+    for head, end, members in runs:
+        deleted = set()
+        for l2, _t2, body in members:
+            deleted.add(l2)
+            deleted.update(body)
+        # guard 2: nearest SURVIVING line above the run head; deleted lines
+        # and LAB lines are skipped, DIR/DAT stops the walk
+        j = head - 1
+        while j >= 0 and (j in deleted or lines[j]['kind'] == LAB):
+            if lines[j]['kind'] in (DIR, DAT):
+                break
+            j -= 1
+        above = lines[j] if j >= 0 else None
+        ok = above is not None and (
+            (above['kind'] == BAR and above['cond'] == 2
+             and above['text'] == EPI_POP) or
+            (above['kind'] == BAR and above['cond'] == 3) or
+            (above['kind'] == BR and above['cond'] == -1))
+        b, unpr = 0, None
+        for _l2, _t2, body in members:
+            for j2 in body:
+                bb = line_bytes(lines[j2]['text'], lines[j2]['kind'])
+                if bb is None:
+                    unpr = lines[j2]['text'].strip()
+                else:
+                    b += bb
+        run_head = 'kL%d' % members[0][1]
+        for l2, tid, body in members:
+            if unpr is not None:
+                status = 'unpriced'
+                why = 'line %r is not covered by the encoding law' % unpr
+                nbytes = 0
+            elif not ok:
+                status = 'fallthrough'
+                why = 'surviving line above is %r' % (
+                    above['text'].strip() if above else 'start of file')
+                nbytes = 0
+            else:
+                status, why, nbytes = 'orphan', 'run head %s' % run_head, b
+            v['block_rows'].append(
+                dict(tid=tid, line=l2 + 1, brs=len(branchers.get(tid, [])),
+                     dead=len(branchers.get(tid, [])), run=run_head,
+                     above=above['text'].strip() if above else '(start)',
+                     status=status, why=why, bytes=nbytes))
+        if unpr is not None:
+            v['unpriced_blocks'] += len(members)
+            v['unpriced_lines'] += sum(len(m[2]) for m in members)
+        elif ok:
+            v['orphan_blocks'] += len(members)
+            v['tail_bytes'] += b
+    return v, verdicts
 
 
 def fixture_view(name, lines):
     if name not in ('dead', 'live', 'polarity', 'shared', 'fall', 'loader'):
         sys.exit('fingerprint_traps25: fixture %s.s is not a traps25 pin' % name)
-    raise NotImplementedError('traps25 view not implemented yet (fixtures-RED)')
+    v, _ = analyze(lines)
+    return ('traps25: fns=%d sites=%d dead=%d live=%d unknown=%d '
+            'site_bytes=%d loader_bytes=%d tail_blocks=%d tail_orphanable=%d '
+            'tail_bytes=%d unpriced_blocks=%d unpriced_lines=%d\n'
+            % (v['fns'], v['sites'], v['dead'], v['live'], v['unk'],
+               v['site'], v['loader'], v['tail_blocks'], v['orphan_blocks'],
+               v['tail_bytes'], v['unpriced_blocks'], v['unpriced_lines']))
 
 
 def run_fixtures():
@@ -193,16 +508,229 @@ def _path_form_check():
                      % path)
 
 
+def _run_face(face):
+    """(digest, [(rel, view)], apps .s ledger bytes) for one face; the probe
+    only READS the corpora, and the digest is fp24's own digest law."""
+    use_face(face)
+    out = []
+    for p in sorted(fp24.corpus_paths()):
+        rel = os.path.relpath(p, fp24.FP).replace(os.sep, '/')
+        out.append((rel, analyze(fp24.load_lines(p))[0]))
+    ledger = sum(os.path.getsize(p) for p in fp24.corpus_paths()
+                 if '/apps/' in p.replace(os.sep, '/'))
+    return fp24.corpus_digest(), out, ledger
+
+
+def _group(views):
+    g = dict(total_sites=0, sites=0, dead=0, live=0, unk=0, site=0, loader=0,
+             loader_pairs=0, sens_loader=0, sens_pairs=0, tail_blocks=0,
+             orphan_blocks=0, tail_bytes=0, unpriced_blocks=0,
+             unpriced_lines=0)
+    for v in views:
+        for k in g:
+            g[k] += v[k]
+    return g
+
+
 def col1_report():
-    raise NotImplementedError('traps25 column 1 not implemented yet')
+    for face in FACES:
+        digest, out, _ledger = _run_face(face)
+        print('traps25 column 1: fresh deadness re-check and pricing per file')
+        print('regenerate: %s' % REGEN1)
+        print('face %s  %s' % (face, 'AUTHORITATIVE for the gate (owner-set '
+                               'axis)' if face == '-Os' else
+                               'printed beside it (FACE LAW, expected moved-'
+                               'pin counts before goldens move)'))
+        print('corpus %s' % digest)
+        hdr = ('%-18s %5s %5s %4s %3s %7s %7s %6s %6s %7s %4s %5s'
+               % ('FILE', 'SITES', 'DEAD', 'LIVE', 'UNK', 'SITE_B', 'LOAD_B',
+                  'TAILS', 'ORPHAN', 'TAIL_B', 'UNP', 'UNP_L'))
+        print(hdr)
+        apps = [t for t in out if t[0].startswith('apps/')]
+        kb = [t for t in out if not t[0].startswith('apps/')]
+
+        def row(label, group):
+            g = _group([t[1] if isinstance(t, tuple) else t for t in group])
+            return '%-18s %5d %5d %4d %3d %7d %7d %6d %6d %7d %4d %5d' % (
+                label, g['sites'], g['dead'], g['live'], g['unk'], g['site'],
+                g['loader'], g['tail_blocks'], g['orphan_blocks'],
+                g['tail_bytes'], g['unpriced_blocks'], g['unpriced_lines'])
+        for rel, v in apps:
+            print(row(rel, [v]))
+        print(row('apps TOTAL', apps))
+        print(row('kbench (5 files)', kb))
+        print(row('TOTAL', out))
+        n_live = sum(v['live'] for _, v in out)
+        n_unk = sum(v['unk'] for _, v in out)
+        n_up = sum(v['unpriced_blocks'] for _, v in out)
+        print('live const_idx sites: %s' % ('none (%d)' % n_live if not n_live
+                                            else '%d, see column 2' % n_live))
+        print('unknown const_idx sites: %s' % ('none (%d)' % n_unk
+                                               if not n_unk else '%d' % n_unk))
+        print('unpriced blocks: %s' % ('none (%d) - every line of every '
+                                       'candidate block is covered by the '
+                                       'encoding law' % n_up if not n_up
+                                       else '%d, listed in column 2' % n_up))
+        print('')
 
 
 def col2_report():
-    raise NotImplementedError('traps25 column 2 not implemented yet')
+    for face in FACES:
+        digest, out, _ledger = _run_face(face)
+        print('traps25 column 2: tail blocks with dead branchers, guards, '
+              'bytes and the concrete refusals')
+        print('regenerate: %s' % REGEN2)
+        print('face %s  %s' % (face, 'AUTHORITATIVE for the gate (owner-set '
+                               'axis)' if face == '-Os' else
+                               'printed beside it (FACE LAW)'))
+        print('corpus %s' % digest)
+        print('A block orphans when every brancher is a dead site (guard 1) '
+              'and the nearest')
+        print('surviving line above the run is the drain pop, an '
+              'unconditional b or a bx (guard 2).')
+        print('Consecutive all-dead blocks share one run, judged by the run '
+              'head, never tail by tail.')
+        hdr = ('%-18s %-6s %5s %3s %4s %-9s %-14s %-11s %6s'
+               % ('FILE', 'TAIL', 'LINE', 'BR', 'DEAD', 'RUN-HEAD', 'ABOVE',
+                  'STATUS', 'BYTES'))
+        print(hdr)
+        refusals, loader_lines = [], []
+        for rel, v in out:
+            for r in sorted(v['block_rows'], key=lambda r: r['line']):
+                print('%-18s kL%-5d %5d %3d %4d %-9s %-14s %-11s %6d'
+                      % (rel, r['tid'], r['line'], r['brs'], r['dead'],
+                         r['run'], r['above'][:14], r['status'], r['bytes']))
+                if r['status'] != 'orphan':
+                    refusals.append('%s kL%d: %s' % (rel, r['tid'], r['why']))
+            for bi, btext, tid, reg, bj, bjt in v['loader_refusals']:
+                loader_lines.append(
+                    '%s line %d %s: loader for r%d kept, line %d `%s` reads '
+                    'r%d too' % (rel, bi, btext, reg, bj, bjt, reg))
+        print('block refusals (concrete, per block):')
+        if refusals:
+            for s in refusals:
+                print('  %s' % s)
+        else:
+            print('  none: every candidate block passed both guards and the '
+                  'encoding law')
+        print('per-site loader refusals (single-reader law across the whole '
+              'window):')
+        if loader_lines:
+            for s in loader_lines:
+                print('  %s' % s)
+        else:
+            print('  none: every dead site loader freed')
+        print('')
 
 
 def col3_report():
-    raise NotImplementedError('traps25 column 3 not implemented yet')
+    res = {}
+    for face in FACES:
+        digest, out, ledger = _run_face(face)
+        g = _group([v for _r, v in out])
+        ga = _group([v for r, v in out if r.startswith('apps/')])
+        gk = _group([v for r, v in out if not r.startswith('apps/')])
+        res[face] = (digest, g, ga, gk, ledger)
+    d_os, g_os, ga_os, gk_os, led_os = res['-Os']
+    d_o, g_o, ga_o, gk_o, led_o = res['-O']
+    if led_os != LEDGER_PIN:
+        sys.exit('fingerprint_traps25: apps -Os ledger is %d B, not the '
+                 'pinned %d B (head moved? re-pin deliberately)'
+                 % (led_os, LEDGER_PIN))
+    print('traps25 column 3: gate arithmetic, the loader law tally and the '
+          'phase-24 reconciliation')
+    print('regenerate: %s' % REGEN3)
+    print('corpus %s    (face -Os, the fp24 digest law)' % d_os)
+    print('corpus %s    (face -O)' % d_o)
+    print('')
+    print('-Os (AUTHORITATIVE): %d const_idx trap sites, %d dead, %d live, '
+          '%d unknown' % (g_os['sites'], g_os['dead'], g_os['live'],
+                          g_os['unk']))
+    print('  sites %d B + loaders %d B + orphan tails %d B (%d blocks) = '
+          '%d B ceiling' % (g_os['site'], g_os['loader'], g_os['tail_bytes'],
+                            g_os['orphan_blocks'],
+                            g_os['site'] + g_os['loader'] + g_os['tail_bytes']))
+    apps_ceiling = ga_os['site'] + ga_os['loader'] + ga_os['tail_bytes']
+    floor = math.ceil(GATE_PCT / 100.0 * led_os)
+    print('  apps split: sites %d B + loaders %d B + tails %d B = %d B; '
+          'kbench split: %d B'
+          % (ga_os['site'], ga_os['loader'], ga_os['tail_bytes'],
+             apps_ceiling,
+             gk_os['site'] + gk_os['loader'] + gk_os['tail_bytes']))
+    print('  apps -Os .s ledger %d B (pinned); ceiling %.4f%% of the ledger; '
+          'pre-registered gate floor %.2f%% = %d B'
+          % (led_os, 100.0 * apps_ceiling / led_os, GATE_PCT, floor))
+    print('  these are ceilings, not promises: the shipping rule (Task 3) '
+          'may name extra refusals (wmain, relocations) and delete less.')
+    print('')
+    print('-O (printed beside it, FACE LAW): %d const_idx trap sites, %d '
+          'dead, %d live, %d unknown'
+          % (g_o['sites'], g_o['dead'], g_o['live'], g_o['unk']))
+    print('  sites %d B + loaders %d B + orphan tails %d B (%d blocks) = '
+          '%d B ceiling; apps %d B on a %d B ledger (%.4f%%)'
+          % (g_o['site'], g_o['loader'], g_o['tail_bytes'],
+             g_o['orphan_blocks'],
+             g_o['site'] + g_o['loader'] + g_o['tail_bytes'],
+             ga_o['site'] + ga_o['loader'] + ga_o['tail_bytes'], led_o,
+             100.0 * (ga_o['site'] + ga_o['loader'] + ga_o['tail_bytes'])
+             / led_o))
+    print('')
+    out_os = _run_face('-Os')[1]
+    out_o = _run_face('-O')[1]
+    print('loader law tally (single reader across the WHOLE window, the '
+          'literal controller ruling):')
+    print('  -Os frees %d loaders (%d B); %d concrete loader refusals are '
+          'listed in column 2'
+          % (g_os['loader_pairs'], g_os['loader'],
+             sum(len(v['loader_refusals']) for _r, v in out_os)))
+    print('  -O frees %d loaders (%d B); %d concrete loader refusals'
+          % (g_o['loader_pairs'], g_o['loader'],
+             sum(len(v['loader_refusals']) for _r, v in out_o)))
+    print('  SENSITIVITY (NOT counted above; phase-24 fiction-column '
+          'precedent): if readers outside')
+    print('  a loader\'s own lifetime (its line up to its cmp) did not block '
+          'deletion, the law')
+    print('  would free %d register loaders / %d B on -Os and %d / %d B on -O.'
+          % (g_os['sens_pairs'], g_os['sens_loader'],
+             g_o['sens_pairs'], g_o['sens_loader']))
+    print('')
+    print('reconciliation against the phase-24 banked numbers (NOTES-phase24 '
+          'column 2,')
+    print('banked digest e390d186):')
+    print('  banked: 497 trap sites, of which 97 const_idx dead, avg 6.10 B, '
+          'about 592 B')
+    print('  fresh -Os at this head: %d trap sites of all classes, %d '
+          'const_idx, %d dead'
+          % (g_os['total_sites'], g_os['sites'], g_os['dead']))
+    print('  site bytes: %d B measured vs 592 B forecast (the forecast '
+          'rounded the 6.10 B/site average up)' % g_os['site'])
+    print('  apps bytes: %d B sites, %d B with the orphan tails vs the '
+          'banked about 268 B' % (ga_os['site'], apps_ceiling))
+    print('  the banked 97-dead claim: fresh counts say %s'
+          % ('CONFIRMED, all 97 sites dead, zero live, zero unknown'
+             if g_os['dead'] == 97 and not g_os['live'] and not g_os['unk']
+             else 'CHANGED: %d dead, %d live, %d unknown - the bank was '
+                  'taken at an older head'
+                  % (g_os['dead'], g_os['live'], g_os['unk'])))
+    print('  -O face: banked 455 sites / 93 const dead at the pre-rule-17 '
+          'head; fresh %d /'
+          % g_o['sites'])
+    print('  %d at this head - rule 17 rewrote the -O face, so its moved-pin '
+          'count moves too.' % g_o['dead'])
+    print('')
+    print('footnote (GNU oracle): phase-24 idiom pricing treats a 3-register '
+          '`subs rX, rY, rZ`')
+    print('as 4 B; arm-none-eabi-as encodes the all-lo8 form as 2 B. No '
+          'const_idx site has')
+    print('that shape (every corpus site is `cmp rN, rM` or `cmp rN, #imm`), '
+          'so no number here')
+    print('moves; only `other`-class site counts would differ from the '
+          'phase-24 bank.')
+    print('')
+    print('This probe only prices: it does not conclude the phase. The gate '
+          'call is the')
+    print('owner\'s, and Task 2/3 decide whether any byte actually moves.')
+    print('')
 
 
 def main():
