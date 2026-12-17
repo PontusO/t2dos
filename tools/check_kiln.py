@@ -491,6 +491,37 @@ def opt_shape_problems(name, text, leg='plain'):
         if (lines[i] == '\tpop\t{r7, pc}' and i >= 1
                 and lines[i - 1] != '\tmov\tsp, r7' and KL_DEF.match(lines[i - 1])):
             have.add('a dismantled tail: pop {r7, pc} on its merge label')
+    # phase 25 (rule 18): the trap idiom's shapes. A trap label is a kL defined
+    # after its window's last epilogue pop (the probe's discriminator); a trap
+    # check pair is a cmp right before a conditional b<cc>.w into one; a trap
+    # tail run is a tail standing directly below another tail's body line -
+    # the fallthrough shape whose deletion the rule must refuse.
+    wnum = [0] * len(lines)
+    w = 0
+    for i in range(len(lines)):
+        if (lines[i].startswith('\t.global\t') and i + 1 < len(lines)
+                and lines[i + 1] == lines[i][9:] + ':'):
+            w += 1
+        wnum[i] = w
+    epipos = {wnum[i]: i for i, l in enumerate(lines)
+              if l == '\tpop\t{r7, pc}' and wnum[i]}
+    traps = {}
+    for i, l in enumerate(lines):
+        if KL_DEF.match(l) and wnum[i] in epipos and i > epipos[wnum[i]]:
+            traps.setdefault(wnum[i], set()).add(l[:-1])
+    if any(lines[i].startswith('\tcmp\t') and (m := KL_BR.match(lines[i + 1]))
+           and not lines[i + 1].startswith('\tb.w\t') and wnum[i] == wnum[i + 1]
+           and m.group(1) in traps.get(wnum[i], ())
+           for i in range(len(lines) - 1)):
+        have.add('a trap check pair: a cmp right before its conditional branch'
+                 ' into a trap tail')
+    if any(KL_DEF.match(lines[i]) and lines[i][:-1] in traps.get(wnum[i], ())
+           and i >= 1 and lines[i - 1].startswith('\t')
+           and not lines[i - 1].startswith('\t.global')
+           and not KL_DEF.match(lines[i - 1])
+           for i in range(1, len(lines))):
+        have.add('a trap tail run: a trap tail standing directly below'
+                 ' another tail\'s body')
     promised = OPT_SHAPES.get(name, []) if leg == 'plain' else FOLD_SHAPES.get(name, [])
     return ['missing %s in the %s .s (the source no longer exercises the shape)'
             % (w, 'plain' if leg == 'plain' else 'optimized')
@@ -535,6 +566,10 @@ OPT_SHAPES = {
     'sz24fp': ['a kept frame-pointer head: push {r7, lr} into mov r7, sp',
                'a kept frame-pointer tail: mov sp, r7 into pop {r7, pc}',
                'a surviving movw/movt/sub.w frame trio'],
+    # phase 25 (rule 18): plain keeps every trap check and every raise tail
+    'deadtrap': ['a trap tail after a pop {r7, pc}',
+                 'a trap tail run: a trap tail standing directly below'
+                 ' another tail\'s body'],
 }
 
 # the shapes the -O answer must carry (the folds' receipts), checked against
@@ -614,6 +649,16 @@ FOLD_SHAPES = {
                'a dismantled tail: pop {r7, pc} on its merge label',
                'a kept frame-pointer head: push {r7, lr} into mov r7, sp',
                'a kept frame-pointer tail: mov sp, r7 into pop {r7, pc}'],
+    # phase 25 (rule 18): the -O/-Os answer keeps the live checks and the
+    # tails that still have a live brancher or a fallthrough above them, and
+    # shows pick's and share2's cleaned drains (pop {r7, pc} right above the
+    # next .global where their orphan tails stood).
+    'deadtrap': ['a trap check pair: a cmp right before its conditional branch'
+                 ' into a trap tail',
+                 'a trap tail after a pop {r7, pc}',
+                 'a function boundary right after a pop {r7, pc}',
+                 'a trap tail run: a trap tail standing directly below'
+                 ' another tail\'s body'],
 }
 
 
