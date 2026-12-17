@@ -49,12 +49,18 @@ What it prices (the shipping law, ceiling not promise):
          every spelling here verified against the GNU assembler oracle
          (arm-none-eabi-as, the check_asm oracle path): blx/bx register 2 B,
          bl 4 B, push {r0-r7,lr} 2 B (16-bit PUSH covers lo8+LR; anything
-         else unpriced), pop {r0-r7,pc} 2 B, add sp, #N (N a positive
-         multiple of 4 <= 1020) 2 B, add Rd, Rn, #imm3 T1 2 B, movs/mov imm
-         lo8/0..255 2 B, mov reg,reg 2 B, adds/subs reg forms 2 B all-lo8
-         else 4 B. A block with a line this law does NOT cover is REFUSED to
-         price and reported unpriced with its line count; the probe never
-         guesses a size.
+         else unpriced), pop {r0-r7,pc} 2 B, add/sub sp, #N (N a positive
+         multiple of 4 <= 508; oracle: 512 is add.w) 2 B, add Rd,
+         sp, #imm (Rd lo8, positive multiple of 4 <= 1020 - sp is
+         the ONLY narrow 3-operand base, add rX, r0..r2, #imm
+         encodes wide) 2 B, movs/mov imm lo8/0..255 2 B, mov
+         reg,reg 2 B, adds/subs reg forms 2 B all-lo8 else 4 B,
+         ldr/str narrow only for a lo8 target on a lo8 or sp base
+         in range (lo8 base out of range and r8-r12 bases are the
+         oracle-tested wide 4 B; an lr base or a negative offset
+         is refused, never guessed). A block with a line this law
+         does NOT cover is REFUSED to price and reported unpriced
+         with its line count; the probe never guesses a size.
 
 Refusal law: fail closed like fp17's. Any unexpected shape, label or branch
 inside a proof path keeps the bytes; the printed reasons are concrete per
@@ -186,15 +192,22 @@ def line_bytes(text, kind):
         return None
     if mn in ('add', 'sub') and len(parts) == 2 and parts[1].startswith('#'):
         if parts[0] == 'sp':
+            # ADD/SUB (T1) SP, #imm7*4: oracle caps the narrow form at 508
+            # (add sp, #512 encodes add.w, 4 B)
             v = parts[1][1:]
-            if v.isdigit() and int(v) and int(v) % 4 == 0 and int(v) <= 1020:
+            if v.isdigit() and int(v) and int(v) % 4 == 0 and int(v) <= 508:
                 return 2
         return None
     if mn == 'add' and len(parts) == 3 and parts[2].startswith('#'):
-        rd, rn = fp24._regword(parts[0]), fp24._regword(parts[1])
+        # ADD (T1) <Rd lo8>, SP, #imm8*4: sp is the ONLY base the oracle
+        # encodes narrow (to 1020); add rX, r0..r2, #imm is 32-bit (tested:
+        # add r0, r0, #4 and add r3, r3, #7 are wide). Everything else here
+        # is refuse, not a guess.
+        rd = fp24._regword(parts[0])
         v = parts[2][1:]
-        if rd is not None and rd <= 7 and rn is not None \
-                and (rn <= 7 or rn == 13) and v.isdigit() and int(v) <= 7:
+        if rd is not None and rd <= 7 and parts[1] == 'sp' \
+                and v.isdigit() and int(v) and int(v) % 4 == 0 \
+                and int(v) <= 1020:
             return 2
         return None
     if mn in ('adds', 'subs'):
@@ -225,13 +238,22 @@ def line_bytes(text, kind):
             return 4
         return 4 if len(parts) == 2 else None
     if mn in ('ldr', 'ldrb', 'str', 'strb'):
+        # narrow LDR/STR (oracle): lo8 target, lo8 or sp base, non-negative
+        # offset in range (word: multiple of 4 to 124; byte: to 31), else
+        # the oracle encodes wide for those shapes (tested ldr.w/str.w for
+        # an out-of-range lo8 offset and for r8-r12 bases). lr base and
+        # negative offsets were never oracle-tested: REFUSE them.
         m = re.match(r'^(r\d{1,2}), \[(r\d{1,2}|sp|lr)(?:, #(-?\d+))?\]$', ops)
         if not m or not _LO.match(m.group(1)):
             return None
-        off = int(m.group(3) or 0)
-        if mn in ('ldr', 'str'):
-            return 2 if 0 <= off <= 124 and off % 4 == 0 else 4
-        return 2 if 0 <= off <= 31 else 4
+        base, off = m.group(2), int(m.group(3) or 0)
+        if base == 'lr' or off < 0:
+            return None
+        if base == 'sp' or _LO.match(base):
+            if mn in ('ldr', 'str'):
+                return 2 if off <= 124 and off % 4 == 0 else 4
+            return 2 if off <= 31 else 4
+        return 4 if mn in ('ldr', 'str') else None
     return None
 
 
@@ -446,7 +468,8 @@ def analyze(lines):
 
 
 def fixture_view(name, lines):
-    if name not in ('dead', 'live', 'polarity', 'shared', 'fall', 'loader'):
+    if name not in ('dead', 'live', 'polarity', 'shared', 'fall', 'loader',
+                    'unpriced'):
         sys.exit('fingerprint_traps25: fixture %s.s is not a traps25 pin' % name)
     v, _ = analyze(lines)
     return ('traps25: fns=%d sites=%d dead=%d live=%d unknown=%d '

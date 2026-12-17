@@ -1,1 +1,1 @@
-traps25: fns=1 sites=1 dead=1 live=0 unknown=0 site_bytes=6 loader_bytes=8 tail_blocks=1 tail_orphanable=0 tail_bytes=0 unpriced_blocks=1 unpriced_lines=18
+traps25: fns=1 sites=1 dead=1 live=0 unknown=0 site_bytes=6 loader_bytes=8 tail_blocks=1 tail_orphanable=0 tail_bytes=0 unpriced_blocks=0 unpriced_lines=0

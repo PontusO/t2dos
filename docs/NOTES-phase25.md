@@ -4,7 +4,7 @@ Phase: kiln phase 25, dead trap removal. Spec:
 `docs/superpowers/specs/2026-12-17-kiln-phase25-dead-trap-removal-design.md`.
 Probe: `tools/fingerprint_traps25.py` (read-only over the corpora; `make`
 stays a no-op; imports `fingerprint_size24` and never modifies it).
-Fixtures: `tests/probes/traps25/` (six pins, expects hand-computed first).
+Fixtures: `tests/probes/traps25/` (seven pins, expects hand-computed first).
 
 Corpora (phase-24 corpus law, both faces, this head):
   - `-Os`: all 17 `src/kiln/apps/*.kiln` + 5 `tests/kbench/*.kiln` through
@@ -34,12 +34,13 @@ head. Refusal law like fp17: fail closed, concrete reason per site and block.
 
 ```
 dead         PASS  traps25: fns=1 sites=1 dead=1 live=0 unknown=0 site_bytes=6 loader_bytes=12 tail_blocks=1 tail_orphanable=1 tail_bytes=36 unpriced_blocks=0 unpriced_lines=0
-fall         PASS  traps25: fns=1 sites=1 dead=1 live=0 unknown=0 site_bytes=6 loader_bytes=8 tail_blocks=1 tail_orphanable=0 tail_bytes=0 unpriced_blocks=1 unpriced_lines=18
+fall         PASS  traps25: fns=1 sites=1 dead=1 live=0 unknown=0 site_bytes=6 loader_bytes=8 tail_blocks=1 tail_orphanable=0 tail_bytes=0 unpriced_blocks=0 unpriced_lines=0
 live         PASS  traps25: fns=1 sites=1 dead=0 live=1 unknown=0 site_bytes=0 loader_bytes=0 tail_blocks=0 tail_orphanable=0 tail_bytes=0 unpriced_blocks=0 unpriced_lines=0
 loader       PASS  traps25: fns=1 sites=1 dead=1 live=0 unknown=0 site_bytes=6 loader_bytes=4 tail_blocks=1 tail_orphanable=1 tail_bytes=36 unpriced_blocks=0 unpriced_lines=0
 polarity     PASS  traps25: fns=1 sites=3 dead=2 live=1 unknown=0 site_bytes=12 loader_bytes=12 tail_blocks=2 tail_orphanable=2 tail_bytes=72 unpriced_blocks=0 unpriced_lines=0
 shared       PASS  traps25: fns=1 sites=4 dead=3 live=1 unknown=0 site_bytes=18 loader_bytes=12 tail_blocks=1 tail_orphanable=1 tail_bytes=36 unpriced_blocks=0 unpriced_lines=0
-fixtures: 6/6 PASS
+unpriced     PASS  traps25: fns=1 sites=1 dead=1 live=0 unknown=0 site_bytes=6 loader_bytes=12 tail_blocks=1 tail_orphanable=0 tail_bytes=0 unpriced_blocks=1 unpriced_lines=18
+fixtures: 7/7 PASS
 ```
 
 ## Column 1 - fresh deadness re-check and pricing, per file, both faces
