@@ -438,9 +438,10 @@ fixtures sz24fp + shape detectors + pre-rule goldens), `eeb2b03` (the rule
 + 24 re-blessed goldens + 2 new sz24fp goldens), `16700f9` (comment-truth
 fix from review).
 
-Attribution: 32 pins moved = 16 sources x 2 faces; every moved line is a
-pair deletion; head count = tail count = the KOPTFIRE 17 count (21 firings
-a face); zero residuals. edit.s `tlen` + `sels` fire; plain fires zero.
+Attribution: 32 pins moved = 16 sources x 2 faces (final review: 18 sources:
+8 both-face + 10 one-face; 21 firings `-O`, 11+10 shared `-Os`); every moved
+line is a pair deletion; head count = tail count = the KOPTFIRE 17 count (21
+firings a face); zero residuals. edit.s `tlen` + `sels` fire; plain fires zero.
 Probe re-check: sz0_pairs 33 -> 31 (edit.s alone), columns 1 and 2 unmoved,
 corpus digest `e390d186...` ->
 `8ca19deb525e4a2a990e18cb16477f25b0ee51fce252b4e8acc6e5df4bb6670c`. The

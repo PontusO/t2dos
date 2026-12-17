@@ -1146,11 +1146,14 @@ int peep_tohi(int a) {
 // the -Os face keeps answering the pinned bytes forever. The ids are peep()'s kfire numbers
 // (1 br, 2 push/push2, 4 r1fr, 5 ite, 6 astore, 7 ld, 8 tor9, 9 dce,
 // 10 trim SHRINK, 11 trim DROP, 13 reattr, 14 promote, and from Task 5 the
-// harvest folds 15 hsrc / 16 tohi, and from phase 24 the pair dismantle 17,
-// a trim arm in the size set so it never lands here). Task 3 opened the set with the
+// harvest folds 15 hsrc / 16 tohi). Task 3 opened the set with the
 // reattribution rule: it trades anchor/push/pop lines for direct accesses,
 // rides the @prom channel only the speed face compiles with, and must stay
-// out of the -Os face, whose pinned bytes predate it.
+// out of the -Os face, whose pinned bytes predate it. Phase 24's pair
+// dismantle is id 17 and is NOT one of peep()'s kfire numbers: it is a trim
+// arm of its own, printing its own KOPTFIRE 17 line instead of riding the
+// sweep's kfire id. Its arm does ask rule_face(17), so the id reaches here,
+// and 0 is the answer that keeps it in the size set: it fires on both faces.
 int in_speed_set(int id) {
   if (id == 13 || id == 14) return 1;   // the speed set: reattr and promote
   if (id == 15 || id == 16) return 1;   // plus the harvest folds (Task 5):

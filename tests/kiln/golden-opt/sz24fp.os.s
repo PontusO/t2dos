@@ -51,6 +51,22 @@ scale:
 kL3:
 	mov	sp, r7
 	pop	{r7, pc}
+	.global	moved
+moved:
+	push	{r7, lr}
+	mov	r7, sp
+	addw	r0, r9, #8
+	push	{r0}
+	ldr	r0, [r9, #12]
+	mov	r1, r0
+	movw	r0, #3
+	muls	r0, r1
+	pop	{r1}
+	str	r0, [r1]
+	ldr	r0, [r9, #8]
+kL4:
+	mov	sp, r7
+	pop	{r7, pc}
 	.global	main
 main:
 	push	{r7, lr}
@@ -76,7 +92,7 @@ main:
 	adds	r0, r0, #7
 	bic.w	r0, r0, #7
 	cmp	r0, #0
-	bne.w	kL4
+	bne.w	kL5
 	movw	r0, #2
 	push	{r0}
 	addw	r0, r9, #16
@@ -109,7 +125,7 @@ main:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL4:
+kL5:
 	addw	r1, r9, #0
 	str	r0, [r1]
 	movw	r1, #0
@@ -189,6 +205,28 @@ kL4:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
+	movw	r0, #48
+	push	{r0}
+	bl	moved
+	mov	r1, r0
+	movw	r0, #10
+	sdiv	r2, r1, r0
+	mls	r0, r2, r0, r1
+	pop	{r1}
+	adds	r0, r1, r0
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #16
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
 	movw	r0, #0
 	push	{r0}
 	mov	r2, sp
@@ -203,7 +241,7 @@ kL4:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-kL5:
+kL6:
 	mov	sp, r7
 	pop	{r7, pc}
 	.data

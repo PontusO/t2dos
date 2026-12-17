@@ -9,6 +9,14 @@
 # The keeps pin the refusals: thrice has frame 0 but reads its parameter
 # through [r7, #8] - the head is load-bearing, the pair stays; scale has frame
 # 8 (two lets) - SHRINK territory, the pair is not a sz==0 pair, untouched;
+# moved has frame 0, reads no r7 and calls nothing, but its `lo = hi * 3`
+# pushes the destination under the multiply (`push {r0}` ... `pop {r1}`, the
+# same sp traffic the edit port's `resized` moves) - the sp belt refuses:
+# before the drain no line may mention sp or push or pop, so the pair stays on
+# ALL faces (the phase-24 final review banked this small case: the belt was
+# pinned only inside the 3000-line edit.s golden; a -DKOPT_TRACE build shows
+# this window refusing at that push, and the same fn with `lo = hi` - no push
+# - fires the rule, so the window is otherwise clean);
 # main is frame 0 too but its DROP stays disabled (entry glue), so its trio and
 # pair both stand. Header shapes: plain promises the kept head and tail on
 # every fn; the optimized answer promises pick's dismantled head and tail next
@@ -35,10 +43,16 @@ fn scale(int v) -> int {
   return b;
 }
 
+fn moved() -> int {
+  lo = hi * 3;
+  return lo;
+}
+
 fn main() -> int {
   putchar(48 + pick() % 10);
   putchar(48 + thrice(2) % 10);
   putchar(48 + scale(2) % 10);
+  putchar(48 + moved() % 10);
   exit(0);
 }
 ## opt: bless
