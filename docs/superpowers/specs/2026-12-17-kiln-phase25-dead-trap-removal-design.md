@@ -25,12 +25,25 @@ compares. This phase ships the class text can prove and prices the rest.
   - A probe extension (`tools/fingerprint_traps25.py`, reusing the column-2
     recognizers of `tools/fingerprint_size24.py`) that, BEFORE any compiler
     change: re-counts the const_idx sites at the current face, re-checks
-    dead/live/unknown per site, and measures the orphan-tail bytes each
-    dead site would free (tail body bytes, reachability = no other branch
-    in the window names the tail label). Prints a per-file table, an apps /
+    dead/live/unknown per site with a FRESH polarity table (the phase-24
+    "all 97 dead" was verified independently at the pre-rule-17 head; the
+    fresh print governs - see the task-0 law), and measures the orphan-tail
+    bytes by the SAME law the rule will ship: per tail BLOCK, never per
+    site (tails are shared, `trap_fit`), counted only when every brancher
+    into the block is a dead site and the block's surviving head passes the
+    fallthrough guard. Also prices the freed loader pair (a `movw`/`movt`
+    feeding ONLY the deleted compare - the committed probe priced
+    check+branch only, so this is new pricing, not a banked number).
+    Prints a per-file table, an apps /
     kbench split, and the % of the current `-Os` apps ledger (555043 B at
-    this head). Fixtures pin the tail-reachability law. NOTES tables stay
-    byte-equal to the prints (phase-24 law).
+    this head). Fixtures pin the tail-reachability and fallthrough laws.
+    NOTES tables stay byte-equal to the prints (phase-24 law).
+    TASK-0 LAW: the fresh print governs the gate menu, and task 0 never
+    self-kills - whatever the re-check returns (fewer dead sites, live or
+    unknown ones, smaller tail runs than the banked forecast), it prints
+    honestly and the phase still stops at the owner gate with those
+    numbers. The owner GOes or kills on the fresh table, not on the
+    banked one.
     FACE LAW (settled after the builder check): the phase-24 census is the
     `-Os` corpus only (497/97 there; the `-O` face carries a different
     count, 455/93 at the recorded `5797e706`/393803 face), and the rule fires on BOTH faces,
@@ -58,7 +71,10 @@ compares. This phase ships the class text can prove and prices the rest.
   - Attribution law (rule-17 ritual, unchanged): every moved golden line on
     both optimized faces attributes to a `KOPTFIRE 18` firing; head and
     tail counts reconcile; zero residuals; goldens re-blessed from the
-    reference face only.
+    reference face only. RECEIPT EQUATION per face: moved lines = the sum
+    over firings of their site lines (compare + freed loader + branch) +
+    the lines of every tail block, each tail block counted ONCE under the
+    firing that deleted its last brancher.
   - The shipped face is restated and certified PC-side (committed-cc double
     build of kiln.bin; freeze hashes held). Board legs are NOT part of this
     phase: they stay owner-gated, one at a time.
@@ -146,16 +162,30 @@ compares. This phase ships the class text can prove and prices the rest.
   - Fire deletes: the compare (1 or 2 lines - a `movw/movt` feeding ONLY
     that compare goes too, priced by the probe, refused when anything else
     reads the register) and the branch (1 line).
-  - Then, in the same firing: if no remaining branch in the window targets
-    the tail label, delete the tail block: the label line and every line
-    from it to the next label or the window end. WINDOW scope is COMPLETE,
-    not a shortcut: trap-tail labels are function-local `kL` names that
-    `emit` only ever references inside the same function body, so no other
-    window or file section can name the label; one line in the builder
-    check asked file-vs-window - the answer is window, and it is airtight
-    for that reason. A tail with any other
-    refuser shape = keep the tail, still delete the site (both halves
-    count separately in the attribution).
+  - Then, in the same firing: tail-block deletion, with TWO guards, both
+    pure text. Guard 1, no refs: no remaining branch in the FILE targets
+    the tail label (file-wide is the sound scope: label numbers are
+    file-global, `labn` at `emit.c:27` has no per-function reset, so a
+    label is never reused and a missed ref cannot hide in another window).
+    Guard 2, no fallthrough IN: a tail body has no textual terminator, and
+    a still-live earlier tail can fall through into it (verified corpus
+    shape: kL19's body runs into kL10's in `hexdumpk.s`; it is harmless
+    today only because the raise path ends in the exit syscall, a kernel
+    fact that is NOT text and no firing may lean on). So a tail block may
+    be deleted only when the nearest SURVIVING line above it is the
+    epilogue drain (`pop {r7, pc}`) or an unconditional `b`/`bx` - and a
+    run of adjacent dead tails deletes as one block judged by that run's
+    surviving head, never tail by tail. Anything else above = keep the
+    whole run. Refusing costs bytes, never meaning.
+  - SHARED TAILS (the text truth the first draft got wrong): `emit` shares
+    one tail per distinct bound per function (`trap_fit`, `emit.c:2439`),
+    so N checks can branch to one tail (hexdumpk: 22 checks into kL19).
+    A tail orphans only when EVERY brancher into it is a dead site this
+    rule deletes; a tail with any live brancher keeps its body. The
+    deletion is performed by the firing that removes the LAST brancher
+    (after that deletion, guard 1 holds at that moment); `KOPTFIRE 18`
+    names it, and every tail-body pin attributes to exactly that one
+    firing - never counted twice, never orphans by committee.
   - Refuse (fail closed, fp17 style): anything unexpected in the proof path
     or between the branch and the drain that could reach the tail; unknown
     line kinds; labels inside the def-to-use span; a tail label targeted by
@@ -192,7 +222,11 @@ HANDOVER records.
 ## Gate menu recap (owner answered 2026-12-17)
 
 Orphan-tail deletion: YES, in scope. Size gate: 0.03% of the apps `-Os`
-ledger (~167 B), measured with every pin attributed, before or as the ship
-decision. Fold licensing stays REFUSED (phase-24 ruling stands). The gate
-is pre-registered on the probe's printed numbers; the owner's GO after the
-task-0 print is what unlocks implementation.
+ledger (~167 B), graded in ENCODING bytes at fired sites plus deleted tail
+blocks COMBINED (apps, `-Os`), measured with every pin attributed, before
+or as the ship decision. Fold licensing stays REFUSED (phase-24 ruling
+stands). The gate is pre-registered on the probe's printed numbers; the
+owner's GO after the task-0 print is what unlocks implementation. If the
+fresh task-0 table shows the combined apps number cannot clear ~167 B
+under the shipping law, the phase still stops there and the owner rules on
+the fresh table (task-0 law).
