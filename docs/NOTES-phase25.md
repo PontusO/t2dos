@@ -514,3 +514,48 @@ command prints nothing when the block matches the probe):
 
 (the same three lines for `## Column 2`, `## Column 3` and `## Fixtures`
 with `--fixtures` in place of `--column N`).
+
+## Gate menu (Task 2): the numbers, the choices, what GO buys
+
+The gate the owner pre-registered for this phase: the apps `-Os` saving,
+graded in ENCODING bytes at fired sites plus deleted tail blocks combined,
+must reach 0.03% of the apps ledger = 167 B, or the phase is killed with its
+measured numbers. The probe prints (column 3, verbatim, digests 8ca19deb /
+6a2a674b):
+
+```
+-Os (AUTHORITATIVE): 97 const_idx trap sites, 97 dead, 0 live, 0 unknown
+  sites 582 B + loaders 0 B + orphan tails 852 B (10 blocks) = 1434 B ceiling
+  apps split: sites 264 B + loaders 0 B + tails 852 B = 1116 B; kbench split: 318 B
+  apps -Os .s ledger 555043 B (pinned); ceiling 0.2011% of the ledger; pre-registered gate floor 0.03% = 167 B
+  these are ceilings, not promises: the shipping rule (Task 3) may name extra refusals (wmain, relocations) and delete less.
+
+-O (printed beside it, FACE LAW): 35 const_idx trap sites, 35 dead, 0 live, 0 unknown
+  sites 210 B + loaders 0 B + orphan tails 172 B (2 blocks) = 382 B ceiling; apps 286 B on a 551628 B ledger (0.0518%)
+```
+
+The fresh deadness re-check confirmed the bank: all 97 const_idx sites dead,
+zero live, zero unknown, so the gate menu carries no re-check surprise.
+
+What the 1116 B ceiling can still lose before anything ships (all of it must
+be attributed in the Task-3 receipt, nothing silently dropped):
+  - the shipping rule may refuse shapes the probe cannot see (probe-invisible
+    sites, wmain-class functions, relocation edges);
+  - tail deletion needs BOTH guards at rule level (no branch into the block
+    file-wide + no fallthrough-in, nearest surviving line above the dead run
+    is the epilogue drain or an unconditional b/bx), re-checked on the rule's
+    own line model, which may group runs differently than the probe;
+  - loaders stay 0 B: 194 named refusals under the window-scope single-reader
+    law; the lifetime-scoped what-if (1164 B) is counted nowhere per the
+    ledger ruling.
+
+Choices for the owner:
+  1. GO: build rule 18 per the spec on `-Os` and `-O` (sites, shared orphan
+     tails with the double guard, no loaders). Task 3 must end with the gate
+     arithmetic recomputed from its OWN attributed KOPTFIRE lines: if the
+     attributed apps total lands under 167 B the rule is killed by its own
+     receipt, not shipped on the probe's promise.
+  2. KILL: measured kill. The tables above go to HANDOVER as the closing
+     record and rule 18 does not ship.
+
+Waiting for the owner's ruling. Nothing in Tasks 3-4 happens without it.
