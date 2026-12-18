@@ -651,12 +651,13 @@ FOLD_SHAPES = {
                'a kept frame-pointer tail: mov sp, r7 into pop {r7, pc}'],
     # phase 25 (rule 18): the -O/-Os answer keeps the live checks and the
     # tails that still have a live brancher or a fallthrough above them, and
-    # shows pick's and share2's cleaned drains (pop {r7, pc} right above the
-    # next .global where their orphan tails stood).
+    # shows pick's kept live raise tail (kL2) standing right below the drain pop
+    # where the deleted orphan tail stood; with a live tail still below every
+    # drain, no pop ends up above a .global and the deletions themselves are
+    # pinned by the byte golden.
     'deadtrap': ['a trap check pair: a cmp right before its conditional branch'
                  ' into a trap tail',
                  'a trap tail after a pop {r7, pc}',
-                 'a function boundary right after a pop {r7, pc}',
                  'a trap tail run: a trap tail standing directly below'
                  ' another tail\'s body'],
 }

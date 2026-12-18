@@ -42,8 +42,6 @@ kL5:
 	movw	r0, #0
 	movw	r1, #4
 	movt	r1, #0
-	cmp	r0, r1
-	bhs.w	kL7
 kL6:
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -58,8 +56,6 @@ kL6:
 	movw	r0, #0
 	movw	r1, #4
 	movt	r1, #0
-	cmp	r0, r1
-	bhs.w	kL7
 kL8:
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -75,8 +71,6 @@ kL8:
 	movw	r0, #2
 	movw	r1, #4
 	movt	r1, #0
-	cmp	r0, r1
-	bhs.w	kL7
 kL9:
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -91,8 +85,6 @@ kL9:
 	movw	r0, #2
 	movw	r1, #4
 	movt	r1, #0
-	cmp	r0, r1
-	bhs.w	kL7
 kL10:
 	subw	r1, r7, #8
 	ldr	r1, [r1]
