@@ -420,11 +420,11 @@ def analyze(lines):
             deleted.add(l2)
             deleted.update(body)
         # guard 2: nearest SURVIVING line above the run head; deleted lines
-        # and LAB lines are skipped, DIR/DAT stops the walk
+        # and LAB lines are skipped and the walk stops at anything else (a
+        # DIR/DAT line included: they are never in `deleted`, so the loop
+        # condition alone ends the walk on them)
         j = head - 1
         while j >= 0 and (j in deleted or lines[j]['kind'] == LAB):
-            if lines[j]['kind'] in (DIR, DAT):
-                break
             j -= 1
         above = lines[j] if j >= 0 else None
         ok = above is not None and (
@@ -613,14 +613,16 @@ def col2_report():
               'unconditional b or a bx (guard 2).')
         print('Consecutive all-dead blocks share one run, judged by the run '
               'head, never tail by tail.')
-        hdr = ('%-18s %-6s %5s %3s %4s %-9s %-14s %-11s %6s'
+        # every member row of a merged orphan run prints the FULL run bytes
+        # (summing the column would double-count), hence RUN-BYTES
+        hdr = ('%-18s %-6s %5s %3s %4s %-9s %-14s %-11s %9s'
                % ('FILE', 'TAIL', 'LINE', 'BR', 'DEAD', 'RUN-HEAD', 'ABOVE',
-                  'STATUS', 'BYTES'))
+                  'STATUS', 'RUN-BYTES'))
         print(hdr)
         refusals, loader_lines = [], []
         for rel, v in out:
             for r in sorted(v['block_rows'], key=lambda r: r['line']):
-                print('%-18s kL%-5d %5d %3d %4d %-9s %-14s %-11s %6d'
+                print('%-18s kL%-5d %5d %3d %4d %-9s %-14s %-11s %9d'
                       % (rel, r['tid'], r['line'], r['brs'], r['dead'],
                          r['run'], r['above'][:14], r['status'], r['bytes']))
                 if r['status'] != 'orphan':

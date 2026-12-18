@@ -559,3 +559,481 @@ Choices for the owner:
      record and rule 18 does not ship.
 
 Waiting for the owner's ruling. Nothing in Tasks 3-4 happens without it.
+
+## After rule 18: the probe re-run over the shipped compiler (2026-12-18)
+
+Rule 18 shipped (`558f11c` + goldens `7260071`, gate report `3d6fccb`), so the
+probe was re-run fresh: `--emit` regenerated BOTH faces' corpora with the
+shipped kiln and every column below is byte-equal to the fresh print, stamped
+at the new digests. The sections above stay exactly as the gate stamped them:
+they are the pre-rule record at digests `8ca19deb...` / `6a2a674b...` and
+were never rewritten.
+
+New corpus digests (the after-state):
+  - `-Os` (build/fp24): `fe2270fd641999856444047092828558f850dd78f76a7143c89c1ba434c9532e`
+  - `-O` (build/fp25o): `6a2a674bfa1232a117b396776fcba3a80269e21ebc6c20fa01a6a08992f3dc3a`,
+    unchanged from the gate era: rule 18 fires nothing on `-O` on today's
+    corpus, so the whole `-O` corpus is byte-for-byte what it was.
+
+Fixtures still PASS 7/7 with the same numbers (the law they pin is unchanged).
+
+The apps `-Os` `.s` ledger moved 555043 -> 552766 B (-2277 B), as the Task-3
+gate report measured. The full probe run therefore stops at column 3's
+ledger pin (`552766 B is not the pinned 555043 B`): the pin is the designed
+tripwire, not a bug to re-pin away. Column 3's floor arithmetic belongs to
+the pinned gate-era ledger, and the gate was already graded there (454 B of
+attributed encodings vs the pre-registered 167 B floor). Columns 1 and 2 are
+the after-state oracle and are stamped below.
+
+What the after-state shows (`-Os` face; the rule fired 19 sites + 4 tails):
+  - The four fired files are at zero: `cmpk` (1 site + tail kL32), `lsk`
+    (15 + tail kL66), `mkdirk` (2 + tail kL39), `rmk` (1 + tail kL68). Their
+    column-1 rows, their four orphan tails, the `lsk` kL79 kept-row (all 12
+    of its dead branchers fired) and 38 loader-refusal lines (19 sites x 2
+    registers) are gone from the new corpus; loader refusals 194 -> 156.
+  - The surviving probe-dead sites are exactly the 25 apps sites the shipping
+    run refused by name: cpk 1 (main->kL27), edit 2 (main->kL509), grepk 1
+    (main->kL132), headk 1 (main->kL86), hexdumpk 16 (main->kL19), tailk 1
+    (main->kL86), wck 3 (main->kL56). Every one is refused by the `wmain`
+    guard: their trap checks sit in the entry window `main`, which the spec
+    names as a valid refusal. The scratch `-DKOPT_TRACE` build prints a
+    `KREF18 wmain <tail>` line for every candidate in `main`, all 25
+    probe-dead sites included.
+  - The six surviving `orphan` rows (cpk, edit, grepk, headk, tailk, wck)
+    are orphanable under the probe's law but kept by the rule for the same
+    wmain reason: a tail only dies with its last brancher, and those
+    branchers all stand in `main`.
+  - live 0, unknown 0 on both faces: unmoved, no live or unknown count
+    moved anywhere.
+
+The kbench split, the honesty check (the pre-rule split had 53 dead sites):
+the kbench twins define `main` only (hexfmt's `extern fn argz` is a library
+reference, not a window in the file), so every one of their 53 dead sites
+sits in the entry window and rule 18's wmain guard refuses it. The after
+state shows the twins unmoved, per file (the before column is the gate-era
+column-2 DEAD census):
+
+| file | -Os dead before | -Os dead after | named refusal |
+|---|---|---|---|
+| kbench/argwalk.s | 37 | 37 | `KREF18 wmain 41` x 26 lines (covers all branchers incl. the 25 probe-dead) and `KREF18 wmain 67` x 14 (12 dead), all in `main` |
+| kbench/hexfmt.s | 16 | 16 | `KREF18 wmain 46` x 18 lines (16 probe-dead), all in `main` |
+| checksum, linecount, wordfreq | 0 | 0 | no sites |
+
+The trace build prints zero `KOPTFIRE 18` lines on all five twins: no kbench
+site class survives without a named refusal and none fired. The `-O` face
+likewise: 19 apps + 16 kbench dead sites (cpk 1, edit 2, hexdumpk 16,
+hexfmt 16), all in `main` windows, the corpus digest itself unmoved.
+
+Two banked probe-side minors folded in here (they move no number): the
+column-2 bytes column is labeled `RUN-BYTES` (every member row of a merged
+orphan run prints the full run bytes, so summing the column would
+double-count), and the unreachable DIR/DAT `break` in the guard walk is
+deleted (the loop condition alone ends the walk on a DIR/DAT line, which is
+never in the deleted set). And one reader note for the Fixtures table above:
+the `loader` row pins the two loader shapes apart, a lone `movw` loader
+(4 B) that feeds nothing but its cmp and prices free, versus a `movw`/`movt`
+pair (8 B) that a second compare also reads, which the single-reader law
+refuses whole.
+
+### After rule 18, column 1 (byte-equal to the fresh `--column 1` print)
+
+```
+traps25 column 1: fresh deadness re-check and pricing per file
+regenerate: python3 tools/fingerprint_traps25.py --emit && python3 tools/fingerprint_traps25.py --column 1
+face -Os  AUTHORITATIVE for the gate (owner-set axis)
+corpus fe2270fd641999856444047092828558f850dd78f76a7143c89c1ba434c9532e
+FILE               SITES  DEAD LIVE UNK  SITE_B  LOAD_B  TAILS ORPHAN  TAIL_B  UNP UNP_L
+apps/catk.s            0     0    0   0       0       0      0      0       0    0     0
+apps/cmpk.s            0     0    0   0       0       0      0      0       0    0     0
+apps/cpk.s             1     1    0   0       6       0      1      1      84    0     0
+apps/echok.s           0     0    0   0       0       0      0      0       0    0     0
+apps/edit.s            2     2    0   0      12       0      1      1      88    0     0
+apps/freek.s           0     0    0   0       0       0      0      0       0    0     0
+apps/grepk.s           1     1    0   0       6       0      1      1      88    0     0
+apps/headk.s           1     1    0   0       6       0      1      1      84    0     0
+apps/hexdumpk.s       16    16    0   0      96       0      0      0       0    0     0
+apps/lsk.s             0     0    0   0       0       0      0      0       0    0     0
+apps/mkdirk.s          0     0    0   0       0       0      0      0       0    0     0
+apps/mvk.s             0     0    0   0       0       0      0      0       0    0     0
+apps/rmdirk.s          0     0    0   0       0       0      0      0       0    0     0
+apps/rmk.s             0     0    0   0       0       0      0      0       0    0     0
+apps/tailk.s           1     1    0   0       6       0      1      1      84    0     0
+apps/wck.s             3     3    0   0      18       0      1      1      84    0     0
+apps/writek.s          0     0    0   0       0       0      0      0       0    0     0
+apps TOTAL            25    25    0   0     150       0      6      6     512    0     0
+kbench (5 files)      53    53    0   0     318       0      0      0       0    0     0
+TOTAL                 78    78    0   0     468       0      6      6     512    0     0
+live const_idx sites: none (0)
+unknown const_idx sites: none (0)
+unpriced blocks: none (0) - every line of every candidate block is covered by the encoding law
+
+traps25 column 1: fresh deadness re-check and pricing per file
+regenerate: python3 tools/fingerprint_traps25.py --emit && python3 tools/fingerprint_traps25.py --column 1
+face -O  printed beside it (FACE LAW, expected moved-pin counts before goldens move)
+corpus 6a2a674bfa1232a117b396776fcba3a80269e21ebc6c20fa01a6a08992f3dc3a
+FILE               SITES  DEAD LIVE UNK  SITE_B  LOAD_B  TAILS ORPHAN  TAIL_B  UNP UNP_L
+apps/catk.s            0     0    0   0       0       0      0      0       0    0     0
+apps/cmpk.s            0     0    0   0       0       0      0      0       0    0     0
+apps/cpk.s             1     1    0   0       6       0      1      1      84    0     0
+apps/echok.s           0     0    0   0       0       0      0      0       0    0     0
+apps/edit.s            2     2    0   0      12       0      1      1      88    0     0
+apps/freek.s           0     0    0   0       0       0      0      0       0    0     0
+apps/grepk.s           0     0    0   0       0       0      0      0       0    0     0
+apps/headk.s           0     0    0   0       0       0      0      0       0    0     0
+apps/hexdumpk.s       16    16    0   0      96       0      0      0       0    0     0
+apps/lsk.s             0     0    0   0       0       0      0      0       0    0     0
+apps/mkdirk.s          0     0    0   0       0       0      0      0       0    0     0
+apps/mvk.s             0     0    0   0       0       0      0      0       0    0     0
+apps/rmdirk.s          0     0    0   0       0       0      0      0       0    0     0
+apps/rmk.s             0     0    0   0       0       0      0      0       0    0     0
+apps/tailk.s           0     0    0   0       0       0      0      0       0    0     0
+apps/wck.s             0     0    0   0       0       0      0      0       0    0     0
+apps/writek.s          0     0    0   0       0       0      0      0       0    0     0
+apps TOTAL            19    19    0   0     114       0      2      2     172    0     0
+kbench (5 files)      16    16    0   0      96       0      0      0       0    0     0
+TOTAL                 35    35    0   0     210       0      2      2     172    0     0
+live const_idx sites: none (0)
+unknown const_idx sites: none (0)
+unpriced blocks: none (0) - every line of every candidate block is covered by the encoding law
+
+```
+
+### After rule 18, column 2 (byte-equal to the fresh `--column 2` print)
+
+```
+traps25 column 2: tail blocks with dead branchers, guards, bytes and the concrete refusals
+regenerate: python3 tools/fingerprint_traps25.py --emit && python3 tools/fingerprint_traps25.py --column 2
+face -Os  AUTHORITATIVE for the gate (owner-set axis)
+corpus fe2270fd641999856444047092828558f850dd78f76a7143c89c1ba434c9532e
+A block orphans when every brancher is a dead site (guard 1) and the nearest
+surviving line above the run is the drain pop, an unconditional b or a bx (guard 2).
+Consecutive all-dead blocks share one run, judged by the run head, never tail by tail.
+FILE               TAIL    LINE  BR DEAD RUN-HEAD  ABOVE          STATUS      RUN-BYTES
+apps/cpk.s         kL27     1120   1    1 kL27      pop	{r7, pc}   orphan             84
+apps/edit.s        kL509    8715   2    2 kL509     pop	{r7, pc}   orphan             88
+apps/grepk.s       kL132    2386   1    1 kL132     pop	{r7, pc}   orphan             88
+apps/headk.s       kL86     1264   1    1 kL86      pop	{r7, pc}   orphan             84
+apps/hexdumpk.s    kL19      949  22   16 -         -              kept                0
+apps/tailk.s       kL86     1537   1    1 kL86      pop	{r7, pc}   orphan             84
+apps/wck.s         kL56     1670   3    3 kL56      pop	{r7, pc}   orphan             84
+kbench/argwalk.s   kL41     1589  26   25 -         -              kept                0
+kbench/argwalk.s   kL67     1626  14   12 -         -              kept                0
+kbench/hexfmt.s    kL46     1426  18   16 -         -              kept                0
+block refusals (concrete, per block):
+  apps/hexdumpk.s kL19: a live or non-site brancher still reaches it
+  kbench/argwalk.s kL41: a live or non-site brancher still reaches it
+  kbench/argwalk.s kL67: a live or non-site brancher still reaches it
+  kbench/hexfmt.s kL46: a live or non-site brancher still reaches it
+per-site loader refusals (single-reader law across the whole window):
+  apps/cpk.s line 335 bhs.w	kL27: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/cpk.s line 335 bhs.w	kL27: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/edit.s line 7888 bhs.w	kL509: loader for r0 kept, line 7559 `movt	r0, #16` reads r0 too
+  apps/edit.s line 7888 bhs.w	kL509: loader for r1 kept, line 7549 `str	r1, [r3]` reads r1 too
+  apps/edit.s line 7967 bhs.w	kL509: loader for r0 kept, line 7559 `movt	r0, #16` reads r0 too
+  apps/edit.s line 7967 bhs.w	kL509: loader for r1 kept, line 7549 `str	r1, [r3]` reads r1 too
+  apps/grepk.s line 1625 bhs.w	kL132: loader for r0 kept, line 962 `movt	r0, #16` reads r0 too
+  apps/grepk.s line 1625 bhs.w	kL132: loader for r1 kept, line 952 `str	r1, [r3]` reads r1 too
+  apps/headk.s line 920 bhs.w	kL86: loader for r0 kept, line 306 `movt	r0, #16` reads r0 too
+  apps/headk.s line 920 bhs.w	kL86: loader for r1 kept, line 297 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 282 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 282 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 294 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 294 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 306 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 306 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 318 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 318 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 330 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 330 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 342 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 342 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 354 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 354 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 366 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 366 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 378 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 378 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 390 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 390 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 402 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 402 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 414 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 414 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 426 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 426 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 438 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 438 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 450 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 450 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 462 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 462 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/tailk.s line 925 bhs.w	kL86: loader for r0 kept, line 306 `movt	r0, #16` reads r0 too
+  apps/tailk.s line 925 bhs.w	kL86: loader for r1 kept, line 297 `str	r1, [r3]` reads r1 too
+  apps/wck.s line 693 bhs.w	kL56: loader for r0 kept, line 181 `movt	r0, #16` reads r0 too
+  apps/wck.s line 693 bhs.w	kL56: loader for r1 kept, line 172 `str	r1, [r3]` reads r1 too
+  apps/wck.s line 721 bhs.w	kL56: loader for r0 kept, line 181 `movt	r0, #16` reads r0 too
+  apps/wck.s line 721 bhs.w	kL56: loader for r1 kept, line 172 `str	r1, [r3]` reads r1 too
+  apps/wck.s line 879 bhs.w	kL56: loader for r0 kept, line 181 `movt	r0, #16` reads r0 too
+  apps/wck.s line 879 bhs.w	kL56: loader for r1 kept, line 172 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 598 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 598 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 610 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 610 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 622 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 622 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 634 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 634 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 646 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 646 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 658 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 658 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 670 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 670 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 682 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 682 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 694 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 694 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 706 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 706 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 718 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 718 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 730 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 730 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 742 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 742 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 754 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 754 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 766 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 766 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 778 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 778 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 790 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 790 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 802 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 802 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 814 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 814 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 826 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 826 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 838 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 838 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 850 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 850 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 862 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 862 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 874 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 874 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 886 bhs.w	kL41: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 886 bhs.w	kL41: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 898 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 898 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 911 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 911 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 924 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 924 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 937 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 937 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 950 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 950 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 963 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 963 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 976 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 976 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 989 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 989 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 1002 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 1002 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 1015 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 1015 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 1028 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 1028 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/argwalk.s line 1041 bhs.w	kL67: loader for r0 kept, line 461 `movt	r0, #16` reads r0 too
+  kbench/argwalk.s line 1041 bhs.w	kL67: loader for r1 kept, line 452 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 687 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 687 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 699 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 699 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 711 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 711 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 723 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 723 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 735 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 735 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 747 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 747 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 759 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 759 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 771 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 771 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 783 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 783 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 795 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 795 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 807 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 807 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 819 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 819 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 831 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 831 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 843 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 843 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 855 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 855 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 867 bhs.w	kL46: loader for r0 kept, line 462 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 867 bhs.w	kL46: loader for r1 kept, line 453 `str	r1, [r3]` reads r1 too
+
+traps25 column 2: tail blocks with dead branchers, guards, bytes and the concrete refusals
+regenerate: python3 tools/fingerprint_traps25.py --emit && python3 tools/fingerprint_traps25.py --column 2
+face -O  printed beside it (FACE LAW)
+corpus 6a2a674bfa1232a117b396776fcba3a80269e21ebc6c20fa01a6a08992f3dc3a
+A block orphans when every brancher is a dead site (guard 1) and the nearest
+surviving line above the run is the drain pop, an unconditional b or a bx (guard 2).
+Consecutive all-dead blocks share one run, judged by the run head, never tail by tail.
+FILE               TAIL    LINE  BR DEAD RUN-HEAD  ABOVE          STATUS      RUN-BYTES
+apps/cpk.s         kL27     1120   1    1 kL27      pop	{r7, pc}   orphan             84
+apps/edit.s        kL509    8606   2    2 kL509     pop	{r7, pc}   orphan             88
+apps/hexdumpk.s    kL19      949  22   16 -         -              kept                0
+kbench/hexfmt.s    kL46     1423  18   16 -         -              kept                0
+block refusals (concrete, per block):
+  apps/hexdumpk.s kL19: a live or non-site brancher still reaches it
+  kbench/hexfmt.s kL46: a live or non-site brancher still reaches it
+per-site loader refusals (single-reader law across the whole window):
+  apps/cpk.s line 335 bhs.w	kL27: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/cpk.s line 335 bhs.w	kL27: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/edit.s line 7782 bhs.w	kL509: loader for r0 kept, line 7453 `movt	r0, #16` reads r0 too
+  apps/edit.s line 7782 bhs.w	kL509: loader for r1 kept, line 7443 `str	r1, [r3]` reads r1 too
+  apps/edit.s line 7861 bhs.w	kL509: loader for r0 kept, line 7453 `movt	r0, #16` reads r0 too
+  apps/edit.s line 7861 bhs.w	kL509: loader for r1 kept, line 7443 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 282 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 282 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 294 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 294 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 306 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 306 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 318 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 318 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 330 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 330 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 342 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 342 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 354 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 354 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 366 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 366 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 378 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 378 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 390 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 390 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 402 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 402 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 414 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 414 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 426 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 426 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 438 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 438 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 450 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 450 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  apps/hexdumpk.s line 462 bhs.w	kL19: loader for r0 kept, line 20 `movt	r0, #16` reads r0 too
+  apps/hexdumpk.s line 462 bhs.w	kL19: loader for r1 kept, line 11 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 684 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 684 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 696 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 696 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 708 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 708 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 720 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 720 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 732 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 732 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 744 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 744 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 756 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 756 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 768 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 768 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 780 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 780 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 792 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 792 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 804 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 804 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 816 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 816 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 828 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 828 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 840 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 840 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 852 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 852 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+  kbench/hexfmt.s line 864 bhs.w	kL46: loader for r0 kept, line 459 `movt	r0, #16` reads r0 too
+  kbench/hexfmt.s line 864 bhs.w	kL46: loader for r1 kept, line 450 `str	r1, [r3]` reads r1 too
+
+```
+
+## CLOSE receipt run (2026-12-18, head `3d6fccb`)
+
+```
+make                                   -> make: Nothing to be done for 'all'.
+make check                             -> ok: 14 case(s)   (suite end, all green)
+make ref && python3 tools/check_ref.py -> identical: 38, excluded (init code): 4,
+                                          excluded (newer builtins): 12,
+                                          excluded (static syntax): 1,
+                                          different: 0 (rc 0)
+python3 tools/check_kiln.py --pc       -> ok: 495 case(s)
+python3 tools/check_kiln.py --opt-asm  -> ok: 17 app(s), 199 golden(s), 24 opt case(s)
+                                          app .s size: 616585 -> 551628 bytes
+                                          (-64957, -10.5%)
+python3 tools/check_ports.py --pc        -> ok: 224 case(s), 4 fail (repo mount)
+python3 tools/check_ports.py --pc --opt  -> ok: 448 case(s), 8 fail (repo mount)
+python3 tools/check_edit.py --pc       -> ok: 14 case(s)
+python3 tools/check_basic.py --pc      -> ok: 140 cases + asan: 140 cases, no leaks
+python3 tools/check_libs.py            -> ok: 12 case(s)
+python3 tools/bench_kiln.py --pc       -> ok: 5 twins, digests equal across all
+                                          builds (qemu, best of 3 runs each)
+```
+
+The 4 `--pc` fails and their 8 `-O`-face twins are exactly the known ls
+cases (dir-dates, dir-mixed, longname-1100, root-listing): listing-ORDER
+diffs only, this mount's ext4 directory order against the bless machine's
+(ladder register item 13, unchanged; NOT re-blessed). Full-matrix receipts
+at this head from the clean copy at `/tmp/opencode/t2-clean` (rsync of this
+tree, same `build/host/kiln`): `check_ports.py --pc`
+`ok: 228 case(s), 0 fail, 0 signal death(s), 0 timeout(s)` and
+`check_ports.py --pc --opt`
+`ok: 456 case(s), 0 fail, 0 signal death(s), 0 timeout(s)`.
+
+Re-verified faces and the bootstrap receipt:
+
+```
+./src/compiler/cc -I src/kiln -o k1.bin $(src/kiln/*.c)   (twice)
+cmp k1.bin k2.bin && cmp k1.bin root/bin/kiln.bin -> identical (committed-cc double build)
+sha256sum root/bin/kiln.bin -> 1549717f... (full: 1549717ff7f3b38d63abae3167a8d373da51a
+                          15977de98189adc22f58811a441), 414263 B (the shipped face)
+sha256sum root/bin/editk.bin -> 227f09f8... 37865 B (frozen, unmoved)
+sha256sum build/lib/libt2.a  -> c90178bb... 2874 B  (frozen, unmoved)
+```
+
+Byte-equality proof for the two After-rule-18 blocks (same awk recipe as
+above, independent of how the blocks were injected; each command prints
+nothing):
+
+    awk '/^### After rule 18, column 1/{f=1;next} f&&/^```/{c++;next} \
+         f&&c==2{exit} f&&c==1' docs/NOTES-phase25.md > /tmp/n1
+    python3 tools/fingerprint_traps25.py --column 1 > /tmp/p1
+    diff /tmp/n1 /tmp/p1
+    (the same three lines for `### After rule 18, column 2` with --column 2)
+
+The Fixtures block above still diffs clean against a fresh `--fixtures` run
+(7/7, same numbers), so the only tables that needed re-stamping are the two
+stamped in the After section. `git diff` over this close-out shows ZERO
+removed lines in this file: the gate-era sections are byte-identical records.
+
+The probe minors folded in this pass (label `RUN-BYTES`, dead `break`
+deleted, fixtures reader note): they move no number, and the After tables
+are stamped from the post-minor prints. The remaining deferred minor from
+the ledger (the "final review:" label wording in NOTES-phase24/HANDOVER
+0aj. and the sz24fp header comment) is NOT in this close-out's scope and
+goes to the whole-branch final review.
+
+Board legs stay owner-gated and are NOT part of this phase's plan.
