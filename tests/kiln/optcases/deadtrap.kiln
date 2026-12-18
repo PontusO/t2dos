@@ -1,0 +1,121 @@
+# opt case (phase 25, Task 3): the dead trap checks (rule 18). A bounds check
+# whose two operands are literals along the straight-line path either can never
+# fire (dead: the compare pair, its loader(s) if the window reads the register
+# nowhere else, and the branch go) or can (live: the check stays). The raise
+# tail is shared per bound (trap_fit): it orphans only when EVERY branch into
+# it is a dead site AND nothing falls through into it, and it dies with the
+# firing that deletes its last brancher. Rule 18 fires on -Os and -O, never
+# plain (optk.c dead_traps).
+# pick: a[1] of a region [int; 4] - cmp #1 vs #4, the bhs.w into the tail can
+# never be taken; it is the tail's only brancher and the drain pop sits right
+# above the tail, so check AND tail die on BOTH optimized faces (plain keeps
+# the whole idiom).
+# keep: a[i] - the index is no literal, the check is not decidable from text
+# and stays on every face, tail and all.
+# polar: a[2] of [int; 3] is dead (2 >= 3 never) but a[3] is LIVE (3 >= 3 IS
+# taken - bhs is >=, not the bhi >: a table that read bhs as > would delete a
+# check that fires). Both checks share the one bound-3 tail, so the dead site
+# dies and the tail stays.
+# share1: the same shared-tail split through a variable index: a[1] dead,
+# a[i] live, one bound-4 tail - dead site dies, tail stays.
+# share2: a[1] and a[2] of the same [int; 3] - two dead checks, one bound-3
+# tail; both sites die and the tail goes, attributed to the LATER firing (the
+# one deleting the tail's last brancher).
+# fall: two bounds in one window. The live check (a[i] of [int; 5]) is emitted
+# first, so its raise tail block stands right above the dead check's
+# (a[1] of [int; 3]): the dead tail's nearest surviving line above is the live
+# tail's body, a fallthrough into the dead block - guard 2 keeps the dead tail
+# even though every branch into it is dead. The dead site still dies.
+# loader2: a dead check whose compared register is read again in the window
+# (the movt of a wider literal pair merges into the register, and the slot
+# store reads it): the site lines die, the loader pair stays (single-reader
+# law, whole-window scope).
+# Header shapes: plain promises the full check+branch+tail idiom on every fn;
+# the optimized answer promises pick's clean drain and the kept live checks
+# side by side.
+# check_kiln.py --opt-asm compares `kiln -O -S` (and the -Os sibling) against
+# tests/kiln/golden-opt/deadtrap.s.
+int glob;
+
+fn pick() -> int {
+  let n = 0;
+  region t {
+    let a = [int; 4] in t;
+    n = a[1];
+  }
+  return n;
+}
+
+fn keep(int i) -> int {
+  let n = 0;
+  region t {
+    let a = [int; 4] in t;
+    n = a[i];
+  }
+  return n;
+}
+
+fn polar() -> int {
+  let n = 0;
+  let m = 0;
+  region t {
+    let a = [int; 3] in t;
+    n = a[2];
+    m = a[3];
+  }
+  return n + m;
+}
+
+fn share1(int i) -> int {
+  let n = 0;
+  region t {
+    let a = [int; 4] in t;
+    n = a[1] + a[i];
+  }
+  return n;
+}
+
+fn share2() -> int {
+  let n = 0;
+  region t {
+    let a = [int; 3] in t;
+    n = a[1] + a[2];
+  }
+  return n;
+}
+
+fn fall(int i) -> int {
+  let n = 0;
+  region t {
+    let a = [int; 5] in t;
+    let b = [int; 3] in t;
+    n = a[i];
+    n = n + b[1];
+  }
+  return n;
+}
+
+fn loader2() -> int {
+  let n = 0;
+  region t {
+    let a = [int; 4] in t;
+    n = a[1];
+    a[0] = n + 7;
+  }
+  glob = n;
+  return n;
+}
+
+fn main() -> int {
+  glob = 1;
+  putchar(48 + pick() % 10);
+  putchar(48 + keep(1) % 10);
+  putchar(48 + polar() % 10);
+  putchar(48 + share1(2) % 10);
+  putchar(48 + share2() % 10);
+  putchar(48 + fall(1) % 10);
+  putchar(48 + loader2() % 10);
+  putchar(10);
+  exit(0);
+}
+## opt: bless

@@ -113,6 +113,21 @@ size face entry for the compiler itself, `root/bin/kiln.bin`, restates to
 byte-identical; `root/bin` is gitignored, so this line plus the NOTES CLOSE
 section and HANDOVER 0aj. are the receipt.
 
+Phase 25 restatement (2026-12-18, HANDOVER 0ak., NOTES-phase25 After-rule
+section + CLOSE): the dead-trap probe shipped optk rule 18 (`dead_traps`,
+SIZE set - fires `-Os` AND `-O`, never plain): it deletes trap checks the
+loader walk proves can never fire and the raise tails that die with them.
+Apps `-Os` gives up 19 dead site pairs + 4 orphan tail blocks = 454
+encoding B against the pre-registered 167 B gate floor (PASS, 2.7x, every
+removed line attributed); the `-Os` ledger is 555043 -> 552766 B (-2277 B
+of `.s`). The `-O` face fires nothing on today's corpus (its dead sites sit
+in `main` too), so its ledger stays 551628 B and its whole probe corpus is
+byte-identical (digest `6a2a674b` unmoved). The ladder's size face entry
+for the compiler itself, `root/bin/kiln.bin`, restates to 414263 B, sha256
+`1549717ff7f3b38d...`: forced committed-cc double build, `cmp` clean;
+`root/bin` is gitignored, so this line plus the NOTES CLOSE section and
+HANDOVER 0ak. are the receipt.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 
@@ -579,13 +594,15 @@ Priority order; sizes are the measurements above or the reviews' own words.
    (kiln phase 24): the engine fires id 9 zero times over the 517-file case
    corpus and the `-Os` text count is 0 too - keeping it leaves nothing on
    the table. Stays parked.
-10. Column-2 emitter-phase on-ramp (kiln-24 column 2, priced, HANDOVER
-    0aj.): 497 trap-check sites on `-Os`, avg idiom 6.10 B, ceiling
-    ~3032 B = 0.55% of the ledger. First leg is channel-free: the
-    const_idx dead-trap slice (97 sites, all provably dead traps, ~592 B
-    banked, plus unpriced orphan tails); loop_bounded 12, fresh_len 81 and
-    other 307 need an `@prom`-style emitter channel first. NOTES-phase24
-    column 2.
+10. Column-2 emitter-phase on-ramp (kiln-24 column 2, priced;
+    SHIPPED-IN-PART by kiln-25, HANDOVER 0ak.): 497 trap-check sites on
+    `-Os`, avg idiom 6.10 B, ceiling ~3032 B = 0.55% of the ledger. DONE
+    (rule 18): the channel-free const_idx text slice - 19 dead site pairs
+    + 4 orphan tails deleted on apps `-Os`, 454 encoding B vs the 167 B
+    gate; the surviving 25 apps + 53 kbench dead sites are all `main`
+    (wmain refusal, NOTES-phase25 After-rule tables). STILL PARKED:
+    loop_bounded 12, fresh_len 81 and other 307 (~2400 B) need an
+    `@prom`-style emitter channel first. NOTES-phase24 column 2.
 11. cc's licm is dead code: its livo guards (licm.c:319-324, 342-344)
     reject the marks pass 2 itself places, so committed cc hoists nothing.
     A cc-side finding worth its own look; kiln phase 24 found it by

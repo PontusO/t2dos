@@ -1146,11 +1146,14 @@ int peep_tohi(int a) {
 // the -Os face keeps answering the pinned bytes forever. The ids are peep()'s kfire numbers
 // (1 br, 2 push/push2, 4 r1fr, 5 ite, 6 astore, 7 ld, 8 tor9, 9 dce,
 // 10 trim SHRINK, 11 trim DROP, 13 reattr, 14 promote, and from Task 5 the
-// harvest folds 15 hsrc / 16 tohi, and from phase 24 the pair dismantle 17,
-// a trim arm in the size set so it never lands here). Task 3 opened the set with the
+// harvest folds 15 hsrc / 16 tohi). Task 3 opened the set with the
 // reattribution rule: it trades anchor/push/pop lines for direct accesses,
 // rides the @prom channel only the speed face compiles with, and must stay
-// out of the -Os face, whose pinned bytes predate it.
+// out of the -Os face, whose pinned bytes predate it. Phase 24's pair
+// dismantle is id 17 and is NOT one of peep()'s kfire numbers: it is a trim
+// arm of its own, printing its own KOPTFIRE 17 line instead of riding the
+// sweep's kfire id. Its arm does ask rule_face(17), so the id reaches here,
+// and 0 is the answer that keeps it in the size set: it fires on both faces.
 int in_speed_set(int id) {
   if (id == 13 || id == 14) return 1;   // the speed set: reattr and promote
   if (id == 15 || id == 16) return 1;   // plus the harvest folds (Task 5):
@@ -1540,6 +1543,503 @@ int trim_frames() {
       kfire = 0; hit = rule_face(10) && rule_face(11) && trim_fn(i);
 #ifdef KOPT_TRACE               // same trace face as peep()'s firings
       if (hit) fprintf(stderr, "KOPTFIRE %d %d\n", kfire, i);
+#endif
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// --------------------------------------------------- stage E: dead traps (18)
+// kiln phase 25 (spec 2026-12-17-kiln-phase25-dead-trap-removal-design.md):
+// a bounds/fit/OOM check whose two compare operands both reduce to literals
+// along the window's straight-line path, and whose condition is never taken
+// for those literals, is a dead check: the cmp and the conditional b<cc>.w
+// into the raise tail never execute, and a literal loader feeding a compared
+// register dies with them when nothing else in the window reads that register.
+// This sweep deletes those, and then the orphaned raise-tail blocks: a tail
+// block (its trap label to the next label/directive/data line) goes only when
+// guard 1 holds - every branch in the FILE naming the label is a dead site
+// deleted here (file scope is the sound one: kL numbers are global, emit.c's
+// labn never restarts, so a label is never reused) - and guard 2 holds - the
+// nearest surviving line above the whole run of consecutive all-dead blocks
+// is the epilogue drain pop, a bx or an unconditional b. A tail body has no
+// textual terminator and a live earlier tail falls through into the next one
+// (kL19's body runs into kL10's in hexdumpk.s, and the exit syscall that
+// makes that harmless today is a kernel fact, not text), so the whole run is
+// judged by that run's surviving head, never tail by tail. A run is deleted
+// by the firing that removes its LAST brancher (guard 1 holds at that
+// moment); its blocks are marked on that KOPTFIRE line and counted once.
+//
+// The probe tools/fingerprint_traps25.py is the pricing oracle and this file
+// is its line-for-line mirror: the polarity table taken() over the condition
+// index and the two literal values (beq..bls unsigned, bge..ble signed, bhs
+// is >= - the emit_bounds blo fold spells it - NOT the bhi >); the literal
+// walk (an operand is a literal when its single back-def in the window - a
+// walk every LAB/BAR/BR/UNK/DIR/DAT line stops, an L_DEL mark invisible like
+// it is not in the final text - is a mov/movs/movw #imm or a movw+movt pair);
+// the loader law (freed only when the firing's own compare is the register's
+// single reader across the whole window: opinfo's masks for plain
+// instructions, a word scan for everything else, fail-closed - blx r8's
+// syscall leg reads r0-r2 and a movt merge reads its register, so a read
+// anywhere, before or after, keeps the loader); and the two tail guards.
+//
+// Refusals fail closed (fp17's direction: a refusal costs bytes, never
+// meaning): wmain's window (the entry glue reads the frame), a digit string
+// too wide for this file's int-only polarity walk to judge soundly (a
+// symbolic #:upper12: relocation loader never passes the #digits grammar in
+// the first place), and any shape the walk cannot read.
+//
+// Face: the SIZE set - fires on -Os and on -O, never plain. The PLAIN TRAP
+// (spec Constraints, binding): the stage masks alone do not distinguish the
+// faces, so the seam in opt_pass double-checks the REAL flag state (optO,
+// main.c's -O/-Os flag) AND rule_face(18); 18 joins no in_speed_set arm. The
+// sweep is one late pass of opt_pass after trim and harvest, so whatever
+// stage path a face took, rule_face(18) is reached exactly once, and plain
+// cannot fire twice-guarded.
+int *t18_epi;                  // w: window w's LAST epilogue-pop line (-1 none)
+int *t18_dead;                 // i: line i is a dead site's branch line
+int *t18_ck;                   // i: dead site i's compare line
+int *t18_ld;                   // per compare line: up to 4 freed loader lines
+int *t18_own;                  // tail label line: owning firing's branch line
+int *t18_run;                  // tail-run member line: run id + 1 (0: none)
+int *t18_rhead;                // run: its head label line
+int *t18_rok; int *t18_rowner; // run: guard 2 holds; owner branch line
+int *t18_blab; int *t18_bend; int *t18_brun;   // block: label, body end, run
+int t18_nb;                    // tail blocks counted (all candidates)
+
+int t18_textis(int i, char *s) {   // line i's text is EXACTLY s then line end
+  char *t; int n;
+  if (i < 0 || i >= nlines) return 0;
+  t = lpool + ltext[i];
+  n = 0;
+  while (s[n]) { if (t[n] != s[n]) return 0; n = n + 1; }
+  return t[n] == '\n' || t[n] == 0;
+}
+int t18_epop(int i) {              // the epilogue drain pop (lcond 2 spells it)
+  return i >= 0 && i < nlines && lkind[i] == L_BAR && lcond[i] == 2
+      && t18_textis(i, "\tpop\t{r7, pc}");
+}
+// a SURVIVING branch line: L_BR as decoded, or a peep-demoted L_INS still
+// spelling "b<cc>.w kL<n>" (the probe reads final text, where that line IS a
+// branch). cond -1 is an unconditional b; target -1 is a non-kL target.
+int t18_br(int i, int *pc, int *pt) {
+  char *t; char m[16]; int e; int c;
+  *pc = -2; *pt = -1;
+  if (i < 0 || i >= nlines) return 0;
+  if (lkind[i] == L_BR) { *pc = lcond[i]; *pt = llab[i]; return 1; }
+  if (lkind[i] != L_INS) return 0;
+  t = lpool + ltext[i];
+  if (*t != '\t') return 0;
+  t = t + 1;
+  e = 0;
+  while (*t && *t != '\t' && *t != ' ' && *t != '\n') {
+    if (e < 15) m[e] = *t;
+    e = e + 1; t = t + 1;
+  }
+  if (e > 15) e = 15;
+  m[e] = 0;
+  c = brcond(m);
+  if (c < -1) return 0;
+  while (*t == '\t' || *t == ' ') t = t + 1;
+  e = 0;
+  while (t[e] && t[e] != '\n') e = e + 1;
+  *pc = c; *pt = kldig(t, e);
+  return 1;
+}
+int t18_ps(int i) {                // the previous SURVIVING line (-1 none)
+  i = i - 1;
+  while (i >= 0 && lkind[i] == L_DEL) i = i - 1;
+  return i;
+}
+// the word w appears in t as a whole word (idchar borders, _toks' law)
+int t18_word(char *t, char *w) {
+  int i; int n;
+  n = 0; while (w[n]) n = n + 1;
+  i = 0;
+  while (t[i]) {
+    if (ispre(t + i, w) && (i == 0 || !idchar(t[i - 1])) && !idchar(t[i + n]))
+      return 1;
+    i = i + 1;
+  }
+  return 0;
+}
+int t18_hasreg(char *t, int reg) {   // an "rN" token in the line text
+  char w[6];
+  w[0] = 'r';
+  if (reg < 10) { w[1] = '0' + reg; w[2] = 0; }
+  else { w[1] = '1'; w[2] = '0' + reg - 10; w[3] = 0; }
+  if (reg > 99) return 0;
+  return t18_word(t, w);
+}
+// probe _reads: does the surviving line j READ rX (opinfo's masks for plain
+// instructions, a word scan for calls, branches, barriers and the unknown)?
+int t18_reads(int j, int reg) {
+  int k;
+  k = lkind[j];
+  if (k == L_LAB || k == L_DIR || k == L_DAT || k == L_DEL) return 0;
+  if (k == L_INS) {
+    opinfo(j);
+    if (reg <= 15 && (opmask & (1 << reg))) return 1;
+    if (opkind != 0) return t18_hasreg(lpool + ltext[j], reg);
+    return 0;
+  }
+  return t18_hasreg(lpool + ltext[j], reg);
+}
+// probe _c2_writes: does the L_INS line j write rX (opinfo's dest, pop's list)
+int t18_writes(int j, int reg) {
+  opinfo(j);
+  if (oprd == reg) return 1;
+  if (mnis("pop")) return t18_hasreg(lpool + ltext[j], reg);
+  return 0;
+}
+// probe _c2_back_def: the latest write of rX before line i, walking straight
+// back in the window; any other kind stops the walk (L_DEL marks are invisible)
+int t18_def(int i, int reg) {
+  int w; int j;
+  w = lwin[i]; j = i - 1;
+  while (j >= 0 && lwin[j] == w) {
+    if (lkind[j] != L_DEL) {
+      if (lkind[j] != L_INS) return -1;
+      if (t18_writes(j, reg)) return j;
+    }
+    j = j - 1;
+  }
+  return -1;
+}
+// the exact grammar "\t" mn "\trN, #V\n" (the probe's mov regexes): register,
+// value. Digit strings over 8 refuse: past that the int-only polarity walk
+// could not judge the compare soundly (fail closed, never guess).
+int t18_movimm(int i, char *mn, int *pr, int *pv) {
+  char *t; int n; int r; int v; int neg; int d;
+  if (i < 0 || i >= nlines || lkind[i] != L_INS) return 0;
+  t = lpool + ltext[i];
+  if (*t != '\t') return 0;
+  t = t + 1;
+  n = 0;
+  while (mn[n]) { if (t[n] != mn[n]) return 0; n = n + 1; }
+  if (t[n] != '\t') return 0;
+  t = t + n + 1;
+  if (*t != 'r') return 0;
+  t = t + 1;
+  if (*t < '0' || *t > '9') return 0;
+  r = *t - '0'; t = t + 1;
+  if (*t >= '0' && *t <= '9') { r = r * 10 + *t - '0'; t = t + 1; }
+  if (*t != ',' || t[1] != ' ') return 0;
+  t = t + 2;
+  if (*t != '#') return 0;
+  t = t + 1;
+  neg = 0;
+  if (*t == '-') { neg = 1; t = t + 1; }
+  if (*t < '0' || *t > '9') return 0;
+  v = 0; d = 0;
+  while (*t >= '0' && *t <= '9') {
+    v = v * 10 + *t - '0'; t = t + 1; d = d + 1;
+    if (d > 8) return 0;
+  }
+  if (*t != '\n' && *t != 0) return 0;
+  if (neg) v = -v;
+  *pr = r; *pv = v;
+  return 1;
+}
+// probe _c2_imm_val: the literal value line j defines (mov/movs/movw imm, or
+// a movw+movt pair read at its movt; a lone or unmatched movt answers none)
+int t18_lit(int j, int *pv) {
+  int r1; int v1; int r2; int v2; int p;
+  if (j < 0 || j >= nlines || lkind[j] != L_INS) return 0;
+  if (t18_movimm(j, "movt", &r1, &v1)) {
+    p = t18_ps(j);
+    if (p < 0 || lwin[p] != lwin[j]) return 0;
+    if (!t18_movimm(p, "movw", &r2, &v2)) return 0;
+    if (r2 != r1) return 0;
+    if (v1 > 8191 || v1 < -8192) return 0;   // pair product the walk can judge
+    *pv = v2 + 65536 * v1;
+    return 1;
+  }
+  if (t18_movimm(j, "mov", &r1, &v1)) { *pv = v1; return 1; }
+  if (t18_movimm(j, "movs", &r1, &v1)) { *pv = v1; return 1; }
+  if (t18_movimm(j, "movw", &r1, &v1)) { *pv = v1; return 1; }
+  return 0;
+}
+// the probe's two cmp grammars: 2 = "cmp rA, rB" (operands *pa, *pb),
+// 1 = "cmp rA, #imm" (operand *pa, literal *pbi), 0 = any other shape (the
+// subs checks included: class other, count-only for the probe)
+int t18_cmpgr(int i, int *pa, int *pb, int *pbi) {
+  char *t; int r; int v; int d;
+  *pa = -1; *pb = -1; *pbi = -1;
+  if (i < 0 || i >= nlines || lkind[i] != L_INS) return 0;
+  t = lpool + ltext[i];
+  if (!ispre(t, "\tcmp\tr")) return 0;
+  t = t + 6;
+  if (*t < '0' || *t > '9') return 0;
+  r = *t - '0'; t = t + 1;
+  if (*t >= '0' && *t <= '9') { r = r * 10 + *t - '0'; t = t + 1; }
+  if (*t != ',' || t[1] != ' ') return 0;
+  t = t + 2;
+  if (*t == 'r') {
+    t = t + 1;
+    if (*t < '0' || *t > '9') return 0;
+    v = *t - '0'; t = t + 1;
+    if (*t >= '0' && *t <= '9') { v = v * 10 + *t - '0'; t = t + 1; }
+    if (*t != '\n' && *t != 0) return 0;
+    *pa = r; *pb = v;
+    return 2;
+  }
+  if (*t == '#') {
+    t = t + 1;
+    if (*t < '0' || *t > '9') return 0;     // imm cmps carry no minus (probe)
+    v = 0; d = 0;
+    while (*t >= '0' && *t <= '9') {
+      v = v * 10 + *t - '0'; t = t + 1; d = d + 1;
+      if (d > 8) return 0;
+    }
+    if (*t != '\n' && *t != 0) return 0;
+    *pa = r; *pbi = v;
+    return 1;
+  }
+  return 0;
+}
+// unsigned < over two int bit patterns (the probe's taken() masks to 32 bits)
+int t18_ult(int a, int b) {
+  if (a < 0) { if (b < 0) return a < b; return 0; }
+  if (b < 0) return 1;
+  return a < b;
+}
+// probe taken(): is the condition taken for the two literal values?
+// 1 taken (the check is live), 0 never taken (the site is dead)
+int t18_taken(int cond, int a, int b) {
+  if (cond == 0) return a == b;
+  if (cond == 1) return a != b;
+  if (cond == 2) return !t18_ult(a, b);
+  if (cond == 3) return t18_ult(a, b);
+  if (cond == 4) return t18_ult(b, a);
+  if (cond == 5) return !t18_ult(b, a);
+  if (cond == 6) return a >= b;
+  if (cond == 7) return a < b;
+  if (cond == 8) return a > b;
+  return a <= b;
+}
+// lab is a trap label of window w: labline(lab) is w's LAB line standing
+// below w's LAST epilogue pop (the phase-24 fingerprint of a raise tail)
+int t18_istrap(int w, int lab) {
+  int t;
+  if (w <= 0 || lab < 0 || lab >= maxlab + 2 || t18_epi[w] < 0) return 0;
+  t = labat(lab);
+  return t >= 0 && lwin[t] == w && t > t18_epi[w];
+}
+// the loader law for one compared register of compare line ck (its operand
+// is a proven literal): record the loader line(s) into t18_ld's next free
+// slots when the cmp is the register's single reader across the whole window
+int t18_loader(int ck, int reg, int *slot) {
+  int dj; int l1; int l2; int j; int w; int r; int v;
+  dj = t18_def(ck, reg);
+  if (dj < 0) return 0;
+  l1 = dj; l2 = -1;
+  if (t18_movimm(dj, "movt", &r, &v)) l2 = t18_ps(dj);   // the pair's movw
+  j = 0; w = lwin[ck];
+  while (j < nlines) {
+    if (lwin[j] == w && j != ck && j != l1 && j != l2 && lkind[j] != L_DEL
+        && t18_reads(j, reg)) { j = nlines; l1 = -1; }
+    j = j + 1;
+  }
+  if (l1 < 0) return 0;
+  if (*slot < 4) { t18_ld[ck * 4 + *slot] = l1; *slot = *slot + 1; }
+  if (l2 >= 0 && *slot < 4) { t18_ld[ck * 4 + *slot] = l2; *slot = *slot + 1; }
+  return 0;
+}
+
+int dead_traps() {
+  int i; int j; int s; int b; int w; int c; int t2; int k; int v;
+  int ca; int cb; int cbi; int da; int db; int va; int vb; int slot;
+  int end; int nr; int r; int head; int nt; int tid[8];
+  t18_epi = (int *)malloc((nwin + 2) * 4);
+  i = 0; while (i < nwin + 2) { t18_epi[i] = -1; i = i + 1; }
+  i = 0;
+  while (i < nlines) {
+    if (lwin[i] > 0 && t18_epop(i)) t18_epi[lwin[i]] = i;
+    i = i + 1;
+  }
+  t18_dead = (int *)malloc((nlines + 2) * 4);
+  t18_ck = (int *)malloc((nlines + 2) * 4);
+  t18_ld = (int *)malloc((nlines + 2) * 16);
+  t18_own = (int *)malloc((nlines + 2) * 4);
+  t18_run = (int *)malloc((nlines + 2) * 4);
+  t18_rhead = (int *)malloc((nlines + 2) * 4);
+  t18_rok = (int *)malloc((nlines + 2) * 4);
+  t18_rowner = (int *)malloc((nlines + 2) * 4);
+  t18_blab = (int *)malloc((nlines + 2) * 4);
+  t18_bend = (int *)malloc((nlines + 2) * 4);
+  t18_brun = (int *)malloc((nlines + 2) * 4);
+  i = 0;
+  while (i < nlines + 2) {
+    t18_dead[i] = 0; t18_ck[i] = -1; t18_own[i] = -1; t18_run[i] = 0;
+    t18_ld[i * 4] = -1; t18_ld[i * 4 + 1] = -1;
+    t18_ld[i * 4 + 2] = -1; t18_ld[i * 4 + 3] = -1;
+    i = i + 1;
+  }
+  // 1. the deadness verdicts, on the pre-deletion text (the probe's analyze
+  //    order: site, cmp grammar, back-def literals, the polarity table),
+  //    with each dead site's freed loaders recorded beside it
+  i = 0;
+  while (i < nlines) {
+    if (lkind[i] != L_DEL && t18_br(i, &c, &t2) && c >= 0 && t2 >= 0
+        && lwin[i] > 0 && !wmain[lwin[i]] && t18_istrap(lwin[i], t2)) {
+      j = t18_ps(i);
+      if (j >= 0 && lwin[j] == lwin[i] && lkind[j] == L_INS) {
+        opinfo(j);
+        if (mnis("cmp") || mnis("subs")) {
+          k = t18_cmpgr(j, &ca, &cb, &cbi);
+          v = -1;
+          if (k == 2) {
+            da = t18_def(j, ca); db = t18_def(j, cb);
+            if (da >= 0 && db >= 0 && t18_lit(da, &va) && t18_lit(db, &vb))
+              v = t18_taken(c, va, vb);
+          }
+          if (k == 1) {
+            da = t18_def(j, ca);
+            if (da >= 0 && t18_lit(da, &va)) v = t18_taken(c, va, cbi);
+          }
+          if (v == 0) {                       // never taken: the site dies
+            t18_dead[i] = 1; t18_ck[i] = j;
+            slot = 0;
+            t18_loader(j, ca, &slot);
+            if (k == 2) t18_loader(j, cb, &slot);
+          }
+        }
+      }
+    }
+#ifdef KOPT_TRACE              // refusal bookkeeping (scratch -DKOPT_TRACE
+    if (!t18_dead[i] && lkind[i] != L_DEL && t18_br(i, &c, &t2) && c >= 0
+        && t2 >= 0 && lwin[i] > 0) {
+      j = t18_ps(i);
+      if (j >= 0 && lwin[j] == lwin[i] && lkind[j] == L_INS) {
+        opinfo(j);
+        if (mnis("cmp") || mnis("subs")) {
+          if (wmain[lwin[i]]) fprintf(stderr, "KREF18 wmain %d\n", t2);
+          else if (!t18_istrap(lwin[i], t2)) fprintf(stderr, "KREF18 notrap %d\n", t2);
+          else {
+            k = t18_cmpgr(j, &ca, &cb, &cbi);
+            v = -1;
+            if (k == 2) {
+              da = t18_def(j, ca); db = t18_def(j, cb);
+              if (da >= 0 && db >= 0 && t18_lit(da, &va) && t18_lit(db, &vb))
+                v = t18_taken(c, va, vb);
+            }
+            if (k == 1) {
+              da = t18_def(j, ca);
+              if (da >= 0 && t18_lit(da, &va)) v = t18_taken(c, va, cbi);
+            }
+            if (k == 0) fprintf(stderr, "KREF18 gram %d\n", t2);
+            else if (v < 0) fprintf(stderr, "KREF18 lit %d\n", t2);
+            else if (v == 1) fprintf(stderr, "KREF18 live %d\n", t2);
+          }
+        }
+      }
+    }
+#endif
+    i = i + 1;
+  }
+  // 2. the tail blocks: candidates = they have branchers in the file and
+  //    EVERY one of them is a dead site here (guard 1)
+  t18_nb = 0;
+  i = 0;
+  while (i < nlines) {
+    if (lkind[i] == L_LAB && llab[i] >= 0 && lwin[i] > 0
+        && t18_epi[lwin[i]] >= 0 && i > t18_epi[lwin[i]]) {
+      end = i;
+      j = nx(i);
+      while (j < nlines && lwin[j] == lwin[i] && lkind[j] != L_LAB
+             && lkind[j] != L_DIR && lkind[j] != L_DAT) { end = j; j = nx(j); }
+      k = 0; b = 0;
+      j = 0;
+      while (j < nlines) {
+        if (t18_br(j, &c, &t2) && t2 == llab[i]) {
+          k = k + 1;
+          if (t18_dead[j]) b = b + 1;
+        }
+        j = j + 1;
+      }
+      if (k > 0 && b == k) {
+        t18_blab[t18_nb] = i; t18_bend[t18_nb] = end; t18_nb = t18_nb + 1;
+      }
+    }
+    i = i + 1;
+  }
+  // 3. runs: consecutive candidates merge into one block judged by the run's
+  //    surviving head (only each other between: the next candidate's label
+  //    stands right after the previous body's last surviving line)
+  nr = 0;
+  b = 0;
+  while (b < t18_nb) {
+    if (b > 0 && nx(t18_bend[b - 1]) == t18_blab[b]) t18_brun[b] = t18_brun[b - 1];
+    else { t18_brun[b] = nr; t18_rhead[nr] = t18_blab[b]; nr = nr + 1; }
+    j = t18_blab[b];
+    while (j <= t18_bend[b] && j < nlines) { t18_run[j] = t18_brun[b] + 1; j = nx(j); }
+    b = b + 1;
+  }
+  b = 0;
+  while (b < nr) { t18_rok[b] = 0; t18_rowner[b] = -1; b = b + 1; }
+  b = 0;
+  while (b < t18_nb) {
+    r = t18_brun[b];
+    j = 0;
+    while (j < nlines) {        // the owner: the run's last brancher overall
+      if (t18_br(j, &c, &t2) && t2 == llab[t18_blab[b]] && j > t18_rowner[r])
+        t18_rowner[r] = j;
+      j = j + 1;
+    }
+    t18_own[t18_blab[b]] = -1;      // filled below, once owners are final
+    b = b + 1;
+  }
+  // guard 2 per run: the nearest surviving line above the run head - L_DEL
+  // marks invisible, labels and the run's own members skipped, everything
+  // else stops the walk - must be the drain pop, a bx or an unconditional b
+  b = 0;
+  while (b < nr) {
+    head = t18_rhead[b];
+    j = head - 1;
+    while (j >= 0 && (lkind[j] == L_DEL || lkind[j] == L_LAB
+                      || t18_run[j] == b + 1)) j = j - 1;
+    if (j >= 0) {
+      if (lkind[j] == L_BAR && (lcond[j] == 2 || lcond[j] == 3)) t18_rok[b] = 1;
+      else if (t18_br(j, &c, &t2) && c == -1) t18_rok[b] = 1;
+    }
+    b = b + 1;
+  }
+  b = 0;
+  while (b < t18_nb) { t18_own[t18_blab[b]] = t18_rowner[t18_brun[b]]; b = b + 1; }
+  // 4. fire in line order: the site lines, and for the firing deleting a
+  //    guarded run's LAST brancher, the run's blocks (each marked once)
+  kfire = 18;
+  i = 0;
+  while (i < nlines) {
+    if (t18_dead[i]) {
+      j = t18_ck[i];
+      pdel(i);
+      if (j >= 0) pdel(j);
+      s = 0;
+      while (s < 4) {
+        if (t18_ld[j * 4 + s] >= 0) pdel(t18_ld[j * 4 + s]);
+        s = s + 1;
+      }
+      nt = 0;
+      b = 0;
+      while (b < t18_nb) {
+        if (t18_rok[t18_brun[b]] && t18_own[t18_blab[b]] == i) {
+          pdel(t18_blab[b]);
+          s = nx(t18_blab[b]);
+          while (s <= t18_bend[b] && s < nlines) { pdel(s); s = nx(s); }
+          if (nt < 8) { tid[nt] = llab[t18_blab[b]]; nt = nt + 1; }
+        }
+        b = b + 1;
+      }
+#ifdef KOPT_TRACE               // one line per firing; tail-owning firings
+      fprintf(stderr, "KOPTFIRE 18 %d\n", i);          // carry the kL ids of
+      s = 0;                                           // the blocks they bury
+      while (s < nt) {
+        fprintf(stderr, "KOPTFIRE 18 %d tail kL%d\n", i, tid[s]);
+        s = s + 1;
+      }
 #endif
     }
     i = i + 1;
@@ -2731,6 +3231,18 @@ char *opt_pass(char *text, int len) {
                                // and 16) here. Speed-set gate as its own
                                // seam: the co-aligned arms have converged
                                // for -Os and -Os has no channels at all
+  if (optO && rule_face(18)) dead_traps();
+                               // stage E (phase 25 rule 18): the dead trap
+                               // checks go away - one late sweep after the
+                               // trim and the harvest, so sites are read on
+                               // the final text and every stage path of
+                               // opt_pass reaches rule_face(18). The gate
+                               // checks the REAL -O/-Os flag state AND
+                               // rule_face(18): the PLAIN TRAP says the mask
+                               // bits alone do not spell the faces, and 18
+                               // is a SIZE-set id (in_speed_set untouched:
+                               // it names only 13-16), so plain can never
+                               // fire it.
   n = 0; i = 0;
   while (i < nlines) {
     if (lkind[i] != L_DEL) { t = lpool + ltext[i]; while (*t) { n = n + 1; t = t + 1; } }
