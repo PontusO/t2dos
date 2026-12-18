@@ -65,6 +65,16 @@ program's improvement, priced, before any rule was written.
    in-session baseline re-times are MANDATORY before any comparison
    against a recorded number (the phase-23 drift lesson is binding);
    record the board's `kiln.bin`/`cc.bin` hashes with every table.
+   UNITS: milliseconds are the authoritative unit - the card's clock
+   source is `millis()` and nothing on it measures sub-millisecond.
+   Cycles are DERIVED and illustrative: LEG A carries a
+   clock-calibration microkernel (a fixed known-cycle busy loop timed
+   in ms) so the effective MHz is itself a card measurement, and every
+   cycle figure states the calibration it came from. This keeps the
+   anti-goal (no unmeasurable numbers) true for cycles too.
+   STAMPS: the byte-equal stamp law covers the STATIC tables only;
+   timing tables cannot be byte-stable, so they carry instead the
+   command, the build hashes, the session, and the best-of-3 runs.
 3. PRICE LAW. A cause's price is the card-measured ms (or cycles at the
    card clock) of twins or microkernels that differ ONLY in that cause.
    Where a cause cannot be isolated on either compiler side, it is
@@ -73,7 +83,11 @@ program's improvement, priced, before any rule was written.
 4. ATTRIBUTION LAW. Per twin: sum of attributed cause prices vs the
    measured gap is printed as coverage %. Coverage below 80% is allowed
    ONLY with a named, sized UNATTRIBUTED row. Zero silent slack, the
-   same spirit as the phase-25 receipt equation.
+   same spirit as the phase-25 receipt equation. Where two priced causes
+   interact (a price that exists only while another cause stands -
+   ruling 2026-12-18), the interaction gets its OWN named INTERACTION
+   row in the matrix, measured where a paired kernel can isolate it,
+   never folded silently into UNATTRIBUTED.
 5. CAUSE-CLASS LAW. Candidate classes are a starting checklist, not a
    cage: loop-variant addressing (the licm hunch - cc has `licm.c`,
    optk has no motion pass), multiply/strength-reduction gaps, addressing
@@ -89,6 +103,11 @@ program's improvement, priced, before any rule was written.
    list (top candidate's projected win, discounted), not from hope.
 
 ## Method - three instruments
+
+Harness note (builder-check call): the probe rides NEW tools
+(`tools/probe_speed26*.py` and kernel fixtures), never edits
+`tools/bench_kiln.py` - that harness is the committed baseline's oracle
+and this phase must leave it byte-unchanged (PROBE-ONLY LAW).
 
 1. STATIC DIFF (prices nothing): for each twin, disassemble the kiln
    `-O` and cc `-O` build (both are committed-toolchain builds), find
@@ -113,9 +132,22 @@ program's improvement, priced, before any rule was written.
 
 ## Board legs (owner-gated, one at a time, in this order)
 
+Owner rulings 2026-12-18: LEG A is SIZED FOR UP TO ~2 HOURS of card
+time - price the full checklist plus discovered classes in one session,
+with room to spare; stage checkpoint-per-binary (every priced binary
+records its put-hash, its runs, and its result the moment it finishes,
+so a session that dies resumes where it stopped instead of re-paying);
+and a hang-resume stays INSIDE the same leg as long as no compiler byte
+changes between attempts (a new compiler byte would invalidate the
+earlier prices, so it would need a fresh leg and fresh in-session
+baselines). NO RULING STOP between the static diff and LEG A (the owner
+waived the gate-menu pattern for this phase): the plan prices the full
+checklist plus whatever the static diff discovers, in one go. The only
+owner stops left are the LEG A go-ahead itself and LEG B if needed.
+
 - LEG A: microkernel + instrumented-twin pricing suite on the card (the
-  big one; run as one session, everything staged, all binaries' digests
-  checked on put/fetch).
+  big one; sized per above for ~2 h, run as one session, everything
+  staged, all binaries' digests checked on put/fetch).
 - LEG B (only if the attribution needs it): any re-price or added kernel
   the close-out review demands.
 
