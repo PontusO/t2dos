@@ -747,7 +747,8 @@ def run_splits(twins):
                         print('REFUSED %s %s' % (eid, why))
                         entries.append({'id': eid, 'twin': n, 'face': face,
                                         'kind': 'split', 'status': 'refused',
-                                        'refused': why, 'bin': binp, 'bin_sha': sha_of(binp)})
+                                        'refused': why, 'bin': os.path.relpath(binp, ROOT),
+                                        'bin_sha': sha_of(binp)})
                         continue
                     checks, win, bs = parse_run(out)
                     why = gate_digest(eid, checks, want) or gate_sums(eid, win, bs)
@@ -757,7 +758,8 @@ def run_splits(twins):
                         entries.append({'id': eid, 'twin': n, 'face': face,
                                         'kind': 'split', 'status': 'refused',
                                         'refused': 'gate: %s' % why,
-                                        'bin': binp, 'bin_sha': sha_of(binp)})
+                                        'bin': os.path.relpath(binp, ROOT),
+                                        'bin_sha': sha_of(binp)})
                         continue
                     total = sum(ms for _, ms in bs)
                     unmod = unmod_time(n, face)
@@ -1137,8 +1139,7 @@ def main(argv):
     if mode == '--splitcases':
         return run_splitcases()
     if mode == '--splits':
-        run_splits([twin] if twin else None)
-        return 0
+        return run_splits([twin] if twin else None)
     print(__doc__)
     return 2
 
