@@ -4,7 +4,8 @@ Phase: kiln phase 26, speed probe. Spec:
 `docs/superpowers/specs/2026-12-18-kiln-phase26-speed-probe-design.md`.
 Probe: `tools/probe_speed26.py` (read-only; `make` stays a no-op; imports
 `tools/bench_kiln.py` `build()` for the exact five-face build path and never
-modifies it). Fixtures: `tests/probes/speed26/` (five pins, expects
+modifies it). Fixtures: `tests/probes/speed26/` (five classification pins,
+plus sixteen synthetic split-gate pins under `splitcases/`, expects
 hand-computed first).
 
 Task 0 is PROBE-ONLY: it prices nothing (PRICE LAW - the tool counts
@@ -253,6 +254,135 @@ DISCOVERED_2 (first seen in loop argv): residual shapes: adds ite moveq movge mo
     (+18 more)
 ```
 
+## Split harness (`python3 tools/probe_speed26.py --splits`)
+
+Task 1 is instrument 2 and PROBE-ONLY in the same way as task 0: it prices
+nothing (qemu is smoke; the card times in task 4), and its committed parts
+are the generator, the gates and the pinned cases below.
+
+Mechanical generation: `build/kb26/split/{twin}.{c,kiln}` are derived from
+the read-only twins in `tests/kbench/` by inserting `pg_t_<loop> = millis();`
+immediately before a whole hot loop and `pg_v2 = millis() - pg_t_<loop>;
+pg_<loop> = pg_<loop> + pg_v2;` immediately after it. The twin's `check` and
+`time` lines survive exactly (the time value only passes through a variable,
+so `bench_kiln`'s `time (-?\d+)` regex still reads it), and the split twin
+prints one extra `time <band> <ms>` line per phase after them. No twin,
+golden or `tools/bench_kiln.py` byte moves; scratch is `build/kb26/` only.
+
+Which loops get wrapped (whole source loops per dialect, chosen from the
+Task 0 map, not blind table rows): checksum `roll` in `passes`, linecount
+`scan` in `passes`, hexfmt `fmt` in `passes`, wordfreq `cntinit` and `scan`
+in `passes`, argwalk `argv` only. wordfreq's `table`/`match`/`cntadd` and
+argwalk's `opt6`/`strcmp`/`atoi`/`strlen`/`argcopy` ride inside their
+ancestor's band: a wrap there would fire `millis()` per token or per word
+per pass and price the instrument, not the loop. Band names are the Task 0
+loop names so the attribution tool can tie a band to a loop's static classes.
+
+Bands partition the split twin's own `time` line EXACTLY: each wrapped leaf
+prints its total, a wrapped parent with wrapped children prints
+`<parent>_net` (parent minus children), and `outside` = time minus the root
+loop. If the bands ever stop summing to the `time` line the sums gate
+refuses the face (`REFUSED sums ... entry refused consumable no`).
+
+The three gates are pinned by sixteen synthetic cases in
+`tests/probes/speed26/splitcases/` (expects hand-computed before any gate
+worked; the `--splitcases` block is their byte-equal output):
+
+  - digest: a split twin whose `check` differs from the reference (the gcc
+    native build, the same referee `bench_kiln` uses) is REFUSED: nonzero
+    exit, a refusal line, and the manifest entry is `status: refused` with
+    nothing consumable under it. A split twin that changed behavior is
+    never reported with a caveat.
+  - coarse phases: a phase may only wrap a WHOLE loop - its anchor must
+    match exactly one source line, that line must be a while/for header,
+    and the span must close as one braced block or one statement. An
+    anchor on a statement inside a loop body (which would call `millis()`
+    per iteration) is refused at generation, and nested phases must nest:
+    an inverted tree is refused too.
+  - overhead: the phase totals must reproduce the unmodified twin's
+    same-face time. Deviation = round(|sum-unmod| x 100 / unmod); more
+    than 5% prints `OVERHEAD <twin>_<face> <pct>` and marks the twin
+    suspect in the manifest, so the attribution inherits the flag (task
+    4 enforces the card side). `unmod = 0` prints `SKIP`: no pct exists
+    against zero. Hand-computed pins: 106/100 flags at 6, 105/100 passes
+    at 5, 103/100 passes, 95/100 passes at -5, 94/100 flags at -6,
+    80/100 flags at -20.
+
+Refusal kinds, recorded per face in the manifest: `generation` (fine-grained
+or stale anchor, tree violation), `build` (a compiler refused the scratch
+source), `run` (nonzero exit under the harness), `gate` (digest or sums).
+Any refusal makes the run exit nonzero; only `status: ok` entries are
+consumable by LEG A.
+
+Wrap budget, and why argwalk splits at `argv` only: every wrap pair costs
+two `millis()` calls plus a handful of arithmetic ops, and the card's cost
+per call becomes a measured number via the Kcal kernel (task 2). When the
+qemu smoke still had `isweep` wrapped (250000 entries per run) every argwalk
+face ran far over the 5% budget, with the surplus matching the predicted
+wrap cost almost ms for ms; per-pass-level wraps (300 to 2000 entries) sat
+inside noise on most faces. So the wrapped set never goes deeper than one
+level under the main loop, and argwalk's in-sweep shapes get priced by the
+microkernels instead - that is instrument 3's job, and an honest argv-vs-
+outside split is still printed for argwalk. If a card leg still flags a
+twin OVERHEAD the knob is mechanical: delete that wrap's row from the
+tool's SPLITS table and regenerate; the manifest carries `wraps` per band
+so LEG A can check each band against the calibrated `millis()` cost.
+
+`--splits` builds all four faces per twin through `bench_kiln`'s exact build
+path (imported read-only), then runs each split twin AND the unmodified twin
+once under qemu-arm/host_linux with the standard argv and the fixture staged
+at `/tmp/kb26`, asserts digest equality, and prints every timing line labeled
+`SMOKE` - it claims nothing (CARD LAW). qemu single runs are noisy, so a
+SMOKE run may legitimately print OVERHEAD (it flagged a few kiln faces on
+one machine, best-of-3 on the card is the real test); no qemu table lands
+in these NOTES.
+
+Manifest schema, `build/kb26/split/manifest.json` (top level: `tool`,
+`compilers` with cc and kiln sha256, `fixture_sha`, `twins` with each
+twin's reference check, band list and smoke suspect flag, `entries`; the
+LEG A journal keys on the entry `bin_sha`). Trimmed example - a sample,
+not a stamped table:
+
+```json
+{
+ "id": "wordfreq_co", "twin": "wordfreq", "face": "co", "kind": "split",
+ "status": "ok",
+ "src": "build/kb26/split/wordfreq.c", "bin": "build/kb26/split/wordfreq_co.bin",
+ "bin_sha": "09f854d1240e4dbb...", "face_sha": "d581279434d14647...",
+ "check": "check 643549",
+ "phases": [{"band": "cntinit", "wraps": 300}, {"band": "scan", "wraps": 300},
+            {"band": "passes_net", "wraps": 1}, {"band": "outside", "wraps": 0}],
+ "smoke": {"time": 219, "unmod": 218,
+           "bands": {"cntinit": 1, "scan": 217, "passes_net": 0, "outside": 1},
+           "overhead": "OK wordfreq_co sum 219 unmod 218 pct 0"}
+}
+```
+
+Regenerate everything the scratch holds (sources, all twenty binaries, the
+manifest, the digest assertions): `python3 tools/probe_speed26.py --splits`.
+
+## Split cases (`python3 tools/probe_speed26.py --splitcases`)
+
+```
+coarse_dup       PASS REFUSED coarse dup anchor matches 2 lines (not unique)
+coarse_inverted  PASS REFUSED coarse argv parent 4-4 inside child 2-6
+coarse_multiline_ok PASS WRAPS scan lines 2-5
+coarse_nested_ok PASS TREE passes contains roll
+coarse_ok        PASS WRAPS roll lines 3-3
+coarse_stmt      PASS REFUSED coarse inner anchor is not a whole-loop header (fine-grained phase)
+digest_mutated   PASS REFUSED digest synth_ko got check 999 want check 12345 entry refused consumable no
+digest_ok        PASS ACCEPT synth_ko check 12345 win 100 sum 100 bands roll passes_net outside
+overhead_minus20 PASS OVERHEAD synth -20 SUSPECT
+overhead_minus5  PASS OK synth sum 95 unmod 100 pct -5
+overhead_minus6  PASS OVERHEAD synth -6 SUSPECT
+overhead_plus3   PASS OK synth sum 103 unmod 100 pct 3
+overhead_plus5   PASS OK synth sum 105 unmod 100 pct 5
+overhead_plus6   PASS OVERHEAD synth 6 SUSPECT
+overhead_skip    PASS SKIP synth unmod 0
+sums_mismatch    PASS REFUSED sums synth_ko phases 90 win 100 entry refused consumable no
+splitcases: 16/16 PASS
+```
+
 ## Byte-equality proof recipe
 
 Each block is extracted with awk (independent of the injector) and diffed
@@ -269,4 +399,8 @@ awk '/^## Fixtures/{f=1;next} f&&/^```/{c++;next} f&&c==2{exit} f&&c==1' \
     docs/NOTES-phase26.md > /tmp/f.note
 python3 tools/probe_speed26.py --fixtures > /tmp/f.probe
 diff /tmp/f.note /tmp/f.probe
+awk '/^## Split cases/{f=1;next} f&&/^```/{c++;next} f&&c==2{exit} f&&c==1' \
+    docs/NOTES-phase26.md > /tmp/sc.note
+python3 tools/probe_speed26.py --splitcases > /tmp/sc.probe
+diff /tmp/sc.note /tmp/sc.probe
 ```

@@ -44,6 +44,7 @@ import glob
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -511,8 +512,325 @@ def run_splitcases():
     return 0 if npass == len(paths) else 1
 
 
+# ------------------------------------------------------------ split generation
+# Instrument 2 (spec Method 2): mechanically instrumented scratch copies of
+# the twins. A phase wraps a WHOLE hot loop from the Task 0 map (coarse rule)
+# with one temp = millis() before the loop and one accumulate after it; a
+# loop that runs W times per run costs 2W millis() calls, so the wrapped set
+# stays shallow (a grandchild-of-the-main-loop wrap would call millis() per
+# token per pass and price the instrument, not the loop; those loops ride in
+# their ancestor's band). Bands partition the twin's own time line EXACTLY:
+# leaf loops print their own totals, a parent with wrapped children prints
+# <parent>_net (parent total minus children), and outside = time - root, so
+# sum(bands) == time by arithmetic and any difference is the instrument
+# lying (gate: sums). Nothing here claims a price: qemu is smoke, the card
+# times (CARD LAW, Task 4).
+#
+# (band name, source anchor = stripped comment-free loop header, parent,
+#  wraps per run) per twin and dialect; the anchor set is fixed and refuses
+# when a source moves. wraps comes from the Task 0 trip labels.
+SPLITS = {
+    'checksum': {
+        'c': [('passes', 'while (p < PASSES) {', None, 1),
+              ('roll', 'for (k = 0; k < n; k++) h = (h * 31 + txt[k]) % MOD;',
+               'passes', 2000)],
+        'k': [('passes', 'while (p < 2000) {', None, 1),
+              ('roll', 'while (k < n) { h = (h * 31 + txt[k]) % 1000003; k = k + 1; }',
+               'passes', 2000)],
+    },
+    'linecount': {
+        'c': [('passes', 'while (p < PASSES) {', None, 1),
+              ('scan', 'for (k = 0; k < n; k++) {', 'passes', 900)],
+        'k': [('passes', 'while (p < 900) {', None, 1),
+              ('scan', 'while (k < n) {', 'passes', 900)],
+    },
+    'hexfmt': {
+        'c': [('passes', 'while (p < PASSES) {', None, 1),
+              ('fmt', 'for (i = 0; i < n; i++) {', 'passes', 300)],
+        'k': [('passes', 'while (p < 300) {', None, 1),
+              ('fmt', 'while (i < n) {', 'passes', 300)],
+    },
+    'wordfreq': {
+        'c': [('passes', 'while (p < PASSES) {', None, 1),
+              ('cntinit', 'for (k = 0; k < nt; k++) cnt[k] = 0;', 'passes', 300),
+              ('scan', 'while (i < n) {', 'passes', 300)],
+        'k': [('passes', 'while (p < 300) {', None, 1),
+              ('cntinit', 'while (z < nt) { cnt[z] = 0; z = z + 1; }', 'passes', 300),
+              ('scan', 'while (a < n) {', 'passes', 300)],
+    },
+    'argwalk': {
+        # argv only, deliberately. The i-sweep loop runs PASSES=250000 times
+        # per run, and every wrap pair costs two millis() calls: at the ~2us
+        # per call the qemu smoke measured (argwalk faces ran +18% to +69%
+        # over the unmodified twin with isweep wrapped, argv_net swelled to
+        # exactly the predicted wrap cost), the split twin would blow the 5%
+        # overhead budget on the card too, and SUSPECT is worse than no split.
+        # The loops deeper inside (opt6, strcmp, atoi, strlen, argcopy) are
+        # entered per word (>=7 x 250000): un-instrumentable by budget. The
+        # argwalk gap gets localized by the microkernels (instrument 3), not
+        # by splits; its argv vs outside split still prices how much of the
+        # window is outside the sweep (setup + prints).
+        'c': [('argv', 'while (p < PASSES) {', None, 1)],
+        'k': [('argv', 'while (p < 250000) {', None, 1)],
+    },
+}
+DECL = {   # (declaration anchor, timed-window print anchor) per dialect
+    'c': ('int main(int argc, char **argv) {', 'printf("time %d\\n", millis() - t0);'),
+    'k': ('let t0 = millis();', 'put_int(millis() - t0);'),
+}
+FACES = {'c': (('c', []), ('co', ['-O'])), 'k': (('k', []), ('ko', ['-O']))}
+SRC_EXT = {'c': 'c', 'k': 'kiln'}
+REGEN_SPLITS = 'python3 tools/probe_speed26.py --splits'
+
+
+class SplitRefuse(Exception):
+    pass
+
+
+def split_bands(loops):
+    """(band, expression, wraps) rows: leaf loops, parents' _net bands,
+    outside. sum of the expressions is pg_win by construction."""
+    kids = {n: [m for (m, _, p, _) in loops if p == n] for (n, _, _, _) in loops}
+    root = [n for (n, _, p, _) in loops if p is None]
+    if len(root) != 1:
+        raise SplitRefuse('phases need exactly one root loop, got %s' % root)
+    bands = [(n, 'pg_' + n, w) for (n, _, _, w) in loops if not kids[n]]
+    bands += [(n + '_net', 'pg_%s - (%s)' % (n, ' + '.join('pg_' + c for c in kids[n])), w)
+              for (n, _, _, w) in loops if kids[n]]
+    bands.append(('outside', 'pg_win - pg_' + root[0], 0))
+    return bands, root[0]
+
+
+def gen_split(name, side):
+    """Write build/kb26/split/{name}.{c,kiln} from the read-only twin plus the
+    phase wraps; return (path, bands). SplitRefuse on anything stale or
+    fine-grained (a coarse-rule refusal here is a manifest-refused face, never
+    a silently relabeled one)."""
+    src = os.path.join(ROOT, 'tests', 'kbench', '%s.%s' % (name, SRC_EXT[side]))
+    text = open(src).read().splitlines()
+    loops = SPLITS[name][side]
+    spans = {}
+    for (n, anchor, parent, _) in loops:
+        span, why = find_loop_wrap(text, anchor, n)
+        if why:
+            raise SplitRefuse(why)
+        spans[n] = span
+    for (n, anchor, parent, _) in loops:
+        if parent:
+            why = gate_tree(spans[parent], spans[n], parent, n)
+            if why:
+                raise SplitRefuse(why)
+    bands, root = split_bands(loops)
+    decl_anchor, time_anchor = DECL[side]
+    bare = [strip_comment(l).strip() for l in text]
+    di = [i for i, l in enumerate(bare) if l == decl_anchor]
+    ti = [i for i, l in enumerate(bare) if l == time_anchor]
+    if len(di) != 1 or len(ti) != 1:
+        raise SplitRefuse('declaration/timer anchors matched %d/%d lines in %s'
+                          % (len(di), len(ti), os.path.basename(src)))
+    di, ti = di[0], ti[0]
+    band_after = ti if side == 'c' else ti + 1
+    if side == 'k' and bare[band_after] != 'putchar(10);':
+        raise SplitRefuse('time print shape changed in %s' % os.path.basename(src))
+    names = [n for (n, _, _, _) in loops]
+    ind = '  ' if side == 'c' else '    '
+    before, after, ins_after = {}, {}, {}
+    for (n, anchor, parent, _) in loops:
+        i, j = spans[n]
+        g = text[i][:len(text[i]) - len(text[i].lstrip())]
+        before.setdefault(i, []).append(g + 'pg_t_%s = millis();' % n)
+        after.setdefault(j, []).append(
+            g + 'pg_v2 = millis() - pg_t_%s; pg_%s = pg_%s + pg_v2;' % (n, n, n))
+    top = spans[root][0]
+    if side == 'c':
+        before[top].insert(0, '  pg_win = 0; pg_v = 0; pg_v2 = 0; '
+                           + ' '.join('pg_%s = 0;' % n for n in names))
+        ins_after[di] = ['  int pg_win; '
+                         + ' '.join('int pg_%s; int pg_t_%s;' % (n, n) for n in names)
+                         + ' int pg_v; int pg_v2;']
+        band_fmt = lambda band, expr: ind + ('pg_v = %s; printf("time %s %%d\\n", pg_v);'
+                                             % (expr, band))
+    else:
+        ins_after[di] = (['    let pg_win = 0;']
+                         + ['    let pg_%s = 0;' % n for n in names]
+                         + ['    let pg_t_%s = 0;' % n for n in names]
+                         + ['    let pg_v = 0;', '    let pg_v2 = 0;'])
+        band_fmt = lambda band, expr: ind + ('pg_v = %s; print("time %s "); put_int(pg_v); putchar(10);'
+                                             % (expr, band))
+    time_block = [text[ti][:len(text[ti]) - len(text[ti].lstrip())]
+                  + 'pg_win = millis() - t0;',
+                  text[ti].replace('millis() - t0', 'pg_win')]
+    ins_after[band_after] = [band_fmt(band, expr) for band, expr, _ in bands]
+    out = []
+    for idx, line in enumerate(text):
+        out.extend(before.get(idx, []))
+        out.extend(time_block if idx == ti else [line])
+        out.extend(after.get(idx, []))
+        out.extend(ins_after.get(idx, []))
+    os.makedirs(SPLITDIR, exist_ok=True)
+    path = os.path.join(SPLITDIR, '%s.%s' % (name, SRC_EXT[side]))
+    with open(path, 'w') as f:
+        f.write('\n'.join(out) + '\n')
+    return path, bands
+
+
 def run_splits(twins):
-    fail('--splits: the split harness is not implemented yet')
+    """Generate, build and gate the split twins, then smoke them under qemu
+    once per face (digests asserted, times labeled SMOKE, nothing claimed)
+    and write the manifest the LEG A journal keys on."""
+    import json
+    import bench_kiln as bk
+    names = twins or sorted(SPLITS)
+    for n in names:
+        if n not in SPLITS:
+            fail('no split phases curated for twin %s' % n)
+    bk.check_fixture()
+    ref = bk.build(names)                 # the five-face reference build, untouched
+    cc_sha, kiln_sha = sha_of(bk.CC), sha_of(bk.KILN)
+    print('regenerate: %s' % REGEN_SPLITS)
+    print('compilers: cc %s  kiln %s' % (cc_sha[:12], kiln_sha[:12]))
+    qroot = os.path.join(ROOT, 'root')
+    stage = os.path.join(qroot, 'tmp', 'kb26')
+    shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(stage)
+    shutil.copy(bk.FIXTURE, stage)
+    entries = []
+    twins_smoke = {}
+    refused = 0
+    try:
+        for n in names:
+            want = ref[n][0]
+            print('SMOKE %s reference %s (gcc native)' % (n, want))
+            gens, suspect = {}, False
+            for side in ('c', 'k'):
+                try:
+                    gens[side] = gen_split(n, side)
+                except SplitRefuse as e:
+                    for face, _ in FACES[side]:
+                        refused += 1
+                        print('REFUSED generation %s_%s %s' % (n, face, e))
+                        entries.append({'id': '%s_%s' % (n, face), 'twin': n,
+                                        'face': face, 'kind': 'split',
+                                        'status': 'refused',
+                                        'refused': 'generation: %s' % e,
+                                        'bin': None, 'bin_sha': None})
+            for side in ('c', 'k'):
+                if side not in gens:
+                    continue
+                spath, bands = gens[side]
+                ktext = open(spath).read()
+                lt2 = side == 'k' and 'argz(' in ktext
+                for face, flags in FACES[side]:
+                    eid = '%s_%s' % (n, face)
+                    binp = os.path.join(SPLITDIR, '%s_%s.bin' % (n, face))
+                    face_sha = cc_sha if side == 'c' else kiln_sha
+                    if side == 'c':
+                        cmd = [bk.CC] + flags + ['-I', os.path.join(ROOT, 'src', 'lib'),
+                                                 '-o', binp, spath]
+                    else:
+                        libs = (['-lt2o'] if face == 'ko' else ['-lt2']) if lt2 else []
+                        cmd = [bk.KILN] + flags + ['-o', binp, spath] + libs
+                    r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+                    if r.returncode:
+                        refused += 1
+                        why = 'build: %s' % (r.stdout + r.stderr).strip()[:160]
+                        print('REFUSED %s %s' % (eid, why))
+                        entries.append({'id': eid, 'twin': n, 'face': face,
+                                        'kind': 'split', 'status': 'refused',
+                                        'refused': why, 'bin': None, 'bin_sha': None})
+                        continue
+                    gargv = bk.argv_for(n, '/tmp/kb26/prose.txt')
+                    out = qemu_out(binp, '/tmp/kb26/%s_%s.bin' % (n, face), gargv)
+                    if out is None:
+                        refused += 1
+                        why = 'run: split twin exited nonzero'
+                        print('REFUSED %s %s' % (eid, why))
+                        entries.append({'id': eid, 'twin': n, 'face': face,
+                                        'kind': 'split', 'status': 'refused',
+                                        'refused': why, 'bin': binp, 'bin_sha': sha_of(binp)})
+                        continue
+                    checks, win, bs = parse_run(out)
+                    why = gate_digest(eid, checks, want) or gate_sums(eid, win, bs)
+                    if why:
+                        refused += 1
+                        print(why)
+                        entries.append({'id': eid, 'twin': n, 'face': face,
+                                        'kind': 'split', 'status': 'refused',
+                                        'refused': 'gate: %s' % why,
+                                        'bin': binp, 'bin_sha': sha_of(binp)})
+                        continue
+                    total = sum(ms for _, ms in bs)
+                    unmod = unmod_time(n, face)
+                    oh, susp = gate_overhead(eid, total, unmod)
+                    suspect = suspect or susp
+                    if susp:
+                        print(oh)
+                    print('SMOKE %s check ok time %d unmod %d sum %d pct %s'
+                          % (eid, win, unmod, total, oh_pct(oh)))
+                    for band, ms in bs:
+                        print('SMOKE %s band %s %d' % (eid, band, ms))
+                    entries.append({'id': eid, 'twin': n, 'face': face, 'kind': 'split',
+                                    'status': 'ok', 'src': os.path.relpath(spath, ROOT),
+                                    'bin': os.path.relpath(binp, ROOT),
+                                    'bin_sha': sha_of(binp), 'face_sha': face_sha,
+                                    'check': want,
+                                    'phases': [{'band': b, 'wraps': w} for b, _, w in bands],
+                                    'smoke': {'time': win, 'unmod': unmod,
+                                              'bands': dict(bs), 'overhead': oh}})
+            gb = gens['c'][1] if 'c' in gens else (gens['k'][1] if 'k' in gens else [])
+            twins_smoke[n] = {'check': want,
+                              'bands': [b for b, _, _ in gb],
+                              'smoke_suspect_overhead': suspect}
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    manifest = {'tool': REGEN_SPLITS,
+                'compilers': {'cc': cc_sha, 'kiln': kiln_sha},
+                'fixture_sha': sha_of(bk.FIXTURE),
+                'twins': twins_smoke,
+                'entries': entries}
+    mpath = os.path.join(SPLITDIR, 'manifest.json')
+    with open(mpath, 'w') as f:
+        json.dump(manifest, f, indent=1, sort_keys=True)
+        f.write('\n')
+    print('manifest: %s (%d entries, %d refused)'
+          % (os.path.relpath(mpath, ROOT), len(entries), refused))
+    print('splits: digests asserted under qemu (SMOKE), no timings claimed - the card is the oracle (CARD LAW)')
+    return 1 if refused else 0
+
+
+def oh_pct(oh):
+    """The pct token of a gate_overhead line (OK or OVERHEAD), skip if none."""
+    t = oh.split()
+    return t[7] if t[0] == 'OK' else (t[2] if t[0] == 'OVERHEAD' else 'skip')
+
+
+def qemu_out(host_bin, guest, argv):
+    """One qemu/host_linux run of a staged binary; stdout lines or None on a
+    nonzero exit (the caller refuses, bench_kiln's gate spirit)."""
+    import bench_kiln as bk
+    shutil.copy(host_bin, os.path.join(ROOT, 'root', 'tmp', 'kb26'))
+    r = subprocess.run(['qemu-arm', os.path.join(ROOT, 'host_linux'), '-r',
+                        os.path.join(ROOT, 'root'), guest] + argv,
+                       capture_output=True, text=True, timeout=600, cwd=ROOT)
+    os.remove(os.path.join(ROOT, 'root', 'tmp', 'kb26', os.path.basename(host_bin)))
+    return r.stdout.splitlines() if not r.returncode else None
+
+
+def unmod_time(name, face):
+    """The unmodified twin's time line once under qemu, the smoke totals
+    cross-check's reference (the card session re-times it for real, Task 4)."""
+    import bench_kiln as bk
+    import re as _re
+    binp = os.path.join(bk.WORK, '%s_%s.bin' % (name, face))
+    out = qemu_out(binp, '/tmp/kb26/%s_%s.bin' % (name, face),
+                   bk.argv_for(name, '/tmp/kb26/prose.txt'))
+    if out is None:
+        return -1
+    for l in out:
+        m = TIME_RE.match(l)
+        if m:
+            return int(m.group(1))
+    return -1
 
 
 # -------------------------------------------------------------------- static
