@@ -31,13 +31,25 @@ every static block stamps the sha12 of the host cc and kiln that built the
 faces, and the `twin ...` line stamps the sha12 of the two face .bin files
 the rows were read from.
 
-Discovered classes (named by the tool, in discovery order, per twin block):
-DISCOVERED_1 everywhere is the bounds-trap guard pair (cmp + b.cc into the
-raise stub, run every iteration on the kiln side; phase 25 left the kbench
-sites wmain-refused, so they execute). DISCOVERED_2 shapes repeat: the
-`ite eq / moveq / movne` boolean-rematerialization that kiln emits for every
-comparison feeding a branch, plus `adds` address recomputation, against cc's
-single fused or register-resident form.
+Discovered classes (named by per-twin discovery order, NOT a fixed global
+taxonomy): the numbers mean "first, second ... class discovered in THIS
+twin block", so the same label can carry different content per twin.
+DISCOVERED_1 is the stable-named class: the bounds-trap guard pair (cmp +
+b.cc into the raise stub, run every iteration on the kiln side; phase 25
+left the kbench sites wmain-refused, so they execute). DISCOVERED_2 is the
+per-twin residual pool: whatever the seed matchers did not claim, and its
+shape varies per twin - linecount/wordfreq/argwalk show the `ite eq /
+moveq / movne` boolean remat plus `adds` recompute on the kiln side, while
+hexfmt's stamped block shows the opposite direction (9/16 -7, a cc-side
+address recompute of `add.w adds addw`). Each twin block prints its own
+quoted signature lines; trust those, not the label.
+
+Outer rows are net: a named loop's per-iteration count subtracts the slots
+of every named nested child loop, so parent and child never double-count.
+
+For the kernel-corpus task: key kernels on each twin block's quoted
+signature (the printed mnemonics and example lines), not on the class
+label alone.
 
 ## Fixtures (`python3 tools/probe_speed26.py --fixtures`)
 
