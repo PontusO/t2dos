@@ -14,6 +14,12 @@ This covers chat replies, commit messages, NOTES and docs alike. Technical
 terms that the project itself uses (syscall, golden, face, ledger) stay as
 they are.
 
+Run smoothly (owner ruling 2026-12-19): within a task, go straight from spec
+to plan to implementation without stopping to ask. Any questions belong at
+the START of the task, all at once. When a decision comes up mid-task and
+nobody has ruled, take the option you would have recommended, say so in one
+line, and keep moving. Merge+push to main still needs the owner's word.
+
 ## Dispatching subagents
 
 Never use the `qwen-worker` script (or the qwen-delegation skill) in this repository. Implementers, task reviewers and re-reviews are dispatched through the harness's native subagent calls.
@@ -51,7 +57,9 @@ The board is one serial port: only one program may hold `/dev/ttyACM*` at a time
   - Never kill the user's `screen` session. A busy (or hung) port means stop and ask.
     `tools/board.py` takes its port from `$T2DOS_PORT`, else the first iLabs RP2350
     entry under `/dev/serial/by-id/`.
-  - Board runs (`--board`, `--selfhost`, `bench.py --board`) need the user's go-ahead.
+  - Board runs (`--board`, `--selfhost`, `bench.py --board`) run automatically
+    once the work they check is done (owner ruling 2026-12-19) - no per-leg
+    go-ahead; still one leg at a time on the single serial port.
   - Bad encodings can hang the board: disassemble new codegen (`cc -S`, or
     `build/host/objdump`) before running it there.
 
