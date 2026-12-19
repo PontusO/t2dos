@@ -387,18 +387,37 @@ def parse_run(out):
 
 
 def gate_digest(name, checks, want):
-    return None          # RED stub: accepts anything
+    if checks != [want]:
+        got = checks[0] if checks else 'MISSING'
+        return 'REFUSED digest %s got %s want %s entry refused consumable no' % (
+            name, got, want)
+    return None
 
 
 def gate_sums(name, win, bands):
-    return None          # RED stub: never checks the sum
+    if win is None:
+        return 'REFUSED time %s no time line entry refused consumable no' % name
+    s = sum(ms for _, ms in bands)
+    if s != win:
+        return 'REFUSED sums %s phases %d win %d entry refused consumable no' % (
+            name, s, win)
+    return None
 
 
 def gate_overhead(twin, total, unmod):
+    """RF-2 law: the split totals must reproduce the unmodified twin's time.
+    pct is the rounded |deviation| in percent (signed); strictly more than 5%
+    is a named OVERHEAD row and marks the twin SUSPECT. A 0 ms unmodified run
+    (qemu-smoke territory) has no pct and SKIPs: the card leg is where this
+    gate bites."""
+    if unmod <= 0:
+        return 'SKIP %s unmod %d' % (twin, unmod), False
     d = total - unmod
-    pct = 0 if unmod <= 0 else (abs(d) * 200 + unmod) // (2 * unmod)
+    pct = (abs(d) * 200 + unmod) // (2 * unmod)      # round-half-up on |dev|
     if d < 0:
         pct = -pct
+    if abs(pct) > 5:
+        return 'OVERHEAD %s %d SUSPECT' % (twin, pct), True
     return 'OK %s sum %d unmod %d pct %d' % (twin, total, unmod, pct), False
 
 
@@ -414,12 +433,19 @@ def find_loop_wrap(lines, anchor, pname):
         return None, 'REFUSED coarse %s anchor matches %d lines (not unique)' % (
             pname, len(hits))
     i = hits[0]
+    if not LOOP_HDR.match(bare[i]):
+        return None, ('REFUSED coarse %s anchor is not a whole-loop header '
+                      '(fine-grained phase)' % pname)
     depth = 0
     for j in range(i, len(lines)):
         s = strip_comment(lines[j])
         depth += s.count('{') - s.count('}')
-        if depth == 0 and (j > i or s.endswith('}') or s.endswith(';')):
-            return (i, j), None       # RED stub: wraps anything, loop or not
+        if depth == 0 and j > i:
+            return (i, j), None
+        if depth == 0 and j == i and s.endswith('}'):
+            return (i, j), None
+        if depth == 0 and j == i and s.endswith(';'):
+            return (i, j), None
         if depth < 0:
             break
     return None, 'REFUSED coarse %s loop never closes' % pname
