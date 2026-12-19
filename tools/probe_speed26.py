@@ -15,8 +15,10 @@ Usage (every NOTES table prints the command that regenerates it):
   python3 tools/probe_speed26.py --fixtures        tests/probes/speed26 pins
   python3 tools/probe_speed26.py --static          all twins, static tables
   python3 tools/probe_speed26.py --static --twin N one twin
-(later phase tasks add --splits / --kernels / --leg-a / --attrib to this
-dispatch; --static stays self-contained.)
+  python3 tools/probe_speed26.py --splitcases      synthetic split-gate pins
+  python3 tools/probe_speed26.py --splits          build + gate the split twins
+(later phase tasks add --kernels / --leg-a / --attrib to this dispatch;
+--static stays self-contained.)
 
 Cause-class checklist (spec law 5): licm (loop-invariant constants and r9-base
 addresses remade every pass), addr (addressing depth: extra add/mov feeding an
@@ -334,6 +336,159 @@ def run_fixtures():
     return 0 if npass == len(names) else 1
 
 
+# ------------------------------------------------------------------ split gate
+# Instrument 2's honesty machinery (spec Method 2, plan Review Focus 1/2 and
+# the coarse-phase rule for instrumentation). Three gates, pinned synthetically
+# in tests/probes/speed26/splitcases/ before any of them worked:
+#
+#   digest: a split twin whose check line differs from the reference twin is
+#     REFUSED - nonzero exit, refusal line, manifest entry refused and not
+#     consumable. A split twin whose phase lines do not sum to its own time
+#     line is the instrument lying about arithmetic: same refusal (kind sums).
+#   overhead: phase totals vs the unmodified twin's same-face time, deviation
+#     = round(|sum-unmod| x 100 / unmod); >5% prints OVERHEAD <twin> <pct> and
+#     marks the twin SUSPECT; <=5% is within noise. unmod <= 0 (a 0 ms run,
+#     qemu-smoke territory) SKIPs the check - no pct exists against 0.
+#   coarse: a phase may only wrap a WHOLE loop from the Task 0 map. The wrap
+#     anchor must match exactly one source line, that line must be a loop
+#     header (while/for), and the wrapped span must close as one braced block
+#     or one statement. A phase anchored inside a loop body would call
+#     millis() per iteration and price the instrument, not the loop: refused
+#     at generation. Nested phases must nest: a claimed parent inside its
+#     claimed child is refused.
+SPLITCASES = os.path.join(FIXDIR, 'splitcases')
+SPLITDIR = os.path.join(SCRATCH, 'split')
+REGEN_CASES = 'python3 tools/probe_speed26.py --splitcases'
+TIME_RE = re.compile(r'^time (-?\d+)$')
+BAND_RE = re.compile(r'^time ([a-z_0-9]+) (-?\d+)$')
+LOOP_HDR = re.compile(r'^(while|for)\b')
+
+
+def strip_comment(line):
+    """Source line with its trailing comment dropped (// for C, # for kiln)."""
+    out = re.split(r'//|#', line)[0].rstrip()
+    return out
+
+
+def parse_run(out):
+    """(check_lines, win, bands) from a split twin's stdout lines."""
+    checks = [l for l in out if l.startswith('check')]
+    win = None
+    bands = []
+    for l in out:
+        m = TIME_RE.match(l)
+        if m and win is None:
+            win = int(m.group(1))
+            continue
+        m = BAND_RE.match(l)
+        if m:
+            bands.append((m.group(1), int(m.group(2))))
+    return checks, win, bands
+
+
+def gate_digest(name, checks, want):
+    return None          # RED stub: accepts anything
+
+
+def gate_sums(name, win, bands):
+    return None          # RED stub: never checks the sum
+
+
+def gate_overhead(twin, total, unmod):
+    d = total - unmod
+    pct = 0 if unmod <= 0 else (abs(d) * 200 + unmod) // (2 * unmod)
+    if d < 0:
+        pct = -pct
+    return 'OK %s sum %d unmod %d pct %d' % (twin, total, unmod, pct), False
+
+
+def find_loop_wrap(lines, anchor, pname):
+    """Span (lo, hi) of the WHOLE loop whose header line matches anchor, or a
+    REFUSED coarse message. Whole-loop means: unique header line, while/for,
+    one balanced braced block or one line-ending statement."""
+    bare = [strip_comment(l).strip() for l in lines]
+    hits = [i for i, l in enumerate(bare) if l == anchor.strip()]
+    if not hits:
+        return None, 'REFUSED coarse %s anchor not found' % pname
+    if len(hits) > 1:
+        return None, 'REFUSED coarse %s anchor matches %d lines (not unique)' % (
+            pname, len(hits))
+    i = hits[0]
+    depth = 0
+    for j in range(i, len(lines)):
+        s = strip_comment(lines[j])
+        depth += s.count('{') - s.count('}')
+        if depth == 0 and (j > i or s.endswith('}') or s.endswith(';')):
+            return (i, j), None       # RED stub: wraps anything, loop or not
+        if depth < 0:
+            break
+    return None, 'REFUSED coarse %s loop never closes' % pname
+
+
+def gate_tree(pspan, cspan, pname, cname):
+    if pspan[0] <= cspan[0] and cspan[1] <= pspan[1] and pspan != cspan:
+        return None
+    return 'REFUSED coarse %s parent %d-%d inside child %d-%d' % (
+        pname, pspan[0], pspan[1], cspan[0], cspan[1])
+
+
+def splitcase_run(case):
+    """Verdict line for one synthetic case (see tests/probes/speed26/splitcases/)."""
+    kind = case['kind']
+    if kind == 'digest':
+        name = '%s_%s' % (case['twin'], case['face'])
+        checks, win, bands = parse_run(case['output'])
+        why = gate_digest(name, checks, case['want']) or gate_sums(name, win, bands)
+        if why:
+            return why
+        return 'ACCEPT %s %s win %d sum %d bands %s' % (
+            name, checks[0], win, sum(ms for _, ms in bands),
+            ' '.join(n for n, _ in bands))
+    if kind == 'overhead':
+        line, _ = gate_overhead(case['twin'], case['sum'], case['unmod'])
+        return line
+    if kind == 'coarse':
+        pspan, why = find_loop_wrap(case['source'], case['anchor'], case['phase'])
+        if why:
+            return why
+        if 'child_anchor' in case:
+            cspan, why = find_loop_wrap(case['source'], case['child_anchor'],
+                                        case['child'])
+            if why:
+                return why
+            why = gate_tree(pspan, cspan, case['phase'], case['child'])
+            if why:
+                return why
+            return 'TREE %s contains %s' % (case['phase'], case['child'])
+        return 'WRAPS %s lines %d-%d' % (case['phase'], pspan[0], pspan[1])
+    return 'REFUSED case %s unknown kind %s' % (case['name'], kind)
+
+
+def run_splitcases():
+    import json
+    import glob as gl
+    paths = sorted(gl.glob(os.path.join(SPLITCASES, '*.json')))
+    if not paths:
+        fail('no splitcases in %s' % os.path.relpath(SPLITCASES, ROOT))
+    npass = 0
+    for p in paths:
+        name = os.path.basename(p)[:-5]
+        want = open(p[:-5] + '.expect').read().strip()
+        got = splitcase_run(json.load(open(p)))
+        if got == want:
+            npass += 1
+            print('%-16s PASS %s' % (name, got))
+        else:
+            print('%-16s FAIL got  %s' % (name, got))
+            print('%-16s      want %s' % ('', want))
+    print('splitcases: %d/%d PASS' % (npass, len(paths)))
+    return 0 if npass == len(paths) else 1
+
+
+def run_splits(twins):
+    fail('--splits: the split harness is not implemented yet')
+
+
 # -------------------------------------------------------------------- static
 # Curated hot loops per twin, from reading the twin sources next to the two
 # -O faces. An edge is (head, tail): tail is the branch instruction address,
@@ -621,7 +776,7 @@ def main(argv):
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ('--static', '--fixtures'):
+        if a in ('--static', '--fixtures', '--splitcases', '--splits'):
             mode = a
         elif a == '--twin' and i + 1 < len(argv):
             i += 1
@@ -634,6 +789,11 @@ def main(argv):
         return run_fixtures()
     if mode == '--static':
         run_static([twin] if twin else None)
+        return 0
+    if mode == '--splitcases':
+        return run_splitcases()
+    if mode == '--splits':
+        run_splits([twin] if twin else None)
         return 0
     print(__doc__)
     return 2

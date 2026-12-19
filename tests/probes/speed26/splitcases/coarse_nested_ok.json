@@ -1,0 +1,4 @@
+{"kind": "coarse", "name": "coarse_nested_ok", "phase": "passes", "child": "roll",
+ "source": ["fn main() -> int {", "  let p = 0;", "  while (p < 3) {", "    let k = 0;",
+            "    while (k < 9) { k = k + 1; }", "    p = p + 1;", "  }", "  exit(0);", "}"],
+ "anchor": "while (p < 3) {", "child_anchor": "while (k < 9) { k = k + 1; }"}
