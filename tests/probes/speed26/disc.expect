@@ -1,1 +1,1 @@
-disc kiln 0x0..0xe 7 cc 0x0..0xe 5 spill 1/0 +1 branch 2/1 +1 DISCOVERED_1 2/0 +2 DISCOVERED_2 0/3 -3
+disc kiln 0x0..0xe 7 cc 0x0..0xe 6 spill 1/0 +1 branch 2/1 +1 DISCOVERED_1 2/0 +2 DISCOVERED_2 1/4 -3

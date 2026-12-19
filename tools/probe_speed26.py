@@ -157,10 +157,13 @@ def def_of(body, idx, reg):
 
 def stub_guard(order, at, target):
     """kiln raise-stub signature: addw rX, r9, #msg (the trap line's message
-    pointer) within the first 3 instructions at the branch target."""
+    pointer) within the first 3 instructions AT the target. Lines beyond a
+    12-byte address gap are a different block, not the branch's target body."""
     if target not in at:
         return False
     for x in order[at[target]:at[target] + 3]:
+        if x['addr'] > target + 12:
+            break
         if re.match(r'^addw r\d+, r9, #', '%s %s' % (x['mn'], x['ops'])):
             return True
     return False
@@ -170,7 +173,7 @@ def tally(body, order, at, lo, hi):
     """Tag every body slot; return (class counts, guard count, residual lines)."""
     cnt = dict.fromkeys(CLASSES, 0)
     tag = [None] * len(body)
-    guard = [0]
+    guard = []
 
     # pass A: control flow, guards (before their feeder cmps read as branch)
     for i, x in enumerate(body):
@@ -187,11 +190,11 @@ def tally(body, order, at, lo, hi):
             tag[i] = 'ctrl'
         elif stub_guard(order, at, t):
             tag[i] = 'guard'
-            guard[0] += 1
+            guard.append(x['addr'])
             for j in range(i - 1, -1, -1):
                 if tag[j] is None and body[j]['mn'] in ('cmp', 'tst'):
                     tag[j] = 'guard'
-                    guard[0] += 1
+                    guard.append(body[j]['addr'])
                     break
         else:
             tag[i] = 'branch'
@@ -202,7 +205,7 @@ def tally(body, order, at, lo, hi):
         if tag[i]:
             continue
         src = re.sub(r'^\S+?, ', '', x['ops'])
-        if x['mn'] in MOV_IMM:
+        if x['mn'] in ('movw', 'movt') or x['mn'] in MOV_MN and '#' in x['ops']:
             tag[i] = 'licm'
             cnt['licm'] += 1
         elif x['mn'] in ARITH_MN and re.search(r'r9, #|r9$', src):
@@ -256,15 +259,13 @@ def tally(body, order, at, lo, hi):
         if tag[i] is None and x['mn'] in MOV_MN and '#' not in x['ops']:
             tag[i] = 'spill'
             cnt['spill'] += 1
-    return cnt, guard[0], [x for i, x in enumerate(body) if tag[i] is None]
+    grows = [x for x in body if x['addr'] in guard]
+    return cnt, grows, [x for i, x in enumerate(body) if tag[i] is None]
 
 
 def classify_pair(kiln, cc, ke, ce):
-    """RED step: matchers stubbed, loops and counts only."""
-    return [], []
-
-
-def classify_pair_full(kiln, cc, ke, ce):
+    """Seed class rows (name, kiln_n, cc_n) plus discovered rows
+    (signature, kiln_n, cc_n, evidence lines, description)."""
     klo, khi = span_t(ke)
     clo, cchi = span_t(ce)
     kb, cb = body_of(kiln, klo, khi), body_of(cc, clo, cchi)
@@ -274,8 +275,8 @@ def classify_pair_full(kiln, cc, ke, ce):
     cc_, cg, cres = tally(cb, cc, co, clo, cchi)
     rows = [(n, kc[n], cc_[n]) for n in CLASSES if kc[n] != cc_[n]]
     disc = []
-    if kg != cg:
-        disc.append(('guard', kg, cg, (kres if kg > cg else cres), kg + cg,
+    if len(kg) != len(cg):
+        disc.append(('guard', len(kg), len(cg), (kg if len(kg) > len(cg) else cg),
                      'bounds trap guard run every pass (cmp + b.cc into the raise stub)'))
     if abs(len(kres) - len(cres)) >= DISCOVER_MIN:
         side = kres if len(kres) > len(cres) else cres
@@ -334,8 +335,284 @@ def run_fixtures():
 
 
 # -------------------------------------------------------------------- static
+# Curated hot loops per twin, from reading the twin sources next to the two
+# -O faces. An edge is (head, tail): tail is the branch instruction address,
+# head the target. Trip counts come from the sources: outer loops state the
+# PASSES constant, data-shaped loops say per-byte or per-word with the source
+# line. Nothing here claims time or cycles (PRICE LAW).
+LOOPS = {
+    'checksum': [
+        ('passes', 'C=2000 (checksum.c:31)',
+         'k', [(0xaa4, 0xb4a)], 'c', [(0xde, 0x134)]),
+        ('roll', 'per-byte (checksum.c:32)',
+         'k', [(0xac0, 0xb30)], 'c', [(0xee, 0x100), (0xfa, 0x12a)]),
+    ],
+    'linecount': [
+        ('passes', 'C=900 (linecount.c:29)',
+         'k', [(0xac4, 0xc4e)], 'c', [(0xe6, 0x1b8)]),
+        ('scan', 'per-byte (linecount.c:31)',
+         'k', [(0xb00, 0xc34)],
+         'c', [(0x106, 0x11a), (0x114, 0x198), (0x114, 0x1a0), (0x114, 0x1ae)]),
+    ],
+    'hexfmt': [
+        ('passes', 'C=300 (hexfmt.c:35)',
+         'k', [(0xd38, 0x1026)], 'c', [(0x206, 0x37e)]),
+        ('fmt', 'per-byte (hexfmt.c:37)',
+         'k', [(0xd64, 0x100c)],
+         'c', [(0x21e, 0x230), (0x22a, 0x36c), (0x22a, 0x374)]),
+    ],
+    'wordfreq': [
+        ('passes', 'C=300 (wordfreq.c:38)',
+         'k', [(0xcec, 0x10b4)], 'c', [(0x156, 0x30e)]),
+        ('cntinit', 'nt resets per pass (wordfreq.c:39)',
+         'k', [(0xd08, 0xd50)], 'c', [(0x166, 0x17a), (0x174, 0x192)]),
+        ('scan', 'per-byte (wordfreq.c:41)',
+         'k', [(0xd60, 0xe2e), (0xd60, 0x109a)],
+         'c', [(0x19a, 0x214), (0x19a, 0x304)]),
+        ('table', 'nt slots per scan byte (wordfreq.c:52)',
+         'k', [(0xe3e, 0xf0c)], 'c', [(0x21c, 0x250)]),
+        ('match', 'per matched byte (wordfreq.c:55)',
+         'k', [(0xf2c, 0x108a)],
+         'c', [(0x25e, 0x272), (0x26c, 0x288), (0x26c, 0x2d4), (0x26c, 0x2fc)]),
+        ('cntadd', 'per full match (wordfreq.c:57)',
+         'k', [(0xf70, 0x100c)], 'c', [(0x290, 0x2ca)]),
+    ],
+    'argwalk': [
+        ('argv', 'C=250000 (argwalk.c:38)',
+         'k', [(0xb2c, 0xf1a), (0xb4c, 0xf00)], 'c', [(0x278, 0x416)]),
+        ('isweep', 'words x passes (argwalk.c:39)',
+         'k', None, 'c', [(0x28c, 0x2a0)]),
+        ('argcopy', 'per word, kiln copies each argv word (argwalk.kiln)',
+         'k', [(0xb86, 0xbb2), (0xbbc, 0xbd2)], 'c', None),
+        ('strlen', 'per word (argwalk.c:42)',
+         'k', None, 'c', [(0x2b2, 0x2c4)]),
+        ('opt6', 'NT slots per word (argwalk.c:44)',
+         'k', [(0xc44, 0xd84)],
+         'c', [(0x29a, 0x2ea), (0x29a, 0x378), (0x29a, 0x38e), (0x29a, 0x3a4),
+               (0x29a, 0x40c)]),
+        ('strcmp', 'per compared byte (argwalk.c:47)',
+         'k', [(0xc94, 0xd22)],
+         'c', [(0x2e2, 0x2f8), (0x2f2, 0x30a), (0x2f2, 0x34e), (0x2f2, 0x36c),
+               (0x312, 0x344)]),
+        ('atoi', 'per digit-leading word (argwalk.c:54)',
+         'k', [(0xe20, 0xebe)], 'c', [(0x3b4, 0x3f0)]),
+    ],
+}
+
+# Back edges that sit outside every named loop, curated per face with a kind:
+# runtime = linked helper region below wmain; setup = runs before t0=millis();
+# output = the check/time prints after the timed window. An edge that shows up
+# but is not listed here fails the run, so stale curation cannot pass quietly.
+UNTRACKED = {
+    ('checksum', 'c'): [((0x56, 0x9a), 'setup')],
+    ('checksum', 'k'): [
+        ((0xee, 0x104), 'runtime'), ((0x1aa, 0x1c0), 'runtime'),
+        ((0x1fc, 0x236), 'runtime'), ((0x28e, 0x2a4), 'runtime'),
+        ((0x23a, 0x30c), 'runtime'), ((0x4d0, 0x4e6), 'runtime'),
+        ((0x47e, 0x542), 'runtime'), ((0x434, 0x5aa), 'runtime'),
+        ((0x852, 0x85e), 'runtime'), ((0x88c, 0x898), 'runtime'),
+        ((0x966, 0x9d0), 'setup'), ((0x8ee, 0xa00), 'setup'),
+        ((0x8ee, 0xa4a), 'setup'),
+        ((0xdae, 0xdda), 'output'), ((0xde4, 0xdfa), 'output'),
+        ((0xe52, 0xe68), 'output')],
+    ('linecount', 'c'): [((0x58, 0xa4), 'setup')],
+    ('linecount', 'k'): [
+        ((0xee, 0x104), 'runtime'), ((0x1aa, 0x1c0), 'runtime'),
+        ((0x1fc, 0x236), 'runtime'), ((0x28e, 0x2a4), 'runtime'),
+        ((0x23a, 0x30c), 'runtime'), ((0x4d0, 0x4e6), 'runtime'),
+        ((0x47e, 0x542), 'runtime'), ((0x434, 0x5aa), 'runtime'),
+        ((0x852, 0x85e), 'runtime'), ((0x88c, 0x898), 'runtime'),
+        ((0x966, 0x9d0), 'setup'), ((0x8ee, 0xa00), 'setup'),
+        ((0x8ee, 0xa4a), 'setup'),
+        ((0xf1e, 0xf4a), 'output'), ((0xf54, 0xf6a), 'output'),
+        ((0xfc2, 0xfd8), 'output')],
+    ('hexfmt', 'c'): [((0x176, 0x1c4), 'setup')],
+    ('hexfmt', 'k'): [
+        ((0xee, 0x104), 'runtime'), ((0x1aa, 0x1c0), 'runtime'),
+        ((0x1fc, 0x236), 'runtime'), ((0x28e, 0x2a4), 'runtime'),
+        ((0x23a, 0x30c), 'runtime'), ((0x4d0, 0x4e6), 'runtime'),
+        ((0x47e, 0x542), 'runtime'), ((0x434, 0x5aa), 'runtime'),
+        ((0x852, 0x85e), 'runtime'), ((0x88c, 0x898), 'runtime'),
+        ((0x8c6, 0x8d2), 'runtime'), ((0x900, 0x90c), 'runtime'),
+        ((0xbfa, 0xc64), 'setup'), ((0xb82, 0xc94), 'setup'),
+        ((0xb82, 0xcde), 'setup'),
+        ((0x1332, 0x135e), 'output'), ((0x1368, 0x137e), 'output'),
+        ((0x13d6, 0x13ec), 'output')],
+    ('wordfreq', 'c'): [
+        ((0x32, 0x46), 'runtime'), ((0x4e, 0x6e), 'runtime'),
+        ((0x40, 0x82), 'runtime'), ((0xc8, 0x114), 'setup'),
+        ((0x31c, 0x32e), 'output'), ((0x32a, 0x35e), 'output')],
+    ('wordfreq', 'k'): [
+        ((0xee, 0x104), 'runtime'), ((0x1aa, 0x1c0), 'runtime'),
+        ((0x1fc, 0x236), 'runtime'), ((0x28e, 0x2a4), 'runtime'),
+        ((0x23a, 0x30c), 'runtime'), ((0x4d0, 0x4e6), 'runtime'),
+        ((0x47e, 0x542), 'runtime'), ((0x434, 0x5aa), 'runtime'),
+        ((0x88c, 0x898), 'runtime'), ((0x8c6, 0x8d2), 'runtime'),
+        ((0x900, 0x90c), 'runtime'), ((0x93a, 0x946), 'runtime'),
+        ((0x974, 0x980), 'runtime'), ((0x9ae, 0x9ba), 'runtime'),
+        ((0x9da, 0xae4), 'setup'), ((0xa60, 0xac0), 'setup'),
+        ((0xbae, 0xc18), 'setup'), ((0xb36, 0xc48), 'setup'),
+        ((0xb36, 0xc92), 'setup'),
+        ((0x10cc, 0x113c), 'output'), ((0x1496, 0x14c2), 'output'),
+        ((0x14cc, 0x14e2), 'output'), ((0x153a, 0x1550), 'output')],
+    ('argwalk', 'c'): [],
+    ('argwalk', 'k'): [
+        ((0xee, 0x104), 'runtime'), ((0x1aa, 0x1c0), 'runtime'),
+        ((0x1fc, 0x236), 'runtime'), ((0x28e, 0x2a4), 'runtime'),
+        ((0x23a, 0x30c), 'runtime'), ((0x514, 0x520), 'runtime'),
+        ((0x54e, 0x55a), 'runtime'), ((0x588, 0x594), 'runtime')],
+}
+
+
+def loop_range(edges):
+    return min(h for h, t in edges), max(t for h, t in edges)
+
+
+def per_iter_body(ins, edges, kids):
+    """Slots inside the loop span minus slots owned by nested named loops."""
+    lo, hi = loop_range(edges)
+    return [x for x in ins if lo <= x['addr'] <= hi
+            and not any(a <= x['addr'] <= b for a, b in kids)]
+
+
+def validate_face(name, tag, ins, disc_ok=False):
+    """Every back edge is either a named loop edge or curated untracked."""
+    all_edges = find_edges(ins)
+    named = {}
+    kid_spans = []
+    for entry in LOOPS[name]:
+        edges = dict((entry[i], entry[i + 1]) for i in (2, 4)).get(tag)
+        if edges:
+            for e in edges:
+                named.setdefault(e, entry[0])
+            kid_spans.append((entry[0], loop_range(edges)))
+    errs = []
+    for e in named:
+        if e not in all_edges:
+            errs.append('%s_%s: named edge %s..%s is not a back edge on this face'
+                        % (name, tag, hex(e[0]), hex(e[1])))
+    for entry in LOOPS[name]:
+        edges = dict((entry[i], entry[i + 1]) for i in (2, 4)).get(tag)
+        if edges:
+            kid_spans.append((entry[0], loop_range(edges)))
+    for e in all_edges:
+        if e in named:
+            continue
+        inside = None
+        for lname, (lo, hi) in kid_spans:
+            if lo <= e[0] <= hi and lo <= e[1] <= hi and (lo, hi) != loop_range([e]):
+                inside = lname
+                break
+        if inside:
+            errs.append('%s_%s: back edge %s..%s sits inside loop %s but is '
+                        'not named' % (name, tag, hex(e[0]), hex(e[1]), inside))
+        elif e not in dict(UNTRACKED[(name, tag)]):
+            errs.append('%s_%s: untracked back edge %s..%s is not curated'
+                        % (name, tag, hex(e[0]), hex(e[1])))
+    if errs:
+        for m in errs:
+            print('ERROR ' + m)
+        fail('stale curation in %s' % name)
+
+
+def pair_diff(kiln, kb, klo, khi, cc, cb, clo, chi):
+    ko = {x['addr']: i for i, x in enumerate(kiln)}
+    co = {x['addr']: i for i, x in enumerate(cc)}
+    kc, kg, kres = tally(kb, kiln, ko, klo, khi)
+    cc_, cg, cres = tally(cb, cc, co, clo, chi)
+    rows = [(n, kc[n], cc_[n]) for n in CLASSES if kc[n] != cc_[n]]
+    disc = []
+    if len(kg) != len(cg):
+        disc.append(('guard', len(kg), len(cg), (kg if len(kg) > len(cg) else cg),
+                     'bounds trap guard run every pass (cmp + b.cc into the '
+                     'raise stub)'))
+    if abs(len(kres) - len(cres)) >= DISCOVER_MIN:
+        side = kres if len(kres) > len(cres) else cres
+        mns = sorted({x['mn'] for x in side})
+        disc.append(('residual', len(kres), len(cres), side,
+                     'residual shapes: ' + ' '.join(mns)))
+    return rows, disc
+
+
 def run_static(twins):
-    fail('--static curation lands in Task 0 step 3')
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import bench_kiln as bk
+    names = twins or list(LOOPS)
+    for n in names:
+        if n not in LOOPS:
+            fail('no curation for twin %s' % n)
+    bk.build(names)
+    print('regenerate: python3 tools/probe_speed26.py --static'
+          + (' --twin %s' % twins[0] if twins and len(twins) == 1 else ''))
+    print('compilers: cc %s  kiln %s' % (sha_of(bk.CC)[:12], sha_of(bk.KILN)[:12]))
+    KBENCH = os.path.join(ROOT, 'build', 'kbench')
+    for n in names:
+        faces = {}
+        for tag in ('k', 'c'):
+            path = os.path.join(KBENCH, '%s_%s.bin' % (n, tag + 'o'))
+            faces[tag] = (path, disasm(path))
+        print('')
+        print('twin %s  kiln_O %s %s  cc_O %s %s' % (
+            n, os.path.basename(faces['k'][0]), sha_of(faces['k'][0])[:12],
+            os.path.basename(faces['c'][0]), sha_of(faces['c'][0])[:12]))
+        for tag in ('k', 'c'):
+            validate_face(n, tag, faces[tag][1])
+        ins_k, ins_c = faces['k'][1], faces['c'][1]
+        disc_log = []
+        for entry in LOOPS[n]:
+            lname, trip = entry[0], entry[1]
+            edges = dict((entry[i], entry[i + 1]) for i in (2, 4))
+            ked, ced = edges['k'], edges['c']
+            mine = {'k': ked, 'c': ced}
+            kids = {'k': [], 'c': []}
+            for e2 in LOOPS[n]:
+                if e2 is entry:
+                    continue
+                e2d = dict((e2[i], e2[i + 1]) for i in (2, 4))
+                for tag2 in ('k', 'c'):
+                    if not e2d[tag2] or not mine[tag2]:
+                        continue
+                    lo2, hi2 = loop_range(e2d[tag2])
+                    lo1, hi1 = loop_range(mine[tag2])
+                    if (lo1, hi1) != (lo2, hi2) and lo1 <= lo2 and hi2 <= hi1:
+                        kids[tag2].append((lo2, hi2))
+            ktxt = ctxt = '-'
+            cls = ''
+            if ked:
+                klo, khi = loop_range(ked)
+                ktxt = '%s..%s %d' % (hex(klo), hex(khi),
+                                      len(per_iter_body(ins_k, ked, kids['k'])))
+            if ced:
+                clo, chi = loop_range(ced)
+                ctxt = '%s..%s %d' % (hex(clo), hex(chi),
+                                      len(per_iter_body(ins_c, ced, kids['c'])))
+            if ked and ced:
+                kb = per_iter_body(ins_k, ked, kids['k'])
+                cb = per_iter_body(ins_c, ced, kids['c'])
+                klo, khi = loop_range(ked)
+                clo, chi = loop_range(ced)
+                rows, disc = pair_diff(ins_k, kb, klo, khi, ins_c, cb, clo, chi)
+                parts = [fmt_class(*r) for r in rows]
+                for sig, k, c, lines, desc in disc:
+                    if sig not in [d[0] for d in disc_log]:
+                        disc_log.append((sig, len(disc_log) + 1, desc, lname, lines))
+                    nm = [d[1] for d in disc_log if d[0] == sig][0]
+                    parts.append(fmt_class('DISCOVERED_%d' % nm, k, c))
+                cls = '  ' + ' '.join(parts) if parts else ''
+            print('loop %-8s trip %-46s kiln %-18s cc %-18s%s'
+                  % (lname, trip, ktxt, ctxt, cls))
+        for tag in ('k', 'c'):
+            for e, kind in UNTRACKED[(n, tag)]:
+                n_ = sum(1 for x in faces[tag][1] if e[0] <= x['addr'] <= e[1])
+                print('untracked %s_%s %s..%s %3d slots (%s, not attributed)'
+                      % (n, tag + 'o', hex(e[0]), hex(e[1]), n_, kind))
+        for sig, num, desc, lname, lines in disc_log:
+            print('DISCOVERED_%d (first seen in loop %s): %s' % (num, lname, desc))
+            for x in lines[:3]:
+                print('    %s: %-8s %s' % (hex(x['addr']), x['mn'], x['ops']))
+            if len(lines) > 3:
+                print('    (+%d more)' % (len(lines) - 3))
+    return 0
 
 
 def main(argv):
