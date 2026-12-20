@@ -1,0 +1,87 @@
+{
+ "tool": "probe_speed26 --leg-b",
+ "session": "legs26-caseA",
+ "compilers": {
+  "cc": "0000000000000000000000000000000000000000000000000000000000000000",
+  "kiln": "1111111111111111111111111111111111111111111111111111111111111111"
+ },
+ "count": 6,
+ "entries": [
+  {
+   "id": "Kcal_co",
+   "kind": "cal",
+   "tag": "cal",
+   "runs": [
+    6,
+    7,
+    6
+   ],
+   "best_ms": 6,
+   "bin_sha": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  {
+   "id": "Kcal_ko",
+   "kind": "cal",
+   "tag": "cal",
+   "runs": [
+    14,
+    15,
+    14
+   ],
+   "best_ms": 14,
+   "bin_sha": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "id": "Bguard_co",
+   "kind": "marginal",
+   "class": "guard",
+   "role": "B",
+   "face": "co",
+   "runs": [
+    100,
+    102,
+    100
+   ],
+   "best_ms": 100
+  },
+  {
+   "id": "Sguard_co",
+   "kind": "marginal",
+   "class": "guard",
+   "role": "S",
+   "face": "co",
+   "runs": [
+    120,
+    122,
+    120
+   ],
+   "best_ms": 120
+  },
+  {
+   "id": "Bguard_ko",
+   "kind": "marginal",
+   "class": "guard",
+   "role": "B",
+   "face": "ko",
+   "runs": [
+    200,
+    202,
+    200
+   ],
+   "best_ms": 200
+  },
+  {
+   "id": "Sguard_ko",
+   "kind": "marginal",
+   "class": "guard",
+   "role": "S",
+   "face": "ko",
+   "runs": [
+    240,
+    242,
+    240
+   ],
+   "best_ms": 240
+  }
+ ]
+}

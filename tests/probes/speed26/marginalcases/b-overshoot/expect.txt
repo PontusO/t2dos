@@ -1,0 +1,8 @@
+regenerate: python3 tools/probe_speed26.py --marginals
+session legs26-caseB
+compilers: cc 000000000000 kiln 111111111111
+calib co 6000 model cycles / 6 ms = 1.000 MHz (instrs 6/iter loop 0x36..0x42 @cccccccccccc)
+calib ko 14000 model cycles / 14 ms = 1.000 MHz (instrs 14/iter loop 0x40..0x5e @kkkkkkkkkkkk)
+marginal spill kiln 0.040000 cc 0.001000 ms/iter | 40.000 cyc/iter co-cal cccccccccccc ko-cal kkkkkkkkkkkk | ISOLATING (cc 2.5%)
+share fx roll band 30.000 ms iters 1000 carried spill sum 40.000 residual -10.000 uniform -10.000 cyc/iter
+CAUTION fx roll: the marginals overshoot the band by 10.000 ms - a band carries no negative shape time, the pairs price carry this loop does not (shared-body contamination, report never average)

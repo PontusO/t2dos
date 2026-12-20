@@ -1909,22 +1909,588 @@ def run_attribcases():
     return 0 if npass == len(dirs) else 1
 
 
+# ------------------------------------------------------------------ LEG B
+# Marginal pricing (Task 6, owner go-ahead "Leg b"): the LEG A isolated
+# kernel prices are UPPER BOUNDS (every one GROSSed the band that carries
+# it), so LEG B prices what a shape ADDS inside a hot-loop-shaped body.
+# Per class one pair: base B (provably shape-free) and variant S (the same
+# body plus exactly one source trigger). The data is shaped so B and S
+# fold identical values - every addend is 7 (G uniform 7, v = G[0] read
+# once, folds single-subtract exact), so all sixteen faces print
+# (69 + 7 x 6700 x 90) mod 1000003 = 221057 (derive.py mscan). Digest
+# equality across all five builds is the SAME gate_parity law as --kernels;
+# the static proof is that S's hot ko loop carries the class pattern and
+# B's provably does not. The .expect pins the digest, the hot-loop span
+# and the exact per-pattern counts per face, so a rebuild that MOVES the
+# code refuses loudly instead of re-pointing the proof at another loop.
+MDIR = os.path.normpath(os.path.join(FIXDIR, 'marginals'))
+MOUT = os.path.join(SCRATCH, 'marginal')
+REGEN_MARGINAL = 'python3 tools/probe_speed26.py --marginal-kernels'
+REGEN_MARGINALS = 'python3 tools/probe_speed26.py --marginals'
+MARG_ITERS = 6700 * 90                    # PASSES 6700 x 90 (every header)
+MARG_CLASSES = ['addr', 'branch', 'guard', 'licm', 'remat', 'spill',
+                'width_b', 'width_w']     # plan order, class-major
+MARG_STEM = {c: c.replace('_', '') for c in MARG_CLASSES}
+# The hot-loop pattern each class must prove (detector names in
+# marg_counts): guard = cmp + b.cc into a raise stub, addr = per-iter base
+# recompute feeding a mem access, licm = per-iter invariant
+# materialisation, slot = stack-slot traffic (spill adds a live
+# accumulator), ite = boolean recompute through ite/moveq/movne (the
+# linecount ||-chain shape), cbranch = an extra conditional branch,
+# strb/strnf = byte vs word RMW (non-frame store).
+MARG_PROOF = {'guard': 'guard', 'addr': 'addr', 'licm': 'licm',
+              'spill': 'slot', 'remat': 'ite', 'branch': 'cbranch',
+              'width_b': 'strb', 'width_w': 'strnf'}
+# Mutant pins: the role and class the pair CLAIMS, and the gate that must
+# refuse it (digest parity vs the static shape proof).
+MUTANT_CLAIMS = {'Mfold2': ('S', 'guard', 'digest'),
+                 'Mshape': ('S', 'guard', 'shape')}
+
+
+def marg_hot_loop(ins):
+    """The pair's hot loop: the back edge whose per-iteration body mentions
+    the #90 wrap literal (the shared body's only distinctive constant),
+    taking the largest body on ties. Pinned per face in the .expect, so a
+    rebuild that moves the loop REFUSES (the runtime put_int loop and the
+    setup wrap loop are the near-misses this law keeps out)."""
+    edges = find_edges(ins)
+    hits = []
+    for (h, t) in edges:
+        kids = [loop_range([e]) for e in edges
+                if e != (h, t) and h <= e[0] <= t and h <= e[1] <= t]
+        body = per_iter_body(ins, [(h, t)], kids)
+        if [x for x in body if '#90' in x['ops']]:
+            hits.append((h, t, body))
+    return max(hits, key=lambda x: len(x[2])) if hits else None
+
+
+def marg_counts(ins, body):
+    """Per-iteration pattern counts over the hot-loop body, house
+    detectors only (stub_guard, mem_access, def_of): guard (b.cc into a
+    raise-shaped stub), addr (recomputed base into a mem access), licm
+    (per-iter invariant materialisations: movw/movt/immediates/r9),
+    slot (stack-slot and push/pop traffic), ite (ite/moveq/movne),
+    cmp/cbranch, strb, strnf/ldrnf (non-frame mem accesses)."""
+    at = {x['addr']: i for i, x in enumerate(ins)}
+    bidx = {x['addr']: i for i, x in enumerate(body)}
+    lo, hi = body[0]['addr'], body[-1]['addr']
+    backt = {t for (_h, t) in find_edges(ins)}
+    c = dict(guard=0, addr=0, licm=0, slot=0, ite=0, cmp=0, cbranch=0,
+             strb=0, strnf=0, ldrnf=0, slots=len(body))
+    for x in body:
+        mn, ops = x['mn'], x['ops']
+        t = branch_target(x)
+        if t is not None and not (lo <= t <= hi) and stub_guard(ins, at, t):
+            c['guard'] += 1
+            continue
+        if x['addr'] in backt:
+            continue
+        if mn.startswith('ite') or mn in ('moveq', 'movne', 'moveq.w',
+                                          'movne.w'):
+            c['ite'] += 1
+        if mn in ('cmp', 'tst'):
+            c['cmp'] += 1
+        elif BR_MN.match(mn) and mn not in ('b', 'b.w', 'b.n') \
+                and t is not None:
+            c['cbranch'] += 1
+        if (mn in ('movw', 'movt') or (mn in MOV_MN and '#' in ops)
+                or (mn in ARITH_MN and 'r9' in ops)):
+            c['licm'] += 1
+        if (('ldr' in mn or 'str' in mn) and ('r7' in ops or 'sp' in ops)) \
+                or mn in ('push', 'pop'):
+            c['slot'] += 1
+        if mn.startswith('strb'):
+            c['strb'] += 1
+        mem = mem_access(x)
+        if mem:
+            base, index, is_byte = mem
+            d = def_of(body, bidx[x['addr']], base)
+            slot = ('r7' in ops or 'sp' in ops) or d is not None and (
+                body[d]['mn'] == 'pop'
+                or 'r7' in body[d]['ops'] or 'sp' in body[d]['ops'])
+            if not slot:
+                if mn.startswith('str'):
+                    c['strnf'] += 1
+                else:
+                    c['ldrnf'] += 1
+                if d is not None and body[d]['mn'] in ARITH_MN + MOV_MN:
+                    c['addr'] += 1
+    return c
+
+
+def marg_expect(path):
+    """Parse a marginal .expect: 'check <digest>' (or 'refuse digest' /
+    'refuse shape' for a mutant pin), 'claim <class>' (mutants: the class
+    they claim to price), 'hot <face> <lo>..<hi>' span pins and
+    'count <face> <pattern> <n>' pins. Returns (digest_or_None, refuse,
+    claim, hot, counts)."""
+    digest, refuse, claim = None, None, None
+    hot, cnt = {}, {}
+    for line in open(path):
+        w = line.split()
+        if not w or w[0].startswith('#'):
+            continue
+        if w[0] == 'check':
+            digest = line.strip()          # the whole check line, as
+            #                               gate_parity compares it
+        elif w[0] == 'refuse':
+            refuse = w[1]
+        elif w[0] == 'claim':
+            claim = w[1]
+        elif w[0] == 'hot':
+            lo, hi = w[2].split('..')
+            hot[w[1]] = (int(lo, 16), int(hi, 16))
+        elif w[0] == 'count':
+            cnt[(w[1], w[2])] = int(w[3])
+        else:
+            raise SystemExit('FAIL marginals: %s: unknown pin %r' % (path, w))
+    return digest, refuse, claim, hot, cnt
+
+
+def marg_build_five(name, srcdir):
+    """One face-set as five builds: the gcc -O0 native referee plus cc,
+    cc -O, kiln, kiln -O, each run under qemu/host_linux with the leg
+    argv. Mirrors run_kernels' build_five exactly (the same law, kept
+    separate so the LEG A instrument stays frozen)."""
+    import bench_kiln as bk
+    builds = {}
+    exe = os.path.join(MOUT, name + '.native')
+    r = subprocess.run(['gcc', '-w', '-O0', '-include',
+                        os.path.join(bk.BENCH, 'native.h'), '-o', exe,
+                        os.path.join(srcdir, name + '.c')],
+                       capture_output=True, text=True)
+    if r.returncode:
+        return None, 'build native: %s' % (r.stdout + r.stderr).strip()[:160]
+    rr = subprocess.run([exe] + KERNEL_ARGV, capture_output=True,
+                        text=True, timeout=600)
+    cl = [l.strip() for l in rr.stdout.splitlines() if l.startswith('check')]
+    if rr.returncode or len(cl) != 1:
+        return None, 'run native: exit %d, check lines %r' % (rr.returncode, cl)
+    builds['native'] = cl[0]
+    for side, faces in FACES.items():
+        for face, flags in faces:
+            binp = os.path.join(MOUT, '%s_%s.bin' % (name, face))
+            if side == 'c':
+                cmd = [bk.CC] + flags + ['-I', os.path.join(ROOT, 'src', 'lib'),
+                                         '-o', binp, os.path.join(srcdir, name + '.c')]
+            else:
+                cmd = [bk.KILN] + flags + ['-o', binp, os.path.join(srcdir, name + '.kiln')]
+            rb = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+            if rb.returncode:
+                return None, 'build %s: %s' % (face, (rb.stdout + rb.stderr).strip()[:160])
+            out = qemu_out(binp, '/tmp/kb26/%s_%s.bin' % (name, face), KERNEL_ARGV)
+            if out is None:
+                return None, 'run %s: nonzero exit under qemu' % face
+            cl = [l.strip() for l in out if l.startswith('check')]
+            if len(cl) != 1:
+                return None, 'run %s: check lines %r' % (face, cl)
+            builds[face] = cl[0]
+    return builds, None
+
+
+def marg_static(name, expect_path):
+    """The static proof of one face against its .expect pins: identify the
+    hot loop per timed face, refuse span drift, check every count pin.
+    Returns (measured, refusal); measured = {face: counts} for the pins
+    to be reused by the pair law."""
+    digest, refuse, claim, hot, cnt = marg_expect(expect_path)
+    measured = {}
+    for face in sorted({f for (f, _p) in cnt} | set(hot)):
+        binp = os.path.join(MOUT, '%s_%s.bin' % (name, face))
+        if not os.path.exists(binp):
+            return None, '%s: no built %s face to prove against' % (name, face)
+        ins = disasm(binp)
+        hit = marg_hot_loop(ins)
+        if hit is None:
+            return None, '%s_%s: no hot loop (a #90-mentioning back edge)' \
+                % (name, face)
+        h, t, body = hit
+        if (h, t) != hot.get(face):
+            return None, '%s_%s: hot loop 0x%x..0x%x drifted off the pinned ' \
+                '0x%x..0x%x (curation law: re-verify and re-pin)' \
+                % (name, face, h, t, hot[face][0], hot[face][1])
+        measured[face] = marg_counts(ins, body)
+    for (face, pat), want in sorted(cnt.items()):
+        got = measured[face].get(pat)
+        if got != want:
+            return None, '%s_%s: %s %s, the .expect pins %s' \
+                % (name, face, pat, got, want)
+    return measured, None
+
+
+def run_marginal_kernels():
+    """--marginal-kernels: build all 8 marginal pairs as five builds, gate
+    digest parity, prove the static shape against the .expect pins, refuse
+    the two mutant pins with the gate each names, and write
+    build/kb26/marginal/manifest.json: the 10 baseline re-times and the
+    Kcal faces copied from the kernel manifest (the same binaries, so the
+    legs' baselines stay comparable), then the four timed faces of every
+    class, tag marginal, in the LEG A entry schema."""
+    import json
+    import bench_kiln as bk
+    cc_sha, kiln_sha = sha_of(bk.CC), sha_of(bk.KILN)
+    print('regenerate: %s' % REGEN_MARGINAL)
+    print('compilers: cc %s  kiln %s' % (cc_sha[:12], kiln_sha[:12]))
+    km_path = os.path.join(SCRATCH, 'kernel-manifest.json')
+    if not os.path.exists(km_path):
+        print('FAIL marginals: missing %s - run %s first (the marginal '
+              'session re-times the SAME baselines and Kcal faces)'
+              % (km_path, REGEN_KERNELS))
+        return 2
+    km = json.load(open(km_path))
+    shutil.rmtree(MOUT, ignore_errors=True)
+    os.makedirs(MOUT)
+    stage = os.path.join(ROOT, 'root', 'tmp', 'kb26')
+    shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(stage)
+    entries = []
+    fails = []
+    refused = 0
+    for cls in MARG_CLASSES:
+        stem = MARG_STEM[cls]
+        meas = {}
+        bad = None
+        for role in ('B', 'S'):
+            name = '%s%s' % (role, stem)
+            digest, refuse, _cl, _h, _c = marg_expect(
+                os.path.join(MDIR, name + '.expect'))
+            if refuse:
+                bad = '%s: a real pair may not carry a refuse pin' % name
+                break
+            builds, err = marg_build_five(name, MDIR)
+            if err:
+                bad = '%s build/run: %s' % (name, err)
+                break
+            why = gate_parity(name, builds, digest)
+            if why:
+                bad = '%s digest: %s' % (name, why)
+                break
+            m, why = marg_static(name, os.path.join(MDIR, name + '.expect'))
+            if why:
+                bad = why
+                break
+            meas[role] = m
+            for face in ('c', 'co', 'k', 'ko'):
+                binp = os.path.join(MOUT, '%s_%s.bin' % (name, face))
+                entries.append({'id': '%s_%s' % (name, face), 'kernel': name,
+                                'class': cls, 'role': role, 'face': face,
+                                'kind': 'marginal', 'tag': 'marginal',
+                                'status': 'ok', 'timed': face in ('co', 'ko'),
+                                'iters': MARG_ITERS,
+                                'src': 'tests/probes/speed26/marginals/%s.%s'
+                                       % (name, 'c' if face[0] == 'c' else 'kiln'),
+                                'bin': os.path.relpath(binp, ROOT),
+                                'bin_sha': sha_of(binp),
+                                'face_sha': cc_sha if face[0] == 'c' else kiln_sha,
+                                'check': builds[face], 'argv': list(KERNEL_ARGV)})
+        if bad:
+            fails.append(cls)
+            print('FAIL %s REFUSED: %s' % (cls, bad))
+            continue
+        pat = MARG_PROOF[cls]
+        sk, bk_ = meas['S']['ko'][pat], meas['B']['ko'][pat]
+        if not sk > bk_ or not sk > 0:
+            fails.append(cls)
+            print('FAIL %s REFUSED: static proof: S_ko %s %s, B_ko %s '
+                  '(S must carry the pattern, B provably less)'
+                  % (cls, pat, sk, bk_))
+            continue
+        print('PASS %s check %s | ko %s %d -> %d (S carries, B does not)'
+              % (cls, entries[-4]['check'].split()[-1], pat, bk_, sk))
+    # the mutant pins: each claims role S of a class; the expect names the
+    # gate that MUST refuse it. An accepted mutant means that gate is a
+    # liar, the same pin law as the --kernels mutants.
+    for name, (role, claim, gate) in sorted(MUTANT_CLAIMS.items()):
+        srcdir = os.path.join(MDIR, 'mutants')
+        digest, refuse, mclaim, hot, cnt = marg_expect(
+            os.path.join(srcdir, name + '.expect'))
+        builds, err = marg_build_five(name, srcdir)
+        if err:
+            fails.append(name)
+            print('FAIL %s build/run: %s' % (name, err))
+            continue
+        why = gate_parity(name, builds, 'refuse')
+        if gate == 'digest':
+            if why:
+                refused += 1
+                print('PASS %s refused by the digest gate: %s' % (name, why))
+            else:
+                fails.append(name)
+                print('FAIL %s ACCEPTED, the digest gate must refuse it' % name)
+            continue
+        if why:
+            fails.append(name)
+            print('FAIL %s: the digest gate must PASS this pair (parity is '
+                  'its point): %s' % (name, why))
+            continue
+        m, swhy = marg_static(name, os.path.join(srcdir, name + '.expect'))
+        pat = MARG_PROOF[claim]
+        got = m['ko'][pat] if m else None
+        if swhy:
+            fails.append(name)
+            print('FAIL %s: static proof unreadable: %s' % (name, swhy))
+        elif got and got > 0:
+            fails.append(name)
+            print('FAIL %s ACCEPTED, the shape gate must refuse it (S_ko '
+                  'carries %d %s patterns)' % (name, got, pat))
+        else:
+            refused += 1
+            print('PASS %s refused by the shape gate: claims %s, S_ko %s %d'
+                  % (name, claim, pat, got or 0))
+    # the shared session furniture: the SAME baseline re-times and Kcal
+    # faces as LEG A, copied entry-for-entry (identical bins and hashes).
+    base_cal = [e for e in km['entries']
+                if e.get('tag') in ('baseline', 'cal')
+                and e.get('status') == 'ok' and e.get('timed')]
+    if len(base_cal) != 12:
+        print('FAIL marginals: kernel manifest carries %d baseline/cal '
+              'entries, want 12' % len(base_cal))
+        return 1
+    entries.extend(base_cal)
+    manifest = {'tool': REGEN_MARGINAL,
+                'compilers': {'cc': cc_sha, 'kiln': kiln_sha},
+                'fixture_sha': km.get('fixture_sha'),
+                'kcal': km['kcal'],
+                'iters': MARG_ITERS,
+                'classes': MARG_CLASSES,
+                'entries': entries}
+    os.makedirs(MOUT, exist_ok=True)
+    with open(os.path.join(MOUT, 'manifest.json'), 'w') as f:
+        json.dump(manifest, f, indent=1, sort_keys=True)
+    ok = [e for e in entries if e['status'] == 'ok']
+    print('manifest: %d consumable entries (%d marginal + 10 baseline + 2 '
+          'cal), %d mutant pins refused (%s)'
+          % (len(ok), 8 * 4, refused, os.path.relpath(
+              os.path.join(MOUT, 'manifest.json'), ROOT)))
+    if fails:
+        print('marginal kernels: %d FAIL: %s' % (len(fails), ', '.join(fails)))
+        return 1
+    print('marginal kernels: 8 pairs parity-clean and static-proved, 2 '
+          'mutant pins refused')
+    return 0
+
+
+# ------------------------------------------------------------ --marginals
+# The marginal analysis (LAW 4 + LAW 7): per class the marginal price
+# INSIDE a scan-shaped loop within one compiler (kiln), the cc side as
+# the honesty control (a trigger that moves cc past a quarter of the
+# kiln marginal did something to cc too: NOT-ISOLATING, the instrument is
+# the lie, reported never hidden); then per twin the hot band delta of
+# LEG A against the sum of the kiln marginals of the classes its static
+# row carries (the SHARE table; gross is reported as-is with a signed
+# residual, never averaged, a negative residual prints CAUTION). Cycles
+# keep the CARD LAW: every figure converts through the session's own Kcal
+# calibration and echoes its constants.
+HOT_BAND = {'argwalk': 'argv', 'checksum': 'roll', 'hexfmt': 'fmt',
+            'linecount': 'scan', 'wordfreq': 'scan'}
+MARG_NAME = {'DISCOVERED_1': 'guard', 'DISCOVERED_2': 'remat'}
+LEG_A_ARCHIVED = os.path.join(FIXDIR, 'legA26', 'legA26-results.json')
+LEG_B_RESULTS = '/tmp/opencode/legB26-results.json'
+LEG_B_JOURNAL = '/tmp/opencode/legB26.jsonl'
+
+
+def marg_carried(loop):
+    """The marginal classes a twin loop provably carries: the static row's
+    POSITIVE diffs only (a NEGATIVE diff is kiln-lighter, the same law the
+    attrib fix rounds made binding), DISCOVERED_1 -> guard and
+    DISCOVERED_2 -> remat per the curated signatures, classes without a
+    marginal pair (mul, tab) never appear."""
+    out = []
+    for cause, v in sorted(loop['classes'].items()):
+        name = MARG_NAME.get(cause, cause)
+        if v['diff'] > 0 and name in MARG_CLASSES:
+            out.append(name)
+    return out
+
+
+def marg_band_deltas(path):
+    """Per twin the hot band's card delta (ko - co) from the ARCHIVED LEG
+    A results file - the band deltas' only source (the split harness's
+    per-phase times, same session as the baselines)."""
+    import json
+    ent = {}
+    for e in json.load(open(path))['entries']:
+        # the journal entry schema: tag 'split', twin and face live in the
+        # id (argwalk_co), bands is the best run's captured split
+        if e.get('bands') and e.get('tag') == 'split':
+            twin, face = e['id'].rsplit('_', 1)
+            ent[(twin, face)] = e['bands']
+    out = {}
+    for twin, band in sorted(HOT_BAND.items()):
+        co, ko = ent.get((twin, 'co')), ent.get((twin, 'ko'))
+        if not co or not ko or band not in co or band not in ko:
+            return None, 'no %s band times for twin %s in %s' % (band, twin, path)
+        out[twin] = ko[band] - co[band]
+    return out, None
+
+
+def marg_tables(entries, mm, deltas, session, plans=None):
+    """The marginal + share arithmetic, pure over its inputs (so the
+    hand-computed --marginalcases fixtures pin every line). Returns
+    (lines, rc): rc 1 on any NOT-ISOLATING pair, NO-SIGNAL pair or
+    CAUTION share row, 0 clean."""
+    by = {e['id']: e for e in entries}
+    iters = {e['id']: e.get('iters', MARG_ITERS) for e in mm['entries']}
+    L = ['regenerate: %s' % REGEN_MARGINALS,
+         'session %s' % session,
+         'compilers: cc %s kiln %s' % (
+             mm.get('compilers', {}).get('cc', '')[:12],
+             mm.get('compilers', {}).get('kiln', '')[:12])]
+    kf = mm.get('kcal', {}).get('faces', {})
+    cal = {}
+    for face in ('co', 'ko'):
+        k = kf.get('Kcal_' + face)
+        e = by.get('Kcal_' + face)
+        if not k or not e or not e.get('best_ms'):
+            return L + ['marginals: no Kcal_%s entry (no calibration, no '
+                        'cycles, no table)' % face], 2
+        cal[face] = {'cpm': k['cycles_model'] / e['best_ms'],
+                     'sha': e['bin_sha'][:12], 'model': k['cycles_model'],
+                     'ms': e['best_ms'], 'instrs': k['instrs_per_iter'],
+                     'loop': k['loop']}
+    for face in ('co', 'ko'):
+        c = cal[face]
+        L.append('calib %s %d model cycles / %d ms = %.3f MHz (instrs %d/iter'
+                 ' loop %s @%s)' % (face, c['model'], c['ms'], c['cpm'] / 1000.0,
+                                    c['instrs'], c['loop'], c['sha']))
+    rc = 0
+    marg = {}
+    for cls in mm.get('classes') or MARG_CLASSES:
+        stem = MARG_STEM[cls]
+        need = ['B%s_co' % stem, 'S%s_co' % stem, 'B%s_ko' % stem,
+                'S%s_ko' % stem]
+        if not all(by.get(i) for i in need):
+            return L + ['marginals: session carries no %s faces (re-time '
+                        'the leg)' % cls], 2
+        n = iters.get(need[0], MARG_ITERS)
+        kiln = (by[need[3]]['best_ms'] - by[need[2]]['best_ms']) / float(n)
+        cc = (by[need[1]]['best_ms'] - by[need[0]]['best_ms']) / float(n)
+        marg[cls] = kiln
+        cyc_k = kiln * cal['ko']['cpm']
+        if kiln <= 0:
+            flag, pctstr = 'NO-SIGNAL', 'n/a'
+            rc = 1
+        else:
+            pct = 100.0 * cc / kiln if kiln else float('inf')
+            flag = 'ISOLATING' if cc <= 0.25 * kiln else 'NOT-ISOLATING'
+            pctstr = '%.1f%%' % pct
+            if flag != 'ISOLATING':
+                rc = 1
+        L.append('marginal %s kiln %.6f cc %.6f ms/iter | %.3f cyc/iter'
+                 ' co-cal %s ko-cal %s | %s (cc %s)'
+                 % (cls, kiln, cc, cyc_k, cal['co']['sha'], cal['ko']['sha'],
+                    flag, pctstr))
+    for twin in sorted(deltas):
+        plan = next(p for p in (plans or ATTRIB_PLANS) if p['twin'] == twin)
+        band = HOT_BAND.get(twin, plan['loops'][0]['band'])
+        loop = next(l for l in plan['loops'] if l['band'] == band)
+        carried = marg_carried(loop)
+        n = loop['iters']
+        delta = deltas[twin]
+        total = sum(marg[c] for c in carried) * n
+        resid = delta - total
+        uniform = resid * cal['ko']['cpm'] / n
+        L.append('share %s %s band %.3f ms iters %d carried %s sum %.3f'
+                 ' residual %+.3f uniform %.3f cyc/iter'
+                 % (twin, loop['loop'], delta, n, ','.join(carried),
+                    total, resid, uniform))
+        if resid < 0:
+            rc = 1
+            L.append('CAUTION %s %s: the marginals overshoot the band by'
+                     ' %.3f ms - a band carries no negative shape time, the'
+                     ' pairs price carry this loop does not (shared-body'
+                     ' contamination, report never average)'
+                     % (twin, loop['loop'], -resid))
+    return L, rc
+
+
+def run_marginalcases():
+    """--marginalcases: the hand-computed synthetic pins for --marginals
+    (LAW 7: written RED first, before the analysis existed): a pair whose
+    cc side fires NOT-ISOLATING, a share table that overshoots the band
+    (negative residual + CAUTION, rc 1) and one that undershoots (positive
+    residual = the uniform floor estimate, rc 0). Each case carries its
+    synthetic leg results, a synthetic marginal manifest and the WHOLE
+    expected table."""
+    import json
+    cdir = os.path.join(FIXDIR, 'marginalcases')
+    cases = sorted(os.path.basename(os.path.dirname(p)) for p in
+                   glob.glob(os.path.join(cdir, '*', 'case.json')))
+    passed = 0
+    for name in cases:
+        root = os.path.join(cdir, name)
+        case = json.load(open(os.path.join(root, 'case.json')))
+        res = json.load(open(os.path.join(root, case['results'])))
+        mm = json.load(open(os.path.join(root, case['manifest'])))
+        deltas = {t: b for t, b in case['deltas'].items()}
+        lines, rc = marg_tables(res['entries'], mm, deltas, res['session'],
+                                case.get('plans'))
+        want = open(os.path.join(root, 'expect.txt')).read().splitlines()
+        ok = lines == want and rc == case['rc']
+        print('%s %s %s' % ('PASS' if ok else 'FAIL', name, case['desc']))
+        if not ok:
+            import difflib
+            for d in difflib.unified_diff(want, lines, 'expect', 'got',
+                                          lineterm=''):
+                print(d)
+        else:
+            passed += 1
+    print('marginalcases: %d/%d' % (passed, len(cases)))
+    return 0 if passed == len(cases) else 1
+
+
+def run_marginals(argv):
+    """--marginals: the real share analysis over a leg-B session plus the
+    ARCHIVED LEG A band deltas."""
+    import json
+
+    def opt(name, default):
+        return argv[argv.index(name) + 1] if name in argv else default
+    results = opt('--results', LEG_B_RESULTS)
+    journal = opt('--journal', LEG_B_JOURNAL)
+    mmpath = opt('--marginal-manifest', os.path.join(MOUT, 'manifest.json'))
+    path = results if os.path.exists(results) else journal
+    if not os.path.exists(path):
+        print('FAIL marginals: no leg-B results at %s or journal at %s'
+              % (results, journal))
+        return 2
+    got = attrib_entries(path)
+    if got is None:
+        return 2
+    entries, session, _comp = got
+    if not os.path.exists(mmpath):
+        print('FAIL marginals: missing %s - regenerate with: %s'
+              % (mmpath, REGEN_MARGINAL))
+        return 2
+    mm = json.load(open(mmpath))
+    deltas, why = marg_band_deltas(LEG_A_ARCHIVED)
+    if deltas is None:
+        print('FAIL marginals: %s' % why)
+        return 2
+    lines, rc = marg_tables(entries, mm, deltas, session)
+    for l in lines:
+        print(l)
+    return rc
+
 def main(argv):
     mode = None
     twin = None
-    opts = ('--results', '--journal', '--split-manifest', '--kernel-manifest')
+    opts = ('--results', '--journal', '--split-manifest', '--kernel-manifest',
+            '--marginal-manifest')
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ('--static', '--fixtures', '--splitcases', '--splits', '--kernels',
-                 '--leg-a', '--attrib', '--attribcases'):
+        if a in ('--static', '--fixtures', '--splitcases', '--splits',
+                 '--kernels', '--leg-a', '--attrib', '--attribcases',
+                 '--marginal-kernels', '--marginalcases', '--marginals',
+                 '--leg-b'):
             mode = a
         elif a == '--twin' and i + 1 < len(argv):
             i += 1
             twin = argv[i]
         elif a in opts and i + 1 < len(argv):
             i += 1
-        elif a == '--dry' and mode == '--leg-a':
+        elif a == '--dry' and mode in ('--leg-a', '--leg-b'):
             pass
         else:
             print(__doc__)
@@ -1945,9 +2511,19 @@ def main(argv):
         return run_attrib(argv)
     if mode == '--attribcases':
         return run_attribcases()
+    if mode == '--marginal-kernels':
+        return run_marginal_kernels()
+    if mode == '--marginalcases':
+        return run_marginalcases()
+    if mode == '--marginals':
+        return run_marginals(argv)
     if mode == '--leg-a':
         import probe_speed26_lega
         return probe_speed26_lega.main([a for a in argv if a != '--leg-a'])
+    if mode == '--leg-b':
+        import probe_speed26_lega
+        return probe_speed26_lega.main([a for a in argv if a != '--leg-b'],
+                                       leg='B')
     print(__doc__)
     return 2
 

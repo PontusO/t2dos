@@ -1,0 +1,31 @@
+{
+ "desc": "sum overshoots the band: negative residual reported as-is + CAUTION, rc 1",
+ "results": "legb.json",
+ "manifest": "manifest.json",
+ "deltas": {
+  "fx": 30.0
+ },
+ "rc": 1,
+ "plans": [
+  {
+   "twin": "fx",
+   "loops": [
+    {
+     "loop": "roll",
+     "band": "roll",
+     "iters": 1000,
+     "classes": {
+      "spill": {
+       "diff": 4,
+       "ev": "spill 5/1 +4"
+      },
+      "tab": {
+       "diff": -1,
+       "ev": "tab 0/1 -1"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
