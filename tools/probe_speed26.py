@@ -1357,9 +1357,373 @@ GROSS_PCT = 25.0          # |predicted - split delta| past this share of the
 EPS = 1e-6                 # float slack for "sums exactly to the gap"
 
 
+# The kernel corpus prices these classes (keyed per NOTES: the DISCOVERED
+# labels are curated per twin block by their quoted signatures - D1 is the
+# bounds-trap guard pair (Kguard), D2 the boolean remat (Kremat); a twin
+# whose D2 carries a different shape curates it UNPRICED instead). width_w
+# has no kernel: the corpus isolates byte width (Kbyte) only, so word-width
+# rows ship UNPRICED with their static evidence (PRICE LAW).
+KMAP = {'licm': 'Klicm', 'addr': 'Kaddr', 'mul': 'Kmul', 'call': 'Kcall',
+        'width_b': 'Kbyte', 'spill': 'Kspill', 'tab': 'Ktab', 'branch': 'Kbranch',
+        'DISCOVERED_1': 'Kguard', 'DISCOVERED_2': 'Kremat'}
+# Total priced iterations per kernel (its SIZING header: inner trips x
+# passes; Kcall counts calls per the corpus gate). A synthetic manifest may
+# carry its own iters per entry; a real manifest without iters is priced
+# from this table.
+KITERS = {'Kaddr': 1536000, 'Kaddrlicm': 1536000, 'Kbranch': 1152000,
+          'Kbyte': 1408000, 'Kcall': 1200000, 'Kguard': 2160000,
+          'Kguardlicm': 1800000, 'Klicm': 2304000, 'Kmul': 1000000,
+          'Kremat': 1088000, 'Kspill': 320000, 'Ktab': 1152000}
+ATTRIB_INTERACTIONS = [
+    {'name': 'addr+licm', 'kernel': 'Kaddrlicm', 'causes': ['addr', 'licm']},
+    {'name': 'guard+licm', 'kernel': 'Kguardlicm', 'causes': ['DISCOVERED_1', 'licm']},
+]
+# Trip literals read off the twin sources over prose.txt (27,538 B, 4,860
+# tokens; wordfreq targets the,and,kernel,memory,buffer,value,runner,system;
+# argwalk's 12 bench_kiln argv words): the mirror loops count BODY
+# executions, boundary condition tests are not tracked.
+#   checksum roll   27,538 x 2000 passes            linecount scan  x 900
+#   hexfmt fmt      27,538 x 300                    wordfreq scan   x 300
+#   cntinit 8 targets x 300; table 4,860 tokens x 8 x 300; match 17,568
+#   compared bytes x 300; cntadd 3,741 full matches x 300 (mirrored from
+#   wordfreq.c:36-58 over the fixture); argwalk argv 250,000; opt6 6 slots
+#   x 12 words x 250,000; strcmp 29 compared bytes per pass (-l 4, -warn 5,
+#   -z 3, -nohex 6, -q 3, --fast-mode 0, -verbose 8) x 250,000; atoi 10 per
+#   pass (42runner 3, 7 is 1, 987654 6) x 250,000.
+def _cls(*pairs):
+    """[(cause, k/c evidence string)] -> {cause: {'diff': n, 'ev': str}} from
+    the byte-stamped static rows (the diff is the evidence's trailing +n/-n)."""
+    out = {}
+    for cause, ev in pairs:
+        d = ev.split()[-1]
+        out[cause] = {'diff': int(d.replace('+', '')), 'ev': ev}
+    return out
+
+
+def _loop(name, band, iters, pairs):
+    return {'loop': name, 'band': band, 'iters': iters, 'classes': _cls(*pairs)}
+
+
+ATTRIB_PLANS = [
+    {'twin': 'argwalk', 'interactions': ATTRIB_INTERACTIONS, 'loops': [
+        _loop('argv', 'argv', 250000, [
+            ('licm', 'licm 32/3 +29'), ('addr', 'addr 7/0 +7'), ('mul', 'mul 2/0 +2'),
+            ('width_b', 'width_b 3/0 +3'), ('width_w', 'width_w 16/0 +16'),
+            ('spill', 'spill 38/3 +35'), ('branch', 'branch 15/2 +13'),
+            ('DISCOVERED_1', 'DISCOVERED_1 6/0 +6'), ('DISCOVERED_2', 'DISCOVERED_2 21/1 +20')]),
+        _loop('opt6', 'argv', 18000000, [
+            ('licm', 'licm 9/12 -3'), ('addr', 'addr 2/3 -1'),
+            ('width_b', 'width_b 0/3 -3'), ('width_w', 'width_w 2/0 +2'),
+            ('spill', 'spill 26/12 +14'), ('tab', 'tab 0/3 -3'),
+            ('branch', 'branch 6/5 +1'), ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2'),
+            ('DISCOVERED_2', 'DISCOVERED_2 9/3 +6')]),
+        _loop('strcmp', 'argv', 7250000, [
+            ('addr', 'addr 3/0 +3'), ('mul', 'mul 0/2 -2'),
+            ('width_b', 'width_b 2/1 +1'), ('width_w', 'width_w 3/2 +1'),
+            ('spill', 'spill 19/17 +2'), ('tab', 'tab 0/3 -3'),
+            ('branch', 'branch 5/6 -1'), ('DISCOVERED_1', 'DISCOVERED_1 6/0 +6')]),
+        _loop('atoi', 'argv', 2500000, [
+            ('licm', 'licm 7/2 +5'), ('width_w', 'width_w 2/0 +2'),
+            ('spill', 'spill 25/10 +15'), ('tab', 'tab 0/1 -1'),
+            ('branch', 'branch 7/6 +1'), ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2'),
+            ('DISCOVERED_2', 'DISCOVERED_2 9/3 +6')]),
+    ]},
+    {'twin': 'checksum', 'interactions': ATTRIB_INTERACTIONS, 'loops': [
+        _loop('passes', 'passes_net', 2000, [
+            ('licm', 'licm 3/2 +1'), ('addr', 'addr 1/0 +1'),
+            ('width_w', 'width_w 1/0 +1'), ('spill', 'spill 9/3 +6'),
+            ('branch', 'branch 0/2 -2'), ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2')]),
+        _loop('roll', 'roll', 55076000, [
+            ('licm', 'licm 6/4 +2'), ('addr', 'addr 1/0 +1'),
+            ('spill', 'spill 21/5 +16'), ('tab', 'tab 0/1 -1'),
+            ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2')]),
+    ]},
+    {'twin': 'hexfmt', 'interactions': ATTRIB_INTERACTIONS, 'loops': [
+        _loop('passes', 'passes_net', 300, [
+            ('licm', 'licm 5/4 +1'), ('addr', 'addr 1/0 +1'),
+            ('width_w', 'width_w 1/0 +1'), ('spill', 'spill 11/3 +8'),
+            ('branch', 'branch 0/2 -2'), ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2')]),
+        _loop('fmt', 'fmt', 8261400, [
+            ('licm', 'licm 43/26 +17'), ('addr', 'addr 12/7 +5'),
+            ('width_b', 'width_b 11/8 +3'), ('width_w', 'width_w 1/0 +1'),
+            ('spill', 'spill 107/31 +76'), ('tab', 'tab 0/6 -6'),
+            ('DISCOVERED_1', 'DISCOVERED_1 22/0 +22'),
+            ('DISCOVERED_2', 'DISCOVERED_2 9/16 -7')]),
+    ], 'unpriced': [
+        {'loop': 'fmt', 'cause': 'DISCOVERED_2',
+         'evidence': 'DISCOVERED_2 9/16 -7 cc-side address recompute (add.w/adds/addw):'
+                     ' the kiln side is LIGHTER here and no kernel isolates the'
+                     ' cc-side recompute shape'}]},
+    {'twin': 'linecount', 'interactions': ATTRIB_INTERACTIONS, 'loops': [
+        _loop('passes', 'passes_net', 900, [
+            ('licm', 'licm 6/5 +1'), ('addr', 'addr 1/0 +1'),
+            ('width_w', 'width_w 1/0 +1'), ('spill', 'spill 14/5 +9')]),
+        _loop('scan', 'scan', 24784200, [
+            ('licm', 'licm 15/7 +8'), ('addr', 'addr 2/0 +2'),
+            ('width_w', 'width_w 1/0 +1'), ('spill', 'spill 41/13 +28'),
+            ('tab', 'tab 0/1 -1'), ('branch', 'branch 15/14 +1'),
+            ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2'), ('DISCOVERED_2', 'DISCOVERED_2 24/21 +3')]),
+    ]},
+    {'twin': 'wordfreq', 'interactions': ATTRIB_INTERACTIONS, 'loops': [
+        _loop('passes', 'passes_net', 300, [
+            ('licm', 'licm 4/3 +1'), ('addr', 'addr 2/0 +2'),
+            ('width_w', 'width_w 2/0 +2'), ('spill', 'spill 10/3 +7')]),
+        _loop('cntinit', 'cntinit', 2400, [
+            ('licm', 'licm 5/2 +3'), ('spill', 'spill 12/4 +8'),
+            ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2')]),
+        _loop('scan', 'scan', 8261400, [
+            ('licm', 'licm 11/6 +5'), ('addr', 'addr 4/0 +4'),
+            ('width_w', 'width_w 3/0 +3'), ('spill', 'spill 33/12 +21'),
+            ('tab', 'tab 0/1 -1'), ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2')]),
+        _loop('table', 'scan', 11664000, [
+            ('licm', 'licm 10/1 +9'), ('addr', 'addr 1/0 +1'),
+            ('spill', 'spill 24/6 +18'), ('tab', 'tab 0/1 -1'),
+            ('branch', 'branch 13/10 +3'), ('DISCOVERED_1', 'DISCOVERED_1 2/0 +2'),
+            ('DISCOVERED_2', 'DISCOVERED_2 19/1 +18')]),
+        _loop('match', 'scan', 5270400, [
+            ('licm', 'licm 12/5 +7'), ('addr', 'addr 4/3 +1'),
+            ('width_w', 'width_w 4/3 +1'), ('spill', 'spill 26/9 +17'),
+            ('tab', 'tab 0/2 -2'), ('branch', 'branch 5/4 +1'),
+            ('DISCOVERED_1', 'DISCOVERED_1 6/0 +6')]),
+        _loop('cntadd', 'scan', 1122300, [
+            ('licm', 'licm 8/2 +6'), ('addr', 'addr 3/0 +3'),
+            ('width_b', 'width_b 2/1 +1'), ('width_w', 'width_w 1/0 +1'),
+            ('spill', 'spill 23/11 +12'), ('tab', 'tab 0/1 -1'),
+            ('branch', 'branch 5/4 +1'), ('DISCOVERED_1', 'DISCOVERED_1 6/0 +6')]),
+    ]},
+]
+
+
 def attribute(entries, session, compilers, sm, km, plans):
-    """THE arithmetic core. STUB: filled in the green step (TDD)."""
-    return ['STUB: attribution arithmetic not implemented'], 1
+    """THE arithmetic core: card ms in, the attribution table out. Prices
+    are kernel ms-per-iteration (ko_best - co_best over the kernel's own
+    iterations) times the twin loop's trip count, applied once per (loop,
+    class) the STATIC table shows the loop carrying (static classifies the
+    presence, the card prices it; instruction counts never scale a price).
+    The sum closes against the in-session gap; INTERACTION rows come from
+    paired kernels, overshoot caps at the gap with a named negative-
+    coherence row, shortfall ships a sized UNATTRIBUTED row. Consistency
+    columns print predicted vs the split delta (and per band when the
+    journal carried band times). Returns (lines, rc); rc 1 says a gross
+    mismatch or a missing input needs investigating."""
+    L = []
+    rc = 0
+    by_id = {e['id']: e for e in entries}
+    L.append('attrib session %s %d entries compilers cc %s kiln %s'
+             % (session, len(entries),
+                compilers.get('cc', 'unknown')[:12],
+                compilers.get('kiln', 'unknown')[:12]))
+    kf = km.get('kcal', {}).get('faces', {})
+    cal = {}
+    stamp = {}
+    for face in ('co', 'ko'):
+        ke = by_id.get('Kcal_%s' % face)
+        f = kf.get('Kcal_%s' % face)
+        if ke is None or f is None or ke.get('best_ms', 0) <= 0:
+            L.append('FAIL attrib: Kcal_%s has no usable journal entry and manifest'
+                     ' cycle model - no calibration, no cycles, no table' % face)
+            return L, 1
+        cpm = float(f['cycles_model']) / ke['best_ms']
+        cal[face] = cpm
+        stamp[face] = ke['face_sha'][:12]
+        L.append('calib %s %d model cycles / %d ms = %.3f MHz (instrs %d/iter'
+                 ' iters %d loop %s face %s)'
+                 % (face, f['cycles_model'], ke['best_ms'], cpm / 1000.0,
+                    f['instrs_per_iter'], f['iters'], f['loop'], stamp[face]))
+    cycstamp = '@co %s + ko %s' % (stamp['co'], stamp['ko'])
+    kents = {}
+    for e in km.get('entries', []):
+        if (e.get('kind') == 'kernel' and e.get('status') == 'ok'
+                and e.get('kernel') not in (None, 'Kcal')):
+            kents.setdefault(e['kernel'], {})[e.get('face')] = e
+    kprice = {}
+    for name in sorted(kents):
+        faces = kents[name]
+        fe, ke = faces.get('co'), faces.get('ko')
+        if not fe or not ke:
+            continue
+        je, jk = by_id.get(fe['id']), by_id.get(ke['id'])
+        if je is None or jk is None:
+            continue
+        iters = fe.get('iters') or ke.get('iters') or KITERS.get(name)
+        if not iters:
+            L.append('kernel %s: no iteration count (manifest carries none and'
+                     ' it is not in KITERS) - not priced' % name)
+            continue
+        co_ms, ko_ms = je['best_ms'], jk['best_ms']
+        per = (ko_ms - co_ms) / float(iters)
+        # cycles keep each face's own calibration: the delta in cycles is
+        # ko_ms x cal_ko - co_ms x cal_co, never one face's clock applied
+        # to both sides (CARD LAW: a cycle figure states its calibration).
+        cyc = (ko_ms * cal['ko'] - co_ms * cal['co']) / float(iters)
+        kprice[name] = (per, cyc)
+        L.append('kernel %s iters %d co %d ms ko %d ms delta %d ms = %.6f'
+                 ' ms/iter, %.1f cycles/iter %s'
+                 % (name, iters, co_ms, ko_ms, ko_ms - co_ms, per, cyc, cycstamp))
+    for plan in sorted(plans, key=lambda p: p['twin']):
+        twin = plan['twin']
+        skip_unpriced = {(u['loop'], u['cause']): u['evidence']
+                         for u in plan.get('unpriced', [])}
+        bc, bk = by_id.get('base_%s_co' % twin), by_id.get('base_%s_ko' % twin)
+        if bc is None or bk is None:
+            L.append('FAIL attrib %s: no in-session baseline re-time for %s -'
+                     ' the gap is unknown, nothing is attributed' % (twin, twin))
+            rc = 1
+            continue
+        gap = bk['best_ms'] - bc['best_ms']
+        L.append('gap %s co %d ko %d gap %d ms' % (twin, bc['best_ms'], bk['best_ms'], gap))
+        if gap <= 0:
+            L.append('attributed %s gap %d ms coverage n/a (the card shows kiln'
+                     ' -O NOT behind cc -O this session: investigate before'
+                     ' attributing anything)' % (twin, gap))
+            rc = 1
+            continue
+        rows = []
+
+        def price_row(loop, band, iters, cause, kern, kind, name=''):
+            per, cyc = kprice[kern]
+            diff = loop['classes'][cause]
+            diff = diff['diff'] if isinstance(diff, dict) else diff
+            if (diff > 0) != (per > 0):
+                L.append('UNPRICED %s %s %s kernel %s prices the %s direction,'
+                         ' this loop carries it %s: the shapes disagree'
+                         % (twin, loop['loop'], cause, kern,
+                            'kiln-heavier' if per > 0 else 'kiln-lighter',
+                            'heavier' if diff > 0 else 'lighter'))
+                return
+            amt = per * iters
+            rows.append((band, amt))
+            L.append('%s %s %s %s %s iters %d x %.6f ms/iter = %.3f ms |'
+                     ' %.0f cycles %s'
+                     % (kind, twin, loop['loop'], name or cause, kern,
+                        iters, per, amt, cyc * iters, cycstamp))
+
+        for loop in plan['loops']:
+            band = loop.get('band')
+            for cause in sorted(loop['classes']):
+                if (loop['loop'], cause) in skip_unpriced:
+                    L.append('UNPRICED %s %s %s %s (curated shape the kernel'
+                             ' corpus does not isolate)'
+                             % (twin, loop['loop'], cause,
+                                skip_unpriced[(loop['loop'], cause)]))
+                    continue
+                kern = KMAP.get(cause)
+                if kern is None:
+                    L.append('UNPRICED %s %s %s %s (no kernel isolates this class)'
+                             % (twin, loop['loop'], cause, _ev(loop, cause)))
+                    continue
+                if kern not in kprice:
+                    L.append('UNPRICED %s %s %s kernel %s was not timed this'
+                             ' session %s' % (twin, loop['loop'], cause, kern,
+                                              _ev(loop, cause)))
+                    continue
+                price_row(loop, band, loop['iters'], cause, kern, 'price')
+        for itc in plan.get('interactions', []):
+            iso = [KMAP.get(c) for c in itc['causes']]
+            if itc['kernel'] not in kprice or any(k not in kprice for k in iso):
+                L.append('UNPRICED %s interaction %s: kernel %s or its isolated'
+                         ' partners were not timed this session'
+                         % (twin, itc['name'], itc['kernel']))
+                continue
+            ppi = kprice[itc['kernel']][0] - sum(kprice[k][0] for k in iso)
+            cpi = kprice[itc['kernel']][1] - sum(kprice[k][1] for k in iso)
+            for loop in plan['loops']:
+                if all(loop['classes'].get(c) for c in itc['causes']):
+                    amt = ppi * loop['iters']
+                    rows.append((loop.get('band'), amt))
+                    L.append('INTERACTION %s %s %s %s iters %d x %.6f ms/iter'
+                             ' = %.3f ms | %.0f cycles %s'
+                             % (twin, loop['loop'], itc['name'], itc['kernel'],
+                                loop['iters'], ppi, amt, cpi * loop['iters'],
+                                cycstamp))
+        raw = sum(amt for _, amt in rows)
+        if raw > gap + EPS:
+            L.append('INTERACTION %s negative-coherence %.3f ms (isolated prices'
+                     ' %.3f overshoot the gap %d; attribution capped at the gap)'
+                     % (twin, gap - raw, raw, gap))
+            attributed = float(gap)
+        else:
+            attributed = raw
+            if gap - raw > EPS:
+                L.append('UNATTRIBUTED %s %.3f ms' % (twin, gap - raw))
+        cov = attributed / gap * 100.0
+        L.append('attributed %s %.3f of gap %d ms coverage %.1f%%%s'
+                 % (twin, attributed, gap, cov,
+                    ' BELOW-80 (named residual above)' if cov < 80.0 else ''))
+        # consistency vs instrument 2: the split twins' own card numbers
+        sc, sk = by_id.get('%s_co' % twin), by_id.get('%s_ko' % twin)
+        if sc is None or sk is None:
+            L.append('split %s n/a (no card split entries: consistency vs'
+                     ' splits unavailable)' % twin)
+            continue
+        suspect = False
+        for face, je, base in (('co', sc, bc), ('ko', sk, bk)):
+            pct = 100.0 * (je['best_ms'] - base['best_ms']) / base['best_ms']
+            if abs(pct) > 5.0:
+                L.append('OVERHEAD %s %s split %d baseline %d pct %.1f SUSPECT'
+                         % (twin, face, je['best_ms'], base['best_ms'], pct))
+                suspect = True
+        ment = {e['id']: e for e in sm.get('entries', [])
+                if e.get('kind') == 'split' and e.get('twin') == twin}
+        for face, me in (('co', ment.get('%s_co' % twin)),
+                         ('ko', ment.get('%s_ko' % twin))):
+            if me and str(me.get('smoke', {}).get('overhead', '')).startswith('OVERHEAD'):
+                L.append('OVERHEAD %s %s carried: the split build gate flagged'
+                         ' it SUSPECT' % (twin, face))
+                suspect = True
+        delta = sk['best_ms'] - sc['best_ms']
+        if delta == 0:
+            L.append('split %s co %d ko %d delta 0 predicted %.3f mismatch n/a%s'
+                     % (twin, sc['best_ms'], sk['best_ms'], raw,
+                        ' SUSPECT' if suspect else ''))
+            continue
+        mm = 100.0 * (raw - delta) / abs(delta)
+        L.append('split %s co %d ko %d delta %d predicted %.3f mismatch %.1f%%%s'
+                 % (twin, sc['best_ms'], sk['best_ms'], delta, raw, mm,
+                    ' SUSPECT' if suspect else ''))
+        if abs(mm) > GROSS_PCT:
+            L.append('GROSS %s predicted %.3f vs split delta %d mismatch %.1f%%'
+                     ' over the %.0f%% gross threshold: report and investigate,'
+                     ' never averaged away' % (twin, raw, delta, mm, GROSS_PCT))
+            rc = 1
+        bands_c, bands_k = sc.get('bands'), sk.get('bands')
+        if bands_c and bands_k:
+            by_band = {}
+            for band, amt in rows:
+                by_band[band] = by_band.get(band, 0.0) + amt
+            for ph in ment.get('%s_co' % twin, {}).get('phases', []):
+                b = ph['band']
+                if b not in bands_c or b not in bands_k:
+                    continue
+                d_ms = bands_k[b] - bands_c[b]
+                if b not in by_band:
+                    L.append('band %s %s co %d ko %d delta %d predicted -'
+                             ' (no priced rows)' % (twin, b, bands_c[b],
+                                                    bands_k[b], d_ms))
+                    continue
+                pred = by_band[b]
+                if d_ms == 0:
+                    L.append('band %s %s co %d ko %d delta 0 predicted %.3f'
+                             ' mismatch n/a' % (twin, b, bands_c[b], bands_k[b], pred))
+                    continue
+                bm = 100.0 * (pred - d_ms) / abs(d_ms)
+                L.append('band %s %s co %d ko %d delta %d predicted %.3f'
+                         ' mismatch %.1f%%' % (twin, b, bands_c[b], bands_k[b],
+                                               d_ms, pred, bm))
+                if abs(bm) > GROSS_PCT:
+                    L.append('GROSS %s band %s predicted %.3f vs delta %d'
+                             ' mismatch %.1f%% over the %.0f%% gross threshold:'
+                             ' report and investigate, never averaged away'
+                             % (twin, b, pred, d_ms, bm, GROSS_PCT))
+                    rc = 1
+    return L, rc
+
+
+def _ev(loop, cause):
+    cd = loop['classes'][cause]
+    if isinstance(cd, dict) and cd.get('ev'):
+        return cd['ev']
+    return '%s %+d' % (cause, cd)
 
 
 def attrib_entries(path):
