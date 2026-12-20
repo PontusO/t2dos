@@ -1,0 +1,11 @@
+attrib session synthetic 6 entries compilers cc cccccccccccc kiln kkkkkkkkkkkk
+calib co 70000000 model cycles / 70 ms = 1000.000 MHz (instrs 6/iter iters 10000000 loop 0x36..0x42 face cafe00000000)
+calib ko 150000000 model cycles / 125 ms = 1200.000 MHz (instrs 14/iter iters 10000000 loop 0x528..0x54e face f00d00000000)
+kernel Klicm iters 1000000 co 40 ms ko 90 ms delta 50 ms = 0.000050 ms/iter, 68.0 cycles/iter @co cafe00000000 + ko f00d00000000
+gap twinC co 400 ko 500 gap 100 ms
+price twinC L1 licm Klicm iters 500000 x 0.000050 ms/iter = 25.000 ms | 34000000 cycles @co cafe00000000 + ko f00d00000000
+UNPRICED twinC L2 width_w width_w 3/0 +3 (no kernel isolates this class)
+UNATTRIBUTED twinC 75.000 ms
+attributed twinC 25.000 of gap 100 ms coverage 25.0% BELOW-80 (named residual above)
+split twinC n/a (no card split entries: consistency vs splits unavailable)
+exit 0

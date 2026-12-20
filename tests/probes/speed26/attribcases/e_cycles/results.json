@@ -1,0 +1,116 @@
+{
+ "compilers": {
+  "cc": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "kiln": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+ },
+ "count": 8,
+ "entries": [
+  {
+   "best_ms": 940,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "base_twinE_co",
+   "runs": [
+    944,
+    940,
+    941
+   ],
+   "tag": "baseline",
+   "ts": 1735000000
+  },
+  {
+   "best_ms": 1000,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "base_twinE_ko",
+   "runs": [
+    1000,
+    1004,
+    1002
+   ],
+   "tag": "baseline",
+   "ts": 1735000000
+  },
+  {
+   "best_ms": 70,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kcal_co",
+   "runs": [
+    72,
+    70,
+    71
+   ],
+   "tag": "cal",
+   "ts": 1735000000
+  },
+  {
+   "best_ms": 125,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kcal_ko",
+   "runs": [
+    125,
+    127,
+    126
+   ],
+   "tag": "cal",
+   "ts": 1735000000
+  },
+  {
+   "best_ms": 29,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kaddr_co",
+   "runs": [
+    30,
+    31,
+    29
+   ],
+   "tag": "kernel",
+   "ts": 1735000000
+  },
+  {
+   "best_ms": 50,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kaddr_ko",
+   "runs": [
+    50,
+    52,
+    51
+   ],
+   "tag": "kernel",
+   "ts": 1735000000
+  },
+  {
+   "best_ms": 40,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "Klicm_co",
+   "runs": [
+    40,
+    41,
+    42
+   ],
+   "tag": "kernel",
+   "ts": 1735000000
+  },
+  {
+   "best_ms": 90,
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "Klicm_ko",
+   "runs": [
+    90,
+    92,
+    91
+   ],
+   "tag": "kernel",
+   "ts": 1735000000
+  }
+ ],
+ "session": "synthetic-e",
+ "tool": "probe_speed26 --leg-a",
+ "ts": 1735000099
+}

@@ -20,8 +20,13 @@ Usage (every NOTES table prints the command that regenerates it):
   python3 tools/probe_speed26.py --kernels         microkernel corpus + parity
   python3 tools/probe_speed26.py --leg-a [--dry]   LEG A session runner (dry:
                                                    fake runner, no board)
-(later phase tasks add --attrib to this dispatch;
---static stays self-contained.)
+  python3 tools/probe_speed26.py --attrib [--results F] [--journal F]
+                              [--split-manifest F] [--kernel-manifest F]
+                              the attribution matrix: kernel ms-per-iteration
+                              x twin trip counts -> cause prices per twin,
+                              vs the phase-split deltas (Task 3)
+  python3 tools/probe_speed26.py --attribcases    synthetic attrib pins
+                              (tests/probes/speed26/attribcases, no board)
 
 Cause-class checklist (spec law 5): licm (loop-invariant constants and r9-base
 addresses remade every pass), addr (addressing depth: extra add/mov feeding an
@@ -1332,17 +1337,157 @@ def run_kernels():
     return 0
 
 
+# ------------------------------------------------------------------ attrib
+# Instrument arithmetic (Task 3): kernel prices x iteration counts -> cause
+# prices per twin, closed against the measured gap (ATTRIBUTION LAW) and
+# checked against the phase-split locations (Method 3 consistency). ms is the
+# authoritative unit; every cycle figure converts its own face's ms through
+# that face's Kcal calibration and states the constant it came from (CARD
+# LAW). Inputs: the LEG A journal or results file, the split manifest and the
+# kernel manifest; the same reader runs over synthetic fixtures (--attrib-
+# cases) and the archived real session files (Task 4).
+ATTRIBDIR = os.path.join(FIXDIR, 'attribcases')
+REGEN_ATTRIB = 'python3 tools/probe_speed26.py --attrib'
+LEG_A_RESULTS = '/tmp/opencode/legA26-results.json'
+LEG_A_JOURNAL = '/tmp/opencode/legA26.jsonl'
+GROSS_PCT = 25.0          # |predicted - split delta| past this share of the
+#                          split delta is gross, not noise: both split faces
+#                          carry a 5% overhead budget each, so a quarter of
+#                          the delta is beyond any instrument wiggle room
+EPS = 1e-6                 # float slack for "sums exactly to the gap"
+
+
+def attribute(entries, session, compilers, sm, km, plans):
+    """THE arithmetic core. STUB: filled in the green step (TDD)."""
+    return ['STUB: attribution arithmetic not implemented'], 1
+
+
+def attrib_entries(path):
+    """Results file ({session, compilers, entries}) or journal JSONL ->
+    (entries, session, compilers). One reader for both shapes (the journal
+    lines are exactly the results file's entries)."""
+    import json
+    with open(path) as f:
+        text = f.read()
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        entries = []
+        for ln, line in enumerate(text.splitlines()):
+            if not line.strip():
+                continue
+            tok = json.loads(line)
+            if tok.get('best_ms') != min(tok.get('runs', [tok.get('best_ms')])):
+                fail('attrib %s line %d: best_ms is not min(runs)' % (path, ln + 1))
+            entries.append(tok)
+        return entries, 'synthetic' if 'attribcases' in path else 'journal', {}
+    for e in doc.get('entries', []):
+        if e.get('best_ms') != min(e.get('runs', [e.get('best_ms')])):
+            fail('attrib %s entry %s: best_ms is not min(runs)' % (path, e.get('id')))
+    return doc.get('entries', []), doc.get('session', 'unknown'), doc.get('compilers', {})
+
+
+def run_attrib(argv):
+    """--attrib: the real attribution table over the LEG A files."""
+    import json
+
+    def opt(name, default):
+        return argv[argv.index(name) + 1] if name in argv else default
+    results = opt('--results', LEG_A_RESULTS)
+    journal = opt('--journal', LEG_A_JOURNAL)
+    smpath = opt('--split-manifest', os.path.join(SCRATCH, 'split', 'manifest.json'))
+    kmpath = opt('--kernel-manifest', os.path.join(SCRATCH, 'kernel-manifest.json'))
+    for p, how in ((smpath, REGEN_SPLITS), (kmpath, REGEN_KERNELS)):
+        if not os.path.exists(p):
+            print('FAIL attrib: missing %s - regenerate with: %s' % (p, how))
+            return 2
+    path = results if os.path.exists(results) else journal
+    if not os.path.exists(path):
+        print('FAIL attrib: no results file (%s) and no journal (%s): run'
+              ' python3 tools/probe_speed26.py --leg-a first (or point'
+              ' --results/--journal at an archived session)' % (results, journal))
+        return 2
+    entries, session, comp = attrib_entries(path)
+    sm = json.load(open(smpath))
+    km = json.load(open(kmpath))
+    if 'fixture_sha' in sm and 'fixture_sha' in km and sm['fixture_sha'] != km['fixture_sha']:
+        print('FAIL attrib: the split manifest and the kernel manifest were built'
+              ' against different fixtures (%s vs %s): the twins and the kernels'
+              ' do not share a session' % (sm['fixture_sha'][:12], km['fixture_sha'][:12]))
+        return 2
+    live = os.path.join(ROOT, 'tests', 'kbench', 'fixtures', 'prose.txt')
+    want = km.get('fixture_sha') or sm.get('fixture_sha')
+    if want and os.path.exists(live) and want != sha_of(live):
+        print('FAIL attrib: the live fixture %s (%s) is not the manifests\' fixture'
+              ' (%s): the trip counts were read off another corpus'
+              % (os.path.relpath(live, ROOT), sha_of(live)[:12], want[:12]))
+        return 2
+    compilers = dict(sm.get('compilers', {}))
+    compilers.update(km.get('compilers', {}))
+    compilers.update(comp or {})
+    lines, rc = attribute(entries, session, compilers, sm, km, ATTRIB_PLANS)
+    for ln in lines:
+        print(ln)
+    return rc
+
+
+def run_attribcases():
+    """--attribcases: the synthetic pins. Each case dir holds a journal (or
+    results) file, both manifests, a plan (case.json) and the hand-computed
+    expect.txt; the SAME attribute() core runs on them as on the card files."""
+    import json
+    dirs = sorted(d for d in glob.glob(os.path.join(ATTRIBDIR, '*')) if os.path.isdir(d))
+    if not dirs:
+        fail('no attribcases in %s' % os.path.relpath(ATTRIBDIR, ROOT))
+    npass = 0
+    for d in dirs:
+        name = os.path.basename(d)
+        plan = json.load(open(os.path.join(d, 'case.json')))
+        res = os.path.join(d, 'results.json')
+        jn = os.path.join(d, 'journal.jsonl')
+        entries, session, comp = attrib_entries(res if os.path.exists(res) else jn)
+        sm = json.load(open(os.path.join(d, 'split-manifest.json')))
+        km = json.load(open(os.path.join(d, 'kernel-manifest.json')))
+        compilers = dict(sm.get('compilers', {}))
+        compilers.update(km.get('compilers', {}))
+        compilers.update(comp or {})
+        lines, rc = attribute(entries, session, compilers, sm, km, [plan])
+        lines = lines + ['exit %d' % rc]
+        want = open(os.path.join(d, 'expect.txt')).read().splitlines()
+        bad = None
+        for i in range(max(len(lines), len(want))):
+            got_l = lines[i] if i < len(lines) else '<missing>'
+            want_l = want[i] if i < len(want) else '<missing>'
+            if got_l != want_l:
+                bad = (i, got_l, want_l)
+                break
+        if bad is None:
+            npass += 1
+            print('%-14s PASS (%d lines)' % (name, len(want)))
+        else:
+            i, got_l, want_l = bad
+            print('%-14s FAIL line %d' % (name, i + 1))
+            print('%-14s      got  %s' % ('', got_l))
+            print('%-14s      want %s' % ('', want_l))
+    print('attribcases: %d/%d PASS' % (npass, len(dirs)))
+    return 0 if npass == len(dirs) else 1
+
+
 def main(argv):
     mode = None
     twin = None
+    opts = ('--results', '--journal', '--split-manifest', '--kernel-manifest')
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ('--static', '--fixtures', '--splitcases', '--splits', '--kernels', '--leg-a'):
+        if a in ('--static', '--fixtures', '--splitcases', '--splits', '--kernels',
+                 '--leg-a', '--attrib', '--attribcases'):
             mode = a
         elif a == '--twin' and i + 1 < len(argv):
             i += 1
             twin = argv[i]
+        elif a in opts and i + 1 < len(argv):
+            i += 1
         elif a == '--dry' and mode == '--leg-a':
             pass
         else:
@@ -1360,6 +1505,10 @@ def main(argv):
         return run_splits([twin] if twin else None)
     if mode == '--kernels':
         return run_kernels()
+    if mode == '--attrib':
+        return run_attrib(argv)
+    if mode == '--attribcases':
+        return run_attribcases()
     if mode == '--leg-a':
         import probe_speed26_lega
         return probe_speed26_lega.main([a for a in argv if a != '--leg-a'])

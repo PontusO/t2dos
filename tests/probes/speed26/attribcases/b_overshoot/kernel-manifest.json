@@ -1,0 +1,103 @@
+{
+ "compilers": {
+  "cc": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "kiln": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+ },
+ "entries": [
+  {
+   "bin": "build/kb26/kernels/Kcal_co.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face": "co",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kcal_co",
+   "iters": 10000000,
+   "kernel": "Kcal",
+   "kind": "kernel",
+   "status": "ok",
+   "tag": "cal"
+  },
+  {
+   "bin": "build/kb26/kernels/Kcal_ko.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face": "ko",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kcal_ko",
+   "iters": 10000000,
+   "kernel": "Kcal",
+   "kind": "kernel",
+   "status": "ok",
+   "tag": "cal"
+  },
+  {
+   "bin": "build/kb26/kernels/Klicm_co.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face": "co",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "Klicm_co",
+   "iters": 1000000,
+   "kernel": "Klicm",
+   "kind": "kernel",
+   "status": "ok",
+   "tag": "kernel"
+  },
+  {
+   "bin": "build/kb26/kernels/Klicm_ko.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face": "ko",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "Klicm_ko",
+   "iters": 1000000,
+   "kernel": "Klicm",
+   "kind": "kernel",
+   "status": "ok",
+   "tag": "kernel"
+  },
+  {
+   "bin": "build/kb26/kernels/Kspill_co.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face": "co",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kspill_co",
+   "iters": 1000000,
+   "kernel": "Kspill",
+   "kind": "kernel",
+   "status": "ok",
+   "tag": "kernel"
+  },
+  {
+   "bin": "build/kb26/kernels/Kspill_ko.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "face": "ko",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "Kspill_ko",
+   "iters": 1000000,
+   "kernel": "Kspill",
+   "kind": "kernel",
+   "status": "ok",
+   "tag": "kernel"
+  }
+ ],
+ "fixture_sha": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "kcal": {
+  "faces": {
+   "Kcal_co": {
+    "cycles_model": 70000000,
+    "instrs_per_iter": 6,
+    "iters": 10000000,
+    "loop": "0x36..0x42",
+    "model": "cycles/iter = emitted instructions/iter + 1 (taken branch)"
+   },
+   "Kcal_ko": {
+    "cycles_model": 150000000,
+    "instrs_per_iter": 14,
+    "iters": 10000000,
+    "loop": "0x528..0x54e",
+    "model": "cycles/iter = emitted instructions/iter + 1 (taken branch)"
+   }
+  },
+  "iters": 10000000,
+  "model": "cycles/iter = emitted instructions/iter + 1 (taken branch)"
+ },
+ "tool": "python3 tools/probe_speed26.py --kernels",
+ "twins": {}
+}

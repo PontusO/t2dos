@@ -1,0 +1,14 @@
+attrib session synthetic 10 entries compilers cc cccccccccccc kiln kkkkkkkkkkkk
+calib co 70000000 model cycles / 70 ms = 1000.000 MHz (instrs 6/iter iters 10000000 loop 0x36..0x42 face cafe00000000)
+calib ko 150000000 model cycles / 125 ms = 1200.000 MHz (instrs 14/iter iters 10000000 loop 0x528..0x54e face f00d00000000)
+kernel Klicm iters 1000000 co 40 ms ko 90 ms delta 50 ms = 0.000050 ms/iter, 68.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Kspill iters 1000000 co 25 ms ko 75 ms delta 50 ms = 0.000050 ms/iter, 65.0 cycles/iter @co cafe00000000 + ko f00d00000000
+gap twinD co 940 ko 1060 gap 120 ms
+price twinD L1 licm Klicm iters 2000000 x 0.000050 ms/iter = 100.000 ms | 136000000 cycles @co cafe00000000 + ko f00d00000000
+price twinD L2 spill Kspill iters 400000 x 0.000050 ms/iter = 20.000 ms | 26000000 cycles @co cafe00000000 + ko f00d00000000
+attributed twinD 120.000 of gap 120 ms coverage 100.0%
+OVERHEAD twinD ko split 1130 baseline 1060 pct 6.6 SUSPECT
+OVERHEAD twinD ko carried: the split build gate flagged it SUSPECT
+split twinD co 950 ko 1130 delta 180 predicted 120.000 mismatch -33.3% SUSPECT
+GROSS twinD predicted 120.000 vs split delta 180 mismatch -33.3% over the 25% gross threshold: report and investigate, never averaged away
+exit 1

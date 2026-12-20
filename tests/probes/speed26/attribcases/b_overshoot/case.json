@@ -1,0 +1,22 @@
+{
+ "interactions": [],
+ "loops": [
+  {
+   "band": "L1",
+   "classes": {
+    "licm": 2
+   },
+   "iters": 1000000,
+   "loop": "L1"
+  },
+  {
+   "band": "L2",
+   "classes": {
+    "spill": 4
+   },
+   "iters": 200000,
+   "loop": "L2"
+  }
+ ],
+ "twin": "twinB"
+}
