@@ -1,0 +1,32 @@
+# Mfold2.kiln - DELIBERATELY BROKEN mutant pin: accumulates 8 per pass
+# where Mfold2.c adds the uniform value 7. The digest gate MUST refuse.
+fn main() -> int {
+  region s {
+    let G = [byte; 96] in s;
+    let i = 0;
+    while (i < 96) { G[i] = 7; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let j = acc;
+    while (j >= 90) { j = j - 90; }
+    let t0 = millis();
+    let p = 0;
+    while (p < 300) {
+      i = 0;
+      while (i < 90) {
+        acc = acc + 8;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        j = j + 7;
+        if (j >= 90) { j = j - 90; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

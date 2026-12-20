@@ -1,0 +1,35 @@
+# Sbranch.kiln - LEG B branch VARIANT (class branch): the Bbranch body plus the never-taken data branch `if (v > 50) acc = acc - 1` (v = G[0] = 7, opaque): one extra compare + conditional branch per pass, the body never runs so the digest is B's. Same body, same trips, SAME digest 221057 (the data shape keeps the fold identical; see kernels/derive.py mscan). Single-run card time sized in the Bbranch header; SIZING slots stamped after the build (see the .expect proof lines).
+# SIZING (hot-loop slots x 603000 iters / Kcal card calib co 149.000 ko 117.629 MHz): co B 101 S 121 ms, ko B 267 S 333 ms (floor 100; the ~400 soft cap holds except the width S_ko faces, ruled in the task-6 report)
+fn main() -> int {
+  region s {
+    let G = [byte; 96] in s;
+    let i = 0;
+    while (i < 96) { G[i] = 7; i = i + 1; }
+    i = 0;
+    let acc = 31 * argc() + 7;
+    let j = acc;
+    while (j >= 90) { j = j - 90; }
+    let v = G[0];
+    let t0 = millis();
+    let p = 0;
+    while (p < 6700) {
+      i = 0;
+      while (i < 90) {
+        acc = acc + v;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        if (v > 50) { acc = acc - 1; }
+        j = j + 7;
+        if (j >= 90) { j = j - 90; }
+        i = i + 1;
+    }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

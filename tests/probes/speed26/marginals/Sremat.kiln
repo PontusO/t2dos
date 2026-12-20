@@ -1,0 +1,36 @@
+# Sremat.kiln - LEG B remat VARIANT (class remat): the Bremat body plus the linecount-style boolean recompute `if (v == 32 || v == 9) { w = 1; }`: the DISCOVERED_2 ite/moveq/movne shape (a comparison used as a value short-circuits through ite/moveq/movne), never true (v = G[0] = 7) so w stays 0 and the digest is unchanged. Same body, same trips, SAME digest 221057 (see kernels/derive.py mscan). Single-run card time sized in the Bremat header; SIZING slots stamped after the build (see the .expect proof lines).
+# SIZING (hot-loop slots x 603000 iters / Kcal card calib co 149.000 ko 117.629 MHz): co B 101 S 170 ms, ko B 267 S 390 ms (floor 100; the ~400 soft cap holds except the width S_ko faces, ruled in the task-6 report)
+fn main() -> int {
+  region s {
+    let G = [byte; 96] in s;
+    let i = 0;
+    while (i < 96) { G[i] = 7; i = i + 1; }
+    i = 0;
+    let w = 0;
+    let acc = 31 * argc() + 7;
+    let j = acc;
+    while (j >= 90) { j = j - 90; }
+    let v = G[0];
+    let t0 = millis();
+    let p = 0;
+    while (p < 6700) {
+      i = 0;
+      while (i < 90) {
+        acc = acc + v;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        if (v == 32 || v == 9) { w = 1; }
+        j = j + 7;
+        if (j >= 90) { j = j - 90; }
+        i = i + 1;
+    }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

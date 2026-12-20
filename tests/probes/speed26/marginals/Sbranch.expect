@@ -1,0 +1,5 @@
+check 221057
+hot ko 0x636..0x6f6
+hot co 0x82..0xd0
+count ko cbranch 4
+count co cbranch 4

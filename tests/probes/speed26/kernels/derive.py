@@ -207,12 +207,53 @@ def kcal(iters=100000000):
     # digest = seed + iters - c with c == 0 only when the loop really ran.
     return SEED + iters                        # = 100000069
 
+# ---------------------------------------------------------------- LEG B
+# The marginal corpus (tests/probes/speed26/marginals/): per class, a base
+# B and a variant S whose HOT LOOP is B's loop plus exactly one shape's
+# source trigger. The data makes B's and S's folds the same arithmetic:
+# G is filled with the single value 7, H (the addr pair's second array)
+# with 0, A (the width_w pair's int array) with 7, so every shape that
+# reads an array slot adds exactly 7 (or 0) per iteration, whichever
+# index it walks. The shared body:
+#
+#     acc = acc + v;                           # v = G[0] = 7 (opaque read)
+#     if (acc >= M) acc = acc - M;             # fold, addend < M
+#     j = j + 7; if (j >= 90) j = j - 90;      # walk, present in B AND S
+#     i = i + 1
+#
+# Every variant's inner add toward acc stays exactly 7:
+#   guard   S adds G[j] instead of v                      -> 7
+#   addr    S adds G[j] + H[j] instead of v               -> 7 + 0
+#   licm    S folds on (acc + 1000 >= 1001003)            -> same fold
+#   spill   S keeps a second accumulator u (never printed) -> acc untouched
+#   remat   S adds q = 0; if (v > 50) q = 1 (v = 7)       -> +0
+#   branch  S carries if (v > 50) acc = acc - 1 (never taken)
+#   width_b S carries the idempotent byte RMW on G[j] (7 stays 7)
+#   width_w S carries the idempotent word RMW on A[j] (7 stays 7)
+# So the digest of ALL SIXTEEN faces is one function of the trip count:
+# fold1 is exact mod M for addend 7 (addend < M, acc < M before each add):
+#
+#     acc = (SEED + 7 * PASSES * 90) mod 1000003
+
+MPASSES = 6700
+
+def mscan(passes=MPASSES, addend=7):
+    s = SEED
+    for _ in range(passes * 90):               # one addend-7 step per iter
+        s = fold1(s + addend)
+    return s                                   # == (SEED + addend*iters) % M
+
 KERNELS = [
     ('Klicm', klicm), ('Kaddr', kaddr), ('Kmul', kmul), ('Kcall', kcall),
     ('Kbyte', kbyte), ('Kspill', kspill), ('Ktab', ktab), ('Kbranch', kbranch),
     ('Kguard', kguard), ('Kremat', kremat), ('Kguardlicm', kguardlicm),
     ('Kaddrlicm', kaddrlicm), ('Kcal', kcal),
 ]
+
+# the LEG B marginal pairs (same directory tests/probes/speed26/marginals):
+# all eight classes share the digest; B and S of a class are equal by the
+# data-shape law above, so one entry per class names the shared digest.
+MARGINALS = [('marginal-8-pair', mscan)]
 
 HAND = [
     # (name, rep-2 hand value, a paper trace of how it is checkable)
@@ -240,10 +281,15 @@ def main():
     assert wrap(69, 64) == 5 and wrap(69, 90) == 69 and wrap(69, 32) == 5
     assert fold3(3 * (M - 1) + 7) == 4          # fold3 covers the add3 range
     assert fold2(2 * (M - 1) + 100) == 98
+    # LEG B marginal law: the mod-M closed form and the hand values
+    assert mscan(2) == 1329 and (69 + 7 * 2 * 90) == 1329
+    assert mscan() == (69 + 7 * MPASSES * 90) % M and mscan() == 221057
     for name, fn in HAND:                        # the rep=2 hand table
         print('hand %-11s rep2 = %d' % (name, fn()))
     print()
     for name, fn in KERNELS:
+        print('check %s %d' % (name, fn()))
+    for name, fn in MARGINALS:                 # the LEG B shared digest
         print('check %s %d' % (name, fn()))
     return 0
 

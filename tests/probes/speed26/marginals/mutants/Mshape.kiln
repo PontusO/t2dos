@@ -1,0 +1,36 @@
+# Mshape.kiln - DELIBERATELY BROKEN static-shape mutant pin: the digest
+# gate PASSES (same scalar body as Mshape.c, digests agree), but the pair
+# claims class guard while its hot loop reads v = G[0] ONCE outside the
+# window and carries NO cmp+b.cc guard pattern. The static proof gate
+# MUST refuse. Never consumable.
+fn main() -> int {
+  region s {
+    let G = [byte; 96] in s;
+    let i = 0;
+    while (i < 96) { G[i] = 7; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let j = acc;
+    while (j >= 90) { j = j - 90; }
+    let v = G[0];
+    let t0 = millis();
+    let p = 0;
+    while (p < 300) {
+      i = 0;
+      while (i < 90) {
+        acc = acc + v;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        j = j + 7;
+        if (j >= 90) { j = j - 90; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}
