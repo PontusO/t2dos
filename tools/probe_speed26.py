@@ -169,7 +169,9 @@ def def_of(body, idx, reg):
 def stub_guard(order, at, target):
     """kiln raise-stub signature: addw rX, r9, #msg (the trap line's message
     pointer) within the first 3 instructions AT the target. Lines beyond a
-    12-byte address gap are a different block, not the branch's target body."""
+    12-byte address gap are a different block, not the branch's target body.
+    Independent of tools/fingerprint_traps25.py's trap-site recognizer (a
+    frozen phase-25 tool): same stub shape, separate code on purpose."""
     if target not in at:
         return False
     for x in order[at[target]:at[target] + 3]:
@@ -893,7 +895,7 @@ LOOPS = {
         ('match', 'per matched byte (wordfreq.c:55)',
          'k', [(0xf2c, 0x108a)],
          'c', [(0x25e, 0x272), (0x26c, 0x288), (0x26c, 0x2d4), (0x26c, 0x2fc)]),
-        ('cntadd', 'per full match (wordfreq.c:57)',
+        ('cntadd', 'per full match (wordfreq.c:56)',
          'k', [(0xf70, 0x100c)], 'c', [(0x290, 0x2ca)]),
     ],
     'argwalk': [

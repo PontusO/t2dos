@@ -180,7 +180,7 @@ loop cntinit  trip nt resets per pass (wordfreq.c:39)             kiln 0xd08..0x
 loop scan     trip per-byte (wordfreq.c:41)                       kiln 0xd60..0x109a 95   cc 0x19a..0x304 57     licm 11/6 +5 addr 4/0 +4 width_w 3/0 +3 spill 33/12 +21 tab 0/1 -1 DISCOVERED_1 2/0 +2
 loop table    trip nt slots per scan byte (wordfreq.c:52)         kiln 0xe3e..0xf0c 77    cc 0x21c..0x250 20     licm 10/1 +9 addr 1/0 +1 spill 24/6 +18 tab 0/1 -1 branch 13/10 +3 DISCOVERED_1 2/0 +2 DISCOVERED_2 19/1 +18
 loop match    trip per matched byte (wordfreq.c:55)               kiln 0xf2c..0x108a 65   cc 0x25e..0x2fc 35     licm 12/5 +7 addr 4/3 +1 width_w 4/3 +1 spill 26/9 +17 tab 0/2 -2 branch 5/4 +1 DISCOVERED_1 6/0 +6
-loop cntadd   trip per full match (wordfreq.c:57)                 kiln 0xf70..0x100c 55   cc 0x290..0x2ca 23     licm 8/2 +6 addr 3/0 +3 width_b 2/1 +1 width_w 1/0 +1 spill 23/11 +12 tab 0/1 -1 branch 5/4 +1 DISCOVERED_1 6/0 +6
+loop cntadd   trip per full match (wordfreq.c:56)                 kiln 0xf70..0x100c 55   cc 0x290..0x2ca 23     licm 8/2 +6 addr 3/0 +3 width_b 2/1 +1 width_w 1/0 +1 spill 23/11 +12 tab 0/1 -1 branch 5/4 +1 DISCOVERED_1 6/0 +6
 untracked wordfreq_ko 0xee..0x104   8 slots (runtime, not attributed)
 untracked wordfreq_ko 0x1aa..0x1c0   8 slots (runtime, not attributed)
 untracked wordfreq_ko 0x1fc..0x236  22 slots (runtime, not attributed)
