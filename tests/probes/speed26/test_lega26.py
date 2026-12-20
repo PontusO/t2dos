@@ -53,6 +53,15 @@ def man_entry(id_, bin_sha, face_sha, kind, tag=None, timed=True, status='ok',
     return e
 
 
+def spl_entry(id_, bin_sha, kind='split'):
+    """A split manifest entry in its PRODUCTION shape: Task 1's manifest
+    has no `timed` key and carries the twin name for argv_for."""
+    e = man_entry(id_, bin_sha, 'f', kind)
+    del e['timed']
+    e['twin'] = id_.rsplit('_', 1)[0]
+    return e
+
+
 def write_journal(path, lines):
     with open(path, 'w') as f:
         for l in lines:
@@ -141,8 +150,12 @@ def test_plan_order():
         man_entry('Kplain_c', '9', 'f', 'kernel', timed=False),
     ]}
     spl = {'entries': [
-        man_entry('wordfreq_ko', 'a', 'f', 'split'),
-        man_entry('checksum_co', 'b', 'f', 'split'),
+        # PRODUCTION shape: Task 1's split manifest carries no `timed`
+        # key at all, and plan() must still time the -O faces; the un-O
+        # faces have no card-side reference and must stay out.
+        spl_entry('wordfreq_ko', 'a'),
+        spl_entry('checksum_co', 'b'),
+        spl_entry('checksum_c', 'c'),
     ]}
     ids = [j['id'] for j in lega.plan([kern, spl])]
     check('d.order', ids, ['base_alpha_ko', 'base_beta_co', 'base_zeta_co',
@@ -218,8 +231,10 @@ def test_crash_resume(jp):
 @with_journal
 def test_digest_gate(jp):
     res = jp + '.results.json'
-    man = {'entries': [man_entry('Kx_co', 'aa', 'f', 'kernel',
-                                 check_line='check 7')]}
+    man = {'entries': [
+        man_entry('base_alpha_co', '2', 'f', 'baseline', tag='baseline'),
+        man_entry('Kx_co', 'aa', 'f', 'kernel', check_line='check 7'),
+    ]}
     fake = lega.FakeRunner(digests={'Kx_co': 'check 8'})
     try:
         lega.run_session(fake, lega.plan([man]), jp, res, session='s')
@@ -227,7 +242,11 @@ def test_digest_gate(jp):
     except lega.DigestError:
         check('g.digest_stop', 'DigestError', 'DigestError')
     entries, _ = lega.read_journal(jp)
-    check('g.no_entry', entries, [])
+    # main() turns this raise into the resume notice, so what the journal
+    # holds at that moment IS the promise: finished binaries kept, the
+    # mismatching one absent (it re-runs or the leg is re-planned).
+    check('g.done_kept', [e['id'] for e in entries], ['base_alpha_co'])
+    check('g.no_entry', 'Kx_co' in [e['id'] for e in entries], False)
 
 
 def main():

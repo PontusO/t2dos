@@ -8,10 +8,12 @@
 // guard.
 //
 // SIZING: inner iters = PASSES x 90 = 2160000; slots/iter estimated cc
-// ~6 (load, add, fold, index add+cmp/sub, loop), kiln ~14 (plus the
-// guard pair and the byte extend, DISCOVERED_1 2/0 rows + width_b). At
-// 125 MHz, 1 cyc/slot: cc 2.16M x 6 = 13M cyc = 104 ms; kiln 2.16M x 14
-// = 30.2M cyc = 242 ms. Both >= 100 ms.
+// ~6 (load, add, fold, index add+cmp/sub, loop), kiln ~64 STAMPED from
+// the kiln -O disassembly (the bounds-trap guard branch wraps the
+// indexed byte load on EVERY pass; the early ~14 estimate undercounted
+// the emitted guard block, DISCOVERED_1). At
+// 125 MHz, 1 cyc/slot: cc 2.16M x 6 = 13M cyc = 104 ms; kiln 2.16M x 64
+// = 138M cyc = 1106 ms. Both >= 100 ms.
 //
 // HAND/DERIVATION: derive.py (seed = 31*argc+7 = 69 at argc=2, index
 // start wrap(69, 90) = 69; rep=2 hand value 9037 asserted). Values 0..100

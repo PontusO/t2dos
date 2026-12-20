@@ -174,12 +174,24 @@ def load_manifest(path, regenerate):
 
 
 def plan(manifests):
-    """The session's ordered job list: every status-ok, timed manifest
-    entry, baselines first, then Kcal, then kernels, then splits; within a
-    group, by id (so each name's cc face runs right before its kiln face,
-    the same-face pairs adjacent in the same session)."""
-    jobs = [e for m in manifests for e in m.get('entries', [])
-            if e.get('status') == 'ok' and e.get('timed') and e.get('bin_sha')]
+    """The session's ordered job list: every status-ok manifest entry the
+    card must time - baselines first, then Kcal, then kernels, then the
+    split twins; within a group, by id (so each name's cc face runs right
+    before its kiln face, the same-face pairs adjacent in the same
+    session). Split entries carry no `timed` key at all (Task 1's schema
+    predates it) and split twins ON the card is instrument 2, so plan()
+    times them by default: only the -O faces, exactly like the baseline
+    re-times - the card compares split co/ko against base co/ko, and the
+    un-O faces have no card-side reference to compare against."""
+    jobs = []
+    for m in manifests:
+        for e in m.get('entries', []):
+            if e.get('status') != 'ok' or not e.get('bin_sha'):
+                continue
+            if e.get('timed'):
+                jobs.append(e)
+            elif e.get('kind') == 'split' and e.get('face') in ('co', 'ko'):
+                jobs.append(e)
     def key(j):
         return (GROUPS.get(j.get('tag') or j['kind'], 9), j['id'])
     return sorted(jobs, key=key)
@@ -422,7 +434,10 @@ def main(argv):
     try:
         run_session(runner, jobs, journal, results, session=session,
                     done=done, compilers=comp)
-    except (SessionAborted, board.BoardError) as e:
+    except (SessionAborted, DigestError, board.BoardError) as e:
+        # a mid-session digest mismatch lands here too: the journal already
+        # holds every finished binary, so the resume notice is the right
+        # message, not a traceback (run_session's finally cleaned the card).
         print('LEG A ABORTED: %s' % e)
         print('the journal at %s holds every finished binary: re-run the '
               'same command to resume this leg (identical hashes only)'
@@ -478,6 +493,15 @@ def dry_walk(jobs, comp, journal, results, session, crash_at):
     ids = [e['id'] for e in entries]
     res = json.load(open(results))
     fails = []
+    n_split = sum(1 for j in jobs if j['kind'] == 'split')
+    if n_split == 0:
+        # the caught family, fifth instance: a plan layer that passes every
+        # test while production data (splits with no `timed` key) plans to
+        # nothing. Instrument 2 is split twins ON the card: zero splits
+        # means the dry walk walks a plan the card would never run.
+        fails.append('LEG A plan carries 0 split twins (instrument 2 off)')
+    elif [j['id'] for j in jobs if j['kind'] == 'split'] != ids[-n_split:]:
+        fails.append('split twins did not run last, in plan order')
     if ids != [j['id'] for j in jobs]:
         fails.append('journal order != plan order')
     if torn:
@@ -502,11 +526,11 @@ def dry_walk(jobs, comp, journal, results, session, crash_at):
     entries3, torn3 = read_journal(journal)
     if torn3 or len(entries3) != len(jobs):
         fails.append('trim_torn did not leave a clean journal')
-    print('dry walk: %s (%d jobs, %d baseline + %d cal first, resume '
-          'proved, results %s)'
+    print('dry walk: %s (%d jobs, %d baseline + %d cal first, %d split '
+          'last, resume proved, results %s)'
           % ('PASS' if not fails else 'FAIL: ' + '; '.join(fails),
              len(jobs), sum(1 for j in jobs if j.get('tag') == 'baseline'),
-             sum(1 for j in jobs if j.get('tag') == 'cal'), results))
+             sum(1 for j in jobs if j.get('tag') == 'cal'), n_split, results))
     return 1 if fails else 0
 
 

@@ -418,15 +418,19 @@ curated disassembly block (co 6 instr/iter 0x36..0x42; ko 14 instr/iter
 0x528..0x54e - kiln -O left the countdown in a stack slot, itself a
 discovered-class datum) and ride in kernel-manifest under `kcal`.
 
-LEG A session: `python3 tools/probe_speed26.py --leg-a` (real card, Task
-3 runs it - NEVER run it from a probe task), rehearsal `--leg-a --dry`
+LEG A session: `python3 tools/probe_speed26.py --leg-a` (real card - Task
+4 runs it; Task 3 is the PC-side `--attrib`; NEVER run it from a probe
+task), rehearsal `--leg-a --dry`
 (no board, FakeRunner, PASS archived in build/kb26/dry/). Journal
 /tmp/opencode/legA26.jsonl, one fsynced line per finished binary {id,
 bin_sha, face_sha, runs[3], best_ms, ts, tag}; resume only on identical
 bin_sha AND face_sha; torn tail dropped, that binary re-runs; interior
 corruption refuses the whole journal; a refused kernel stops the session
 before staging. Plan order: 10 baseline re-times, Kcal co/ko, then
-kernels (36 timed faces). Final step hashes only /bin/{cc,kiln}.bin
+kernels, then the split -O faces (46 timed faces; Task 1's split entries
+carry no `timed` key, so plan() times split co/ko by default, and the dry
+walk FAILS if a plan carries zero splits). Final step hashes only
+/bin/{cc,kiln}.bin
 against the shipped faces; a mismatch voids the leg. Unit tests:
 `python3 tests/probes/speed26/test_lega26.py` (9, no board). After a
 real session, copy the journal + results into build/kb26/ at once (the
