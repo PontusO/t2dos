@@ -829,8 +829,22 @@ controller's to run; nothing here timed a board.
   class-major). dry walk: PASS (44 jobs, 10 baseline + 2 cal first, 32
   marginal last, resume proved); the zero-marginal manifest FAILs the
   walk naming the zero (test_legb26.py 12 pins, 0 FAIL).
+- EXCESS LAW (fix round 1, found against the real legB26 card data): the
+  share table sums SIGNED EXCESS per carried class, kiln_marginal -
+  cc_marginal, never the raw kiln marginals. A band delta is a
+  kiln-MINUS-cc quantity and the co-side band time already pays cc's
+  cost of the same source trigger (every class showed cc_marginal > 0 on
+  the card, the NOT-ISOLATING finding), so a shape can own only its
+  excess over cc; raw sums book cost cc pays as if the gap owed it (raw
+  sums put checksum roll at -98% and linecount scan at -196% of their
+  bands). A negative excess rides signed, report never average, never
+  clamp. CAUTION (negative residual) now names both honest causes: the
+  pairs BUNDLE shared trigger work - Sguard carries the addr recompute
+  and Swidth carries guard+addr, so co-carried classes can double-count
+  it - or a presence flag the loop does not actually carry.
 - Analysis --marginals (pins: --marginalcases 3/3 hand-computed, RED
-  shown against a stub core first): per class kiln/cc ms/iter + cycles
+  shown against a stub core first, re-pinned by hand under the excess law
+  in fix round 1): per class kiln/cc ms/iter + cycles
   through the session's own Kcal, NOT-ISOLATING when cc pays > 25% of
   the kiln marginal; per twin the hot band delta (from the ARCHIVED
   legA26-results.json bands only) vs sum of the carried classes'

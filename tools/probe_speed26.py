@@ -2276,9 +2276,15 @@ def run_marginal_kernels():
 # the honesty control (a trigger that moves cc past a quarter of the
 # kiln marginal did something to cc too: NOT-ISOLATING, the instrument is
 # the lie, reported never hidden); then per twin the hot band delta of
-# LEG A against the sum of the kiln marginals of the classes its static
-# row carries (the SHARE table; gross is reported as-is with a signed
-# residual, never averaged, a negative residual prints CAUTION). Cycles
+# LEG A against the sum of the carried classes' SIGNED EXCESS,
+# kiln_marginal - cc_marginal (the SHARE table). EXCESS LAW: a band delta
+# is a kiln-MINUS-cc quantity, and the co-side band time already pays
+# cc's cost of the same source trigger, so a shape can own only its excess
+# over cc - summing raw kiln marginals books cost cc pays as if the gap
+# owed it (the card proof: raw sums put checksum roll at -98% and
+# linecount scan at -196% of their bands). A negative excess rides signed.
+# Gross is reported as-is with a signed residual, never averaged, never
+# clamped; a negative residual prints CAUTION. Cycles
 # keep the CARD LAW: every figure converts through the session's own Kcal
 # calibration and echoes its constants.
 HOT_BAND = {'argwalk': 'argv', 'checksum': 'roll', 'hexfmt': 'fmt',
@@ -2354,7 +2360,9 @@ def marg_tables(entries, mm, deltas, session, plans=None):
                  ' loop %s @%s)' % (face, c['model'], c['ms'], c['cpm'] / 1000.0,
                                     c['instrs'], c['loop'], c['sha']))
     rc = 0
-    marg = {}
+    marg = {}      # raw kiln marginals, ms/iter (display only)
+    excess = {}    # kiln - cc per iter: what a shape can OWN of a
+                   # kiln-minus-cc band delta (EXCESS LAW)
     for cls in mm.get('classes') or MARG_CLASSES:
         stem = MARG_STEM[cls]
         need = ['B%s_co' % stem, 'S%s_co' % stem, 'B%s_ko' % stem,
@@ -2366,6 +2374,7 @@ def marg_tables(entries, mm, deltas, session, plans=None):
         kiln = (by[need[3]]['best_ms'] - by[need[2]]['best_ms']) / float(n)
         cc = (by[need[1]]['best_ms'] - by[need[0]]['best_ms']) / float(n)
         marg[cls] = kiln
+        excess[cls] = kiln - cc
         cyc_k = kiln * cal['ko']['cpm']
         if kiln <= 0:
             flag, pctstr = 'NO-SIGNAL', 'n/a'
@@ -2387,7 +2396,7 @@ def marg_tables(entries, mm, deltas, session, plans=None):
         carried = marg_carried(loop)
         n = loop['iters']
         delta = deltas[twin]
-        total = sum(marg[c] for c in carried) * n
+        total = sum(excess[c] for c in carried) * n
         resid = delta - total
         uniform = resid * cal['ko']['cpm'] / n
         L.append('share %s %s band %.3f ms iters %d carried %s sum %.3f'
@@ -2396,11 +2405,13 @@ def marg_tables(entries, mm, deltas, session, plans=None):
                     total, resid, uniform))
         if resid < 0:
             rc = 1
-            L.append('CAUTION %s %s: the marginals overshoot the band by'
-                     ' %.3f ms - a band carries no negative shape time, the'
-                     ' pairs price carry this loop does not (shared-body'
-                     ' contamination, report never average)'
-                     % (twin, loop['loop'], -resid))
+            L.append('CAUTION %s %s: the carried excess overshoots the'
+                     ' band by %.3f ms - a band carries no negative excess:'
+                     ' either the pairs bundle shared trigger work (Sguard'
+                     ' carries the addr recompute, Swidth carries guard+addr,'
+                     ' so co-carried classes double-count it) or a presence'
+                     ' flag the loop does not actually carry; report never'
+                     ' average' % (twin, loop['loop'], -resid))
     return L, rc
 
 

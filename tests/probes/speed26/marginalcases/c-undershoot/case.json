@@ -1,5 +1,5 @@
 {
- "desc": "sum undershoots the band: positive residual = uniform floor 60.000 cyc/iter, rc 0",
+ "desc": "sum undershoots the band: positive residual = uniform floor 61.000 cyc/iter, rc 0",
  "results": "legb.json",
  "manifest": "manifest.json",
  "deltas": {
