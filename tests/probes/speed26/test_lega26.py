@@ -73,7 +73,8 @@ def test_resume_skip(jp):
     write_journal(jp, [entry('Kx_co', 'aa', 'cc'), entry('Ky_ko', 'bb', 'dd')])
     man = {'Kx_co': man_entry('Kx_co', 'aa', 'cc', 'kernel'),
            'Ky_ko': man_entry('Ky_ko', 'bb', 'dd', 'kernel')}
-    done = lega.usable(lega.read_journal(jp), man)
+    entries, _ = lega.read_journal(jp)
+    done = lega.usable(entries, man)
     check('a.skip_both', sorted(done), ['Kx_co', 'Ky_ko'])
 
 
@@ -83,7 +84,8 @@ def test_stale_hash_reruns(jp):
     write_journal(jp, [entry('Kx_co', 'OLD', 'cc'), entry('Ky_ko', 'bb', 'NEW')])
     man = {'Kx_co': man_entry('Kx_co', 'aa', 'cc', 'kernel'),
            'Ky_ko': man_entry('Ky_ko', 'bb', 'dd', 'kernel')}
-    done = lega.usable(lega.read_journal(jp), man)
+    entries, _ = lega.read_journal(jp)
+    done = lega.usable(entries, man)
     check('b.stale_reruns', sorted(done), [])
 
 
