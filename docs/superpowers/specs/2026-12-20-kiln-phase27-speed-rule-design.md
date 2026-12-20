@@ -26,7 +26,10 @@ measurement, not a projection.
 The other levers are ruled out before the start, not after a failure:
 - More register allocation (approach C): the ladder's own verdict
   after phase 26 is "a fresh causal probe, not more allocation";
-  phase 23 shipped promote and it measured time-neutral.
+  phase 23 shipped promote and it measured time-neutral. Rule 19
+  IS that fresh causal probe; register residency of its cursor is
+  delivery, scoped by law 10's carve-out and the pinned decisions
+  of every pre-existing slot.
 - licm hoisting: phase 24's measured KILL (hoisting grows text; cc's
   own licm is dead code).
 - Trap-guard deadness at loop bounds: needs loop-region and IV-bound
@@ -39,12 +42,18 @@ The other levers are ruled out before the start, not after a failure:
 ## Goals
 
 1. A new speed-set rule (id 19, "bump") in kiln that strength-reduces
-   array addressing in counted loops: a compiler-synthesized loop
-   cursor holds the byte offset, initialized once at loop entry with
-   the same arithmetic the in-loop access used, and bumped by
-   `stride` per iteration beside the index update. The per-iteration
-   multiply and address rebuild disappear; the bounds-trap guard
-   stays, checking the cursor, bit-identical.
+   array addressing in counted loops: a compiler-synthesized cursor
+   slot holds the ACCESS ADDRESS (base + index*stride), initialized
+   once at loop entry with the same arithmetic the in-loop access
+   used, and bumped by `step*stride` per iteration beside the index
+   update. The per-iteration multiply (stride > 1) and the base
+   reload / address rebuild (every stride, including the byte-array
+   scans that dominate the twins' hot loops) collapse to one
+   register-indirect access. The bounds-trap guard does NOT move to
+   the cursor: it keeps comparing the element index against the
+   element count exactly as today, and the trap tail still prints
+   the index. The cursor is read only on accesses the guard let
+   through.
 2. Trap-equivalence: for every input, the rule fires or aborts on
    exactly the same access as before (the bump chain equals the
    product mod 2^32 by induction, so the guard sees identical bits;
@@ -68,8 +77,16 @@ The other levers are ruled out before the start, not after a failure:
 - No new loop analysis framework: the rule lives where kiln already
   knows loops (the emitter, which sees the parse tree) - optk stays
   a text post-pass with its straight-line windows.
-- No allocation/promote changes; no -Os changes (the rule is speed-
-  set only, like ids 13/14/15/16).
+- No promote/reattr changes EXCEPT the one carve-out law 10 allows:
+  admission of rule-19-synthesized cursor slots to the existing
+  promote channel, with every existing scalar's promote decision
+  pinned byte-identical (proof: -O outputs of every app where rule
+  19 fires zero times are byte-identical to before). This is not
+  the banned "more allocation": the ban was on widening the pool of
+  pre-existing slots (phase 23's lesson); here allocation is only
+  the delivery vehicle for one named causal lever, scoped to slots
+  that do not exist unless rule 19 creates them. No -Os changes
+  (the rule is speed-set only, like ids 13/14/15/16).
 - No attempt to price the uniform 30-59 cyc/iter residue beyond
   reporting what the rule's win leaves behind.
 
@@ -99,11 +116,20 @@ The other levers are ruled out before the start, not after a failure:
    gate working. (An above-floor win still needs the owner's merge
    word as always.)
 2. TRAP-EQUIVALENCE LAW: the bounds trap must fire on exactly the
-   same access for every input. The proof is the induction argument
-   (cursor_k = index_k * stride mod 2^32, guard compares the cursor's
-   bits) PLUS a built test: a program whose cursor crosses the guard
-   threshold mid-loop, run on both faces, same output bytes, same
-   raise/exit behavior, at the PC/qemu level and in the on-card leg.
+   same access for every input. This holds BY CONSTRUCTION, not by
+   induction on the guard: the guard, its compare, its constant/count
+   source and its trap tail are UNCHANGED emission checking the real
+   index; the cursor only ever forms the address of accesses the
+   guard let through, and cursor_k = base + index_k * stride
+   (mod 2^32) by induction, so a passing guard sees the identical
+   address bits today's rebuild computed. No input can distinguish
+   the faces - including the wrap cases (huge or negative indices)
+   that a cursor-guard variant would get wrong. Proof obligations:
+   the invariant stated with the firing conditions, PLUS a built
+   test: a program whose index crosses the count threshold mid-loop
+   AND a program with a wrapping index, run on both faces, same
+   output bytes, same raise/exit behavior, at the PC/qemu level and
+   in the on-card leg.
 3. DIGEST LAW (phase 21/26 house law): all five kbench twins,
    `kiln -O` with the rule vs without, digests equal, checked before
    any timing is believed.
@@ -116,11 +142,13 @@ The other levers are ruled out before the start, not after a failure:
    (cc itself untouched).
 6. FAIL-CLOSED LAW: the rule ships with a named refusal list, each
    refusal covered by a test case that pins byte-identical output:
-   index written anywhere but the single +step latch; stride not a
-   compile-time constant; index read as a value where the offset
-   would differ; multiple loops sharing the index variable; nested
-   loops; loop-entry not a straight fall-through (label in between);
-   limit forms the shape does not cover - refuse. Unknown is refuse.
+   index written anywhere but the single +step latch; stride or step
+   not a compile-time constant; the access base expression not
+   loop-invariant (base pointer written in the loop); accesses on
+   the buf/runtime-length or dyntrap paths the shape does not cover;
+   multiple loops sharing the index variable; nested loops;
+   loop-entry not a straight fall-through (label in between); limit
+   forms the shape does not cover - refuse. Unknown is refuse.
 7. ATTRIBUTION LAW: every moved line in `tests/kiln/golden-opt/`
    and `tests/ports/optasm/` goldens is attributed to a named firing
    (app, loop, site); a moved line with no firing is a bug, a firing
@@ -137,6 +165,17 @@ The other levers are ruled out before the start, not after a failure:
    reported before/after; a net -O size blow-up beyond +0.5 percent
    of the -O apps text total is a KILL condition beside the speed
    gate.
+10. PRE-PROBE LAW (cheap-kill, added by builder check): the win in
+   the byte-array loops that carry the gate (~96M hot iters with no
+   multiply to remove) exists ONLY IF the cursor ends up in a
+    register. Before any card time is spent, a PC pre-probe must
+   show, on the twins' hot loops, that a rule-19 cursor slot wins a
+   promote channel (first under existing promote law unchanged; if
+   existing law declines it, after applying the cursor-admission
+   carve-out in Non-goals). If the cursor still does not win a channel, the
+   phase KILLs on the PC with the emission evidence recorded - no
+   card session runs. The pre-probe's emit listings and promote
+   fire lines are stamped into NOTES either way.
 
 ## Method - where the rule lives
 
@@ -146,27 +185,34 @@ has no loop model and inventing one in a post-pass is how phase 22
 died. The emitted shape (skeleton):
 
 ```
-loop entry:  <today's address arithmetic once>  -> cursor slot
-loop head:   guard: cmp cursor,#32768 ; bcs raise   (bits as today)
-access:      ldr/str [base, cursor]                 (no per-iter mul)
-latch:       idx += STEP ; cursor += STEP*stride    (both kept)
+loop entry:  <today's address arithmetic once>          -> cursor slot
+per access:  guard on the INDEX vs COUNT, unchanged emission (today)
+access:      ldr/str [cursor]                           (no mul, no rebuild)
+latch:       idx += STEP ; cursor += STEP*stride        (both kept)
 ```
 
-The cursor is a compiler-synthesized frame slot, so the existing
-reattr (id 13) and promote (id 14) machinery sees it like any other
-scalar and may fold it to a direct `ldr/str [r7,#off]` or a register
-channel - the rule composes with what shipped instead of replacing
-it. Multiple distinct (base, stride) accesses on one index get one
-cursor each, capped; over the cap, refuse. The exact emitter
-mechanics (where the cursor slot is allocated, how the @prom channel
-is told) are the builder's call, recorded in NOTES.
+The guard emission (compare, count source, polarity, raise target,
+trap-tail printing the index) is byte-for-byte today's; only the
+address the passing access uses comes from the cursor. The cursor is
+a compiler-synthesized frame slot, so the existing reattr (id 13)
+and promote (id 14) machinery sees it like any other scalar; law 10
+governs whether it wins a channel. Multiple distinct
+(base, stride) accesses on one index get one cursor each, capped;
+over the cap, refuse. The exact emitter mechanics (where the cursor
+slot is allocated, how the @prom channel is told) are the builder's
+call, recorded in NOTES.
 
 The rule id is 19; it joins `in_speed_set()` so it fires under -O
 only; `rule_face(19)` never fires on plain or -Os.
 
 ## Measurement plan (the gate session)
 
-One card session, checkpoint-journaled (reuse the phase 26
+PRE-PROBE first, on the PC only (law 10): build the twins with the
+rule at -O, show the hot-loop emission and the promote fire lines,
+and prove the cursor wins a register channel; if it cannot, KILL on
+the PC with the evidence, no card session.
+
+Then one card session, checkpoint-journaled (reuse the phase 26
 `run_session` machinery, new group tag `rule27`, own journal):
 1. Baseline leg: the 5 twins, kiln -O and cc -O, current faces,
    best-of-3, plus Kcal co/ko (drift law).
@@ -174,8 +220,9 @@ One card session, checkpoint-journaled (reuse the phase 26
    on put (digest law), best-of-3.
 3. Band leg: the digest-gated split faces before/after, per-loop ms
    (attribution law) - this names WHERE the ms moved.
-4. Trap leg: the out-of-range test program on the new -O face and
-   the plain face: same output bytes, same trap point (law 2).
+4. Trap leg: the out-of-range index test and the wrapping-index test
+   on the new -O face and the plain face: same output bytes, same
+   trap point (law 2).
 5. End-of-leg face-hash check as in both phase 26 legs.
 If step 2's total misses the floor: KILL path per law 1 (records,
 revert, close). If it clears: continue to the shipping legs below.
