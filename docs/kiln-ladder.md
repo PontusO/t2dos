@@ -31,8 +31,13 @@ as near-uniform per-iteration overhead (Kcal: kiln -O's own model loop
 runs at 117.6 MHz vs cc -O's 149.0, 79 percent, before any shape is
 carried); isolated-shape card bounds rank spill, loop addressing and
 trap guards as the top three, no shape owns a proven share (bounds only,
-cap law); the follow-up speed phase gates at 1.0 percent of the card
-total or dies, HANDOVER 0al.),
+cap law); LEG B's marginal pairs then priced shares NET of cc's own
+cost (every trigger NOT-ISOLATING - cc pays 28-72% of each; the excess
+ranking puts byte/word RMW widths and loop addressing on top and spill
+near the bottom; hexfmt and wordfreq leave 31-59 cyc/iter uniform
+unpriced after every carried shape is paid - the measured uniform
+overhead is the named target); the follow-up speed phase gates at 1.0
+percent of the card total or dies, HANDOVER 0al.),
 the syscall surface exports that stand between kiln and 13 of the 19 unported
 tools
 (one plumbing phase), and two storage shapes (file-scope data segments,

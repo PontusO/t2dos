@@ -2360,7 +2360,6 @@ def marg_tables(entries, mm, deltas, session, plans=None):
                  ' loop %s @%s)' % (face, c['model'], c['ms'], c['cpm'] / 1000.0,
                                     c['instrs'], c['loop'], c['sha']))
     rc = 0
-    marg = {}      # raw kiln marginals, ms/iter (display only)
     excess = {}    # kiln - cc per iter: what a shape can OWN of a
                    # kiln-minus-cc band delta (EXCESS LAW)
     for cls in mm.get('classes') or MARG_CLASSES:
@@ -2373,7 +2372,6 @@ def marg_tables(entries, mm, deltas, session, plans=None):
         n = iters.get(need[0], MARG_ITERS)
         kiln = (by[need[3]]['best_ms'] - by[need[2]]['best_ms']) / float(n)
         cc = (by[need[1]]['best_ms'] - by[need[0]]['best_ms']) / float(n)
-        marg[cls] = kiln
         excess[cls] = kiln - cc
         cyc_k = kiln * cal['ko']['cpm']
         if kiln <= 0:
