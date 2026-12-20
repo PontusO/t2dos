@@ -741,3 +741,77 @@ awk '/^### Attribution table/{f=1;next} f&&/^```/{c++;next} f&&c==2{exit} f&&c==
     --journal tests/probes/speed26/legA26/legA26.jsonl \
     --results tests/probes/speed26/legA26/legA26-results.json 2>&1)
 ```
+
+## Ranked fix list (close-out; all prices are UPPER BOUNDS, card ms)
+
+The probe's central datum: an isolated kernel's ms/iter is a shape's
+full standalone cost, and on the real twins every per-shape bound over-
+prices its loop's whole measured band delta, so the table ranks WHO
+COULD WIN AT MOST, not who owns a share. Sum of all bounds can never
+beat the gap; the gap itself (37542 ms, 45.4 percent of the 82753 ms
+kiln -O baseline) is the hard ceiling for the follow-up phase. Static
+size costs are rough static estimates (bytes per firing on the emitted
+face), never card numbers.
+
+| rank | cause (kernel) | bound ms | bound % of baseline | rule shape it implies | static B/site | twins |
+|---|---|---|---|---|---|---|
+| 1 | spill (Kspill 124.8 cyc/iter) | 225242 | 272.2 | keep loop-carried values in registers in hot loops (emitter-knowledge allocation; approach C line) | +2..+8 per promoted slot, minus per-use far refs | all 5 |
+| 2 | addr (Kaddr 32.8) | 41203 | 49.8 | strength-reduce loop addressing: hoist invariant base walks, kill per-iter adds recompute | ~0 rewrite, <=+4 per hoist | all 5 |
+| 3 | guard DISCOVERED_1 (Kguard 25.6) | 37985 | 45.9 | extend rule 18 deadness from const_idx to loop-derivable bounds (induction var vs known length) | -4..-8 (shrinks) | all 5 |
+| 4 | remat DISCOVERED_2 (Kremat 44.7) | 26969 | 32.6 | iterate-wise CSE of flags: stop remat of ite/moveq/movne + adds when operands invariant | ~0 | argwalk linecount wordfreq |
+| 5 | branch (Kbranch 38.3) | 24895 | 30.1 | branch granularity peeps: fuse cmp+cond, wide-branch shrink, ite fold | -2..-6 | argwalk linecount wordfreq |
+| 6 | licm (Klicm 15.9) | 21313 | 25.8 | hoist invariant loads into a region | +4 per hoisted slot | all 5 |
+| 7 | width_b (Kbyte 33.1) | 5564 | 6.7 | byte RMW to word RMW where alignment is provable | ~0 | argwalk hexfmt wordfreq |
+| - | mul (Kmul 3.9) | 20 | 0.0 | NO RULE: kiln already matches cc here | - | - |
+| - | width_w | UNPRICED | - | no kernel isolates it (LEG B candidate kernel) | - | argwalk hexfmt wordfreq |
+
+Bounds come from `price` rows in the attribution table above summed
+per class (recompute: grep '^price' the block, group by class column).
+
+## Gate floor proposal (GATE-PROPOSAL LAW; owner may amend)
+
+- Phase-23 prediction-vs-realized, both numbers (HANDOVER 0ai.): the
+  promote gate claimed -16.7% against a recorded baseline; the same-
+  session causal re-time realized -0.35% (time-neutral). Realized /
+  predicted = 0.35 / 16.7 = 0.021.
+- Top candidate's projected win: the spill bound (272.2 percent) is
+  saturated and meaningless as a projection; the binding cap is the
+  whole gap, 45.4 percent of baseline (no single rule can take more
+  than every cause at once).
+- Floor: 45.4 x 0.021 = 0.95, rounded up: THE NEXT SPEED RULE MUST CUT
+  THE CARD TOTAL BY AT LEAST 1.0 PERCENT OF THE MEASURED BASELINE
+  (~830 ms of the 82753 ms legA26 kiln -O total, re-timed in-session
+  per the drift law) OR THE FOLLOW-UP IS KILLED.
+- Honest caveat stated for the owner: with a 0.021 discount the floor
+  is only honest for PROJECTION-based rules. A rule aimed at the Kcal
+  datum itself (kiln -O's own model loop runs at 79 percent of the cc
+  -O effective rate before any shape is carried) attacks the gap's
+  floor, not one shape's bound, and may deserve a higher owner-set
+  floor; the probe cannot say.
+
+## CLOSE
+
+- PROBE-ONLY audit: `git diff --name-only main..kiln-26` outside
+  tools/probe_speed26*, tests/probes/speed26 and docs: exactly
+  AGENTS.md (the owner ruling). src/, root/, tests/kbench/, goldens,
+  tools/bench_kiln.py, Makefile: zero lines. `make` a no-op throughout;
+  every NOTES table regenerates byte-identically (recipes above).
+- Stamp audit (Review Focus 5): every timing line in this file carries
+  its command and hashes - static/fixture/splitcases blocks their
+  regenerate + compiler + face sha12s; the LEG A baseline block the
+  journal/results sha12s + end-of-leg face hashes; the attrib table
+  its regenerate command, session id, compiler sha12s, and every price
+  and calib line its face sha12s. Nine blocks, all re-diffed clean at
+  6d0d584.
+- Acceptance receipts (head 6d0d584, all green): make no-op; check_ref
+  identical: 38 different: 0; make check rc 0; check_kiln --pc ok: 495;
+  --opt-asm ok: 17 apps 199 goldens 24 opt; bench_kiln --pc ok: 5
+  twins digests equal; check_edit --pc ok: 14; check_basic --pc ok:
+  140 (ASan clean); check_libs ok: 12; check_ports --pc ok: 224 with
+  exactly the 4 known ls readdir-order fails on this mount (documented
+  class, clean-copy receipt, NOT re-blessed).
+- Freeze receipt: root/bin/kiln.bin 1549717f/414263 and build/lib/
+  libt2.a c90178bb/2874 byte-unchanged all phase; the card still runs
+  the unchanged shipping face (end-of-LEG A hash check).
+- Nothing shipped: kiln, cc and every face are untouched. The probe is
+  the deliverable.
