@@ -516,9 +516,9 @@ def main(argv, leg='A'):
         print('card %s %s/%d B %s' % (r, v['sha256'][:8], v['bytes'],
                                       'OK' if v['ok'] else 'MISMATCH'))
     if bad:
-        print('LEG %s face check FAILED: %s differ from the shipped faces - ' % (leg,
+        print('LEG %s face check FAILED: %s differ from the shipped faces - '
               'the leg is void, this needs a fresh leg and fresh in-session '
-              'baselines', ', '.join(bad)))
+              'baselines' % (leg, ', '.join(bad)))
         return 1
     print('LEG %s complete: %d entries -> %s' % (leg, len(jobs), results))
     return 0

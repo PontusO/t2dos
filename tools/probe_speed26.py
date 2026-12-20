@@ -2195,7 +2195,7 @@ def run_marginal_kernels():
                   '(S must carry the pattern, B provably less)'
                   % (cls, pat, sk, bk_))
             continue
-        print('PASS %s check %s | ko %s %d -> %d (S carries, B does not)'
+        print('PASS %s check %s | ko %s %d -> %d (S carries more, exact counts pinned)'
               % (cls, entries[-4]['check'].split()[-1], pat, bk_, sk))
     # the mutant pins: each claims role S of a class; the expect names the
     # gate that MUST refuse it. An accepted mutant means that gate is a

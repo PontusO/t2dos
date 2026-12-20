@@ -226,7 +226,7 @@ def kcal(iters=100000000):
 #   addr    S adds G[j] + H[j] instead of v               -> 7 + 0
 #   licm    S folds on (acc + 1000 >= 1001003)            -> same fold
 #   spill   S keeps a second accumulator u (never printed) -> acc untouched
-#   remat   S adds q = 0; if (v > 50) q = 1 (v = 7)       -> +0
+#   remat   S adds if (v == 32 || v == 9) { w = 1; } (v=7) -> +0
 #   branch  S carries if (v > 50) acc = acc - 1 (never taken)
 #   width_b S carries the idempotent byte RMW on G[j] (7 stays 7)
 #   width_w S carries the idempotent word RMW on A[j] (7 stays 7)
