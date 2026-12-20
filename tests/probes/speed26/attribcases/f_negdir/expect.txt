@@ -1,0 +1,15 @@
+regenerate: python3 tools/probe_speed26.py --attrib
+attrib session synthetic 10 entries compilers cc cccccccccccc kiln kkkkkkkkkkkk
+calib co 70000000 model cycles / 70 ms = 1000.000 MHz (instrs 6/iter iters 10000000 loop 0x36..0x42 face cafe00000000)
+calib ko 150000000 model cycles / 125 ms = 1200.000 MHz (instrs 14/iter iters 10000000 loop 0x528..0x54e face f00d00000000)
+kernel Kaddr iters 1000000 co 30 ms ko 50 ms delta 20 ms = 0.000020 ms/iter, 30.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Kaddrlicm iters 1000000 co 20 ms ko 120 ms delta 100 ms = 0.000100 ms/iter, 124.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Klicm iters 1000000 co 40 ms ko 90 ms delta 50 ms = 0.000050 ms/iter, 68.0 cycles/iter @co cafe00000000 + ko f00d00000000
+gap twinF co 400 ko 500 gap 100 ms
+UNPRICED twinF N1 addr kernel Kaddr prices the kiln-heavier direction, this loop carries it lighter: the shapes disagree
+UNPRICED twinF N1 licm kernel Klicm prices the kiln-heavier direction, this loop carries it lighter: the shapes disagree
+UNPRICED twinF N1 interaction addr+licm: constituent addr is carried lighter while the interaction prices kiln-heavier: the shapes disagree
+UNATTRIBUTED twinF 100.000 ms
+attributed twinF 0.000 of gap 100 ms coverage 0.0% BELOW-80 (named residual above)
+split twinF n/a (no card split entries: consistency vs splits unavailable)
+exit 0

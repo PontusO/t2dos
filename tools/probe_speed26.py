@@ -1509,6 +1509,7 @@ def attribute(entries, session, compilers, sm, km, plans):
     L = []
     rc = 0
     by_id = {e['id']: e for e in entries}
+    L.append('regenerate: %s' % REGEN_ATTRIB)
     L.append('attrib session %s %d entries compilers cc %s kiln %s'
              % (session, len(entries),
                 compilers.get('cc', 'unknown')[:12],
@@ -1628,14 +1629,26 @@ def attribute(entries, session, compilers, sm, km, plans):
             ppi = kprice[itc['kernel']][0] - sum(kprice[k][0] for k in iso)
             cpi = kprice[itc['kernel']][1] - sum(kprice[k][1] for k in iso)
             for loop in plan['loops']:
-                if all(loop['classes'].get(c) for c in itc['causes']):
-                    amt = ppi * loop['iters']
-                    rows.append((loop.get('band'), amt))
-                    L.append('INTERACTION %s %s %s %s iters %d x %.6f ms/iter'
-                             ' = %.3f ms | %.0f cycles %s'
-                             % (twin, loop['loop'], itc['name'], itc['kernel'],
-                                loop['iters'], ppi, amt, cpi * loop['iters'],
-                                cycstamp))
+                diffs = [_diff(loop, c) for c in itc['causes']]
+                if not all(diffs):
+                    continue
+                bad = [(i, d) for i, d in enumerate(diffs) if (d > 0) != (ppi > 0)]
+                if bad:
+                    i, d = bad[0]
+                    L.append('UNPRICED %s %s interaction %s: constituent %s is'
+                             ' carried %s while the interaction prices %s:'
+                             ' the shapes disagree'
+                             % (twin, loop['loop'], itc['name'], itc['causes'][i],
+                                'lighter' if d < 0 else 'heavier',
+                                'kiln-heavier' if ppi > 0 else 'kiln-lighter'))
+                    continue
+                amt = ppi * loop['iters']
+                rows.append((loop.get('band'), amt))
+                L.append('INTERACTION %s %s %s %s iters %d x %.6f ms/iter'
+                         ' = %.3f ms | %.0f cycles %s'
+                         % (twin, loop['loop'], itc['name'], itc['kernel'],
+                            loop['iters'], ppi, amt, cpi * loop['iters'],
+                            cycstamp))
         raw = sum(amt for _, amt in rows)
         if raw > gap + EPS:
             L.append('INTERACTION %s negative-coherence %.3f ms (isolated prices'
@@ -1726,29 +1739,46 @@ def _ev(loop, cause):
     return '%s %+d' % (cause, cd)
 
 
+def _diff(loop, cause):
+    cd = loop['classes'].get(cause)
+    if cd is None:
+        return 0
+    return cd['diff'] if isinstance(cd, dict) else cd
+
+
 def attrib_entries(path):
     """Results file ({session, compilers, entries}) or journal JSONL ->
-    (entries, session, compilers). One reader for both shapes (the journal
-    lines are exactly the results file's entries)."""
+    (entries, session, compilers), or None with a clean refusal line. One
+    reader for both shapes (the journal lines are exactly the results file's
+    entries); a torn last line is dropped with a notice and a corrupt
+    interior line refuses the file, via the same read_journal the LEG A
+    resume law uses (never a raw JSONDecodeError traceback)."""
     import json
+    import probe_speed26_lega as lega
     with open(path) as f:
         text = f.read()
     try:
         doc = json.loads(text)
     except ValueError:
-        entries = []
-        for ln, line in enumerate(text.splitlines()):
-            if not line.strip():
-                continue
-            tok = json.loads(line)
-            if tok.get('best_ms') != min(tok.get('runs', [tok.get('best_ms')])):
-                fail('attrib %s line %d: best_ms is not min(runs)' % (path, ln + 1))
-            entries.append(tok)
-        return entries, 'synthetic' if 'attribcases' in path else 'journal', {}
-    for e in doc.get('entries', []):
+        try:
+            entries, torn = lega.read_journal(path)
+        except lega.JournalError as e:
+            print('FAIL attrib: %s' % e)
+            return None
+        if torn:
+            print('attrib: %s ended in a torn line; it was dropped and that'
+                  ' binary is not in the table (resume the leg or re-time it)'
+                  % path)
+        session = 'synthetic' if 'attribcases' in path else 'journal'
+        comp = {}
+    else:
+        entries = doc.get('entries', [])
+        session = doc.get('session', 'unknown')
+        comp = doc.get('compilers', {})
+    for e in entries:
         if e.get('best_ms') != min(e.get('runs', [e.get('best_ms')])):
             fail('attrib %s entry %s: best_ms is not min(runs)' % (path, e.get('id')))
-    return doc.get('entries', []), doc.get('session', 'unknown'), doc.get('compilers', {})
+    return entries, session, comp
 
 
 def run_attrib(argv):
@@ -1771,7 +1801,10 @@ def run_attrib(argv):
               ' python3 tools/probe_speed26.py --leg-a first (or point'
               ' --results/--journal at an archived session)' % (results, journal))
         return 2
-    entries, session, comp = attrib_entries(path)
+    read = attrib_entries(path)
+    if read is None:
+        return 2
+    entries, session, comp = read
     sm = json.load(open(smpath))
     km = json.load(open(kmpath))
     if 'fixture_sha' in sm and 'fixture_sha' in km and sm['fixture_sha'] != km['fixture_sha']:
@@ -1809,7 +1842,12 @@ def run_attribcases():
         plan = json.load(open(os.path.join(d, 'case.json')))
         res = os.path.join(d, 'results.json')
         jn = os.path.join(d, 'journal.jsonl')
-        entries, session, comp = attrib_entries(res if os.path.exists(res) else jn)
+        read = attrib_entries(res if os.path.exists(res) else jn)
+        if read is None:
+            print('%-14s FAIL the case input was refused' % name)
+            print('attribcases: %d/%d PASS' % (npass, len(dirs)))
+            return 1
+        entries, session, comp = read
         sm = json.load(open(os.path.join(d, 'split-manifest.json')))
         km = json.load(open(os.path.join(d, 'kernel-manifest.json')))
         compilers = dict(sm.get('compilers', {}))

@@ -1,3 +1,4 @@
+regenerate: python3 tools/probe_speed26.py --attrib
 attrib session synthetic 14 entries compilers cc cccccccccccc kiln kkkkkkkkkkkk
 calib co 70000000 model cycles / 70 ms = 1000.000 MHz (instrs 6/iter iters 10000000 loop 0x36..0x42 face cafe00000000)
 calib ko 150000000 model cycles / 125 ms = 1200.000 MHz (instrs 14/iter iters 10000000 loop 0x528..0x54e face f00d00000000)

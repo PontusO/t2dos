@@ -221,20 +221,36 @@ def build_results(entries, results_path, session, compilers):
 
 
 TIME_RE = re.compile(r'^time (-?\d+)')
+# The split twins print one extra `time <band> <ms>` line per phase (the
+# band injections in probe_speed26.py --splits); kernel and baseline twins
+# print only the total. A band name never starts with a digit or '-', so
+# the two shapes cannot match each other's line.
+BAND_RE = re.compile(r'^time ([A-Za-z_]\w*) (-?\d+)')
 
 
 def parse_run(out, job_id, run_i, want_check):
     """The bench_kiln output contract, enforced per run: exactly one check
-    line, equal to the manifest digest, and a time line."""
+    line, equal to the manifest digest, and a time line. Returns
+    (total_ms, bands): bands is the per-band split a split twin prints
+    (`time argv 199`), {} for twins that print only the total."""
     cl = [l.strip() for l in out if l.strip().startswith('check')]
     if len(cl) != 1 or cl[0] != want_check:
         raise DigestError('%s run %d: check %r, manifest %r - session stops'
                           % (job_id, run_i, cl, want_check))
+    total = None
+    bands = {}
     for l in out:
         m = TIME_RE.match(l)
         if m:
-            return int(m.group(1))
-    raise JobError('%s run %d: no time line' % (job_id, run_i))
+            if total is None:
+                total = int(m.group(1))
+            continue
+        m = BAND_RE.match(l)
+        if m:
+            bands[m.group(1)] = int(m.group(2))
+    if total is None:
+        raise JobError('%s run %d: no time line' % (job_id, run_i))
+    return total, bands
 
 
 def run_session(runner, jobs, journal_path, results_path, session='s',
@@ -258,12 +274,20 @@ def run_session(runner, jobs, journal_path, results_path, session='s',
                 log('SKIP %s resume (bin_sha+face_sha match)' % j['id'])
                 continue
             runner.begin_job(j, journal_path)
-            runs = [parse_run(runner.exec_job(j, i), j['id'], i, j['check'])
-                    for i in range(3)]
+            timed = [parse_run(runner.exec_job(j, i), j['id'], i, j['check'])
+                     for i in range(3)]
+            runs = [t for t, _b in timed]
             entry = {'id': j['id'], 'bin_sha': j['bin_sha'],
                      'face_sha': j['face_sha'], 'runs': runs,
                      'best_ms': min(runs), 'ts': int(time.time()),
                      'tag': j.get('tag') or j['kind']}
+            # the band split of the BEST run (the one best_ms prices): the
+            # --attrib table prints per-band rows from it; twins that print
+            # no band lines get no bands key at all.
+            bands = next((b for t, b in timed if t == entry['best_ms'] and b),
+                         None)
+            if bands:
+                entry['bands'] = bands
             append_entry(journal_path, entry)
             log('RUN %s runs %s best %d ms' % (j['id'], runs, entry['best_ms']))
             finished.append(entry)
@@ -322,7 +346,22 @@ class FakeRunner:
         if ms is None:
             h = sum(job['id'].encode()) % 300
             ms = (100 + h, 90 + h, 110 + h)
-        return [digest, 'time %d' % ms[run_i % len(ms)]]
+        total = ms[run_i % len(ms)]
+        out = [digest]
+        # the split twins print one `time <band> <ms>` line per phase
+        # before the total (exactly the card's contract): a fake split of
+        # the total over the bands, last band carrying the remainder so
+        # the bands always sum to the total.
+        bands = [p['band'] for p in job.get('phases', [])]
+        if bands:
+            left = total
+            for n, b in enumerate(bands):
+                share = (left if n == len(bands) - 1
+                         else max(1, total // (3 + n + run_i)))
+                out.append('time %s %d' % (b, share))
+                left -= share
+        out.append('time %d' % total)
+        return out
 
     def end(self, log):
         log('FAKE end')
@@ -514,6 +553,28 @@ def dry_walk(jobs, comp, journal, results, session, crash_at):
     if not all(e['best_ms'] == min(e['runs']) and len(e['runs']) == 3
                for e in entries):
         fails.append('best-of-3 malformed')
+    # the bands capture, same caught family as the zero-splits check: the
+    # card prints `time <band> <ms>` lines, --attrib prints per-band rows
+    # from them, and if the capture regressed the band rows would only
+    # ever exist from hand-injected fixtures. Every split entry must carry
+    # a bands dict covering its manifest phases and summing to best_ms.
+    by_id = {e['id']: e for e in entries}
+    band_bad = []
+    for j in jobs:
+        if j['kind'] != 'split':
+            continue
+        want = sorted(p['band'] for p in j.get('phases', []))
+        e = by_id.get(j['id'])
+        if not want:
+            band_bad.append('%s: manifest carries no phases' % j['id'])
+        elif e is None or not e.get('bands'):
+            band_bad.append('%s: no bands captured' % j['id'])
+        elif sorted(e['bands']) != want or sum(e['bands'].values()) \
+                != e['best_ms']:
+            band_bad.append('%s: bands %r vs phases %r at best_ms %d'
+                            % (j['id'], e['bands'], want, e['best_ms']))
+    if band_bad:
+        fails.append('split bands capture: ' + '; '.join(band_bad))
     # a torn line left by a crash mid-write: the reader flags and drops it,
     # every finished entry survives, and trim_torn cleans the file so the
     # dropped id (never checkpointed fully) re-runs on the next resume:
