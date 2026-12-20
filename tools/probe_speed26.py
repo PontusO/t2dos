@@ -1173,8 +1173,16 @@ def gate_parity(name, builds, expect):
     """Review Focus 3 gate: REFUSE the kernel pair unless every built face
     AND the gcc native referee print one and the same check line, and that
     line equals the hand-derived .expect. Returns a refusal reason, or None
-    for parity-clean. (RED-phase stub: always None - the mutant pins catch
-    it, see run_kernels; the green commit implements the checks.)"""
+    for parity-clean. A mutant pair (expect 'refuse digest') is refused by
+    exactly this gate - its reason names the mismatching builds."""
+    if [b for b, v in builds.items() if not v]:
+        return 'no check line from %s' % ','.join(sorted(
+            b for b, v in builds.items() if not v))
+    if len(set(builds.values())) > 1:
+        return ('digest mismatch ' + ' '.join('%s %s' % (b, builds[b])
+                                              for b in sorted(builds)))
+    if not expect.startswith('refuse') and builds['native'] != expect:
+        return 'digest %s != hand-derived expect %s' % (builds['native'], expect)
     return None
 
 
