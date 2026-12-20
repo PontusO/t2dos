@@ -404,3 +404,30 @@ awk '/^## Split cases/{f=1;next} f&&/^```/{c++;next} f&&c==2{exit} f&&c==1' \
 python3 tools/probe_speed26.py --splitcases > /tmp/sc.probe
 diff /tmp/sc.note /tmp/sc.probe
 ```
+
+## Kernel corpus and the LEG A runner (Task 2, settled - do not re-derive)
+
+Thirteen kernel pairs + two mutant pins live in
+`tests/probes/speed26/kernels/`; digests were hand-derived (derive.py,
+seed 31*argc+7 = 69) BEFORE any build and are pinned in the `.expect`
+files. Rebuild + gate + manifest: `python3 tools/probe_speed26.py
+--kernels` (green: 13 pairs parity-clean, Mfold and Mtrip refused). One
+real catch: Kcall.kiln had trip 1000000 vs the .c 1200000 - the gate
+caught it, corpus fixed. Kcal cycle stamps come from each face's own
+curated disassembly block (co 6 instr/iter 0x36..0x42; ko 14 instr/iter
+0x528..0x54e - kiln -O left the countdown in a stack slot, itself a
+discovered-class datum) and ride in kernel-manifest under `kcal`.
+
+LEG A session: `python3 tools/probe_speed26.py --leg-a` (real card, Task
+3 runs it - NEVER run it from a probe task), rehearsal `--leg-a --dry`
+(no board, FakeRunner, PASS archived in build/kb26/dry/). Journal
+/tmp/opencode/legA26.jsonl, one fsynced line per finished binary {id,
+bin_sha, face_sha, runs[3], best_ms, ts, tag}; resume only on identical
+bin_sha AND face_sha; torn tail dropped, that binary re-runs; interior
+corruption refuses the whole journal; a refused kernel stops the session
+before staging. Plan order: 10 baseline re-times, Kcal co/ko, then
+kernels (36 timed faces). Final step hashes only /bin/{cc,kiln}.bin
+against the shipped faces; a mismatch voids the leg. Unit tests:
+`python3 tests/probes/speed26/test_lega26.py` (9, no board). After a
+real session, copy the journal + results into build/kb26/ at once (the
+/tmp path does not always outlive a process here).
