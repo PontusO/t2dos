@@ -49,11 +49,14 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 SCRATCH = os.path.join(ROOT, 'build', 'kb26')
 JOURNAL_PATH = '/tmp/opencode/legA26.jsonl'
 RESULTS_PATH = '/tmp/opencode/legA26-results.json'
+JOURNAL_B_PATH = '/tmp/opencode/legB26.jsonl'
+RESULTS_B_PATH = '/tmp/opencode/legB26-results.json'
 REMOTE_DIR = '/tmp/kb26'
 SPLIT_MANIFEST = os.path.join(SCRATCH, 'split', 'manifest.json')
 KERNEL_MANIFEST = os.path.join(SCRATCH, 'kernel-manifest.json')
+MARGINAL_MANIFEST = os.path.join(SCRATCH, 'marginal', 'manifest.json')
 REQUIRED = ('id', 'bin_sha', 'face_sha', 'runs', 'best_ms', 'ts')
-GROUPS = {'baseline': 0, 'cal': 1, 'kernel': 2, 'split': 3}
+GROUPS = {'baseline': 0, 'cal': 1, 'kernel': 2, 'marginal': 2, 'split': 3}
 # the shipped faces the session's final step hashes the card's /bin
 # against (receipts: docs/HANDOVER.md 0ak./phase-25; root/bin as of the
 # kiln-26 branch, sha256sum + size):
@@ -63,7 +66,8 @@ SHIPPED = {
 }
 # per-run board.wait ceilings (the session sizes single runs >= 100 ms and
 # Kcal_ko at ~12 s; these are hang detectors, not budgets):
-WAIT = {'baseline': 900, 'split': 900, 'cal': 900, 'kernel': 300}
+WAIT = {'baseline': 900, 'split': 900, 'cal': 900, 'kernel': 300,
+        'marginal': 300}
 
 
 class JournalError(Exception):
@@ -193,7 +197,13 @@ def plan(manifests):
             elif e.get('kind') == 'split' and e.get('face') in ('co', 'ko'):
                 jobs.append(e)
     def key(j):
-        return (GROUPS.get(j.get('tag') or j['kind'], 9), j['id'])
+        if j['kind'] == 'marginal':
+            # LEG B order law: class-major, and within a class B_co S_co
+            # B_ko S_ko, so a pair's faces sit adjacent for drift sanity.
+            sub = '%s-%s-%s' % (j['class'], 0 if j['face'] == 'co' else 1,
+                                j['role'])
+            return (GROUPS.get(j.get('tag') or j['kind'], 9), sub, j['id'])
+        return (GROUPS.get(j.get('tag') or j['kind'], 9), '', j['id'])
     return sorted(jobs, key=key)
 
 
@@ -206,8 +216,12 @@ def compilers_of(manifests):
 
 def build_results(entries, results_path, session, compilers):
     """The totals file Task 3's --attrib consumes: every journal entry in
-    session order, stamped with the session id and the compiler hashes."""
-    res = {'tool': 'probe_speed26 --leg-a', 'session': session,
+    session order, stamped with the session id and the compiler hashes.
+    LEG B sessions (session id starts 'legB') get the --leg-b tool stamp;
+    the schema is identical, so every reader stays single-code."""
+    tool = ('probe_speed26 --leg-b' if str(session).startswith('legB')
+            else 'probe_speed26 --leg-a')
+    res = {'tool': tool, 'session': session,
            'ts': int(time.time()), 'compilers': compilers or {},
            'count': len(entries), 'entries': entries}
     os.makedirs(os.path.dirname(results_path) or '.', exist_ok=True)
@@ -414,7 +428,7 @@ class CardRunner:
 
     def exec_job(self, job, run_i):
         rname = dict(self.remote)[job['id']]
-        if job['kind'] == 'kernel':
+        if job['kind'] in ('kernel', 'marginal'):
             argv = job.get('argv', ['x'])
         else:
             argv = self.bk.argv_for(job['twin'], '%s/prose.txt' % REMOTE_DIR)
@@ -450,19 +464,33 @@ def shipped_check(runner):
 
 
 # ------------------------------------------------------------------ cli
-def main(argv):
+def main(argv, leg='A'):
+    """The card session: LEG A (baselines, Kcal, kernels, splits) or LEG B
+    (baselines, Kcal, marginal pairs). Same journal/resume/digest/torn-tail/
+    face-hash-end laws, same run_session; only the manifest, the paths and
+    the session id differ (probe_speed26 --leg-a / --leg-b)."""
     dry = '--dry' in argv
-    journal = _opt(argv, '--journal', JOURNAL_PATH)
-    results = _opt(argv, '--results', RESULTS_PATH)
+    b = leg == 'B'
+    journal = _opt(argv, '--journal',
+                   JOURNAL_B_PATH if b else JOURNAL_PATH)
+    results = _opt(argv, '--results',
+                   RESULTS_B_PATH if b else RESULTS_PATH)
     crash_at = int(_opt(argv, '--dry-crash-at', '2'))
-    session = 'legA26-%s' % time.strftime('%Y%m%d-%H%M%S')
-    kern = load_manifest(KERNEL_MANIFEST, 'python3 tools/probe_speed26.py --kernels')
-    spl = load_manifest(SPLIT_MANIFEST, 'python3 tools/probe_speed26.py --splits')
-    manifests = [kern, spl]
+    session = 'leg%s26-%s' % (leg, time.strftime('%Y%m%d-%H%M%S'))
+    if b:
+        manifests = [load_manifest(MARGINAL_MANIFEST,
+                                   'python3 tools/probe_speed26.py '
+                                   '--marginal-kernels')]
+    else:
+        kern = load_manifest(KERNEL_MANIFEST,
+                             'python3 tools/probe_speed26.py --kernels')
+        spl = load_manifest(SPLIT_MANIFEST,
+                            'python3 tools/probe_speed26.py --splits')
+        manifests = [kern, spl]
     jobs = plan(manifests)
     comp = compilers_of(manifests)
     if dry:
-        return dry_walk(jobs, comp, journal, results, session, crash_at)
+        return dry_walk(jobs, comp, journal, results, session, crash_at, leg)
     import bench_kiln as bk
     import board
     entries, torn = read_journal(journal)
@@ -477,7 +505,7 @@ def main(argv):
         # a mid-session digest mismatch lands here too: the journal already
         # holds every finished binary, so the resume notice is the right
         # message, not a traceback (run_session's finally cleaned the card).
-        print('LEG A ABORTED: %s' % e)
+        print('LEG %s ABORTED: %s' % (leg, e))
         print('the journal at %s holds every finished binary: re-run the '
               'same command to resume this leg (identical hashes only)'
               % journal)
@@ -488,11 +516,11 @@ def main(argv):
         print('card %s %s/%d B %s' % (r, v['sha256'][:8], v['bytes'],
                                       'OK' if v['ok'] else 'MISMATCH'))
     if bad:
-        print('LEG A face check FAILED: %s differ from the shipped faces - '
+        print('LEG %s face check FAILED: %s differ from the shipped faces - ' % (leg,
               'the leg is void, this needs a fresh leg and fresh in-session '
-              'baselines' % ', '.join(bad))
+              'baselines', ', '.join(bad)))
         return 1
-    print('LEG A complete: %d entries -> %s' % (len(jobs), results))
+    print('LEG %s complete: %d entries -> %s' % (leg, len(jobs), results))
     return 0
 
 
@@ -500,7 +528,7 @@ def _opt(argv, name, default):
     return argv[argv.index(name) + 1] if name in argv else default
 
 
-def dry_walk(jobs, comp, journal, results, session, crash_at):
+def dry_walk(jobs, comp, journal, results, session, crash_at, leg='A'):
     """The no-board proof of the control flow, against the SAME runner
     interface the card session uses: staging order, baseline-first, the
     digest gate's inputs, checkpoint-per-binary, a SIMULATED mid-session
@@ -532,15 +560,46 @@ def dry_walk(jobs, comp, journal, results, session, crash_at):
     ids = [e['id'] for e in entries]
     res = json.load(open(results))
     fails = []
-    n_split = sum(1 for j in jobs if j['kind'] == 'split')
-    if n_split == 0:
-        # the caught family, fifth instance: a plan layer that passes every
-        # test while production data (splits with no `timed` key) plans to
-        # nothing. Instrument 2 is split twins ON the card: zero splits
-        # means the dry walk walks a plan the card would never run.
-        fails.append('LEG A plan carries 0 split twins (instrument 2 off)')
-    elif [j['id'] for j in jobs if j['kind'] == 'split'] != ids[-n_split:]:
-        fails.append('split twins did not run last, in plan order')
+    if leg == 'B':
+        # the same caught family as LEG A's zero-splits check: a LEG B
+        # plan with zero marginal jobs times nothing the leg exists to
+        # price, and a pair whose four faces are not adjacent loses the
+        # drift-sanity law the class-major order exists for.
+        marg = [j for j in jobs if j['kind'] == 'marginal']
+        n_marg = len(marg)
+        if n_marg == 0 or n_marg % 4:
+            fails.append('LEG B plan carries %d marginal faces (want a '
+                         'positive multiple of 4)' % n_marg)
+        elif [j['id'] for j in marg] != ids[-n_marg:]:
+            fails.append('marginal faces did not run last, in plan order')
+        else:
+            bad = []
+            by_cls = {}
+            for j in marg:
+                by_cls.setdefault(j['class'], []).append(j['id'])
+            for cls, got in sorted(by_cls.items()):
+                stems = {i.rsplit('_', 1)[0][1:] for i in got}
+                if len(stems) != 1:
+                    bad.append('%s: mixed stems %s' % (cls, sorted(stems)))
+                    continue
+                s = stems.pop()
+                exp = ['B%s_co' % s, 'S%s_co' % s, 'B%s_ko' % s, 'S%s_ko' % s]
+                if got != exp:
+                    bad.append('%s: %s want %s' % (cls, got, exp))
+            if bad:
+                fails.append('marginal pair order (want B_co S_co B_ko '
+                             'S_ko per class): ' + '; '.join(bad))
+        n_split = 0
+    else:
+        n_split = sum(1 for j in jobs if j['kind'] == 'split')
+        if n_split == 0:
+            # the caught family, fifth instance: a plan layer that passes every
+            # test while production data (splits with no `timed` key) plans to
+            # nothing. Instrument 2 is split twins ON the card: zero splits
+            # means the dry walk walks a plan the card would never run.
+            fails.append('LEG A plan carries 0 split twins (instrument 2 off)')
+        elif [j['id'] for j in jobs if j['kind'] == 'split'] != ids[-n_split:]:
+            fails.append('split twins did not run last, in plan order')
     if ids != [j['id'] for j in jobs]:
         fails.append('journal order != plan order')
     if torn:
@@ -587,11 +646,13 @@ def dry_walk(jobs, comp, journal, results, session, crash_at):
     entries3, torn3 = read_journal(journal)
     if torn3 or len(entries3) != len(jobs):
         fails.append('trim_torn did not leave a clean journal')
-    print('dry walk: %s (%d jobs, %d baseline + %d cal first, %d split '
-          'last, resume proved, results %s)'
+    tail = '%d split last' % n_split if leg == 'A' else \
+        '%d marginal last' % sum(1 for j in jobs if j['kind'] == 'marginal')
+    print('dry walk: %s (%d jobs, %d baseline + %d cal first, %s, '
+          'resume proved, results %s)'
           % ('PASS' if not fails else 'FAIL: ' + '; '.join(fails),
              len(jobs), sum(1 for j in jobs if j.get('tag') == 'baseline'),
-             sum(1 for j in jobs if j.get('tag') == 'cal'), n_split, results))
+             sum(1 for j in jobs if j.get('tag') == 'cal'), tail, results))
     return 1 if fails else 0
 
 
