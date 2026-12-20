@@ -1,0 +1,32 @@
+# Mfold.kiln - the kiln side of the Mfold mutant pin: same trip counts as
+# Mfold.c but the fold subtracts 1000001, not 1000003. One pass adds 12545
+# toward the fold, so the first wrap lands at pass 80 and the folds part
+# company by pass 300 (the PASSES both sides run). The parity gate must
+# REFUSE the pair.
+fn main() -> int {
+  region s {
+    let A = [int; 256] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 256) { x = (x * 12291 + 1) % 65521; A[i] = x % 101; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let p = 0;
+    while (p < 300) {
+      i = 0;
+      while (i < 256) {
+        acc = acc + A[i];
+        if (acc >= 1000003) { acc = acc - 1000001; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

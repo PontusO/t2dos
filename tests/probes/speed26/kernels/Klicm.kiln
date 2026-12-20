@@ -1,0 +1,33 @@
+# Klicm.kiln - kiln twin of Klicm.c: the same invariant-fold loop, the
+# same 9000 x 256 trip counts and the same digest (no licm pass here, so
+# m's loads and the *2 stay per-pass - the priced cause). Values and folds
+# stay in [0, 1000003); nothing wraps, both dialects divide alike.
+# Hand/derivation: derive.py, rep=2 hand value 110151, digest 367584.
+fn main() -> int {
+  region s {
+    let A = [int; 256] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 256) { x = (x * 12291 + 1) % 65521; A[i] = x % 101; i = i + 1; }
+    let m = A[3] + A[9] * 2;
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let p = 0;
+    while (p < 9000) {
+      i = 0;
+      while (i < 256) {
+        acc = acc + A[i] + m;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

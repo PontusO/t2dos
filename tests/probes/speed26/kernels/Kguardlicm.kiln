@@ -1,0 +1,40 @@
+# Kguardlicm.kiln - kiln twin of Kguardlicm.c: the guard pair over the
+# licm-invariant byte-pair value, one hot loop, the same 20000 x 90 trip
+# counts, the same digest. Paired kernel: prices the guard x licm
+# INTERACTION row (spec ATTRIBUTION LAW ruling 2026-12-18).
+# Hand/derivation: derive.py, rep=2 hand value 48637, digest 678614.
+fn main() -> int {
+  region s {
+    let G = [byte; 96] in s;
+    let AB = [byte; 16] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 96) { x = (x * 12291 + 1) % 65521; G[i] = x % 101; i = i + 1; }
+    i = 0;
+    while (i < 16) { x = (x * 12291 + 1) % 65521; AB[i] = x % 101; i = i + 1; }
+    let m = AB[3] + AB[9] * 2;
+    let acc = 31 * argc() + 7;
+    let j = acc;
+    while (j >= 90) { j = j - 90; }
+    let t0 = millis();
+    let p = 0;
+    while (p < 20000) {
+      i = 0;
+      while (i < 90) {
+        acc = acc + G[j] + m;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        j = j + 7;
+        if (j >= 90) { j = j - 90; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

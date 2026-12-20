@@ -1,0 +1,23 @@
+# Kcal.kiln - kiln twin of Kcal.c, the clock-calibration kernel: the same
+# 100000000-iteration countdown, the same digest 100000069 (seed =
+# 31*argc()+7 = 69 at argc=2; hand: c = 2 -> 69 + 2 - 0 = 71, derive.py).
+# This face's countdown runs 14 instructions per iteration off a stack
+# slot (stamp: Kcal_ko loop 0x528..0x54e, model cycles/iter = instr + 1 =
+# 15 -> 1500M cycles -> >= 10 s per run on silicon); the arithmetic and
+# the cc-side stamp are in Kcal.c's header and the kernel manifest.
+fn main() -> int {
+  region s {
+    let seed = 31 * argc() + 7;
+    let t0 = millis();
+    let c = 100000000;
+    while (c != 0) { c = c - 1; }
+    let d = seed + 100000000 - c;
+    print("check ");
+    put_int(d);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

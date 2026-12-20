@@ -1,0 +1,45 @@
+# Kremat.kiln - kiln twin of Kremat.c: the boolean 0/1 recompute feeding
+# a scalar fold and a guarded table address, the same 17000 x 64 trip
+# counts, the same digest. This is DISCOVERED_2's repeated kiln shape
+# (`ite/moveq/movne` + `adds` recompute) as a priced kernel. Folds stay
+# single-subtract exact.
+# Hand/derivation: derive.py, rep=2 hand value 12440, digest 957789.
+fn main() -> int {
+  region s {
+    let A = [int; 64] in s;
+    let C = [byte; 33] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 64) { x = (x * 12291 + 1) % 65521; A[i] = x % 101; i = i + 1; }
+    i = 0;
+    while (i < 33) { x = (x * 12291 + 1) % 65521; C[i] = x % 101; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let r = acc;
+    while (r >= 32) { r = r - 32; }
+    let t0 = millis();
+    let p = 0;
+    while (p < 17000) {
+      i = 0;
+      while (i < 64) {
+        let lo = A[i];
+        let q = 0;
+        if (lo > 50) { q = 1; }
+        acc = acc + q + lo;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        r = r + q;
+        if (r >= 32) { r = r - 32; }
+        acc = acc + C[r + q];
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

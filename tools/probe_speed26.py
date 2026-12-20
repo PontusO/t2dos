@@ -17,7 +17,10 @@ Usage (every NOTES table prints the command that regenerates it):
   python3 tools/probe_speed26.py --static --twin N one twin
   python3 tools/probe_speed26.py --splitcases      synthetic split-gate pins
   python3 tools/probe_speed26.py --splits          build + gate the split twins
-(later phase tasks add --kernels / --leg-a / --attrib to this dispatch;
+  python3 tools/probe_speed26.py --kernels         microkernel corpus + parity
+  python3 tools/probe_speed26.py --leg-a [--dry]   LEG A session runner (dry:
+                                                   fake runner, no board)
+(later phase tasks add --attrib to this dispatch;
 --static stays self-contained.)
 
 Cause-class checklist (spec law 5): licm (loop-invariant constants and r9-base
@@ -1116,17 +1119,224 @@ def run_static(twins):
     return 0
 
 
+# ------------------------------------------------------------------ kernels
+# Instrument 3 (spec method): the microkernel corpus. tests/probes/speed26/
+# kernels/ holds thirteen hand-derived kernels (K*.c + K*.kiln + K*.expect,
+# the expects derived by kernels/derive.py BEFORE any build), plus two
+# deliberately-broken mutant pairs under mutants/ that pin Review Focus 3:
+# a dialect pair that does NOT do identical work is REFUSED into the corpus,
+# never priced. Every kernel: same algorithm, same trip counts, one check
+# digest across the gcc native referee and all four faces, and >= 100 ms of
+# per-iteration work sized for a single run on silicon (kernel headers
+# carry the arithmetic). The corpus never joins bench_kiln's twin set: it
+# lives outside tests/kbench and this tool only READS bench_kiln's build
+# path (PROBE-ONLY LAW).
+KDIR = os.path.join(FIXDIR, 'kernels')
+KOUT = os.path.join(SCRATCH, 'kernels')
+BASEDIR = os.path.join(SCRATCH, 'legA', 'base')
+REGEN_KERNELS = 'python3 tools/probe_speed26.py --kernels'
+KERNEL_ARGV = ['x']          # one word after the program name: seed = 69
+KCAL_ITERS = 100000000
+KCAL_MODEL_DOC = 'cycles/iter = emitted instructions/iter + 1 (taken branch)'
+# Curated countdown back-edge heads per optimized face (the --static
+# curation law: a rebuild that moves the code makes kcal_model REFUSE, it
+# cannot silently re-label). 2026-12-20 build: Kcal_co 0x36..0x42 (6 slots:
+# cmp/beq/mov/subs/mov/b), Kcal_ko 0x528..0x54e (14 slots: the kiln -O
+# countdown kept its counter in a stack slot - ldr/movw/cmp/beq/subs traffic
+# around every decrement).
+KCAL_HEADS = {'Kcal_co': 0x36, 'Kcal_ko': 0x528}
+
+
+def kcal_model(name, path, iters):
+    """Stamp Kcal's cycle model from ITS OWN emitted disassembly: the
+    curated countdown back edge, its per-iteration instruction count, and
+    cycles for the stated model (+1 taken-branch slot per iteration). The
+    body must contain a subtract (the decrement) and a taken backward
+    branch; anything else is a refusal, not a reinterpretation."""
+    head = KCAL_HEADS[name]
+    ins = disasm(path)
+    edges = [(h, t) for (h, t) in find_edges(ins) if h == head]
+    if len(edges) != 1:
+        fail('Kcal model: %s has no single back edge at curated head 0x%x '
+             '(-O shape moved, re-derive)' % (name, head))
+    body = body_of(ins, edges[0][0], edges[0][1])
+    if not [x for x in body if x['mn'] in ('sub', 'sub.w', 'subw', 'subs', 'subs.w')]:
+        fail('Kcal model: %s loop %s has no subtract - not the countdown'
+             % (name, span(edges)))
+    instrs = len(body)
+    return {'loop': span(edges), 'instrs_per_iter': instrs,
+            'model': KCAL_MODEL_DOC, 'iters': iters,
+            'cycles_model': (instrs + 1) * iters}
+
+
+def gate_parity(name, builds, expect):
+    """Review Focus 3 gate: REFUSE the kernel pair unless every built face
+    AND the gcc native referee print one and the same check line, and that
+    line equals the hand-derived .expect. Returns a refusal reason, or None
+    for parity-clean. (RED-phase stub: always None - the mutant pins catch
+    it, see run_kernels; the green commit implements the checks.)"""
+    return None
+
+
+def run_kernels():
+    """--kernels: build every kernel as five builds (gcc -O0 native parity
+    referee + cc, cc -O, kiln, kiln -O), gate digest parity against the
+    hand-derived expects, refuse the mutant pairs, stamp the Kcal cycle
+    model from disassembly, build the LEG A baseline twins (unmodified,
+    both optimized faces) read-only through bench_kiln, and write
+    build/kb26/kernel-manifest.json for the LEG A journal."""
+    import json
+    import bench_kiln as bk
+    cc_sha, kiln_sha = sha_of(bk.CC), sha_of(bk.KILN)
+    print('regenerate: %s' % REGEN_KERNELS)
+    print('compilers: cc %s  kiln %s' % (cc_sha[:12], kiln_sha[:12]))
+    shutil.rmtree(KOUT, ignore_errors=True)
+    os.makedirs(KOUT)
+    stage = os.path.join(ROOT, 'root', 'tmp', 'kb26')
+    shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(stage)
+    names = sorted(os.path.basename(p)[:-2] for p in glob.glob(os.path.join(KDIR, 'K*.c')))
+    mutants = sorted(os.path.basename(p)[:-2] for p in glob.glob(os.path.join(KDIR, 'mutants', 'M*.c')))
+    entries = []
+    refused = 0
+    fails = []
+    kcal = {}
+
+    def build_five(name, srcdir):
+        builds = {}
+        exe = os.path.join(KOUT, name + '.native')
+        r = subprocess.run(['gcc', '-w', '-O0', '-include',
+                            os.path.join(bk.BENCH, 'native.h'), '-o', exe,
+                            os.path.join(srcdir, name + '.c')],
+                           capture_output=True, text=True)
+        if r.returncode:
+            return None, 'build native: %s' % (r.stdout + r.stderr).strip()[:160]
+        rr = subprocess.run([exe] + KERNEL_ARGV, capture_output=True,
+                            text=True, timeout=600)
+        cl = [l.strip() for l in rr.stdout.splitlines() if l.startswith('check')]
+        if rr.returncode or len(cl) != 1:
+            return None, 'run native: exit %d, check lines %r' % (rr.returncode, cl)
+        builds['native'] = cl[0]
+        for side, faces in FACES.items():
+            for face, flags in faces:
+                binp = os.path.join(KOUT, '%s_%s.bin' % (name, face))
+                if side == 'c':
+                    cmd = [bk.CC] + flags + ['-I', os.path.join(ROOT, 'src', 'lib'),
+                                             '-o', binp, os.path.join(srcdir, name + '.c')]
+                else:
+                    cmd = [bk.KILN] + flags + ['-o', binp, os.path.join(srcdir, name + '.kiln')]
+                rb = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+                if rb.returncode:
+                    return None, 'build %s: %s' % (face, (rb.stdout + rb.stderr).strip()[:160])
+                out = qemu_out(binp, '/tmp/kb26/%s_%s.bin' % (name, face), KERNEL_ARGV)
+                if out is None:
+                    return None, 'run %s: nonzero exit under qemu' % face
+                cl = [l.strip() for l in out if l.startswith('check')]
+                if len(cl) != 1:
+                    return None, 'run %s: check lines %r' % (face, cl)
+                builds[face] = cl[0]
+        return builds, None
+
+    for name in names + mutants:
+        srcdir = KDIR if name.startswith('K') else os.path.join(KDIR, 'mutants')
+        expect = open(os.path.join(srcdir, name + '.expect')).read().strip()
+        builds, err = build_five(name, srcdir)
+        if err:
+            refused += 1
+            print('REFUSED %s build/run: %s' % (name, err))
+            entries.append({'id': name, 'kind': 'kernel', 'status': 'refused',
+                            'refused': err, 'bin': None, 'bin_sha': None})
+            continue
+        why = gate_parity(name, builds, expect)
+        digests = ' '.join('%s %s' % (b, builds[b].split()[-1])
+                           for b in ('native', 'c', 'co', 'k', 'ko'))
+        if expect.startswith('refuse'):
+            # mutant pin: the gate MUST refuse this pair
+            if why:
+                print('PASS %s refused: %s' % (name, why))
+                entries.append({'id': name, 'kind': 'mutant', 'status': 'refused',
+                                'refused': why, 'bin': None, 'bin_sha': None})
+                refused += 1
+            else:
+                fails.append(name)
+                print('FAIL %s ACCEPTED, pin says %s (%s)' % (name, expect, digests))
+            continue
+        if why:
+            refused += 1
+            fails.append(name)
+            print('FAIL %s REFUSED: %s (%s, expect %s)' % (name, why, digests, expect))
+            entries.append({'id': name, 'kind': 'kernel', 'status': 'refused',
+                            'refused': why, 'bin': None, 'bin_sha': None})
+            continue
+        print('PASS %s %s expect %s' % (name, digests, expect.split()[-1]))
+        for face in ('c', 'co', 'k', 'ko'):
+            binp = os.path.join(KOUT, '%s_%s.bin' % (name, face))
+            entries.append({'id': '%s_%s' % (name, face), 'kernel': name,
+                            'face': face, 'kind': 'kernel', 'tag': 'cal' if name == 'Kcal' else 'kernel',
+                            'status': 'ok', 'timed': face in ('co', 'ko'),
+                            'src': os.path.relpath(os.path.join(srcdir, name + ('.c' if face[0] == 'c' else '.kiln')), ROOT),
+                            'bin': os.path.relpath(binp, ROOT),
+                            'bin_sha': sha_of(binp),
+                            'face_sha': cc_sha if face[0] == 'c' else kiln_sha,
+                            'check': builds[face], 'argv': list(KERNEL_ARGV)})
+        if name == 'Kcal':
+            for face in ('co', 'ko'):
+                kcal['Kcal_' + face] = kcal_model('Kcal_' + face,
+                                                  os.path.join(KOUT, 'Kcal_%s.bin' % face),
+                                                  KCAL_ITERS)
+                k = kcal['Kcal_' + face]
+                print('CAL Kcal_%s %s %d instr/iter model %s -> %d cyc / %d iters'
+                      % (face, k['loop'], k['instrs_per_iter'], KCAL_MODEL_DOC,
+                         k['cycles_model'], KCAL_ITERS))
+    # the LEG A in-session baselines: the UNMODIFIED twins, both optimized
+    # faces, built by bench_kiln's own reference path (read-only) and staged
+    # as copies - the corpus and the oracle stay separate (PROBE-ONLY LAW).
+    os.makedirs(BASEDIR, exist_ok=True)
+    twins = sorted(os.path.basename(p)[:-5] for p in glob.glob(os.path.join(bk.BENCH, '*.kiln')))
+    ref = bk.build(twins)
+    for n in twins:
+        for face in ('co', 'ko'):
+            src = os.path.join(bk.WORK, '%s_%s.bin' % (n, face))
+            dst = os.path.join(BASEDIR, '%s_%s.bin' % (n, face))
+            shutil.copy(src, dst)
+            entries.append({'id': 'base_%s_%s' % (n, face), 'twin': n, 'face': face,
+                            'kind': 'baseline', 'tag': 'baseline', 'status': 'ok',
+                            'timed': True, 'src': os.path.relpath(os.path.join(bk.BENCH, n + ('.c' if face[0] == 'c' else '.kiln')), ROOT),
+                            'bin': os.path.relpath(dst, ROOT), 'bin_sha': sha_of(dst),
+                            'face_sha': cc_sha if face[0] == 'c' else kiln_sha,
+                            'check': ref[n][0], 'uses_fixture': True})
+    manifest = {'tool': REGEN_KERNELS,
+                'compilers': {'cc': cc_sha, 'kiln': kiln_sha},
+                'fixture_sha': sha_of(bk.FIXTURE),
+                'twins': twins,
+                'kcal': {'iters': KCAL_ITERS, 'model': KCAL_MODEL_DOC, 'faces': kcal},
+                'entries': entries}
+    with open(os.path.join(SCRATCH, 'kernel-manifest.json'), 'w') as f:
+        json.dump(manifest, f, indent=1, sort_keys=True)
+    ok = [e for e in entries if e['status'] == 'ok']
+    print('manifest: %d consumable entries, %d refused (%s)'
+          % (len(ok), refused, os.path.relpath(os.path.join(SCRATCH, 'kernel-manifest.json'), ROOT)))
+    if fails:
+        print('kernels: %d FAIL of %d pins' % (len(fails), len(names) + len(mutants)))
+        return 1
+    print('kernels: %d pairs parity-clean, %d mutant pins refused'
+          % (len(names), len(mutants)))
+    return 0
+
+
 def main(argv):
     mode = None
     twin = None
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ('--static', '--fixtures', '--splitcases', '--splits'):
+        if a in ('--static', '--fixtures', '--splitcases', '--splits', '--kernels', '--leg-a'):
             mode = a
         elif a == '--twin' and i + 1 < len(argv):
             i += 1
             twin = argv[i]
+        elif a == '--dry' and mode == '--leg-a':
+            pass
         else:
             print(__doc__)
             return 2
@@ -1140,6 +1350,11 @@ def main(argv):
         return run_splitcases()
     if mode == '--splits':
         return run_splits([twin] if twin else None)
+    if mode == '--kernels':
+        return run_kernels()
+    if mode == '--leg-a':
+        import probe_speed26_lega
+        return probe_speed26_lega.main([a for a in argv if a != '--leg-a'])
     print(__doc__)
     return 2
 

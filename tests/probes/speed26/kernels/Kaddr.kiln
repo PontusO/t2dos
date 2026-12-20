@@ -1,0 +1,32 @@
+# Kaddr.kiln - kiln twin of Kaddr.c: same two computed-base loads per
+# iteration, same 24000 x 64 trip counts, same digest. Prices the `addr`
+# class (extra base adds per access). All values in [0, 1000003), no wrap.
+# Hand/derivation: derive.py, rep=2 hand value 12235, digest 991634.
+fn main() -> int {
+  region s {
+    let A = [int; 256] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 256) { x = (x * 12291 + 1) % 65521; A[i] = x % 101; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let p = 0;
+    while (p < 24000) {
+      i = 0;
+      while (i < 64) {
+        let v = A[i + i + 1] + A[i + i + 66];
+        acc = acc + v;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

@@ -1,0 +1,35 @@
+# Kbyte.kiln - kiln twin of Kbyte.c: the same byte read/bump/write-back
+# loop, the same 11000 x 128 trip counts, the same digest. Prices the
+# byte-vs-word access-width class. Values 0..99: byte and signed char
+# agree (the twins' ASCII rule); folds stay below 1000003.
+# Hand/derivation: derive.py, rep=2 hand value 14101, digest 810228.
+fn main() -> int {
+  region s {
+    let B = [byte; 128] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 128) { x = (x * 12291 + 1) % 65521; B[i] = x % 97; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let p = 0;
+    while (p < 11000) {
+      i = 0;
+      while (i < 128) {
+        let c = B[i] + 3;
+        if (c >= 100) { c = c - 97; }
+        B[i] = c;
+        acc = acc + c;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}
