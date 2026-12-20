@@ -606,6 +606,16 @@ def split_bands(loops):
     bands += [(n + '_net', 'pg_%s - (%s)' % (n, ' + '.join('pg_' + c for c in kids[n])), w)
               for (n, _, _, w) in loops if kids[n]]
     bands.append(('outside', 'pg_win - pg_' + root[0], 0))
+    # the card prints one `time <band> <ms>` line per band and the LEG A
+    # capture splits total from band on `^time (-?\d+)` vs `^time [A-Za-z_]
+    # ...`: a digit-leading name would be read as the TOTAL (and a name
+    # with a space or punctuation would die silently), so refuse it here,
+    # at manifest build, not on the card.
+    for b, _, _ in bands:
+        if not re.fullmatch(r'[A-Za-z_]\w*', b):
+            raise SplitRefuse('band name %r must be [A-Za-z_] followed by'
+                              ' word characters (the time <band> line must'
+                              ' not read as a total)' % b)
     return bands, root[0]
 
 
@@ -1629,18 +1639,29 @@ def attribute(entries, session, compilers, sm, km, plans):
             ppi = kprice[itc['kernel']][0] - sum(kprice[k][0] for k in iso)
             cpi = kprice[itc['kernel']][1] - sum(kprice[k][1] for k in iso)
             for loop in plan['loops']:
+                if not all(c in loop['classes'] for c in itc['causes']):
+                    continue    # not classified for every cause: the loop
+                                # was never this interaction's candidate
                 diffs = [_diff(loop, c) for c in itc['causes']]
-                if not all(diffs):
-                    continue
-                bad = [(i, d) for i, d in enumerate(diffs) if (d > 0) != (ppi > 0)]
+                bad = next(((c, d) for c, d in zip(itc['causes'], diffs)
+                            if d <= 0), None)
                 if bad:
-                    i, d = bad[0]
+                    c, d = bad
                     L.append('UNPRICED %s %s interaction %s: constituent %s is'
                              ' carried %s while the interaction prices %s:'
                              ' the shapes disagree'
-                             % (twin, loop['loop'], itc['name'], itc['causes'][i],
-                                'lighter' if d < 0 else 'heavier',
-                                'kiln-heavier' if ppi > 0 else 'kiln-lighter'))
+                             % (twin, loop['loop'], itc['name'], c,
+                                'lighter' if d < 0 else 'even', _pdir(ppi)))
+                    continue
+                if ppi <= 0:
+                    # positive presence everywhere but no synergy left: the
+                    # iso kernels already account for (or outweigh) the
+                    # paired one - sub-additive noise, not an interaction.
+                    L.append('UNPRICED %s %s interaction %s: the paired kernel'
+                             ' costs %s its isos (%+.6f ms/iter): sub-additive,'
+                             ' no synergy to price'
+                             % (twin, loop['loop'], itc['name'],
+                                'less than' if ppi < 0 else 'exactly', ppi))
                     continue
                 amt = ppi * loop['iters']
                 rows.append((loop.get('band'), amt))
@@ -1744,6 +1765,17 @@ def _diff(loop, cause):
     if cd is None:
         return 0
     return cd['diff'] if isinstance(cd, dict) else cd
+
+
+def _pdir(ppi):
+    """How an interaction residual reads in a refusal line: a zero residual
+    is the paired kernel costing exactly what its isos do (neutral), never
+    'kiln-lighter' (which means it costs LESS than the isos)."""
+    if ppi > 0:
+        return 'kiln-heavier'
+    if ppi < 0:
+        return 'kiln-lighter'
+    return 'nothing over its isos'
 
 
 def attrib_entries(path):
