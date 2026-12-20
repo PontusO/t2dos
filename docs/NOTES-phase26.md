@@ -789,6 +789,58 @@ per class (recompute: grep '^price' the block, group by class column).
   floor, not one shape's bound, and may deserve a higher owner-set
   floor; the probe cannot say.
 
+## LEG B marginal pairs (Task 6, PC side, owner go-ahead "Leg b")
+
+Instrument, not a result: the corpus and runner that price what a shape
+ADDS inside a hot-loop-shaped body (LEG A's isolated kernels are upper
+bounds: every one GROSSed its band). The card leg (--leg-b) is the
+controller's to run; nothing here timed a board.
+
+- Corpus tests/probes/speed26/marginals/, 8 pairs (guard addr licm spill
+  remat branch width_b width_w): shared scalar-scan body (fold acc+7,
+  j-walk +7 wrap 90, PASSES x 90 iters), S = B + ONE source trigger.
+  Data-shape law: every addend is 7 (G/H/A uniform), so B and S fold
+  identical values and all 16 faces print (69 + 7*603000) mod 1000003 =
+  221057 (derive.py mscan, asserted). PASSES 6700 (rule 3 floor: B_co
+  25 slots x 603000 / 149.000 MHz = 101 ms; the max face Swidthw_ko
+  91 slots / 117.629 MHz = 467 ms runs past the ~400 soft cap, ruled:
+  the floor binds, LEG A precedent ran 1106 ms).
+- Gates (--marginal-kernels, all green, rc 0): digest parity through
+  gate_parity across native/cc/cc -O/kiln/kiln -O (Mfold2 mutant refused
+  naming the mismatch: kiln faces 216069 vs referee 189069), and the
+  static proof per pair from the .expect pins (hot-loop span pinned =
+  drift refusal, exact pattern counts): S_ko carries (guard 1, addr 2,
+  licm 10, slot 20, ite 6, cbranch 4, strb 1, strnf 1), B_ko provably
+  does not (0, 0, 9, 17, 0, 3, 0, 0). Mshape mutant passes parity and
+  is refused by the SHAPE gate (claims guard, its 52-slot loop has no
+  b.cc-out - the read moved out of the loop).
+- Shape discovery worth keeping: kiln's ite/moveq/movne (DISCOVERED_2)
+  comes from a comparison USED AS A VALUE (the linecount `a == 32 ||
+  a == 9` chain); the plain `let q = 0; if (c) { q = 1; }` spelling
+  compiles to cmp + b.cc even at -O (Kremat's own loop shows it) - it
+  does NOT prove the class. Sremat's trigger is the ||-chain for that
+  reason.
+- Session furniture: marginal manifest build/kb26/marginal/manifest.json
+  carries the SAME 10 baseline + 2 Kcal entries copied from the kernel
+  manifest (identical bin_sha), so LEG B's baselines stay comparable to
+  LEG A's. --leg-b reuses run_session/read_journal/trim_torn/resume/
+  face-hash-end untouched (journal /tmp/opencode/legB26.jsonl, results
+  legB26-results.json, plan baselines -> Kcal -> B_co S_co B_ko S_ko
+  class-major). dry walk: PASS (44 jobs, 10 baseline + 2 cal first, 32
+  marginal last, resume proved); the zero-marginal manifest FAILs the
+  walk naming the zero (test_legb26.py 12 pins, 0 FAIL).
+- Analysis --marginals (pins: --marginalcases 3/3 hand-computed, RED
+  shown against a stub core first): per class kiln/cc ms/iter + cycles
+  through the session's own Kcal, NOT-ISOLATING when cc pays > 25% of
+  the kiln marginal; per twin the hot band delta (from the ARCHIVED
+  legA26-results.json bands only) vs sum of the carried classes'
+  kiln marginals x trips, signed residual + uniform cyc/iter estimate,
+  negative residual CAUTION, rc 1 on any flag. Static slot estimates
+  say guard/remat (and maybe licm/spill/branch) will print
+  NOT-ISOLATING on the card: the triggers cost cc real slots too (that
+  is what the honesty control is FOR - the instrument reports, the
+  card rules).
+
 ## CLOSE
 
 - PROBE-ONLY audit: `git diff --name-only main..kiln-26` outside
