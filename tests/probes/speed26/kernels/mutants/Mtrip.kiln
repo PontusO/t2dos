@@ -1,0 +1,30 @@
+# Mtrip.kiln - the kiln side of the Mtrip mutant pin: inner trip 255
+# where Mtrip.c uses 256. The parity gate must REFUSE the pair.
+fn main() -> int {
+  region s {
+    let A = [int; 256] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 256) { x = (x * 12291 + 1) % 65521; A[i] = x % 101; i = i + 1; }
+    let m = A[3] + A[9] * 2;
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let p = 0;
+    while (p < 5) {
+      i = 0;
+      while (i < 255) {
+        acc = acc + A[i] + m;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

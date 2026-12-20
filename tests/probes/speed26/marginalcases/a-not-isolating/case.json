@@ -1,0 +1,7 @@
+{
+ "desc": "cc pays 50% of the kiln marginal: NOT-ISOLATING, rc 1",
+ "results": "legb.json",
+ "manifest": "manifest.json",
+ "deltas": {},
+ "rc": 1
+}

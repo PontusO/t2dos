@@ -1,0 +1,4 @@
+{"kind": "coarse", "name": "coarse_stmt", "phase": "inner",
+ "source": ["fn main() -> int {", "  let h = 5;", "  let k = 0;", "  while (k < 9) {",
+            "    h = h + k;", "    k = k + 1;", "  }", "  exit(0);", "}"],
+ "anchor": "h = h + k;"}

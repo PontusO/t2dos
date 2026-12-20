@@ -1,0 +1,83 @@
+{
+ "compilers": {
+  "cc": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "kiln": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+ },
+ "entries": [
+  {
+   "bin": "build/kb26/split/twinA_co.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "check": "check 1",
+   "face": "co",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "twinA_co",
+   "kind": "split",
+   "phases": [
+    {
+     "band": "L1",
+     "wraps": 1
+    },
+    {
+     "band": "L2",
+     "wraps": 3
+    },
+    {
+     "band": "outside",
+     "wraps": 0
+    }
+   ],
+   "smoke": {
+    "bands": {},
+    "overhead": "OK twinA_co sum 945 unmod 940 pct 1",
+    "time": 1,
+    "unmod": 1
+   },
+   "status": "ok",
+   "twin": "twinA"
+  },
+  {
+   "bin": "build/kb26/split/twinA_ko.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "check": "check 1",
+   "face": "ko",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "twinA_ko",
+   "kind": "split",
+   "phases": [
+    {
+     "band": "L1",
+     "wraps": 1
+    },
+    {
+     "band": "L2",
+     "wraps": 3
+    },
+    {
+     "band": "outside",
+     "wraps": 0
+    }
+   ],
+   "smoke": {
+    "bands": {},
+    "overhead": "OK twinA_ko sum 1005 unmod 1000 pct 1",
+    "time": 1,
+    "unmod": 1
+   },
+   "status": "ok",
+   "twin": "twinA"
+  }
+ ],
+ "fixture_sha": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "tool": "python3 tools/probe_speed26.py --splits",
+ "twins": {
+  "twinA": {
+   "bands": [
+    "L1",
+    "L2",
+    "outside"
+   ],
+   "check": "check 1",
+   "smoke_suspect_overhead": false
+  }
+ }
+}

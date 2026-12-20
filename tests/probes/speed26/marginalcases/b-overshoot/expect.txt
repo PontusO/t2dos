@@ -1,0 +1,8 @@
+regenerate: python3 tools/probe_speed26.py --marginals
+session legs26-caseB
+compilers: cc 000000000000 kiln 111111111111
+calib co 6000 model cycles / 6 ms = 1.000 MHz (instrs 6/iter loop 0x36..0x42 @cccccccccccc)
+calib ko 14000 model cycles / 14 ms = 1.000 MHz (instrs 14/iter loop 0x40..0x5e @kkkkkkkkkkkk)
+marginal spill kiln 0.040000 cc 0.001000 ms/iter | 40.000 cyc/iter co-cal cccccccccccc ko-cal kkkkkkkkkkkk | ISOLATING (cc 2.5%)
+share fx roll band 30.000 ms iters 1000 carried spill sum 39.000 residual -9.000 uniform -9.000 cyc/iter
+CAUTION fx roll: the carried excess overshoots the band by 9.000 ms - a band carries no negative excess: either the pairs bundle shared trigger work (Sguard carries the addr recompute, Swidth carries guard+addr, so co-carried classes double-count it) or a presence flag the loop does not actually carry; report never average

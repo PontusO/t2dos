@@ -1,0 +1,24 @@
+# Kmul.kiln - kiln twin of Kmul.c: the same per-iteration *31 + % roll,
+# the same 1000000 trip count, the same digest. Prices the `mul` class.
+# 31 * acc + i stays below 2^31 and positive, so both dialects divide the
+# same way (the checksum twin's rule).
+# Hand/derivation: derive.py, rep=2 hand values 69 -> 2139 -> 66310,
+# digest 365003.
+fn main() -> int {
+  region s {
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let i = 0;
+    while (i < 1000000) {
+      acc = (acc * 31 + i) % 1000003;
+      i = i + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

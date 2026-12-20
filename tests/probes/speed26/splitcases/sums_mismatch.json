@@ -1,0 +1,5 @@
+{"kind": "digest",
+ "name": "sums_mismatch",
+ "twin": "synth", "face": "ko",
+ "want": "check 12345",
+ "output": ["check 12345", "time 100", "time roll 60", "time passes_net 20", "time outside 10"]}

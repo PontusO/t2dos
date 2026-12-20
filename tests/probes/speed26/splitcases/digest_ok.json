@@ -1,0 +1,5 @@
+{"kind": "digest",
+ "name": "digest_ok",
+ "twin": "synth", "face": "ko",
+ "want": "check 12345",
+ "output": ["check 12345", "time 100", "time roll 60", "time passes_net 30", "time outside 10"]}

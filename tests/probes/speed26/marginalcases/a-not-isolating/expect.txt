@@ -1,0 +1,6 @@
+regenerate: python3 tools/probe_speed26.py --marginals
+session legs26-caseA
+compilers: cc 000000000000 kiln 111111111111
+calib co 6000 model cycles / 6 ms = 1.000 MHz (instrs 6/iter loop 0x36..0x42 @cccccccccccc)
+calib ko 14000 model cycles / 14 ms = 1.000 MHz (instrs 14/iter loop 0x40..0x5e @kkkkkkkkkkkk)
+marginal guard kiln 0.040000 cc 0.020000 ms/iter | 40.000 cyc/iter co-cal cccccccccccc ko-cal kkkkkkkkkkkk | NOT-ISOLATING (cc 50.0%)

@@ -1,0 +1,87 @@
+{
+ "tool": "probe_speed26 --leg-b",
+ "session": "legs26-caseB",
+ "compilers": {
+  "cc": "0000000000000000000000000000000000000000000000000000000000000000",
+  "kiln": "1111111111111111111111111111111111111111111111111111111111111111"
+ },
+ "count": 6,
+ "entries": [
+  {
+   "id": "Kcal_co",
+   "kind": "cal",
+   "tag": "cal",
+   "runs": [
+    6,
+    7,
+    6
+   ],
+   "best_ms": 6,
+   "bin_sha": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  {
+   "id": "Kcal_ko",
+   "kind": "cal",
+   "tag": "cal",
+   "runs": [
+    14,
+    15,
+    14
+   ],
+   "best_ms": 14,
+   "bin_sha": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "id": "Bspill_co",
+   "kind": "marginal",
+   "class": "spill",
+   "role": "B",
+   "face": "co",
+   "runs": [
+    100,
+    102,
+    100
+   ],
+   "best_ms": 100
+  },
+  {
+   "id": "Sspill_co",
+   "kind": "marginal",
+   "class": "spill",
+   "role": "S",
+   "face": "co",
+   "runs": [
+    101,
+    103,
+    101
+   ],
+   "best_ms": 101
+  },
+  {
+   "id": "Bspill_ko",
+   "kind": "marginal",
+   "class": "spill",
+   "role": "B",
+   "face": "ko",
+   "runs": [
+    200,
+    202,
+    200
+   ],
+   "best_ms": 200
+  },
+  {
+   "id": "Sspill_ko",
+   "kind": "marginal",
+   "class": "spill",
+   "role": "S",
+   "face": "ko",
+   "runs": [
+    240,
+    242,
+    240
+   ],
+   "best_ms": 240
+  }
+ ]
+}

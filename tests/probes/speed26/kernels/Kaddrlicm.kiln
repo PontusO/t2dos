@@ -1,0 +1,34 @@
+# Kaddrlicm.kiln - kiln twin of Kaddrlicm.c: the invariant base folded
+# into two deep per-pass addresses, the same 24000 x 64 trip counts, the
+# same digest. Paired kernel: prices the addr x licm INTERACTION row.
+# Hand/derivation: derive.py, rep=2 hand value 12067, digest 975640.
+fn main() -> int {
+  region s {
+    let A = [int; 256] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 256) { x = (x * 12291 + 1) % 65521; A[i] = x % 101; i = i + 1; }
+    let base = A[7];
+    while (base >= 16) { base = base - 16; }
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let p = 0;
+    while (p < 24000) {
+      i = 0;
+      while (i < 64) {
+        let v = A[base + i + i] + A[base + i + i + 65];
+        acc = acc + v;
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

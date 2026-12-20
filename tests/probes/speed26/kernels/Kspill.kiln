@@ -1,0 +1,66 @@
+# Kspill.kiln - kiln twin of Kspill.c: fourteen chained live accumulators
+# per iteration, the same 5000 x 64 trip counts, the same fold order and
+# the same digest. Prices the `spill` class (register pressure traffic).
+# Chain sums stay below 2 * 1000003 + 100, two guarded subtracts fold
+# exactly, nothing wraps.
+# Hand/derivation: derive.py, rep=2 hand value 167326, digest 80687.
+fn main() -> int {
+  region s {
+    let A = [int; 64] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 64) { x = (x * 12291 + 1) % 65521; A[i] = x % 101; i = i + 1; }
+    let seed = 31 * argc() + 7;
+    let t0 = seed; let t1 = seed + 1; let t2 = seed + 2; let t3 = seed + 3;
+    let t4 = seed + 4; let t5 = seed + 5; let t6 = seed + 6; let t7 = seed + 7;
+    let t8 = seed + 8; let t9 = seed + 9; let t10 = seed + 10;
+    let t11 = seed + 11; let t12 = seed + 12; let t13 = seed + 13;
+    let tm = millis();
+    let p = 0;
+    while (p < 5000) {
+      i = 0;
+      while (i < 64) {
+        let v = A[i];
+        let u0 = t0;
+        t0 = t0 + t1 + v; if (t0 >= 1000003) { t0 = t0 - 1000003; } if (t0 >= 1000003) { t0 = t0 - 1000003; }
+        t1 = t1 + t2 + v; if (t1 >= 1000003) { t1 = t1 - 1000003; } if (t1 >= 1000003) { t1 = t1 - 1000003; }
+        t2 = t2 + t3 + v; if (t2 >= 1000003) { t2 = t2 - 1000003; } if (t2 >= 1000003) { t2 = t2 - 1000003; }
+        t3 = t3 + t4 + v; if (t3 >= 1000003) { t3 = t3 - 1000003; } if (t3 >= 1000003) { t3 = t3 - 1000003; }
+        t4 = t4 + t5 + v; if (t4 >= 1000003) { t4 = t4 - 1000003; } if (t4 >= 1000003) { t4 = t4 - 1000003; }
+        t5 = t5 + t6 + v; if (t5 >= 1000003) { t5 = t5 - 1000003; } if (t5 >= 1000003) { t5 = t5 - 1000003; }
+        t6 = t6 + t7 + v; if (t6 >= 1000003) { t6 = t6 - 1000003; } if (t6 >= 1000003) { t6 = t6 - 1000003; }
+        t7 = t7 + t8 + v; if (t7 >= 1000003) { t7 = t7 - 1000003; } if (t7 >= 1000003) { t7 = t7 - 1000003; }
+        t8 = t8 + t9 + v; if (t8 >= 1000003) { t8 = t8 - 1000003; } if (t8 >= 1000003) { t8 = t8 - 1000003; }
+        t9 = t9 + t10 + v; if (t9 >= 1000003) { t9 = t9 - 1000003; } if (t9 >= 1000003) { t9 = t9 - 1000003; }
+        t10 = t10 + t11 + v; if (t10 >= 1000003) { t10 = t10 - 1000003; } if (t10 >= 1000003) { t10 = t10 - 1000003; }
+        t11 = t11 + t12 + v; if (t11 >= 1000003) { t11 = t11 - 1000003; } if (t11 >= 1000003) { t11 = t11 - 1000003; }
+        t12 = t12 + t13 + v; if (t12 >= 1000003) { t12 = t12 - 1000003; } if (t12 >= 1000003) { t12 = t12 - 1000003; }
+        t13 = t13 + u0 + v; if (t13 >= 1000003) { t13 = t13 - 1000003; } if (t13 >= 1000003) { t13 = t13 - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    let total = 0;
+    total = total + t0; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t1; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t2; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t3; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t4; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t5; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t6; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t7; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t8; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t9; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t10; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t11; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t12; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    total = total + t13; if (total >= 1000003) { total = total - 1000003; } if (total >= 1000003) { total = total - 1000003; }
+    print("check ");
+    put_int(total);
+    putchar(10);
+    print("time ");
+    put_int(millis() - tm);
+    putchar(10);
+  }
+  exit(0);
+}

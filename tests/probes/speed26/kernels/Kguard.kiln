@@ -1,0 +1,37 @@
+# Kguard.kiln - kiln twin of Kguard.c: one opaque-indexed byte load per
+# iteration, the same 24000 x 90 trip counts, the same digest. On this
+# side every G[j] runs the bounds-trap guard pair (the static diff's
+# DISCOVERED_1: cmp + b.cc into the raise stub) - the probe's headline
+# cause, priced here. Values 0..100, single-subtract folds.
+# Hand/derivation: derive.py, rep=2 hand value 9037, digest 615748.
+fn main() -> int {
+  region s {
+    let G = [byte; 96] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 96) { x = (x * 12291 + 1) % 65521; G[i] = x % 101; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let j = acc;
+    while (j >= 90) { j = j - 90; }
+    let t0 = millis();
+    let p = 0;
+    while (p < 24000) {
+      i = 0;
+      while (i < 90) {
+        acc = acc + G[j];
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        j = j + 7;
+        if (j >= 90) { j = j - 90; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

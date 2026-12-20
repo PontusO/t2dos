@@ -24,7 +24,20 @@ windows, same-session time-neutral, app `.s` -10.5% - and the board
 re-measurement has since ANSWERED on the shipping face: 1.83x,
 time-neutral on silicon, so the shipped promote did not move the gap and
 what is left of this lever is no longer a named cause - a fresh causal
-probe, not more allocation, HANDOVER 0ai.),
+probe, not more allocation, HANDOVER 0ai. PHASE 26 MEASURED (2026-12-20,
+probe-only, nothing shipped): the speed probe legA26 priced the 1.83x -
+it sits in each twin's ONE hot loop (band deltas +-5 ms outside), paid
+as near-uniform per-iteration overhead (Kcal: kiln -O's own model loop
+runs at 117.6 MHz vs cc -O's 149.0, 79 percent, before any shape is
+carried); isolated-shape card bounds rank spill, loop addressing and
+trap guards as the top three, no shape owns a proven share (bounds only,
+cap law); LEG B's marginal pairs then priced shares NET of cc's own
+cost (every trigger NOT-ISOLATING - cc pays 28-72% of each; the excess
+ranking puts byte/word RMW widths and loop addressing on top and spill
+near the bottom; hexfmt and wordfreq leave 31-59 cyc/iter uniform
+unpriced after every carried shape is paid - the measured uniform
+overhead is the named target); the follow-up speed phase gates at 1.0
+percent of the card total or dies, HANDOVER 0al.),
 the syscall surface exports that stand between kiln and 13 of the 19 unported
 tools
 (one plumbing phase), and two storage shapes (file-scope data segments,

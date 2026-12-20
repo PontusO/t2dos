@@ -1,0 +1,42 @@
+{
+ "tool": "synthetic",
+ "compilers": {
+  "cc": "0000000000000000000000000000000000000000000000000000000000000000",
+  "kiln": "1111111111111111111111111111111111111111111111111111111111111111"
+ },
+ "kcal": {
+  "faces": {
+   "Kcal_co": {
+    "cycles_model": 6000,
+    "instrs_per_iter": 6,
+    "loop": "0x36..0x42"
+   },
+   "Kcal_ko": {
+    "cycles_model": 14000,
+    "instrs_per_iter": 14,
+    "loop": "0x40..0x5e"
+   }
+  }
+ },
+ "classes": [
+  "guard"
+ ],
+ "entries": [
+  {
+   "id": "Bguard_co",
+   "iters": 1000
+  },
+  {
+   "id": "Bguard_ko",
+   "iters": 1000
+  },
+  {
+   "id": "Sguard_co",
+   "iters": 1000
+  },
+  {
+   "id": "Sguard_ko",
+   "iters": 1000
+  }
+ ]
+}

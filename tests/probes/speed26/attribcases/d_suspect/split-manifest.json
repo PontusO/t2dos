@@ -1,0 +1,65 @@
+{
+ "compilers": {
+  "cc": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "kiln": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+ },
+ "entries": [
+  {
+   "bin": "build/kb26/split/twinD_co.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "check": "check 1",
+   "face": "co",
+   "face_sha": "cafe000000000000000000000000000000000000000000000000000000000000",
+   "id": "twinD_co",
+   "kind": "split",
+   "phases": [
+    {
+     "band": "L1",
+     "wraps": 1
+    }
+   ],
+   "smoke": {
+    "bands": {},
+    "overhead": "OK twinD_co sum 950 unmod 940 pct 1",
+    "time": 1,
+    "unmod": 1
+   },
+   "status": "ok",
+   "twin": "twinD"
+  },
+  {
+   "bin": "build/kb26/split/twinD_ko.bin",
+   "bin_sha": "abababababababababababababababababababababababababababababababab",
+   "check": "check 1",
+   "face": "ko",
+   "face_sha": "f00d000000000000000000000000000000000000000000000000000000000000",
+   "id": "twinD_ko",
+   "kind": "split",
+   "phases": [
+    {
+     "band": "L1",
+     "wraps": 1
+    }
+   ],
+   "smoke": {
+    "bands": {},
+    "overhead": "OVERHEAD twinD_ko sum 1130 unmod 1060 pct 7 SUSPECT",
+    "time": 1,
+    "unmod": 1
+   },
+   "status": "ok",
+   "twin": "twinD"
+  }
+ ],
+ "fixture_sha": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+ "tool": "python3 tools/probe_speed26.py --splits",
+ "twins": {
+  "twinD": {
+   "bands": [
+    "L1"
+   ],
+   "check": "check 1",
+   "smoke_suspect_overhead": true
+  }
+ }
+}

@@ -1,0 +1,21 @@
+regenerate: python3 tools/probe_speed26.py --attrib
+attrib session synthetic 10 entries compilers cc cccccccccccc kiln kkkkkkkkkkkk
+calib co 70000000 model cycles / 70 ms = 1000.000 MHz (instrs 6/iter iters 10000000 loop 0x36..0x42 face cafe00000000)
+calib ko 150000000 model cycles / 125 ms = 1200.000 MHz (instrs 14/iter iters 10000000 loop 0x528..0x54e face f00d00000000)
+kernel Kaddr iters 1000000 co 30 ms ko 50 ms delta 20 ms = 0.000020 ms/iter, 30.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Kaddrlicm iters 1000000 co 80 ms ko 90 ms delta 10 ms = 0.000010 ms/iter, 28.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Klicm iters 1000000 co 40 ms ko 90 ms delta 50 ms = 0.000050 ms/iter, 68.0 cycles/iter @co cafe00000000 + ko f00d00000000
+gap twinG co 400 ko 500 gap 100 ms
+UNPRICED twinG N1 addr kernel Kaddr prices the kiln-heavier direction, this loop carries it lighter: the shapes disagree
+UNPRICED twinG N1 licm kernel Klicm prices the kiln-heavier direction, this loop carries it lighter: the shapes disagree
+price twinG N2 addr Kaddr iters 100000 x 0.000020 ms/iter = 2.000 ms | 3000000 cycles @co cafe00000000 + ko f00d00000000
+price twinG N2 licm Klicm iters 100000 x 0.000050 ms/iter = 5.000 ms | 6800000 cycles @co cafe00000000 + ko f00d00000000
+UNPRICED twinG N3 addr kernel Kaddr prices the kiln-heavier direction, this loop carries it lighter: the shapes disagree
+price twinG N3 licm Klicm iters 100000 x 0.000050 ms/iter = 5.000 ms | 6800000 cycles @co cafe00000000 + ko f00d00000000
+UNPRICED twinG N1 interaction addr+licm: constituent addr is carried lighter while the interaction prices kiln-lighter: the shapes disagree
+UNPRICED twinG N2 interaction addr+licm: the paired kernel costs less than its isos (-0.000060 ms/iter): sub-additive, no synergy to price
+UNPRICED twinG N3 interaction addr+licm: constituent addr is carried even while the interaction prices kiln-lighter: the shapes disagree
+UNATTRIBUTED twinG 88.000 ms
+attributed twinG 12.000 of gap 100 ms coverage 12.0% BELOW-80 (named residual above)
+split twinG n/a (no card split entries: consistency vs splits unavailable)
+exit 0

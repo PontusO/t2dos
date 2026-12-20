@@ -1,0 +1,42 @@
+{
+ "interactions": [
+  {
+   "causes": [
+    "addr",
+    "licm"
+   ],
+   "kernel": "Kaddrlicm",
+   "name": "addr+licm"
+  }
+ ],
+ "loops": [
+  {
+   "band": "N1",
+   "classes": {
+    "addr": -1,
+    "licm": -2
+   },
+   "iters": 100000,
+   "loop": "N1"
+  },
+  {
+   "band": "N2",
+   "classes": {
+    "addr": 1,
+    "licm": 2
+   },
+   "iters": 100000,
+   "loop": "N2"
+  },
+  {
+   "band": "N3",
+   "classes": {
+    "addr": 0,
+    "licm": 2
+   },
+   "iters": 100000,
+   "loop": "N3"
+  }
+ ],
+ "twin": "twinG"
+}

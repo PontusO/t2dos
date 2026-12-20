@@ -1,0 +1,13 @@
+regenerate: python3 tools/probe_speed26.py --attrib
+attrib session synthetic 8 entries compilers cc cccccccccccc kiln kkkkkkkkkkkk
+calib co 70000000 model cycles / 70 ms = 1000.000 MHz (instrs 6/iter iters 10000000 loop 0x36..0x42 face cafe00000000)
+calib ko 150000000 model cycles / 125 ms = 1200.000 MHz (instrs 14/iter iters 10000000 loop 0x528..0x54e face f00d00000000)
+kernel Klicm iters 1000000 co 40 ms ko 90 ms delta 50 ms = 0.000050 ms/iter, 68.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Kspill iters 1000000 co 25 ms ko 75 ms delta 50 ms = 0.000050 ms/iter, 65.0 cycles/iter @co cafe00000000 + ko f00d00000000
+gap twinB co 500 ko 550 gap 50 ms
+price twinB L1 licm Klicm iters 1000000 x 0.000050 ms/iter = 50.000 ms | 68000000 cycles @co cafe00000000 + ko f00d00000000
+price twinB L2 spill Kspill iters 200000 x 0.000050 ms/iter = 10.000 ms | 13000000 cycles @co cafe00000000 + ko f00d00000000
+INTERACTION twinB negative-coherence -10.000 ms (isolated prices 60.000 overshoot the gap 50; attribution capped at the gap)
+attributed twinB 50.000 of gap 50 ms coverage 100.0%
+split twinB n/a (no card split entries: consistency vs splits unavailable)
+exit 0

@@ -1,0 +1,20 @@
+regenerate: python3 tools/probe_speed26.py --attrib
+attrib session synthetic 14 entries compilers cc cccccccccccc kiln kkkkkkkkkkkk
+calib co 70000000 model cycles / 70 ms = 1000.000 MHz (instrs 6/iter iters 10000000 loop 0x36..0x42 face cafe00000000)
+calib ko 150000000 model cycles / 125 ms = 1200.000 MHz (instrs 14/iter iters 10000000 loop 0x528..0x54e face f00d00000000)
+kernel Kaddr iters 1000000 co 30 ms ko 50 ms delta 20 ms = 0.000020 ms/iter, 30.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Kaddrlicm iters 1000000 co 20 ms ko 120 ms delta 100 ms = 0.000100 ms/iter, 124.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Klicm iters 1000000 co 40 ms ko 90 ms delta 50 ms = 0.000050 ms/iter, 68.0 cycles/iter @co cafe00000000 + ko f00d00000000
+kernel Kspill iters 1000000 co 25 ms ko 75 ms delta 50 ms = 0.000050 ms/iter, 65.0 cycles/iter @co cafe00000000 + ko f00d00000000
+gap twinA co 940 ko 1000 gap 60 ms
+price twinA L1 addr Kaddr iters 100000 x 0.000020 ms/iter = 2.000 ms | 3000000 cycles @co cafe00000000 + ko f00d00000000
+price twinA L1 licm Klicm iters 100000 x 0.000050 ms/iter = 5.000 ms | 6800000 cycles @co cafe00000000 + ko f00d00000000
+price twinA L2 licm Klicm iters 500000 x 0.000050 ms/iter = 25.000 ms | 34000000 cycles @co cafe00000000 + ko f00d00000000
+price twinA L2 spill Kspill iters 500000 x 0.000050 ms/iter = 25.000 ms | 32500000 cycles @co cafe00000000 + ko f00d00000000
+INTERACTION twinA L1 addr+licm Kaddrlicm iters 100000 x 0.000030 ms/iter = 3.000 ms | 2600000 cycles @co cafe00000000 + ko f00d00000000
+attributed twinA 60.000 of gap 60 ms coverage 100.0%
+split twinA co 945 ko 1005 delta 60 predicted 60.000 mismatch 0.0%
+band twinA L1 co 120 ko 130 delta 10 predicted 10.000 mismatch 0.0%
+band twinA L2 co 700 ko 750 delta 50 predicted 50.000 mismatch 0.0%
+band twinA outside co 125 ko 125 delta 0 predicted - (no priced rows)
+exit 0

@@ -1,0 +1,39 @@
+# Ktab.kiln - kiln twin of Ktab.c: two ring-indexed table loads per
+# iteration, the same 9000 x 128 trip counts, the same digest. Prices the
+# `tab` class. Addends <= 100 keep every fold single-subtract exact.
+# Hand/derivation: derive.py, rep=2 hand value 28677, digest 735685.
+fn main() -> int {
+  region s {
+    let T = [int; 64] in s;
+    let x = 12345;
+    let i = 0;
+    while (i < 64) { x = (x * 12291 + 1) % 65521; T[i] = x % 101; i = i + 1; }
+    let acc = 31 * argc() + 7;
+    let j = acc;
+    while (j >= 64) { j = j - 64; }
+    let t0 = millis();
+    let p = 0;
+    while (p < 9000) {
+      i = 0;
+      while (i < 128) {
+        acc = acc + T[j];
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        j = j + 3;
+        if (j >= 64) { j = j - 64; }
+        let k = j + 29;
+        if (k >= 64) { k = k - 64; }
+        acc = acc + T[k];
+        if (acc >= 1000003) { acc = acc - 1000003; }
+        i = i + 1;
+      }
+      p = p + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

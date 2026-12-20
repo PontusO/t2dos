@@ -1,0 +1,35 @@
+# Kcall.kiln - kiln twin of Kcall.c: two add3 helper calls per iteration,
+# the same triple-fold, the same 1000000 trip count, the same digest.
+# Prices the `call` class (call vs inline). add3(acc) <= 3000013 < 2^31;
+# three guarded subtracts fold exactly.
+# Hand/derivation: derive.py, rep=2 hand chain 69 -> 214 -> 649 -> 1954 ->
+# 5869, digest 336443.
+fn add3(int v) -> int {
+  return v + v + v + 7;
+}
+
+fn main() -> int {
+  region s {
+    let acc = 31 * argc() + 7;
+    let t0 = millis();
+    let i = 0;
+    while (i < 1200000) {
+      acc = add3(acc);
+      if (acc >= 1000003) { acc = acc - 1000003; }
+      if (acc >= 1000003) { acc = acc - 1000003; }
+      if (acc >= 1000003) { acc = acc - 1000003; }
+      acc = add3(acc);
+      if (acc >= 1000003) { acc = acc - 1000003; }
+      if (acc >= 1000003) { acc = acc - 1000003; }
+      if (acc >= 1000003) { acc = acc - 1000003; }
+      i = i + 1;
+    }
+    print("check ");
+    put_int(acc);
+    putchar(10);
+    print("time ");
+    put_int(millis() - t0);
+    putchar(10);
+  }
+  exit(0);
+}

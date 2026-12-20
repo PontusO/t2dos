@@ -1,0 +1,5 @@
+{"kind": "coarse", "name": "coarse_multiline_ok", "phase": "scan",
+ "source": ["fn main() -> int {", "  let k = 0;", "  while (k < 9) {",
+            "    if (k > 3) { k = k + 2; }", "    else { k = k + 1; }", "  }",
+            "  exit(0);", "}"],
+ "anchor": "while (k < 9) {"}
