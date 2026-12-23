@@ -454,7 +454,11 @@ The plan (task-4 brief, binding order, one session):
      `trap_wrap.kiln`) built with the shipped kiln -O, put hash-checked,
      run on-card: stdout bytes AND exit must equal the `.run` pins (the PC
      qemu reference; `run_exit` keeps the `[exit N, T ms]` line board.run
-     drops). A mismatch is GATE ABORT (a broken session, never a KILL);
+     drops). A mismatch is GATE ABORT (a broken session, never a KILL).
+     The twin session has ENDED by now (`CardRunner.end` rmdir's
+     `/tmp/kb26`) and the kernel's recv_file never makes a parent dir, so
+     trap_legs re-mkdir's the staging dir (begin's spelling) before its
+     first put, contract-pinned with a stub board that records the order;
   4. the split-band faces for the two FIRING hot loops (checksum roll,
      linecount scan; the phase-26 `gen_split` harness re-instruments the
      twin source, both kilns build it) timed BASELINE then RULE best-of-3.
@@ -485,22 +489,34 @@ Verdict math (GATE LAW): per-twin best-of-3 deltas, TOTAL baseline and rule
 ms, floor = 1.0 % of the IN-SESSION baseline (~82.8 s from legA26, so
 ~830 ms), plus the pre-registered 830 ms constant; both floors print for
 the record. Final line exactly
-`GATE: baseline <ms> rule <ms> drop <pct> floor 1.0 -> PASS|KILL`; an
-incomplete session ends with `GATE ABORT`.
+`GATE: baseline <ms> rule <ms> drop <pct> floor 1.0 -> PASS|KILL` (the drop
+prints two decimals: a 0.96 % cut says `drop 0.96 ... -> KILL`, never a
+rounded `drop 1.0` glued to a KILL); an incomplete session ends with
+`GATE ABORT`. Exit-code contract has NO leaks: main's catch-all turns any
+unexcepted error (JobError console glitch, face_check BoardError,
+serial-open failure) into GATE ABORT exit 2 with the reason stamped - a
+traceback escaping with Python's exit 1 would read as KILL.
 
-Receipts (fix round 1, PC only, no board touched):
+Receipts (fix round 2, PC only, no board touched):
   - unit tests `python3 tests/probes/speed27/test_gate27.py`:
-    `ok: 66 gate27 test(s)`, no board, no qemu. The old 36 stay green; the
-    new ones pin the FULL plan order (Kcal co/ko first, traps after the
-    twins, split bands last, face-hash end), the CardRunner `kind` exec
-    contract (every plan leg carries one; kernel runs its own argv, twin
-    and band legs the twin argv), the Kcal-first abort (a wrong kcal check
-    kills the session while kcal_co is the first job, journal stays empty),
-    the trap `.run` pins (both exit 1, the `index out of bounds` bytes),
-    the band annotation (roll delta 40 ms, scan 5 ms, verdict unchanged;
-    missing bands annotate, PASS stands) and the verdict line format
-    (80000/79200 drop 1.0 -> PASS, 80000/79280 drop 0.9 -> KILL, both
-    floors printed).
+    `ok: 77 gate27 test(s)`, no board port, no qemu (board.py is only
+    imported for BoardError and the prompt/exit regexes; stub boards
+    record the trap-leg order and the run_exit law). The old checks stay
+    green; round 1 pinned the FULL plan order (Kcal co/ko first, traps
+    after the twins, split bands last, face-hash end), the CardRunner
+    `kind` exec contract, the Kcal-first abort (journal stays empty), the
+    trap `.run` pins, the band annotation (verdict unchanged) and the
+    verdict line; round 2 adds the trap mkdir-before-first-put order
+    (stub board records events: `mkdir /tmp/kb26` precedes the first
+    put, both faces put+fetch-verified), a single byte off a trap's
+    pinned stdout is a TrapMismatch, the run_exit law ([exit 1, 42 ms]
+    parses to rc 1, echo/prompt/exit-line stripped, CRLF folded, trailing
+    blanks trimmed, no exit line is exit 0, a missing prompt or echo
+    raises BoardError), the no-leak exit-code contract (JobError
+    mid-twins and a BoardError at the face-hash end both leave GATE ABORT
+    exit 2 with the reason stamped, never a traceback to exit 1) and the
+    two-decimal drop render (768/80000 prints `drop 0.96 ... -> KILL`;
+    PASS at `drop 1.00`, KILL at `drop 0.90`).
   - `--dry-run`: `plan: 16 timed legs ... 2 trap byte legs ... face-hash
     end`; pair sanity `argwalk: pair identical` (same sha both faces) and
     stamps `checksum 3, hexfmt 2, linecount 3, wordfreq 4`; referees
