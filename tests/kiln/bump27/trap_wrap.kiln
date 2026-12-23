@@ -1,0 +1,20 @@
+# bump27 (phase 27 rule 19 "bump", law 2): the wrapping index on a FIRING
+# loop. A region int array (stride 4) and an index that starts at 2^30, so
+# index*4 is exactly 2^32: the cursor the rule forms at loop entry wraps to
+# the array's own base address (mod 2^32). A rule that guarded the CURSOR
+# instead of the index would read a[0] here and keep summing; the shipped
+# rule keeps today's guard on the REAL index, so the first access raises the
+# bounds trap naming index 1073741824, length 4, identically on the plain and
+# the -O face (trap_wrap.run pins stdout bytes and exit for both faces).
+fn main() -> int {
+  region r {
+    let a = [int; 4] in r;
+    let i = 1073741824;
+    let s = 0;
+    a[0] = 7; a[1] = 11; a[2] = 13; a[3] = 17;
+    while (i < 2147483647) { s = s + a[i]; i = i + 4; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}
