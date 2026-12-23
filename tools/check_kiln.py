@@ -41,11 +41,18 @@ must happen; everything after them is the program:
                        exited with, and the golden diff when a golden differs.
   check_kiln.py --bump27 [case ...] the phase-27 rule-19 ("bump") fixtures: every
                        tests/kiln/bump27/NAME.kiln pairs with NAME.expect, whose
-                       first line is FIRE or REFUSE and whose rest are literal
-                       lines that must appear, in order, in the `kiln -O -S`
-                       output. A FIRE face must carry a `KOPTFIRE 19` stamp
-                       line; a REFUSE face must carry none, and every
-                       fixture's plain and -Os faces must be stamp free (law 4).
+                       first line is FIRE, REFUSE or RUN and whose rest are
+                       literal lines that must appear, in order, in the
+                       `kiln -O -S` output. A FIRE or RUN face must carry a
+                       `KOPTFIRE 19` stamp line; a REFUSE face must carry none,
+                       and every fixture's plain and -Os faces must be stamp
+                       free (law 4). A RUN fixture is a law 2 trap-equivalence
+                       case: it also ships NAME.run (first line `exit N`, the
+                       rest the literal stdout), the program is built plain and
+                       with -O and both images run under qemu, and both faces
+                       must answer the pinned exit and the pinned stdout bytes
+                       byte for byte (the trap fires on the same access, at the
+                       same index, on both faces).
                        Named cases (bare names or paths) run a subset. -v
                        prints the compile commands and each fixture's pin tally.
   check_kiln.py --opt-asm         the phase-21 -O legs, both flag axes since
@@ -843,15 +850,71 @@ BUMP27 = os.path.join(CASES, 'bump27')          # the phase 27 rule-19 fixtures
 BUMP19 = 'KOPTFIRE 19'                          # the firing stamp, house id form
 
 
+def bump27_run_leg(name, rel, tmp, fails):
+    """the RUN leg of a law 2 trap fixture: NAME.run pins `exit N` (first
+    line) and the literal stdout bytes (the rest). Build the program plain
+    and with -O, run both images under qemu host_linux on the repo root, and
+    pin that each face answers the pinned exit and prints the pinned bytes,
+    and that the faces print each other's bytes: the bounds trap fires on
+    exactly the same access, naming the same index, on both faces"""
+    pin = os.path.join(BUMP27, name + '.run')
+    if not os.path.exists(pin):
+        fails.append('bump27 %s: RUN fixture, but no %s (the expected exit '
+                     'line and stdout bytes both faces must answer)'
+                     % (name, os.path.relpath(pin, ROOT)))
+        return
+    text = open(pin, 'r', encoding='utf-8', newline='').read()
+    head, _, body = text.partition('\n')
+    if not head.startswith('exit '):
+        fails.append('bump27 %s: %s first line is %r, want "exit N"'
+                     % (name, os.path.relpath(pin, ROOT), head))
+        return
+    want_exit = int(head[5:].split()[0])
+    want_out = body.encode('utf-8')
+    src = open(os.path.join(ROOT, rel), 'r', encoding='utf-8').read()
+    libs = ['-lt2'] if 'extern fn' in src else []
+    got = {}
+    for face, extra in (('plain', []), ('-O', ['-O'])):
+        binp = os.path.join(tmp, name + '.' + face + '.bin')
+        r = subprocess.run([KILN] + extra + libs + ['-o', binp, rel],
+                           capture_output=True, text=True, cwd=ROOT, timeout=60)
+        if r.returncode != 0:
+            fails.append('bump27 %s: kiln %s-o exit %d: %s'
+                         % (name, (face + ' ') if face != 'plain' else '',
+                            r.returncode, r.stderr.strip()))
+            continue
+        rr = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
+                             '/tmp/' + os.path.basename(tmp) + '/'
+                             + name + '.' + face + '.bin'],
+                            capture_output=True, cwd=ROOT, timeout=30)
+        got[face] = (rr.returncode, rr.stdout)
+        if rr.returncode != want_exit or rr.stdout != want_out:
+            fails.append('bump27 %s: the kiln %s face ran as exit %d stdout %s, '
+                         '%s pins exit %d stdout %s (law 2: the trap must fire '
+                         'identically on both faces)'
+                         % (name, face, rr.returncode, show(rr.stdout),
+                            os.path.relpath(pin, ROOT), want_exit, show(want_out)))
+    if len(got) == 2 and got['plain'] != got['-O']:
+        fails.append('bump27 %s: the faces disagree: plain exit %d stdout %s, '
+                     '-O exit %d stdout %s'
+                     % (name, got['plain'][0], show(got['plain'][1]),
+                        got['-O'][0], show(got['-O'][1])))
+    if verbose and len(got) == 2:
+        print('  %s: ran both faces -> exit %d, stdout %s'
+              % (name, got['-O'][0], show(got['-O'][1])))
+
+
 def bump27_main(only):
     """the phase 27 rule 19 ("bump") fixtures: every tests/kiln/bump27/NAME.kiln
-    pairs with NAME.expect, whose first line is FIRE or REFUSE and whose rest
-    are literal lines that must appear, in order (a subsequence of the face's
-    lines), in the `kiln -O -S` output. Blank and ';' lines in the expect are
-    comments ('#' is a live assembly comment: a pinned `# KOPTFIRE` stamp is a
-    real face line, not a note). A FIRE face must carry the KOPTFIRE 19 stamp; a REFUSE face must
-    carry none of it, and every fixture's plain and -Os faces must be stamp
-    free too (law 4: the rule is the speed face only)"""
+    pairs with NAME.expect, whose first line is FIRE, REFUSE or RUN and whose
+    rest are literal lines that must appear, in order (a subsequence of the
+    face's lines), in the `kiln -O -S` output. Blank and ';' lines in the
+    expect are comments ('#' is a live assembly comment: a pinned `# KOPTFIRE`
+    stamp is a real face line, not a note). A FIRE or RUN face must carry the
+    KOPTFIRE 19 stamp; a REFUSE face must carry none of it, and every
+    fixture's plain and -Os faces must be stamp free too (law 4: the rule is
+    the speed face only). A RUN fixture adds the law 2 runtime leg: see
+    bump27_run_leg"""
     if not os.path.exists(os.path.join(ROOT, KILN)):
         print('no %s binary, run `make`' % KILN)
         return 1
@@ -887,8 +950,9 @@ def bump27_main(only):
                 if line.strip() == '' or line.startswith(';'):
                     continue
                 want.append(line)
-            if mode not in ('FIRE', 'REFUSE'):
-                fails.append('bump27 %s: %s first line is %r, want FIRE or REFUSE'
+            if mode not in ('FIRE', 'REFUSE', 'RUN'):
+                fails.append('bump27 %s: %s first line is %r, want FIRE, '
+                             'REFUSE or RUN'
                              % (name, os.path.relpath(pin, ROOT), mode))
                 print('FAIL %s (bad expect header)' % name)
                 continue
@@ -900,9 +964,10 @@ def bump27_main(only):
                 continue
             face = open(out, 'r', encoding='utf-8').read().split('\n')
             fired = any(BUMP19 in l for l in face)
-            if mode == 'FIRE' and not fired:
-                fails.append('bump27 %s: FIRE fixture, but the -O face carries '
-                             'no %s stamp' % (name, BUMP19))
+            if mode in ('FIRE', 'RUN') and not fired:
+                fails.append('bump27 %s: %s fixture, but the -O face carries '
+                             'no %s stamp (the trap must sit in a FIRING '
+                             'shape)' % (name, mode, BUMP19))
             if mode == 'REFUSE' and fired:
                 fails.append('bump27 %s: REFUSE fixture, but the -O face carries '
                              'a %s stamp' % (name, BUMP19))
@@ -929,6 +994,8 @@ def bump27_main(only):
                     fails.append('bump27 %s: the kiln %s face carries a %s stamp '
                                  '(law 4: the rule is -O only)'
                                  % (name, ' '.join(extra) or 'plain', BUMP19))
+            if mode == 'RUN':
+                bump27_run_leg(name, rel, tmp, fails)
             if verbose:
                 print('  %s: mode %s fired %s pins %d missing %s'
                       % (name, mode, fired, len(want), missing is not None))
