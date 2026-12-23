@@ -29,8 +29,11 @@ Emission (firing function, `kiln -O -S`):
                    load:  subw r1, r7, #cur / ldr r0, [r1] / ldrb r0,[r0]
                    store: subw r2, r7, #cur / ldr r2, [r2] / strb r0,[r2]
     latch        today's index store, then per cursor: slot += step*stride
-    file tail    one `# KOPTFIRE 19 <base> stride <s> step <k>` comment
-                 line per CURSOR, appended after opt_pass's answer.
+    file tail    one `# KOPTFIRE 19 <fn> <base> stride <s> step <k>` comment
+                 line per CURSOR, appended after opt_pass's answer. The fn
+                 name is the attribution key task 3 asked for (app + fn +
+                 cursor); grep `KOPTFIRE 19` still matches, one line per
+                 cursor (a two-cursor loop stamps twice).
 
 Cursor invariant: slot = base + index*stride (mod 2^32) at every access.
 Entry computes it with the access's own arithmetic; inside the loop the
@@ -79,16 +82,55 @@ purpose (see the bug round below).
    pure comment, which classifies `L_UNK` in optk (optk.c:406, a barrier);
    `pm_calllive()` then counts the hunk as "might be a call" (optk.c:2855)
    and the existing promote law newly promotes the index slot in the
-   FIRING function (measured: `push {r7, lr}` -> `push {r4, r7, lr}`, the
-   guard lines shift to `mov r1, r4`). That violates law 10's guard
-   byte-equality inside firing windows. Feeding the stamp into the
-   capture AFTER opt_pass keeps the brief's contract (a comment line in
-   the emitted .s, grep-able, one per firing, exact format) and drops the
-   flip to zero: firing faces now differ from the rule-off face ONLY in
-   the rule's footprint (init block, cursor fetch replacing base fetch +
-   adds, latch bump, `sub sp` frame word, frame-size constants).
-   A future optk round may classify comments as non-barriers; until then
-   the tail block is the zero-collision choice.
+FIRING function (`push {r7, lr}` -> `push {r4, r7, lr}`, a guard operand
+    shifts to `mov r1, r4`). That would widen law 10's drift past the rule's
+    own footprint. Feeding the stamp into the capture AFTER opt_pass removes
+    THAT flip: no stamp line ever reaches optk, so the promote decision is
+    made on the same text it would see without the stamp.
+    What the tail write does NOT (and cannot) remove is the promote that
+    rule 19 itself CAUSES by changing the frame footprint: adding cursor
+    slots changes which slots rule 14 wins. In `file` and `grow` the firing
+    function newly wins r4 for its index slot (`push {r7, lr}` ->
+    `push {r4, r7, lr}`, and the index's guard operand becomes `mov r0, r4`
+    instead of `ldr r0, [r7, #-32]`) purely because the footprint moved -
+    an existing downstream effect of rule 14, not a stamp artifact. See the
+    drift envelope below. A future optk round may classify comments as
+    non-barriers; until then the tail block is the zero-extra-collision
+    choice.
+
+## The drift envelope (law 10's proof clause)
+
+Rule 19's footprint (init block, cursor fetch for base fetch + adds, latch
+bump, `sub sp` frame word) moves lines ONLY inside a firing function. Two
+kinds of moved line live there:
+
+  - the rule's own emission (always present where it fires), and
+  - rule 14 promote RE-DECISIONS triggered by the changed footprint - in
+    `file` and `grow` the firing `main` newly wins r4 for the scan index,
+    so its prologue grows `push {r4, ...}`, the index's guard operand
+    reads `mov r0, r4`, and the epilogue grows `pop {r4, ...}`. Semantics
+    and digests are unchanged (bench_kiln --pc digests equal; the guard
+    still traps identically - the compare constant, polarity and trap tail
+    stay, only the index's source register moves; measured: the bhs/blo/
+    bhi/bls polarity multiset is identical rule-off vs firing on both).
+
+CONTROLLER RULING (recorded verbatim): "law 10's pin of existing scalars'
+promote decisions is DEFINED by its proof clause - every app with zero
+rule-19 firings byte-identical; inside a FIRING function, promote
+re-selecting channels because the frame footprint moved is existing
+downstream behavior of rule 14, not the carve-out widening the pool."
+
+So the guard-byte-equality claim is scoped: BYTE-EQUAL (guard cmp/branch/
+trap lines identical to the rule-off face) holds for the 6 firing fixtures
+and for the corpus members lsk, rmk, wck, checksum, hexfmt, linecount,
+wordfreq, borrowpush, fspath_roundtrip_a and termprog. It does NOT hold
+for `file` and `grow`, whose firing `main` promote-reassigns the index to
+r4 - expected drift under the ruling above. Task 2's pre-probe treats the
+file/grow flips as expected, disclosed drift. NOTE for the next reader: a
+rule-off baseline taken by `git stash` is a NO-OP once the rule is
+committed - compare against `git show 90a42e4:src/kiln/emit.c` (the
+pre-rule emit.c) instead; an early pass of this very check fooled itself
+that way before the reviewer caught the truth.
 
 2. SHARED-INDEX READING - law 6's "multiple loops sharing the index" is
    implemented as: another while loop whose BODY writes i refuses the
@@ -129,9 +171,12 @@ on purpose:
     non-zero data: equal bytes + exit codes (nofall traps OOB identically
     on both faces - a trap-equivalence spot).
   - guard-line fingerprint (every cmp/branch/ite/trap line, ordered) rule-off
-    face vs firing face, stamp lines dropped: BYTE-EQUAL on all 6 firing
-    fixtures AND on all 7 firing corpus members (lsk, rmk, wck, checksum,
-    hexfmt, linecount, wordfreq).
+    face vs firing face, stamp lines dropped, baseline `90a42e4` emit.c
+    (NOT a post-commit stash, which is a no-op): BYTE-EQUAL on all 6
+    firing fixtures and on lsk, rmk, wck, checksum, hexfmt, linecount,
+    wordfreq, borrowpush, fspath_roundtrip_a, termprog; DIFFER as
+    expected, disclosed drift on file (77 of 207 guard lines shift) and
+    grow (21 of 58) - the r4 promote re-decision, see the drift envelope.
   - refuse twins (all 6) `-O` faces byte-identical to the rule-off face.
   - `make check` green; `check_ref` identical: 38 / different: 0; plain
     goldens `git diff` empty; `check_kiln --pc` 495; `check_edit --pc` 14;
@@ -140,12 +185,15 @@ on purpose:
     checksum 3, hexfmt 2, linecount 3, wordfreq 4 (argwalk 0); opt-cases
     borrowpush, file, fspath_roundtrip_a, grow, termprog fire once each.
   - `--opt-asm`: drift is exactly those 8 files (3 apps + 5 cases), every
-    one carries `KOPTFIRE 19` lines; spot diffs (termprog, wck) show only
-    the rule footprint + the frame-size constant in the firing window.
+    one carries named `KOPTFIRE 19 <fn> <base> stride <s> step <k>` lines;
+    spot diffs (termprog, wck) show only the rule footprint + the frame
+    size constant in the firing window; file/grow additionally carry the
+    disclosed r4 promote re-decision (drift envelope above).
     Goldens NOT blessed (task 3's law 7 ledger re-baselines them).
   - bootstrap: full `make` clean, `root/bin/kiln.bin` double-built by the
-    committed cc byte-identical (sha256 f92b3b47...); frozen digests
-    unmoved: editk.bin 227f09f8/37865, libt2.a c90178bb.
+    committed cc byte-identical (sha256 6900b07e..., 433579 bytes, after
+    the fix round's stamp-format change; the pre-fix build was f92b3b47);
+    frozen digests unmoved: editk.bin 227f09f8/37865, libt2.a c90178bb.
   - @prom channel: KOPT_TRACE build records `KOPTPROM <win> -20` for
     bump_scan1's cursor - visible to promote as an ordinary flagged scalar
     (law 10's pre-probe itself is task 2/3 work).
