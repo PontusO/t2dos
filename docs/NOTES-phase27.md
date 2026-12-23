@@ -1,0 +1,164 @@
+# NOTES phase 27 - the SPEED RULE (rule 19 "bump"), task 1
+
+Goal: an -O-only emitter rule that strength-reduces hot-loop array
+addressing into compiler-synthesized cursor slots (spec
+`docs/superpowers/specs/2026-12-20-kiln-phase27-speed-rule-design.md`,
+law 1-10). Task 1 = recognition + emission + fixtures; the promote
+pre-probe and the kbench gate belong to the later tasks.
+
+## The rule as built (emit.c, all under `optO && optSpeed`)
+
+`b27_scan(f)` runs from `emit_fn` before the prologue: sweep every while
+at any depth (`b27_collect`), analyze each candidate (`b27_cand`), and for
+each firing loop append one cursor slot per access group to `f->locals`
+(`sym_link`, name `@19c<n>` - unspeakable in source, `KScalar`/`esc=0`, so
+`emit_prom` lists it on the `@prom` channel as `<off> l`). Frame grows
+with parse.c's own layout law, append-only: no pre-existing slot moves.
+
+Emission (firing function, `kiln -O -S`):
+
+    loop entry   per cursor: the access's own address formation runs ONCE
+                 (index value, base fetch, lsl for stride 4, adds) -> str
+                 into the cursor slot. The guard is NOT run at entry.
+    per access   the guard stays today's emission, byte-identical (the
+                 compare, the count source, the polarity, the raise
+                 target, the trap tail, checked on the REAL index); then
+                 the address comes straight from the cursor slot -
+                 today's base fetch and the `adds` of the index are BOTH
+                 gone (the cursor already holds base + index*stride):
+                   load:  subw r1, r7, #cur / ldr r0, [r1] / ldrb r0,[r0]
+                   store: subw r2, r7, #cur / ldr r2, [r2] / strb r0,[r2]
+    latch        today's index store, then per cursor: slot += step*stride
+    file tail    one `# KOPTFIRE 19 <base> stride <s> step <k>` comment
+                 line per CURSOR, appended after opt_pass's answer.
+
+Cursor invariant: slot = base + index*stride (mod 2^32) at every access.
+Entry computes it with the access's own arithmetic; inside the loop the
+only write of the index is the latch (law 6), whose bump moves the cursor
+beside it. A wrapped index lands wrong bits in the slot, but the
+unchanged guard traps on the index before the slot is ever read.
+
+## Recognition (law 6, fail closed; the refusal list and its fixture)
+
+fire only when ALL hold: single top-level latch `i = i + <const>` (or
+`- const`); every access of the loop either i-free (keeps today's code)
+or indexed by exactly `i` or `E + i` (E loop-invariant in NInt/NVar
+scalars, i once, never under `*`); base = fixed region/global array
+(KArrByte/KArrInt), static length; no other while loop of the function
+writes `i`; no NCont in the body (kiln has no goto, so continue-to-header
+is the only extra entry edge a while label can gain - straight
+fall-through means none); <= B27MAXC=4 groups per loop, <= B27MAXN=8
+firing loops per fn. Unknown is refuse; refuse = today's bytes, exactly.
+
+    fixture            verdict  pinned shape
+    bump_scan1         FIRE     stride-1 byte scan
+    bump_scan4         FIRE     stride-4 int scan (lsl folded into init)
+    bump_twoarr        FIRE     two arrays one index: two cursors
+    bump_offidx        FIRE     load through `o + i`
+    bump_stidx         FIRE     STORE through `off + i` (the twins' copy shape)
+    bump_inner         FIRE     inner scan inside a refusing outer (twins' shape)
+    bump_ifwrite       REFUSE   index written under an if (no top-level latch)
+    bump_varstride     REFUSE   stride/step not a compile-time constant
+    bump_nested        REFUSE   candidate body contains a loop
+    bump_basewrite     REFUSE   writable base (Buf): push in-loop + dyntrap path
+    bump_nofall        REFUSE   NCont in the body (extra entry edge)
+    bump_shared        REFUSE   two while loops latching the same i
+
+`python3 tools/check_kiln.py --bump27` pins all twelve: expect line 1 is
+FIRE/REFUSE, the rest are verbatim face lines (ordered subsequence), a
+FIRE face must carry `KOPTFIRE 19`, a REFUSE face must carry none, and
+every fixture's plain and -Os faces must be stamp-free (law 4). Expect
+comments start with `;` because `#` is a live assembly comment (a pinned
+stamp is a face line). Fixtures 1-6 scan DISTINCT non-zero data on
+purpose (see the bug round below).
+
+## Two rulings taken this task (ruling-by-reasoning, flagged for review)
+
+1. STAMP PLACEMENT - the stamp is a file-TAIL comment block, not an
+   inline line at the loop entry. Evidence: an inline `# ...` line is
+   pure comment, which classifies `L_UNK` in optk (optk.c:406, a barrier);
+   `pm_calllive()` then counts the hunk as "might be a call" (optk.c:2855)
+   and the existing promote law newly promotes the index slot in the
+   FIRING function (measured: `push {r7, lr}` -> `push {r4, r7, lr}`, the
+   guard lines shift to `mov r1, r4`). That violates law 10's guard
+   byte-equality inside firing windows. Feeding the stamp into the
+   capture AFTER opt_pass keeps the brief's contract (a comment line in
+   the emitted .s, grep-able, one per firing, exact format) and drops the
+   flip to zero: firing faces now differ from the rule-off face ONLY in
+   the rule's footprint (init block, cursor fetch replacing base fetch +
+   adds, latch bump, `sub sp` frame word, frame-size constants).
+   A future optk round may classify comments as non-barriers; until then
+   the tail block is the zero-collision choice.
+
+2. SHARED-INDEX READING - law 6's "multiple loops sharing the index" is
+   implemented as: another while loop whose BODY writes i refuses the
+   candidate. Writes in an ENCLOSING loop body outside any inner loop (a
+   `let k = 0` reset above the scan - exactly the kbench twins' shape,
+   `while (p < 2000) { let k = 0; while (k < n) { txt[k] ... } }`) do NOT
+   refuse: the cursor lives only inside its own loop body, and the entry
+   rebuilds it from the real index, so no write can slip between index
+   and cursor unscored. The strict alternative (any other function-level
+   write of i refuses) kills the twins' hot loops, which carry the speed
+   gate - the reading is fail-closed where drift is possible and permissive
+   where it is provably not. bump_shared pins the refuse; bump_inner pins
+   the fire.
+
+## The bug round (what the digest gate caught)
+
+First emission kept today's `adds r0, r0, r1` on top of the cursor fetch
+- the cursor already carries the index, so every reduced access computed
+`base + 2*(index*stride)`. All twelve fixtures still ran "identical"
+because the first versions summed ZEROED arrays - a parity test on zeros
+tests nothing. The real catch was `bench_kiln.py --pc`: checksum's
+`kiln -O` digest came out 818556 against the reference 935344. Fix: the
+fire arms load the cursor straight into the address register and drop the
+adds (both the NIndex load arm and the emit_ixstore tail). Lessons, kept
+on purpose:
+  - parity fixtures must read/written data that is distinct and non-zero
+    (fixtures now seed literal stores before every firing loop);
+  - the store place `dst[E + i]` needed its own fixture (bump_stidx) -
+    load-shape parity does not prove store-shape parity;
+  - the law 3 digest gate is load-bearing, run it early (`bench_kiln --pc`).
+
+## Verification receipts (head 90a42e4 + this work, PC only)
+
+  - `--bump27`: 12/12 GREEN with the rule; RED with emit.c stashed:
+    "FAIL: 12 bump27 check(s) on 12 fixture(s)" (all 6 FIREs fail, all 6
+    REFUSEs pass).
+  - runtime parity plain vs -O, every fixture under qemu host_linux with
+    non-zero data: equal bytes + exit codes (nofall traps OOB identically
+    on both faces - a trap-equivalence spot).
+  - guard-line fingerprint (every cmp/branch/ite/trap line, ordered) rule-off
+    face vs firing face, stamp lines dropped: BYTE-EQUAL on all 6 firing
+    fixtures AND on all 7 firing corpus members (lsk, rmk, wck, checksum,
+    hexfmt, linecount, wordfreq).
+  - refuse twins (all 6) `-O` faces byte-identical to the rule-off face.
+  - `make check` green; `check_ref` identical: 38 / different: 0; plain
+    goldens `git diff` empty; `check_kiln --pc` 495; `check_edit --pc` 14;
+    `check_libs` 12; `bench_kiln --pc` digests equal across all builds.
+  - firing app/twin census: apps lsk 2, rmk 2, wck 1 cursors; twins
+    checksum 3, hexfmt 2, linecount 3, wordfreq 4 (argwalk 0); opt-cases
+    borrowpush, file, fspath_roundtrip_a, grow, termprog fire once each.
+  - `--opt-asm`: drift is exactly those 8 files (3 apps + 5 cases), every
+    one carries `KOPTFIRE 19` lines; spot diffs (termprog, wck) show only
+    the rule footprint + the frame-size constant in the firing window.
+    Goldens NOT blessed (task 3's law 7 ledger re-baselines them).
+  - bootstrap: full `make` clean, `root/bin/kiln.bin` double-built by the
+    committed cc byte-identical (sha256 f92b3b47...); frozen digests
+    unmoved: editk.bin 227f09f8/37865, libt2.a c90178bb.
+  - @prom channel: KOPT_TRACE build records `KOPTPROM <win> -20` for
+    bump_scan1's cursor - visible to promote as an ordinary flagged scalar
+    (law 10's pre-probe itself is task 2/3 work).
+  - qemu speed taste (NOT the gate, card numbers are): checksum kiln -O
+    time line 760 -> 515 ms on the fired build, digest equal.
+
+## Open for the next task
+
+  - law 10 pre-probe: do the cursor slots actually WIN promote channels
+    on the twins' hot loops (KOPTSEL evidence), and the cursor-admission
+    carve-out if existing law declines.
+  - law 7 attribution ledger + golden re-bless for the 8 drifted faces.
+  - optk comment classification (would let stamps go inline; measured
+    interaction documented above).
+  - the stamp block counts CURSORS, not loops (a two-cursor loop stamps
+    twice) - task 3's grep convention should know.
