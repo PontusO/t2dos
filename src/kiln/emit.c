@@ -31,7 +31,8 @@ int emret;                        // inside a -> & return route (phase 14 law 7)
                                   // returned borrow's word travels the HEADER (buf)
                                   // or base (struct) - the NBorrow arm's two #8 loads
                                   // gate on this, every lend keeps them
-char b27tf[4096];                 // rule 19's stamp ledger: one "# KOPTFIRE 19 ..."
+char b27tf[4096];                 // rule 19's stamp ledger: one "# KOPTFIRE 19
+                                  // <fn> <base> stride <s> step <k>" line per cursor
 int b27tfl;                       // line per firing, appended after opt_pass's answer
                                   // (never oput into the capture: a bare comment in
                                   // the text reads L_UNK to optk, the hunk counts it
@@ -1087,6 +1088,8 @@ struct Sym *b27cur[B27MAXN * B27MAXC];     // its synthesized cursor slot
 int b27stride[B27MAXN * B27MAXC];          // 1 (byte) or 4 (int)
 int b27n;                         // firing loops recorded for this function
 int b27act;                       // the loop being emitted, -1: none of ours
+struct Fn *b27fn;                 // the fn b27_scan last scanned: its name rides
+                                  // every stamp line (task 3 attributes app+fn+cursor)
 struct Fn *b27scanned[64];        // emit_fn idempotence (a fn is scanned once)
 int b27scanned_n;
 
@@ -1390,6 +1393,7 @@ int b27_scan(struct Fn *f) {
   int j, c, tot, k;
   char nm[16];
   struct Sym *tail;
+  b27fn = f;                        // the stamp's fn name (task 3's attribution key)
   j = 0;
   while (j < b27scanned_n) { if (b27scanned[j] == f) return 0; j = j + 1; }
   if (b27scanned_n < 64) { b27scanned[b27scanned_n] = f; b27scanned_n = b27scanned_n + 1; }
@@ -1441,12 +1445,12 @@ struct Sym *b27_match(struct Sym *base, struct Node *tree) {
 // access guard still refuses to read through them)
 int b27_stamp(int j) {
   int c; int c0; int k;
-  char line[NAMEMAX + 64];
+  char line[2 * NAMEMAX + 64];
   c0 = j * B27MAXC;
   c = 0;
   while (c < b27nc[j]) {
-    sprintf(line, "# KOPTFIRE 19 %s stride %d step %d\n",
-            b27base[c0 + c]->name, b27stride[c0 + c], b27step[j]);
+    sprintf(line, "# KOPTFIRE 19 %s %s stride %d step %d\n",
+            b27fn->name, b27base[c0 + c]->name, b27stride[c0 + c], b27step[j]);
     k = 0;
     while (line[k] && b27tfl < 4095) { b27tf[b27tfl] = line[k]; b27tfl = b27tfl + 1; k = k + 1; }
     emit_expr(b27tree[c0 + c]);                // the index value in r0

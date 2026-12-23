@@ -2,9 +2,9 @@ FIRE
 ; the firing window, verbatim from the kiln -O -S face: the cursor
 ; init at the loop entry, the guard lines (byte-equal to the refuse
 ; twins' guards), the load straight off the cursor slot (no per-iter
-; adds), the latch and its cursor bump. The stamp lines are the
-; file-tail ledger. Data is distinct non-zero on purpose: the face
-; parities at runtime must see real values.
+; adds), the latch and its cursor bump. The stamp lines (fn + base
+; + stride + step) are the file-tail ledger. Data is distinct
+; non-zero on purpose: the face parities at runtime see real values.
 	mov	r1, r0
 	movw	r0, #2
 	cmp	r1, r0
@@ -51,4 +51,4 @@ kL38:
 	adds	r2, r2, r3
 	str	r2, [r1]
 	b.w	kL36
-# KOPTFIRE 19 txt stride 1 step 1
+# KOPTFIRE 19 main txt stride 1 step 1
