@@ -433,64 +433,95 @@ head, back-to-back in one session, digests equal on both (law 3):
 ## Task 4: the card gate tool (PC only - the controller runs the card session)
 
 `tools/gate_speed27.py` is the one-command gate runner. Exit codes are the
-verdict law: 0 `GATE PASS`, 1 `GATE FAIL`, 2 `GATE ABORT` (no verdict: a
-truncated session, a busy port, a sanity refuse, or a missing/incomplete leg
-set is never extrapolated and never a KILL). It reuses phase 26's
-`probe_speed26_lega` machinery untouched (run_session checkpoint law, torn
-tail, resume iff bin_sha AND face_sha match, best-of-3, the CardRunner
+verdict law: 0 PASS, 1 KILL, 2 `GATE ABORT` (no verdict: a truncated
+session, a busy port, a sanity refuse, a trap mismatch, or a missing/
+incomplete leg set is never extrapolated and never a KILL). It reuses phase
+26's `probe_speed26_lega` machinery untouched (run_session checkpoint law,
+torn tail, resume iff bin_sha AND face_sha match, best-of-3, the CardRunner
 put+fetch hash staging, the end-of-session face-hash step) and attrib27's
 baseline rebuild (repo kiln sources + `git show 90a42e4:src/kiln/emit.c`,
 rebuilt fresh every run - a git stash baseline is the documented NO-OP trap).
 
-Session order per the spec: the whole baseline block first (5 twins, the
-rule-off kiln's faces, best-of-3), then the rule block (same twin sources,
-shipped kiln). Before the port is touched: the port lock (O_EXCL lockfile +
-flock, held before `board.Board` opens anything, second holder refused);
-the pair sanity (`classify_pair`: stamps only on rule faces - stamps on a
-baseline face scream the rebuild NO-OP, every moved line inside a stamped
-function, zero-stamp pairs byte-identical, stamps with no moved line
-refuse); and the law 3 digest pre-check (every face runs once under qemu
-and must print the native-referee check line, so baseline == rule digests
-are proven before the card pays for either). The session ends by fetching
-`/bin/kiln.bin` `471365d2`/435011 and `/bin/cc.bin` `d7257891`/230296 back:
-a moved face voids the session (ABORT). Journal `/tmp/opencode/gate27.jsonl`
-(one JSON line per finished leg, `--group rule27` tags), results
-`gate27-results.json`, plan with md5+sha256 per binary in
-`build/gate27/plan.json`; the put-verify is the probe's fetch-back sha256
-law with the md5s stamped alongside. `--archive DIR` copies journal +
-results + plan at the end of every run, abort included.
+The plan (task-4 brief, binding order, one session):
+  1. Kcal co/ko FIRST - probe_speed26's calibration programs (Kcal.c with
+     cc -O, Kcal.kiln with the shipped kiln -O, check pinned by
+     Kcal.expect `check 100000069`): harness sanity; a Kcal leg missing its
+     check aborts before any twin leg pays card time;
+  2. the 5 twins, kiln -O BASELINE faces best-of-3, then the RULE faces
+     best-of-3 (the gate legs; every put fetch-hash verified, every run
+     gated on the manifest check line - law 3);
+  3. the two law 2 trap programs (`tests/kiln/bump27/trap_boundary.kiln`,
+     `trap_wrap.kiln`) built with the shipped kiln -O, put hash-checked,
+     run on-card: stdout bytes AND exit must equal the `.run` pins (the PC
+     qemu reference; `run_exit` keeps the `[exit N, T ms]` line board.run
+     drops). A mismatch is GATE ABORT (a broken session, never a KILL);
+  4. the split-band faces for the two FIRING hot loops (checksum roll,
+     linecount scan; the phase-26 `gen_split` harness re-instruments the
+     twin source, both kilns build it) timed BASELINE then RULE best-of-3.
+     EVIDENCE legs: the per-band ms deltas print in the verdict block, a
+     band failure only annotates, it never changes PASS/KILL;
+  5. the end-of-leg face-hash check: the card's `/bin/kiln.bin`
+     `471365d2`/435011 and `/bin/cc.bin` `d7257891`/230296 fetched back and
+     hashed against the stamped phase-27 faces; a moved face voids the
+     session (ABORT).
 
-Verdict math (GATE LAW): per-twin best-of-3 band deltas, TOTAL baseline and
-rule ms, floor = 1.0 % of the IN-SESSION baseline total (~82.8 s from
-legA26, so ~830 ms), EXCESS = cut - floor; `GATE PASS` iff cut >= floor.
+Before the port is touched: the port lock (O_EXCL lockfile + flock, held
+before `board.Board` opens anything, second holder refused); the pair
+sanity (`classify_pair`: stamps only on rule faces - stamps on a baseline
+face scream the rebuild NO-OP, every moved line inside a stamped function,
+zero-stamp pairs byte-identical, stamps with no moved line refuse); and the
+qemu pre-check, now widened with the session: every twin and band face
+prints the native-referee check line, every Kcal face its `.expect` line,
+and every trap face its `.run` pin (exit + bytes), so a face that would
+abort the card session never reaches the card. Journal
+`/tmp/opencode/gate27.jsonl` (one JSON line per finished leg, `--group
+rule27` tags), results `gate27-results.json`, plan with md5+sha256 per
+binary and the full `plan_order` in `build/gate27/plan.json`; the
+put-verify is the probe's fetch-back sha256 law with the md5s stamped
+alongside. `--archive DIR` copies journal + results + plan at the end of
+every run, abort included.
 
-Receipts (this task, PC only, no board touched):
-  - unit tests `python3 tools/test_gate27.py`: `ok: 36 gate27 test(s)` in
-    ~4 s, no board, no qemu. TDD: RED first (`ModuleNotFoundError: No
-    module named 'gate_speed27'`), then green. They pin the hand-computed
-    floor math (82800 baseline, floor 828: a 750 ms cut FAILs with excess
-    -78, a 900 ms cut PASSes with excess +72), missing/incomplete/stale-
-    hash/torn legs -> ABORT (never FAIL), best_ms != min(runs) corrupt,
-    zero-twin plan ABORT, the classifier on synthetic stamped/unstamped
-    faces (all five refuses), the plan order (5 baseline then 5 rule,
-    sorted), argv pins, the port lock refuse-and-release, and one full
-    `--dry-run` subprocess walk.
-  - `--dry-run`: ten legs planned; pair sanity `argwalk: pair identical`
-    and stamps `checksum 3, hexfmt 2, linecount 3, wordfreq 4` (12 twin
-    stamps, the four firing twins; argwalk's base and rule bins are the
-    same sha, as they must be); referee lines check 758925/935344/82188/
-    818224/643549.
+Verdict math (GATE LAW): per-twin best-of-3 deltas, TOTAL baseline and rule
+ms, floor = 1.0 % of the IN-SESSION baseline (~82.8 s from legA26, so
+~830 ms), plus the pre-registered 830 ms constant; both floors print for
+the record. Final line exactly
+`GATE: baseline <ms> rule <ms> drop <pct> floor 1.0 -> PASS|KILL`; an
+incomplete session ends with `GATE ABORT`.
+
+Receipts (fix round 1, PC only, no board touched):
+  - unit tests `python3 tests/probes/speed27/test_gate27.py`:
+    `ok: 66 gate27 test(s)`, no board, no qemu. The old 36 stay green; the
+    new ones pin the FULL plan order (Kcal co/ko first, traps after the
+    twins, split bands last, face-hash end), the CardRunner `kind` exec
+    contract (every plan leg carries one; kernel runs its own argv, twin
+    and band legs the twin argv), the Kcal-first abort (a wrong kcal check
+    kills the session while kcal_co is the first job, journal stays empty),
+    the trap `.run` pins (both exit 1, the `index out of bounds` bytes),
+    the band annotation (roll delta 40 ms, scan 5 ms, verdict unchanged;
+    missing bands annotate, PASS stands) and the verdict line format
+    (80000/79200 drop 1.0 -> PASS, 80000/79280 drop 0.9 -> KILL, both
+    floors printed).
+  - `--dry-run`: `plan: 16 timed legs ... 2 trap byte legs ... face-hash
+    end`; pair sanity `argwalk: pair identical` (same sha both faces) and
+    stamps `checksum 3, hexfmt 2, linecount 3, wordfreq 4`; referees
+    758925/935344/82188/818224/643549; kcal pinned 100000069; trap pins
+    exit 1 + 57/49 bytes.
+  - split faces and traps verified under qemu by hand: both checksum split
+    faces check 935344, both linecount split faces 818224, both traps
+    answer their `.run` pins (exit 1 + the trap line).
   - `make check` unchanged green; goldens and all tracked files unmoved
     (tooling is Python outside src/).
 
-The controller runs the card session (one command, /tmp-not-persistent copy
-inside the same shell command):
+The controller runs the card session (one command; the archive dir is made
+inside the same command, and after a REAL run the controller also copies
+the artifacts to `tests/probes/speed27/` for commit):
 
-    cd <repo> && python3 tools/gate_speed27.py --archive build/kb26/gate27 \
+    cd <repo> && mkdir -p build/kb26/gate27 && python3 tools/gate_speed27.py \
+        --archive build/kb26/gate27 \
       ; cp -f /tmp/opencode/gate27.jsonl /tmp/opencode/gate27-results.json \
         build/kb26/gate27/ 2>/dev/null; true
 
-On GATE FAIL the KILL law applies: revert src + goldens to the stamped
+On KILL the law 1 revert applies: src + goldens back to the stamped
 baseline commit, records only, the kill itself is the gate working.
 
 ## Open for the next task
