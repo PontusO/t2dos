@@ -117,13 +117,15 @@ int prom_trace_on(void) {
 #endif
 
 // the function-close channel (phase 23 Task 2; grammar pinned byte-for-byte in
-// docs/NOTES-phase23.md): one "@prom <off> <p|l>" line per SCALAR slot the
+// docs/NOTES-phase23.md): one "@prom <off> <p|l|c>" line per SCALAR slot the
 // escape census left clean (esc == 0, not a static), spliced into the capture
 // right after this function's NAME: line. <off> is the signed r7 frame offset
 // exactly as optk's froff reads it from the TEXT: -(4*(off+1)) for a local's
 // subw, 8 + extra + 4*(nparams-1-off) for a parameter's addw (extra 4 below a
 // -> Point / -> buf return's hidden destination word) - var_addr's own math.
-// A slot with no line means esc == 1: optk refuses it by default. Speed face
+// A slot with no line means esc == 1: optk refuses it by default. Task 2 adds
+// the third flag letter: c = rule-19 cursor slot (an ordinary candidate plus
+// the law 10 admission, see emit_prom's locals walk). Speed face
 // only (optSpeed): plain and -Os answer as if none of this existed. With
 // KOPT_TRACE=1 the same walk prints the full slot census - every parameter and
 // local, both esc faces - to STDERR, never into the assembly.
@@ -154,7 +156,17 @@ int emit_prom(struct Fn *f) {
     off = -4 * (s->off + 1);
     if (trace) { sprintf(line, "prom %s off=%d l esc=%d\n", s->name, off, s->esc); kwrite2(line); }
     if (s->kind == KScalar && !s->esc && !s->isstatic) {
-      sprintf(line, "@prom %d l\n", off);
+      // Task 2 (law 10): a rule-19 cursor slot rides the channel flagged 'c'
+      // (the grammar's third flag letter): same candidacy, plus the promote
+      // law's cursor admission (its weights may compete even though a hot
+      // scan spans no call, the economy law optk's calllive mirrors). Only
+      // b27_scan mints @19c names, so this is spelling for those slots and
+      // for nothing else; the census line above keeps its p|l shape.
+      if (s->name[0] == '@' && s->name[1] == '1' && s->name[2] == '9'
+          && s->name[3] == 'c')
+        sprintf(line, "@prom %d c\n", off);
+      else
+        sprintf(line, "@prom %d l\n", off);
       k = strlen(line);
       memcpy(p, line, k); p = p + k; n = n + k;
     }
@@ -1443,8 +1455,29 @@ struct Sym *b27_match(struct Sym *base, struct Node *tree) {
 // init - today's address formation run once, guard NOT run (pure arithmetic:
 // a huge index at entry only lands wrapped bits in the slot, and the per-
 // access guard still refuses to read through them)
+//
+// Task 2 (law 10): the cursor slot's own accesses spell PLAIN frame form,
+// "ldr/str rD, [r7, #off]", exactly what reattr's fold answers and what
+// promote's law reads as a plain reference. The var_addr anchor idiom cannot
+// reach that form for these slots: reattr folds a chain only when the anchor
+// register is dead at the stop, dead() reads a label as alive (cc's wall),
+// and every cursor's chain runs into the loop's label - RS_ENDDEAD, the
+// anchor survives, and promote's materialisation law kills the slot (the
+// pre-probe measured it: no cursor wins a channel through anchors). The
+// plain spelling keeps the emitted semantics identical (same slot, same
+// value) and stays inside the assembler's offok range (a word-aligned
+// negative r7 displacement, |off| <= 252). Out of range: keep the anchor
+// form, which simply never promotes - fail closed, the loop still runs the
+// cursor through the frame exactly as Task 1 shipped it.
+int b27_poff(struct Sym *cur) {
+  int off;
+  off = -4 * (cur->off + 1);                  // var_addr's own local math
+  if (off < -252) return 0;
+  return off;
+}
+
 int b27_stamp(int j) {
-  int c; int c0; int k;
+  int c; int c0; int k; int o;
   char line[2 * NAMEMAX + 64];
   c0 = j * B27MAXC;
   c = 0;
@@ -1457,8 +1490,12 @@ int b27_stamp(int j) {
     var_base(1, b27base[c0 + c]);              // the base in r1
     if (b27stride[c0 + c] == 4) oput("\tlsl\tr0, r0, #2\n");
     oput("\tadds\tr0, r0, r1\n");              // the address in r0
-    var_addr(1, b27cur[c0 + c]);
-    oput("\tstr\tr0, [r1]\n");                 // parked in the cursor slot
+    o = b27_poff(b27cur[c0 + c]);
+    if (o) ol1("\tstr\tr0, [r7, #%d]\n", o);   // parked, plain form
+    else {
+      var_addr(1, b27cur[c0 + c]);
+      oput("\tstr\tr0, [r1]\n");
+    }
     c = c + 1;
   }
   return 0;
@@ -1466,11 +1503,20 @@ int b27_stamp(int j) {
 
 // the latch's second half: every cursor takes step*stride beside the index
 int b27_bump(int j) {
-  int c; int c0; int d;
+  int c; int c0; int d; int o;
   c0 = j * B27MAXC;
   c = 0;
   while (c < b27nc[j]) {
     d = b27step[j] * b27stride[c0 + c];
+    o = b27_poff(b27cur[c0 + c]);
+    if (o) {
+      ol1("\tldr\tr2, [r7, #%d]\n", o);
+      imm2(3, d);
+      oput("\tadds\tr2, r2, r3\n");
+      ol1("\tstr\tr2, [r7, #%d]\n", o);
+      c = c + 1;
+      continue;
+    }
     var_addr(1, b27cur[c0 + c]);
     oput("\tldr\tr2, [r1]\n");
     imm2(3, d);
@@ -1496,6 +1542,7 @@ int emit_ixstore(struct Node *nd) {
   struct Node *bx;
   struct Sym *b27c;
   int lok;
+  int k;
   bx = nd->b;                                 // (the check pass proved this chain)
   s = bx->a->sym;
   if (s && s->sdef) {                         // a whole-element store goes to the
@@ -1535,8 +1582,9 @@ int emit_ixstore(struct Node *nd) {
   oput("\tpop\t{r1}\n");
   b27c = b27_match(s, nd->b->b);               // rule 19 (fire): the guard above
   if (b27c) {                                  // and the store below stay today's;
-    var_addr(2, b27c);                         // the cursor already holds base +
-    oput("\tldr\tr2, [r2]\n");                 // index*stride: load it, no adds
+    k = b27_poff(b27c);                        // the cursor already holds base +
+    if (k) ol1("\tldr\tr2, [r7, #%d]\n", k);   // index*stride: plain fetch, no adds
+    else { var_addr(2, b27c); oput("\tldr\tr2, [r2]\n"); }
   }
   else {                                       // the rebuild is what the cursor
     var_base(2, s);                            // replaces (no per-iter scale)
@@ -2093,8 +2141,9 @@ int emit_expr(struct Node *e) {
       emit_expr(e->b);                         // stays byte-identical to the
       emit_bounds(e->line, ebs->size);         // refuse face; only the address
       if (b27c) {                              // formation moves to the cursor:
-        var_addr(1, b27c);                     // it holds base + index*stride,
-        oput("\tldr\tr0, [r1]\n");             // so r0 takes it whole - no adds
+        off = b27_poff(b27c);                  // it holds base + index*stride,
+        if (off) ol1("\tldr\tr0, [r7, #%d]\n", off);   // plain fetch, no adds
+        else { var_addr(1, b27c); oput("\tldr\tr0, [r1]\n"); }
       }
       else {
         var_base(1, ebs);

@@ -2,12 +2,23 @@ FIRE
 ; the firing window, verbatim from the kiln -O -S face: the cursor
 ; init at the loop entry, the guard lines (byte-equal to the refuse
 ; twins' guards), the load straight off the cursor slot (no per-iter
-; adds), the latch and its cursor bump. The stamp lines (fn + base
-; + stride + step) are the file-tail ledger. Data is distinct
-; non-zero on purpose: the face parities at runtime see real values.
+; adds), the latch and its cursor bump. Task 2 (law 10): a firing
+; cursor slot wins a promote channel here, so the verbatim shape is
+; register-direct - the init lands `mov rP, r0`, the load reads [rP]
+; and the latch bumps the channel register, not the frame slot. The
+; stamp lines (fn + base + stride + step) are the file-tail ledger.
+; Data is distinct non-zero on purpose: the face parities at runtime
+; see real values.
+	mov	r1, r0
+	movw	r0, #88
+	subw	r2, r7, #8
+	ldr	r2, [r2]
+	adds	r2, r2, r1
+	strb	r0, [r2]
+	ldr	r0, [r7, #-20]
+	subw	r1, r7, #8
 	ldr	r1, [r1]
-	adds	r0, r0, r1
-	str	r0, [r7, #-24]
+	adds	r5, r0, r1
 	ldr	r0, [r7, #-16]
 	mov	r1, r0
 	ldr	r0, [r7, #-20]
@@ -15,8 +26,7 @@ FIRE
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	adds	r0, r0, r1
-	subw	r1, r7, #28
-	str	r0, [r1]
+	mov	r4, r0
 kL43:
 	ldr	r0, [r7, #-20]
 	mov	r1, r0
@@ -39,28 +49,25 @@ kL45:
 	cmp	r0, r1
 	bhs.w	kL35
 kL47:
-	ldr	r0, [r7, #-24]
-	ldrb	r0, [r0]
+	ldrb	r0, [r5]
 	pop	{r1}
-	subw	r2, r7, #28
-	ldr	r2, [r2]
-	strb	r0, [r2]
-	ldr	r0, [r7, #-20]
+	strb	r0, [r4]
+	subw	r0, r7, #20
 	mov	r1, r0
+	ldr	r0, [r7, #-20]
+	mov	r2, r0
 	movw	r0, #1
-	adds	r0, r1, r0
-	str	r0, [r7, #-20]
-	ldr	r2, [r7, #-24]
+	adds	r0, r2, r0
+	str	r0, [r1]
+	mov	r2, r5
+	movw	r3, #1
+	movt	r3, #0
+	adds	r5, r2, r3
+	mov	r2, r4
 	movw	r3, #1
 	movt	r3, #0
 	adds	r2, r2, r3
-	str	r2, [r7, #-24]
-	subw	r1, r7, #28
-	ldr	r2, [r1]
-	movw	r3, #1
-	movt	r3, #0
-	adds	r2, r2, r3
-	str	r2, [r1]
+	mov	r4, r2
 	b.w	kL43
 # KOPTFIRE 19 main src stride 1 step 1
 # KOPTFIRE 19 main dst stride 1 step 1

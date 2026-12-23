@@ -11,8 +11,9 @@ accesses: a promoted cursor's slot offset (census name `@19c<n>`, printed by
 KOPT_TRACE=1) has NO `[r7, #off]` or `subw rX, r7, #off` reference left in
 the firing window, its loop-entry init spells `mov rP, r0` with rP a channel
 register (cc's promote pool r4/r5/r6/r10/r11), the in-loop accesses ride
-`mov rD, rP` + a data access through [rD], and the latch writes the bump
-back with `mov rP, rD`. The promote decisions themselves come from a
+`mov rD, rP` + a data access through [rD] (or the folded shape where the
+peeper ate the shim and the access reads [rP] outright), and the latch writes
+the bump back with `mov rP, rD`. The promote decisions themselves come from a
 -DKOPT_TRACE kiln rebuilt every run (the xcheck_promote23 recipe: a receipt
 tool never trusts a stale binary): its KOPTPROM/KOPTSEL/KOPTSLOT lines and
 the cursor census lines are stamped into the report verbatim, loop body too.
@@ -289,9 +290,15 @@ def main():
                        for i in range(e, a))
             feed = False
             for i in range(a, b):
+                # promote's move feeding an [rD] access, or the folded shape
+                # where the peeper ate the shim and the access reads through
+                # the channel register itself (ldrb r0, [r11]): the stronger
+                # answer, and the one the shipped pass produces
                 m = re.match(r'^\tmov\t(r(?:[0-9]|1[0-5])), %s$' % rp, face[i])
                 n2 = ACCESS.match(face[i + 1])
-                if m and n2 and n2.group(2) == m.group(1):
+                n1 = ACCESS.match(face[i])
+                if (m and n2 and n2.group(2) == m.group(1)) or \
+                        (n1 and n1.group(2) == rp):
                     feed = True
             back = any(MOV_POOL_R.match(face[i]) and MOV_POOL_R.match(face[i]).group(1) == rp
                        for i in range(a, b + 1))
