@@ -41,7 +41,10 @@ forked):
   3. the two law-2 trap programs (tests/kiln/bump27/trap_boundary.kiln,
      trap_wrap.kiln) built with the shipped kiln -O, put hash-checked,
      run on-card: stdout bytes and exit status must equal the .run pins
-     (the PC qemu reference); a mismatch is GATE ABORT, not a KILL;
+     (the PC qemu reference); a mismatch is GATE ABORT, not a KILL. The
+     twin session has ENDED by then (CardRunner.end rmdir's /tmp/kb26)
+     and recv_file never makes a parent directory, so the trap legs
+     re-mkdir the staging dir before their first put;
   4. the split-band faces for the two FIRING hot loops (the checksum roll
      and the linecount scan, built by the phase-26 split harness
      gen_split reused) timed BASELINE then RULE as their own best-of-3
@@ -617,7 +620,7 @@ def verdict_lines(v):
         lines.append('below the floor the rule is killed per law 1: revert '
                      'src and the goldens to the stamped baseline, records '
                      'only')
-    lines.append('GATE: baseline %d rule %d drop %.1f floor %.1f -> %s'
+    lines.append('GATE: baseline %d rule %d drop %.2f floor %.1f -> %s'
                  % (v['base_ms'], v['rule_ms'], v['drop_pct'],
                     v['floor_pct'], v['status']))
     return lines
@@ -749,8 +752,14 @@ def trap_legs(runner, traps, log):
     """law 2 on-card: put each trap face (fetch-back hash verified), run
     it, and the stdout bytes plus exit status must equal the PC qemu .run
     pin exactly. A mismatch is a broken session (TrapMismatch): GATE ABORT,
-    never a KILL."""
+    never a KILL. The twin session that ran before this one ENDED (its
+    run_session finally calls CardRunner.end, which rm's the staged
+    binaries and rmdir's /tmp/kb26), and the kernel's recv_file opens the
+    target plainly and never makes a parent directory: re-create the
+    staging dir first, the same spelling CardRunner.begin uses, or every
+    trap put lands 'cannot write'."""
     import board
+    runner.b.run('mkdir %s' % p26.REMOTE_DIR, 5)
     for name in TRAP_NAMES:
         t = traps[name]
         local = os.path.join(ROOT, t['bin'])
@@ -923,6 +932,14 @@ def main(argv):
         log('GATE ABORT: %s' % e)
         log('GATE ABORT')
         return 2
+    except Exception as e:
+        # the exit-code contract has no leaks: a JobError (the no-time-line
+        # console glitch), a BoardError from a face_check fetch-back, a
+        # serial-open failure or anything unexpected must never escape as
+        # a traceback with Python's exit 1 - the KILL code. No verdict:
+        # ABORT (exit 2), journal kept, the reason stamped on the line.
+        return _abort(log, journal, 'unexpected %s: %s'
+                      % (type(e).__name__, e))
     finally:
         if fd is not None:
             release_port_lock(fd)

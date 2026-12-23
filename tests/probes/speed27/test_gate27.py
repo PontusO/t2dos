@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """test_gate27.py - offline unit fixtures for tools/gate_speed27.py (the
-phase-27 speed gate tool). No board, no serial, no qemu: pure math on fake
+phase-27 speed gate tool). No board port, no serial, no qemu (the board
+module is imported for BoardError and the prompt/exit regexes, and stub
+boards record the trap-leg and run_exit laws): pure math on fake
 journals, the pair-diff sanity classifier on hand-written .s texts, the
 FULL plan order pins (Kcal co/ko first, baseline twins, rule twins, trap
-byte legs, split-band evidence, face-hash end), the port-lock law, and one
---dry-run subprocess walk of the plan.
+byte legs, split-band evidence, face-hash end), the trap mkdir-before-put
+law, the exit-line parse law, the no-leak exit-code contract, the
+port-lock law, and one --dry-run subprocess walk of the plan.
 
   python3 tests/probes/speed27/test_gate27.py   prints 'ok: N ...' on success
 
@@ -13,17 +16,21 @@ baseline puts the 1.0 percent floor at 828 ms; a 750 ms cut is a KILL, a
 900 ms cut is a PASS. A missing or incomplete leg set is an ABORT (exit 2,
 never a FAIL and never a KILL): a truncated session is no verdict.
 """
+import contextlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import bench_kiln as bk                                            # noqa: E402
+import board as board_mod                                          # noqa: E402
 import gate_speed27 as g                                           # noqa: E402
 import probe_speed26_lega as p26                                   # noqa: E402
 
@@ -159,8 +166,9 @@ def t_verdict_math():
           json.dumps(v))
     check('KILL excess is negative', v['cut_ms'] == 750
           and v['excess_ms'] == -78, json.dumps(v))
-    # the verdict line, hand-computed drop values: 800/80000 = 1.0 PASS,
-    # 720/80000 = 0.9 KILL (floor 800 / 830 ms constants both print)
+    # the verdict line, hand-computed drop values: 800/80000 = 1.00 PASS,
+    # 720/80000 = 0.90 KILL (floor 800 / 830 ms constants both print; the
+    # drop prints two decimals so a 0.96 cut never renders '1.0 -> KILL')
     v = g.load_verdict(write_journal(entry_journals([50000, 50002, 50001],
                                                     [30000, 30001, 30003],
                                                     [49800, 49750, 49790],
@@ -168,7 +176,7 @@ def t_verdict_math():
                        mkplan())
     check('verdict line PASS',
           g.verdict_lines(v)[-1] == 'GATE: baseline 80000 rule 79200 '
-          'drop 1.0 floor 1.0 -> PASS', json.dumps(v))
+          'drop 1.00 floor 1.0 -> PASS', json.dumps(v))
     v = g.load_verdict(write_journal(entry_journals([50000, 50002, 50001],
                                                     [30000, 30001, 30003],
                                                     [49800, 49750, 49790],
@@ -176,10 +184,20 @@ def t_verdict_math():
                        mkplan())
     lines = g.verdict_lines(v)
     check('verdict line KILL',
-          lines[-1] == 'GATE: baseline 80000 rule 79280 drop 0.9 '
+          lines[-1] == 'GATE: baseline 80000 rule 79280 drop 0.90 '
           'floor 1.0 -> KILL', json.dumps(v))
     check('both floors print', any('800 ms' in l for l in lines)
           and any('830 ms' in l for l in lines), str(lines))
+    # the reviewer's render trap: a 768/80000 = 0.96 % cut prints '0.96',
+    # never a one-decimal '1.0' glued to '-> KILL'
+    v = g.load_verdict(write_journal(entry_journals([50000, 50002, 50001],
+                                                    [30000, 30001, 30003],
+                                                    [49800, 49750, 49790],
+                                                    [29482, 29490, 29500])),
+                       mkplan())
+    check('drop prints two decimals',
+          g.verdict_lines(v)[-1] == 'GATE: baseline 80000 rule 79232 '
+          'drop 0.96 floor 1.0 -> KILL', json.dumps(v))
     check('ABORT ends with GATE ABORT',
           g.verdict_lines(g.load_verdict(write_journal([]), []))[-1]
           == 'GATE ABORT')
@@ -379,6 +397,193 @@ def t_trap_pins():
               repr(out[:60]))
 
 
+# ------------------------------------------------- trap legs on a stub board
+class StubBoard:
+    """Records put/fetch/run/read events in ORDER for trap_legs, answers
+    each trap face with its pinned bytes plus the [exit N, T ms] line, and
+    keeps the fetch-back sha honest by returning the bytes that were put.
+    Nothing here opens a port: the port law lives in board.Board itself."""
+
+    def __init__(self, pins):                   # name -> (exit, out bytes)
+        self.pins = pins
+        self.events = []
+        self.files = {}
+        self._cmd = ''
+        self.s = self                           # run_exit calls b.s.reset
+
+    def reset_input_buffer(self):
+        pass
+
+    def run(self, cmd, wait=3.0):
+        self.events.append(('run', cmd))
+        return []
+
+    def put(self, local, remote):
+        self.files[remote] = open(local, 'rb').read()
+        self.events.append(('put', remote))
+
+    def fetch(self, remote, local=None, size=None):
+        self.events.append(('fetch', remote))
+        return self.files[remote]
+
+    def _write(self, data):
+        self._cmd = data.decode('latin-1')[:-1]     # drop the \r
+
+    def _read(self, wait=3.0, quiet=0.3, until_prompt=False):
+        name = self._cmd.rsplit('/', 1)[1][:-4]     # /tmp/kb26/<name>.bin
+        rc, out = self.pins[name]
+        body = out.decode('latin-1').replace('\n', '\r\n')
+        return (self._cmd + '\r\n' + body + '\r\n[exit %d, 42 ms]\r\n'
+                'T2>' % rc).encode('latin-1')
+
+
+def t_trap_session_order():
+    """CRITICAL law: the twin session that runs before the traps ENDED
+    (run_session's finally -> CardRunner.end rm's the binaries and rmdir's
+    /tmp/kb26), and the kernel's recv_file never makes a parent directory:
+    trap_legs must re-mkdir BEFORE its first put or every real session
+    lands 'cannot write' and aborts"""
+    pins = {n: g.trap_pin(n) for n in g.TRAP_NAMES}
+    traps = {}
+    for n in g.TRAP_NAMES:
+        p = os.path.join(TMP, n + '.face')
+        with open(p, 'wb') as f:
+            f.write(b'\x7fELF fake trap face ' + n.encode())
+        traps[n] = {'bin': os.path.relpath(p, ROOT), 'bin_sha': g.sha_file(p),
+                    'md5': '', 'face_sha': 'f', 'exit': pins[n][0],
+                    'out': pins[n][1]}
+    stub = StubBoard(pins)
+    g.trap_legs(types.SimpleNamespace(b=stub), traps, lambda msg: None)
+    mkdirs = [i for i, e in enumerate(stub.events)
+              if e == ('run', 'mkdir %s' % p26.REMOTE_DIR)]
+    puts = [i for i, e in enumerate(stub.events) if e[0] == 'put']
+    check('trap_legs re-creates /tmp/kb26 before any put (the end-of-'
+          'session rmdir law)', mkdirs and mkdirs[0] < min(puts),
+          str(stub.events[:4]))
+    check('both trap faces put, fetch-verified and answered their pins',
+          all(('put', '%s/%s.bin' % (p26.REMOTE_DIR, n)) in stub.events
+              and ('fetch', '%s/%s.bin' % (p26.REMOTE_DIR, n)) in stub.events
+              for n in g.TRAP_NAMES), str(stub.events))
+    # the byte pin binds: one byte of the stdout pin, changed, is a
+    # TrapMismatch (ABORT territory), never a silent pass
+    bad = dict(pins)
+    rc, out = pins['trap_wrap']
+    bad['trap_wrap'] = (rc, out.replace(b'1073741824', b'1073741823'))
+    try:
+        g.trap_legs(types.SimpleNamespace(b=StubBoard(bad)), traps,
+                    lambda msg: None)
+        check('a card byte differing from the .run pin aborts', False,
+              'no TrapMismatch raised')
+    except g.TrapMismatch as e:
+        check('a card byte differing from the .run pin aborts',
+              'trap_wrap' in str(e), str(e))
+
+
+def t_run_exit():
+    """the exit-line law board.run cannot give: [exit N, T ms] parsed to
+    rc, echo/prompt stripped, console CRLF folded, trailing blanks trimmed
+    (all on a stub board, no port)"""
+    def stub(raw):
+        class B:
+            def __init__(self):
+                self.s = self
+
+            def reset_input_buffer(self):
+                pass
+
+            def _write(self, data):
+                pass
+
+            def _read(self, wait, quiet, until_prompt):
+                return raw
+        return B()
+
+    rc, out = g.run_exit(stub(b'prog\r\nalpha\r\nbeta\r\n\r\n'
+                              b'[exit 1, 42 ms]\r\nT2>'), 'prog', 5,
+                         board_mod)
+    check('run_exit parses [exit 1, 42 ms]', rc == 1, str(rc))
+    check('run_exit strips echo/prompt/exit, folds CRLF, trims blanks',
+          out == ['alpha', 'beta'], str(out))
+    rc, out = g.run_exit(stub(b'prog\r\ndone\r\nT2>'), 'prog', 5,
+                         board_mod)
+    check('no exit line is exit 0', rc == 0 and out == ['done'],
+          '%d %r' % (rc, out))
+    try:
+        g.run_exit(stub(b'prog\r\ndone\r\n'), 'prog', 5, board_mod)
+        check('a prompt that never comes back raises BoardError', False,
+              'no error raised')
+    except board_mod.BoardError:
+        check('a prompt that never comes back raises BoardError', True)
+    try:
+        g.run_exit(stub(b'noise without echo\r\nT2>'), 'prog', 5,
+                   board_mod)
+        check('a missing echo raises BoardError', False, 'no error raised')
+    except board_mod.BoardError:
+        check('a missing echo raises BoardError', True)
+
+
+def t_abort_contract():
+    """the exit-code contract has no leaks: an unexpected error (JobError
+    from a no-time-line console glitch mid-twins, BoardError from a
+    face_check fetch-back, a serial-open failure) must leave GATE ABORT
+    exit 2 with the reason stamped - never a traceback escaping to exit 1,
+    which is the KILL code for exit-code-only tooling"""
+    faces, checks = fake_faces()
+    journal = os.path.join(TMP, 'abort-main.jsonl')
+    patched = {'build_faces': lambda log: (faces, {}, {},
+                                           {'base': 'off', 'rule': 'on'}),
+               'native_checks': lambda log: checks,
+               'build_kcal': lambda log: fake_kcal(),
+               'build_traps': lambda log: {
+                   n: {'bin': 'b/t.bin', 'bin_sha': 'a', 'md5': 'm',
+                       'face_sha': 'f', 'exit': 1, 'out': b'x\n'}
+                   for n in g.TRAP_NAMES},
+               'build_bands': lambda kilns, compilers, log: fake_bands(),
+               'find_port': lambda: '/dev/fake-port',
+               'acquire_port_lock': lambda p: -7,
+               'release_port_lock': lambda fd: None,
+               'precheck_qemu': lambda *a: None,
+               'trap_legs': lambda runner, traps, log: None,
+               'face_check': lambda runner, log: []}
+    orig_g = {k: getattr(g, k) for k in patched}
+    orig_p = {k: getattr(p26, k) for k in ('run_session', 'CardRunner')}
+    try:
+        for k, v in patched.items():
+            setattr(g, k, v)
+        p26.CardRunner = lambda fixture: types.SimpleNamespace(b=None)
+
+        def job_error(*a, **kw):
+            raise p26.JobError('FAKE checksum_base run 2: no time line '
+                               '(console glitch)')
+        p26.run_session = job_error
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = g.main(['--journal', journal])
+        lines = buf.getvalue().splitlines()
+        check('a JobError mid-twins is ABORT exit 2, never a KILL exit 1',
+              rc == 2 and lines[-1] == 'GATE ABORT'
+              and any('JobError' in l for l in lines), '%d %r' % (rc, lines))
+
+        p26.run_session = lambda *a, **kw: []
+
+        def face_dies(runner, log):
+            raise board_mod.BoardError('FAKE board died on the fetch-back')
+        g.face_check = face_dies
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = g.main(['--journal', journal])
+        lines = buf.getvalue().splitlines()
+        check('a BoardError at the face-hash end is ABORT exit 2',
+              rc == 2 and lines[-1] == 'GATE ABORT'
+              and any('BoardError' in l for l in lines), '%d %r' % (rc,
+                                                                    lines))
+    finally:
+        for k, v in orig_g.items():
+            setattr(g, k, v)
+        for k, v in orig_p.items():
+            setattr(p26, k, v)
+
+
 def t_band_annotation():
     jobs = mkplan()
     bj = [mkjob(t, 's' + s) for t in g.BAND_TWINS for s in ('base', 'rule')]
@@ -464,6 +669,7 @@ def t_dry_run():
 def main():
     for fn in (t_classifier, t_verdict_math, t_verdict_abort, t_plan_order,
                t_full_plan, t_exec_contract, t_kcal_first, t_trap_pins,
+               t_trap_session_order, t_run_exit, t_abort_contract,
                t_band_annotation, t_port_lock, t_dry_run):
         fn()
     shutil.rmtree(TMP, ignore_errors=True)
