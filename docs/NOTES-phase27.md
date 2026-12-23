@@ -289,11 +289,152 @@ different; bootstrap double build of root/bin/kiln.bin by the committed cc
 cmp-clean at sha256 471365d2 (435011 B); frozen digests unmoved (editk
 227f09f8/37865, libt2.a c90178bb).
 
+## Task 3: card-ready on the PC - attribution ledger, trap fixtures, size honesty, receipts
+
+### The law 2 trap fixtures (RED first)
+
+`tests/kiln/bump27/trap_boundary.kiln` (byte array length 6, the while runs to
+8: the index crosses LENGTH mid-loop, iterations 0-5 print distinct non-zero
+values, the seventh access traps) and `trap_wrap.kiln` (int array stride 4,
+index starts at 2^30 so `index*4` is exactly 2^32: the cursor the rule forms
+at loop entry wraps onto the array base - a cursor-guarded rule would read
+a[0] here, the shipped unchanged guard on the REAL index traps). Both loops
+are themselves FIRING shapes: each `.expect` pins the verbatim `-O` window
+(cursor init with the guard NOT run, guard lines naming the baked length, the
+access off the cursor channel, the latch bump by step*stride) plus the exact
+`# KOPTFIRE 19 main a stride ...` stamp line; each ships a `.run`
+expected-output file (first line `exit 1`, the rest the literal stdout both
+faces must print byte for byte).
+
+RED tail (fixtures committed before the wiring, 22a777f):
+
+    FAIL trap_boundary (bad expect header)
+    FAIL trap_wrap (bad expect header)
+    bump27 trap_boundary: ... first line is 'RUN', want FIRE or REFUSE
+    bump27 trap_wrap: ... first line is 'RUN', want FIRE or REFUSE
+    FAIL: 2 bump27 check(s) on 14 fixture(s)
+
+GREEN after the `--bump27` RUN mode landed in check_kiln.py (`ok: 14 bump27
+fixture(s)`): the RUN mode keeps the face legs and adds `bump27_run_leg` -
+build the program plain and with -O, run both images under qemu host_linux,
+pin each face's exit and stdout bytes against NAME.run AND pin the two faces
+equal to each other. Bitten: a corrupted trap line fails both faces with
+their actual bytes shown (reverted). Evidence, both traps, all three builds
+(plain face, -O face, and the rule-off baseline build): byte-identical
+stdout, exit 1.
+
+    trap_boundary stdout (71 B): '7\n11\n13\n17\n19\n23\nkiln: index out of bounds: 6 (length 6)\n'
+    trap_wrap stdout (49 B):     'kiln: index out of bounds: 1073741824 (length 4)\n'
+
+The printed index pins the trap iteration: boundary dies at iteration 6 of a
+loop whose condition runs to 8; wrap dies at iteration 0, naming the wrapped
+product's index.
+
+### The law 7 attribution ledger (tools/attrib27.py)
+
+Rebuilds the true rule-off baseline every run (repo kiln sources +
+`git show 90a42e4:src/kiln/emit.c`, gcc; NOT a stash - that trap is in the
+task 1 section above), compiles the whole -O corpus with both builds (17 apps
++ 199 goldened cases + 24 opt cases + 5 kbench twins = 245 files), and pairs
+every file-tail `KOPTFIRE 19` stamp against the diff regions. Categories:
+tail (the stamp lines themselves, one per cursor), footprint (the rule's own
+lines: a reference to the file's cursor slots from the KOPT_TRACE=1 census,
+the stride-4 `lsl #2`, the step*stride bump constant, or the frame-size
+constant that grew by the cursor words), drift (inside the stamped fn but
+carrying no rule line: the ACCEPTED rule 14 promote re-decision of the drift
+envelope - prologue/epilogue push/pop flips, guard operand rewires, register
+rebinds, frame offset shifts - tallied per shape and named, never folded
+into the footprint count), and outside (an orphan). The footprint-drift
+category is the ruling already recorded above: `file` and `grow` carry the
+named push/pop r4 flip + guard operand rewrites, and the ledger now shows the
+same class (register rebinds from the cursors winning pool slots r4/r10/r11)
+on every stamped file, disclosed.
+
+Full ledger output at head 086d8aa:
+
+    rule-off baseline: repo sources + git show 90a42e4:src/kiln/emit.c, gcc-built every run
+    corpus: 245 files (apps + goldened cases + opt cases + twins), kiln -O -S with both builds
+
+      src/kiln/apps/lsk.kiln            stamps 2, hunks 26 (footprint 4, drift 21, tail 2), outside 0, owned 2/2
+      src/kiln/apps/rmk.kiln            stamps 2, hunks 34 (footprint 2, drift 31, tail 2), outside 0, owned 2/2
+      src/kiln/apps/wck.kiln            stamps 1, hunks 21 (footprint 3, drift 17, tail 1), outside 0, owned 1/1
+      tests/kiln/borrowpush.kiln        stamps 1, hunks 10 (footprint 1, drift 8, tail 1), outside 0, owned 1/1
+      tests/kiln/file.kiln              stamps 1, hunks 11 (footprint 1, drift 9, tail 1), outside 0, owned 1/1
+      tests/kiln/fspath_roundtrip_a.kiln stamps 1, hunks 10 (footprint 1, drift 8, tail 1), outside 0, owned 1/1
+      tests/kiln/grow.kiln              stamps 1, hunks 10 (footprint 1, drift 8, tail 1), outside 0, owned 1/1
+      tests/kiln/termprog.kiln          stamps 1, hunks 14 (footprint 2, drift 11, tail 1), outside 0, owned 1/1
+      tests/kbench/checksum.kiln        stamps 3, hunks 19 (footprint 3, drift 15, tail 3), outside 0, owned 3/3
+      tests/kbench/hexfmt.kiln          stamps 2, hunks 12 (footprint 2, drift 9, tail 2), outside 0, owned 2/2
+      tests/kbench/linecount.kiln       stamps 3, hunks 19 (footprint 3, drift 15, tail 3), outside 0, owned 3/3
+      tests/kbench/wordfreq.kiln        stamps 4, hunks 37 (footprint 8, drift 28, tail 4), outside 0, owned 4/4
+
+    233 file(s) byte-identical rule-off vs rule-on with zero stamps (the law 10 collateral)
+    attrib27: 245 files, 22 stamps, 223 hunks, orphans 0    (exit 0)
+
+Exactly the eight blessed golden files plus the four stamped twins move;
+argwalk and every other file are byte-identical with zero stamps; every
+stamp owns a moved region inside its stamped fn (per-stamp ownership lines
+with face line numbers and the matching evidence print above each file's
+drift tally - the full listing lives in the task 3 report). Bitten twice: a
+corrupted wck golden fails as an unblessed drift (rc 1); a scratch run with
+the baseline pointed at the rule-on emit.c orphans all 22 stamps (a firing
+with no moved lines, rc 1). The per-stamp pairing keys on the census slot:
+b27_scan mints @19c<n> names and appends the stamp lines in one pass in the
+same (loop, group) order, so stamp i is slot @19c<i> by construction.
+
+### Size honesty (law 9)
+
+    apps .s ledgers (17 apps, sums of the emitted faces)
+      -Os   552766 B rule-off  ->  552766 B rule-on   (0 B, unchanged;
+            equals the pre-phase number recorded in NOTES-phase25, and every
+            per-app -Os face is cmp-clean between the two builds)
+      -O    551628 B rule-off  ->  552264 B rule-on   (+636 B = +0.1153 %;
+            floor is +0.5 %: PASS. The rule-on number is the same the
+            --opt-asm ledger line prints: 616585 -> 552264 (-10.4 %))
+      plain 616585 B unmoved (both builds, byte-identical faces)
+
+### PC speed preview (qemu times - NOT the gate, card numbers are)
+
+bench_kiln --pc twin times, kiln -O ms best-of-3, rule-off baseline build vs
+head, back-to-back in one session, digests equal on both (law 3):
+
+    twin        rule-off  rule-on   delta
+    argwalk          467       481     +14  (zero stamps, byte-identical
+                                           face: pure qemu noise)
+    checksum         537       507     -30  (-5.6 %, the promoted roll cursor)
+    hexfmt           484       473     -11  (-2.3 %)
+    linecount        533       492     -41  (-7.7 %, the promoted scan cursor)
+    wordfreq         647       634     -13  (-2.0 %)
+    total           2668      2587     -81  (-3.0 %)
+
+### Verification receipts (head + this task's commits, PC only, no board)
+
+  - `make check`: `ok: 14 case(s)`.
+  - `check_ref` (build/ref/cc present): `identical: 38, ..., different: 0` (rc 0).
+  - `check_kiln --pc`: `ok: 495 case(s)`.
+  - `check_kiln --opt-asm`: `ok: 17 app(s), 199 golden(s), 24 opt case(s)`,
+    `app .s size: 616585 -> 552264 bytes (-64321, -10.4%)`; zero further
+    golden diff at head (the task 2 bless holds; plain and -Os golden dirs
+    `git diff` empty since the bless commit).
+  - `check_kiln --bump27`: `ok: 14 bump27 fixture(s)` (the trap cases wired
+    as 13/14, RED proven above).
+  - `tools/attrib27.py`: `attrib27: 245 files, 22 stamps, 223 hunks, orphans 0` (rc 0).
+  - `check_edit --pc`: `ok: 14 case(s)`. `check_libs`: `ok: 12 case(s)`.
+  - `check_basic --pc`: `ok: 140 cases`, `PASS asan: 140 cases, no leaks`.
+  - `bench_kiln --pc`: `ok: 5 twins, digests equal across all builds (qemu, best of 3 runs each)`.
+  - bootstrap: committed-cc double build of kiln (`src/compiler/cc -I src/kiln`
+    over src/kiln/*.c, twice) cmp-clean and equal to `root/bin/kiln.bin`:
+    sha256 471365d2... 435011 B (unchanged from task 2's receipt - this task
+    touched no src). Frozen digests unmoved: editk.bin 227f09f8.../37865 B,
+    libt2.a c90178bb.../2874 B.
+  - Tooling lives outside src/ only (Python): check_kiln.py RUN mode,
+    tools/attrib27.py, the trap fixtures. No bootstrap exposure.
+
 ## Open for the next task
 
-  - law 7 attribution ledger (key it on the named stamps: app + fn +
-    cursor off one grep) + the bench speed gate on the card.
+  - the bench speed gate on the card (law 1: kiln -O card total drop,
+    best-of-3, baseline re-timed in the same session, floor 1.0 %).
   - optk comment classification (would let stamps go inline; measured
     interaction documented above).
   - the stamp block counts CURSORS, not loops (a two-cursor loop stamps
-    twice) - task 3's grep convention should know.
+    twice) - the ledger and the runners key on that.
