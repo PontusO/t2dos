@@ -200,12 +200,99 @@ on purpose:
   - qemu speed taste (NOT the gate, card numbers are): checksum kiln -O
     time line 760 -> 515 ms on the fired build, digest equal.
 
+## Task 2: the law 10 pre-probe - GO (cursors pay promote channels)
+
+The pre-probe is `tools/preprobe27.py` (committed RED first at b3c2412,
+honest NO-GO under promote law as shipped). It builds the five kbench twins
+`kiln -O -S`, locates each twin's hot loop by a promote-invariant constant
+fingerprint, and pins for every fired cursor inside it: zero r7 references
+to the cursor offset in the firing window, the entry init `mov rP, r0`, the
+in-loop access riding the channel (the `mov rD, rP` + `[rD]` pair, or the
+folded shape where the peeper ate the shim and the access reads `[rP]`
+outright - the shape the shipped pass produces), the latch `mov rP, rD`.
+
+BEFORE (rule 19 + promote law unchanged, verbatim excerpts):
+
+    cursor @19c2   off=-60   NOT promoted (3 frame ref(s), first at face line 866)
+    HOT CURSOR @19c2 still frame-resident: law 10 declines
+    cursor @19c2   off=-80   NOT promoted (3 frame ref(s), first at face line 882)
+    HOT CURSOR @19c2 still frame-resident: law 10 declines
+    PRE-PROBE 27: NO-GO - a stamped hot loop still pays [r7, #off]; kill the phase on the PC
+
+Why nothing won (the diagnosis, via scratch PMTRACE instrumentation, since
+reverted): two separate promote laws each block a cursor. (1) Rule 19's own
+`subw rX, r7, #off` anchor emission survives reattr: fold chains stop at
+loop labels and `dead()` reads a label as ALIVE (cc's wall, opt.c), so the
+cursor's chain ends RS_ENDDEAD at the loop head, the anchor stays, and
+promote's materialisation law kills the slot. (2) The one cursor reattr DID
+fold (checksum -52, weight 1600, first ref a store) is zeroed by the
+calllive economy law: a hot scan spans no call, so the callee-saved economy
+witness can never exist.
+
+Carve-out as built (minimal, the promote law otherwise verbatim):
+
+  - emit.c spells a fired cursor slot's own accesses PLAIN frame form,
+    `ldr/str rD, [r7, #off]` (b27_poff; var_addr's own local math, fail
+    closed to the anchor form outside the |off| <= 252 encodable window -
+    an out-of-range cursor then simply never promotes and the loop still
+    runs the frame shape). Plain form is what reattr folds to and what
+    promote's existing plain->mov machinery reads, so promote law needed
+    no change to REWRITE them.
+  - The @prom channel gains its third flag letter, `c` (rule-19 cursor
+    slot; only b27_scan mints @19c names). pm_weights skips exactly ONE
+    veto for 'c' slots - the calllive economy - and nothing else:
+    candidacy, the materialisation kill, law 6b, the weights, the pool
+    order and the escape law all stay. An 'l' slot keeps the economy in
+    full, so non-firing windows are byte-identical by construction: they
+    carry zero 'c' flags.
+
+AFTER (verbatim excerpts):
+
+    cursor @19c2   off=-60   r11          (checksum roll loop)
+    VERDICT: stamped hot loop cursors register-direct (@19c2=r11)
+    cursor @19c2   off=-80   r11          (linecount scan loop)
+    VERDICT: stamped hot loop cursors register-direct (@19c2=r11)
+    PRE-PROBE 27: GO - every stamped hot loop reads and bumps its cursor through a promote channel
+
+Verdict facts: checksum roll (55.1M trips) and linecount scan (24.8M) carry
+stamped cursors and both turn GO. hexfmt's hot copy loop REFUSES rule 19
+(multiple latch-form statements, b27lat_multi) and wordfreq's hot walk
+REFUSES (nested loops, law 6), so per law 10's wording those hot loops sit
+outside the verdict; their stamped cursors do promote in the firing non-hot
+loops (hexfmt r4/r10; wordfreq r4/r10, the two cnt cursors -128/-132 stay
+frame - outside the hot loop, allowed). argwalk carries zero stamps and is
+vacuously in order. All three checksum cursors promote (-60 r11, -56 r4,
+-52 r10; main's pool is r4/r10/r11 - r5/r6 refused by the existing pool law).
+
+Collateral (law 10 pin, proof clause form): every face with ZERO KOPTFIRE
+19 stamps is byte-identical to the rule-off baseline - `kiln -O -S` against
+the `git show 90a42e4:src/kiln/emit.c` worktree build: argwalk IDENTICAL,
+and `check_kiln --opt-asm` fails on exactly the eight stamped files (lsk
+rmk wck borrowpush file fspath_roundtrip_a grow termprog) and no other of
+240 corpus entries; per-function attribution of the twin drifts: 74/48/74/
+129 drift lines in the stamped `main` plus exactly the stamp-line tail,
+zero lines anywhere else.
+
+The six FIRE bump27 expects re-pin the new verbatim windows (channel
+register init/load/latch); the k-latch side lines also moved shape (the
+frame footprint changed by two lines flips peep_astore folding - same
+disclosed class as task 1's file/grow promote flip, semantics pinned by
+bench digests). Receipts after the change: preprobe GO; bump27 12/12;
+check_kiln --pc 495; --opt-asm ok 17 apps 199 goldens 24 cases (after
+--bless-optasm moved EXACTLY the eight drifted goldens, 380 of 388 golden
+files byte-still-identical, plain goldens unmoved, and the two new
+file.os.s/grow.os.s siblings are byte-equal to the pre-bless goldens -
+the -Os faces did not move, the files only appear because -O split away);
+check_edit --pc 14; bench_kiln --pc "digests equal across all builds";
+make check ok; check_ref 38 identical 0
+different; bootstrap double build of root/bin/kiln.bin by the committed cc
+cmp-clean at sha256 471365d2 (435011 B); frozen digests unmoved (editk
+227f09f8/37865, libt2.a c90178bb).
+
 ## Open for the next task
 
-  - law 10 pre-probe: do the cursor slots actually WIN promote channels
-    on the twins' hot loops (KOPTSEL evidence), and the cursor-admission
-    carve-out if existing law declines.
-  - law 7 attribution ledger + golden re-bless for the 8 drifted faces.
+  - law 7 attribution ledger (key it on the named stamps: app + fn +
+    cursor off one grep) + the bench speed gate on the card.
   - optk comment classification (would let stamps go inline; measured
     interaction documented above).
   - the stamp block counts CURSORS, not loops (a two-cursor loop stamps

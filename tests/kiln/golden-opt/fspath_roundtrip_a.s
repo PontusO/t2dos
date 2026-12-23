@@ -373,7 +373,7 @@ kL24:
 	add	sp, #4
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #56
 	movw	r0, #0
@@ -843,10 +843,13 @@ kL52:
 	movw	r0, #1
 	cmp	r1, r0
 	bne.w	kL53
-	subw	r0, r7, #40
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-40]
+	ldr	r0, [r7, #-40]
+	subw	r1, r7, #12
+	ldr	r1, [r1]
+	adds	r0, r0, r1
+	mov	r4, r0
 kL54:
 	ldr	r0, [r7, #-40]
 	movw	r1, #76
@@ -854,22 +857,23 @@ kL54:
 	cmp	r0, r1
 	bhs.w	kL57
 kL56:
-	subw	r1, r7, #12
-	ldr	r1, [r1]
-	adds	r0, r0, r1
-	ldrb	r0, [r0]
+	ldrb	r0, [r4]
 	mov	r1, r0
 	movw	r0, #0
 	cmp	r1, r0
 	beq.w	kL55
 	subw	r0, r7, #40
-	push	{r0}
-	ldr	r0, [r7, #-40]
 	mov	r1, r0
+	ldr	r0, [r7, #-40]
+	mov	r2, r0
 	movw	r0, #1
-	adds	r0, r1, r0
-	pop	{r1}
+	adds	r0, r2, r0
 	str	r0, [r1]
+	mov	r2, r4
+	movw	r3, #1
+	movt	r3, #0
+	adds	r2, r2, r3
+	mov	r4, r2
 	b.w	kL54
 kL55:
 	movw	r0, #1
@@ -1207,7 +1211,7 @@ kL53:
 	add	sp, #4
 kL26:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL57:
 	push	{r0}
 	addw	r0, r9, #1064
@@ -1445,3 +1449,4 @@ kL28:
 	.byte	112, 97, 116, 104, 114, 116, 95, 97, 47, 119, 111, 114, 108, 100, 0
 	.byte	47, 116, 109, 112, 47, 107, 105, 108, 110, 116, 101, 115, 116, 47, 102, 115
 	.byte	112, 97, 116, 104, 114, 116, 95, 97, 0
+# KOPTFIRE 19 main arr stride 1 step 1
