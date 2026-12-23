@@ -430,6 +430,69 @@ head, back-to-back in one session, digests equal on both (law 3):
   - Tooling lives outside src/ only (Python): check_kiln.py RUN mode,
     tools/attrib27.py, the trap fixtures. No bootstrap exposure.
 
+## Task 4: the card gate tool (PC only - the controller runs the card session)
+
+`tools/gate_speed27.py` is the one-command gate runner. Exit codes are the
+verdict law: 0 `GATE PASS`, 1 `GATE FAIL`, 2 `GATE ABORT` (no verdict: a
+truncated session, a busy port, a sanity refuse, or a missing/incomplete leg
+set is never extrapolated and never a KILL). It reuses phase 26's
+`probe_speed26_lega` machinery untouched (run_session checkpoint law, torn
+tail, resume iff bin_sha AND face_sha match, best-of-3, the CardRunner
+put+fetch hash staging, the end-of-session face-hash step) and attrib27's
+baseline rebuild (repo kiln sources + `git show 90a42e4:src/kiln/emit.c`,
+rebuilt fresh every run - a git stash baseline is the documented NO-OP trap).
+
+Session order per the spec: the whole baseline block first (5 twins, the
+rule-off kiln's faces, best-of-3), then the rule block (same twin sources,
+shipped kiln). Before the port is touched: the port lock (O_EXCL lockfile +
+flock, held before `board.Board` opens anything, second holder refused);
+the pair sanity (`classify_pair`: stamps only on rule faces - stamps on a
+baseline face scream the rebuild NO-OP, every moved line inside a stamped
+function, zero-stamp pairs byte-identical, stamps with no moved line
+refuse); and the law 3 digest pre-check (every face runs once under qemu
+and must print the native-referee check line, so baseline == rule digests
+are proven before the card pays for either). The session ends by fetching
+`/bin/kiln.bin` `471365d2`/435011 and `/bin/cc.bin` `d7257891`/230296 back:
+a moved face voids the session (ABORT). Journal `/tmp/opencode/gate27.jsonl`
+(one JSON line per finished leg, `--group rule27` tags), results
+`gate27-results.json`, plan with md5+sha256 per binary in
+`build/gate27/plan.json`; the put-verify is the probe's fetch-back sha256
+law with the md5s stamped alongside. `--archive DIR` copies journal +
+results + plan at the end of every run, abort included.
+
+Verdict math (GATE LAW): per-twin best-of-3 band deltas, TOTAL baseline and
+rule ms, floor = 1.0 % of the IN-SESSION baseline total (~82.8 s from
+legA26, so ~830 ms), EXCESS = cut - floor; `GATE PASS` iff cut >= floor.
+
+Receipts (this task, PC only, no board touched):
+  - unit tests `python3 tools/test_gate27.py`: `ok: 36 gate27 test(s)` in
+    ~4 s, no board, no qemu. TDD: RED first (`ModuleNotFoundError: No
+    module named 'gate_speed27'`), then green. They pin the hand-computed
+    floor math (82800 baseline, floor 828: a 750 ms cut FAILs with excess
+    -78, a 900 ms cut PASSes with excess +72), missing/incomplete/stale-
+    hash/torn legs -> ABORT (never FAIL), best_ms != min(runs) corrupt,
+    zero-twin plan ABORT, the classifier on synthetic stamped/unstamped
+    faces (all five refuses), the plan order (5 baseline then 5 rule,
+    sorted), argv pins, the port lock refuse-and-release, and one full
+    `--dry-run` subprocess walk.
+  - `--dry-run`: ten legs planned; pair sanity `argwalk: pair identical`
+    and stamps `checksum 3, hexfmt 2, linecount 3, wordfreq 4` (12 twin
+    stamps, the four firing twins; argwalk's base and rule bins are the
+    same sha, as they must be); referee lines check 758925/935344/82188/
+    818224/643549.
+  - `make check` unchanged green; goldens and all tracked files unmoved
+    (tooling is Python outside src/).
+
+The controller runs the card session (one command, /tmp-not-persistent copy
+inside the same shell command):
+
+    cd <repo> && python3 tools/gate_speed27.py --archive build/kb26/gate27 \
+      ; cp -f /tmp/opencode/gate27.jsonl /tmp/opencode/gate27-results.json \
+        build/kb26/gate27/ 2>/dev/null; true
+
+On GATE FAIL the KILL law applies: revert src + goldens to the stamped
+baseline commit, records only, the kill itself is the gate working.
+
 ## Open for the next task
 
   - the bench speed gate on the card (law 1: kiln -O card total drop,
