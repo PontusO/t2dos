@@ -39,6 +39,15 @@ must happen; everything after them is the program:
                        NAME.s (the goldens are Task 5's; --bless is how they move).
   check_kiln.py --pc -v           print the commands, what each program printed and
                        exited with, and the golden diff when a golden differs.
+  check_kiln.py --bump27 [case ...] the phase-27 rule-19 ("bump") fixtures: every
+                       tests/kiln/bump27/NAME.kiln pairs with NAME.expect, whose
+                       first line is FIRE or REFUSE and whose rest are literal
+                       lines that must appear, in order, in the `kiln -O -S`
+                       output. A FIRE face must carry a `KOPTFIRE 19` stamp
+                       line; a REFUSE face must carry none, and every
+                       fixture's plain and -Os faces must be stamp free (law 4).
+                       Named cases (bare names or paths) run a subset. -v
+                       prints the compile commands and each fixture's pin tally.
   check_kiln.py --opt-asm         the phase-21 -O legs, both flag axes since
                        phase 23 (no qemu, no goldens written): every optimized
                        compile runs on BOTH faces - `kiln -O -S` (the speed
@@ -829,6 +838,111 @@ def opt_prom_fixtures(fails, tmp):
         fails.append('prom fixtures: an env-less kiln -O traced the @prom flags')
 
 
+# ------------------------------------------------------------------ the --bump27 leg
+BUMP27 = os.path.join(CASES, 'bump27')          # the phase 27 rule-19 fixtures
+BUMP19 = 'KOPTFIRE 19'                          # the firing stamp, house id form
+
+
+def bump27_main(only):
+    """the phase 27 rule 19 ("bump") fixtures: every tests/kiln/bump27/NAME.kiln
+    pairs with NAME.expect, whose first line is FIRE or REFUSE and whose rest
+    are literal lines that must appear, in order (a subsequence of the face's
+    lines), in the `kiln -O -S` output. Blank and ';' lines in the expect are
+    comments ('#' is a live assembly comment: a pinned `# KOPTFIRE` stamp is a
+    real face line, not a note). A FIRE face must carry the KOPTFIRE 19 stamp; a REFUSE face must
+    carry none of it, and every fixture's plain and -Os faces must be stamp
+    free too (law 4: the rule is the speed face only)"""
+    if not os.path.exists(os.path.join(ROOT, KILN)):
+        print('no %s binary, run `make`' % KILN)
+        return 1
+    srcs = sorted(glob.glob(os.path.join(BUMP27, '*.kiln')))
+    if only:
+        srcs = [s for s in srcs
+                if os.path.splitext(os.path.basename(s))[0] in only
+                or os.path.relpath(s, ROOT) in only]
+    if not srcs:
+        print('no cases in %s' % os.path.relpath(BUMP27, ROOT))
+        return 1
+    tmp = os.path.join(ROOT, 'root', 'tmp', 'kilnbump-%d' % os.getpid())
+    os.makedirs(tmp, exist_ok=True)
+    fails = []
+    try:
+        for src in srcs:
+            name = os.path.splitext(os.path.basename(src))[0]
+            pin = os.path.splitext(src)[0] + '.expect'
+            out = os.path.join(tmp, name + '.opt.s')
+            rel = os.path.relpath(src, ROOT)
+            if not os.path.exists(pin):
+                fails.append('bump27 %s: no %s' % (name, os.path.relpath(pin, ROOT)))
+                print('FAIL %s (no expect)' % name)
+                continue
+            mode = None
+            want = []
+            for line in open(pin, 'r', encoding='utf-8').read().split('\n'):
+                if mode is None:
+                    if line.strip() == '':
+                        continue
+                    mode = line.strip()
+                    continue
+                if line.strip() == '' or line.startswith(';'):
+                    continue
+                want.append(line)
+            if mode not in ('FIRE', 'REFUSE'):
+                fails.append('bump27 %s: %s first line is %r, want FIRE or REFUSE'
+                             % (name, os.path.relpath(pin, ROOT), mode))
+                print('FAIL %s (bad expect header)' % name)
+                continue
+            r = opt_compile(['-O', '-S'], out, rel)
+            if r.returncode != 0:
+                fails.append('bump27 %s: kiln -O -S exit %d: %s'
+                             % (name, r.returncode, r.stderr.strip()))
+                print('FAIL %s (compile)' % name)
+                continue
+            face = open(out, 'r', encoding='utf-8').read().split('\n')
+            fired = any(BUMP19 in l for l in face)
+            if mode == 'FIRE' and not fired:
+                fails.append('bump27 %s: FIRE fixture, but the -O face carries '
+                             'no %s stamp' % (name, BUMP19))
+            if mode == 'REFUSE' and fired:
+                fails.append('bump27 %s: REFUSE fixture, but the -O face carries '
+                             'a %s stamp' % (name, BUMP19))
+            at = 0
+            missing = None
+            for w in want:
+                while at < len(face) and face[at] != w:
+                    at = at + 1
+                if at >= len(face):
+                    missing = w
+                    break
+                at = at + 1
+            if missing is not None:
+                i = face.index(missing) if missing in face else -1
+                fails.append('bump27 %s: %s pinned line %r not found in the '
+                             '-O face (last match before line %s)'
+                             % (name, mode, missing,
+                                'at %d' % i if i >= 0 else 'the end'))
+            for extra in ([], ['-Os']):
+                r = opt_compile(extra + ['-S'], out, rel)
+                if r.returncode != 0:
+                    fails.append('bump27 %s: kiln %s -S exit %d' % (name, ' '.join(extra), r.returncode))
+                elif any(BUMP19 in l for l in open(out, 'r', encoding='utf-8').read().split('\n')):
+                    fails.append('bump27 %s: the kiln %s face carries a %s stamp '
+                                 '(law 4: the rule is -O only)'
+                                 % (name, ' '.join(extra) or 'plain', BUMP19))
+            if verbose:
+                print('  %s: mode %s fired %s pins %d missing %s'
+                      % (name, mode, fired, len(want), missing is not None))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    for f in fails:
+        print(f)
+    if fails:
+        print('FAIL: %d bump27 check(s) on %d fixture(s)' % (len(fails), len(srcs)))
+        return 1
+    print('ok: %d bump27 fixture(s)' % len(srcs))
+    return 0
+
+
 def opt_asm_main():
     """the three -O legs (docstring), graded on BOTH flag axes: every optimized
     compile runs as `kiln -O -S` and as `kiln -Os -S` and each face must equal
@@ -1100,6 +1214,8 @@ def main():
         if only:
             raise SystemExit('check_kiln --opt-asm: the leg takes no case names')
         return opt_asm_main()
+    if '--bump27' in sys.argv:
+        return bump27_main(only)
     if '--pc' not in sys.argv:
         print(__doc__.strip())
         return 1

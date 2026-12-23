@@ -1,0 +1,16 @@
+# bump27 (phase 27 rule 19 "bump"): refusal, index written under an if. The
+# only write to i sits inside an if arm: there is no single unconditional
+# top-level latch, so the cursor could drift from the index. The rule refuses:
+# the loop keeps today's per-access rebuild, byte-identical, no stamp. (The
+# arm is always true, so the loop still terminates when the face is run.)
+fn main() -> int {
+  region r {
+    let a = [byte; 16] in r;
+    let i = 0;
+    let s = 0;
+    while (i < 16) { s = s + a[i]; if (i < 99) { i = i + 1; } }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

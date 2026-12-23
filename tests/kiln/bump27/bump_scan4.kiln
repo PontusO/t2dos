@@ -1,0 +1,16 @@
+# bump27 (phase 27 rule 19 "bump"): the stride-4 int scan. Same shape as
+# bump_scan1 on an int array: the cursor init folds index*4 (the access's own
+# `lsl r0, r0, #2`) once at loop entry, the per-iteration scale is gone, and
+# the latch bump takes step*stride = 4.
+fn main() -> int {
+  region r {
+    let a = [int; 8] in r;
+    let i = 0;
+    let s = 0;
+    a[0] = 7; a[1] = 11; a[7] = 13;
+    while (i < 8) { s = s + a[i]; i = i + 1; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

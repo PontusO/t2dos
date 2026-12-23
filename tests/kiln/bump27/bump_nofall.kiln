@@ -1,0 +1,17 @@
+# bump27 (phase 27 rule 19 "bump"): refusal, loop entry not a straight
+# fall-through. kiln has no goto: the one way a while header label gains an
+# entry edge besides the fall-through and the latch back-edge is a continue in
+# the body, and this loop has one (inside the if). With a second edge into the
+# header the once-per-entry cursor init no longer fronts every pass, so the
+# rule refuses: today's emission, byte-identical, no stamp.
+fn main() -> int {
+  region r {
+    let a = [byte; 16] in r;
+    let i = 0;
+    let s = 0;
+    while (i < 16) { i = i + 1; if (s > 3) { continue; } s = s + a[i]; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

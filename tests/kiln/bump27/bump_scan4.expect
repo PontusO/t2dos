@@ -1,0 +1,54 @@
+FIRE
+; the firing window, verbatim from the kiln -O -S face: the cursor
+; init at the loop entry, the guard lines (byte-equal to the refuse
+; twins' guards), the load straight off the cursor slot (no per-iter
+; adds), the latch and its cursor bump. The stamp lines are the
+; file-tail ledger. Data is distinct non-zero on purpose: the face
+; parities at runtime must see real values.
+	subw	r2, r7, #8
+	ldr	r2, [r2]
+	lsl	r1, r1, #2
+	adds	r2, r2, r1
+	str	r0, [r2]
+	ldr	r0, [r7, #-12]
+	subw	r1, r7, #8
+	ldr	r1, [r1]
+	lsl	r0, r0, #2
+	adds	r0, r0, r1
+	subw	r1, r7, #20
+	str	r0, [r1]
+kL35:
+	ldr	r0, [r7, #-12]
+	mov	r1, r0
+	movw	r0, #8
+	cmp	r1, r0
+	bge.w	kL36
+	subw	r0, r7, #16
+	push	{r0}
+	ldr	r0, [r7, #-16]
+	push	{r0}
+	ldr	r0, [r7, #-12]
+	movw	r1, #8
+	movt	r1, #0
+	cmp	r0, r1
+	bhs.w	kL32
+kL37:
+	ldr	r0, [r7, #-20]
+	ldr	r0, [r0]
+	pop	{r1}
+	adds	r0, r1, r0
+	pop	{r1}
+	str	r0, [r1]
+	ldr	r0, [r7, #-12]
+	mov	r1, r0
+	movw	r0, #1
+	adds	r0, r1, r0
+	str	r0, [r7, #-12]
+	subw	r1, r7, #20
+	ldr	r2, [r1]
+	movw	r3, #4
+	movt	r3, #0
+	adds	r2, r2, r3
+	str	r2, [r1]
+	b.w	kL35
+# KOPTFIRE 19 a stride 4 step 1

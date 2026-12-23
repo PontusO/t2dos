@@ -1,0 +1,19 @@
+# bump27 (phase 27 rule 19 "bump"): the plain stride-1 byte scan. A region
+# byte array, one index, a single top-level latch `i = i + 1`. The rule fires:
+# loop entry computes a[i]'s address once into a synthesized cursor slot (the
+# same arithmetic the access used, guard not run), every a[i] reads through
+# the cursor after the unchanged bounds guard on the index, and the latch
+# bumps index AND cursor by step*stride = 1. The face carries the
+# `KOPTFIRE 19 a stride 1 step 1` stamp.
+fn main() -> int {
+  region r {
+    let a = [byte; 16] in r;
+    let i = 0;
+    let s = 0;
+    a[0] = 1; a[1] = 2; a[2] = 3; a[3] = 5;
+    while (i < 16) { s = s + a[i]; i = i + 1; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

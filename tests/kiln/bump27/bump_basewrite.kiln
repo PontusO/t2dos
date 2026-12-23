@@ -1,0 +1,22 @@
+# bump27 (phase 27 rule 19 "bump"): refusal, a base that the loop can write.
+# A fixed array's name can never be assigned (check.c's law: arrays cannot be
+# moved or assigned), so the only writable access base kiln can spell is a
+# Buf: `push fb, 67` runs before the scan in the same iteration and can move
+# fb's bytes to a fresh block, so the access base is not loop-invariant - and
+# fb[i] bounds against the header's runtime len (the dyntrap path), which the
+# shape does not cover either. The rule refuses: today's emission, byte
+# identical, no stamp.
+buf fb;
+
+fn main() -> int {
+  region r {
+    let i = 0;
+    let s = 0;
+    push fb, 65;
+    push fb, 66;
+    while (i < 2) { push fb, 67; s = s + fb[i]; i = i + 1; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

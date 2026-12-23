@@ -1,0 +1,24 @@
+# bump27 (phase 27 rule 19 "bump"): fires, the kbench twins' hot-loop shape.
+# The outer while is a candidate too but its body contains a loop, so law 6
+# refuses it. The inner loop is its OWN candidate: its body has no loop, the
+# latch is a single constant bump, and txt's base is loop-invariant, so it
+# fires - the entry re-runs the cursor init on every outer pass, which is
+# exactly where today's address formation ran anyway (spec law 6 reading,
+# NOTES-phase27). The stamp appears once, for the inner loop only.
+fn main() -> int {
+  region r {
+    let txt = [byte; 16] in r;
+    let n = 4;
+    let p = 0;
+    let s = 0;
+    txt[0] = 3; txt[3] = 4;
+    while (p < 2) {
+      let k = 0;
+      while (k < n) { s = s + txt[k]; k = k + 1; }
+      p = p + 1;
+    }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

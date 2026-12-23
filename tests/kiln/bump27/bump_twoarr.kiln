@@ -1,0 +1,18 @@
+# bump27 (phase 27 rule 19 "bump"): two arrays, one index. The load `d + a[i]`
+# and the store `b[i] = d` are two distinct (base, stride) accesses on index
+# i: the loop entry initializes ONE cursor each for a and b (two stamps), and
+# the single latch bumps index, cursor a and cursor b. Guards stay per access
+# on the index, byte-identical to the refuse shape.
+fn main() -> int {
+  region r {
+    let a = [byte; 8] in r;
+    let b = [byte; 8] in r;
+    let i = 0;
+    let d = 0;
+    a[2] = 5; a[4] = 9;
+    while (i < 8) { d = d + a[i]; b[i] = d; i = i + 1; }
+    put_int(d);
+    putchar(10);
+    exit(0);
+  }
+}
