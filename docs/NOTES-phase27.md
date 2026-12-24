@@ -610,14 +610,19 @@ excess +802 ms over the floor. The gate's final line verbatim:
 
 Band evidence legs (split faces, per firing hot loop): roll (checksum)
 baseline 24136 ms rule 22628 ms delta -1508 ms; scan (linecount) baseline
-17554 ms rule 17216 ms delta -338 ms. The two law 2 trap programs answered
-their PC pins on-card byte-identically, exit 1 (57 B / 49 B). The face
+17554 ms rule 17216 ms delta -338 ms. These are the split programs'
+internal band-timer readings (journal `bands.roll`/`bands.scan`), which
+time the hot loop alone, not the whole-program best-of-3 totals that sit
+in the same journal entries (24151/22646 and 17563/17228 ms). The two
+law 2 trap programs answered their PC pins on-card byte-identically,
+exit 1 (57 B / 49 B). The face
 check ran early AND at the session end: card `/bin/kiln.bin`
 `471365d2`/435011 and `/bin/cc.bin` `d7257891`/230296, unmoved across the
 whole session.
 
-Archives of BOTH sessions (journal + results + plan each) and the PASS
-console log are committed under `tests/probes/speed27/gate27/`. The twin
+Archives of BOTH sessions (journal + results + plan each) and BOTH
+console logs (`gate27-console-1-abort.log`, `gate27-console-2-pass.log`)
+are committed under `tests/probes/speed27/gate27/`. The twin
 table and the bands are machine-readable in
 `gate27-20261224-012829.gate27-results.json`; the regenerate command for a
 timing block is the controller's card session (task 4 section), so the
