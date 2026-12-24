@@ -933,6 +933,16 @@ def main(argv):
         # run). This opens the one connection of the whole program; the
         # sessions reuse it (SharedPortRunner), never a second Board.
         runner.b = board.Board()
+        # the shield law (fix round 4): the frozen CardRunner.begin
+        # swallows a misread on the FIRST command after an open ("the
+        # first command after a reset may be misread", probe_speed26_lega
+        # begin). Making the face check early made its fetch the first
+        # command, losing that shield, so pay it here: one guarded echo
+        # before any fetch.
+        try:
+            runner.b.run('echo hi', 5)
+        except board.BoardError:
+            pass
         if face_check(runner, log, remedy=True):
             return _abort(log, journal, 'the card carries a stale compiler '
                                         'face before the card minutes: no '

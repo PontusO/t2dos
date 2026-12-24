@@ -548,7 +548,8 @@ def t_abort_contract():
     orig_g = {k: getattr(g, k) for k in patched}
     orig_p = {k: getattr(p26, k) for k in ('run_session', 'CardRunner')}
     orig_board_cls = board_mod.Board
-    board_mod.Board = lambda *a, **kw: types.SimpleNamespace()
+    board_mod.Board = lambda *a, **kw: types.SimpleNamespace(
+        run=lambda cmd, wait=3.0: [])
     try:
         for k, v in patched.items():
             setattr(g, k, v)
@@ -615,10 +616,11 @@ class PortStub:
     legs, and hands out the /bin compiler faces. The test counts Board()
     constructions by installing it as board.Board."""
 
-    def __init__(self, outs, face_bytes, pins):
+    def __init__(self, outs, face_bytes, pins, first_fails=False):
         self.outs = outs                    # job id -> output lines
         self.face_bytes = face_bytes        # /bin remote -> bytes
         self.pins = pins                    # trap name -> (exit, bytes)
+        self.first_fails = first_fails      # misread the first answer
         self.events = []
         self.files = {}
         self.s = self
@@ -629,6 +631,10 @@ class PortStub:
 
     def run(self, cmd, wait=3.0):
         self.events.append(('run', cmd))
+        if self.first_fails:
+            self.first_fails = False
+            raise board_mod.BoardError('FAKE first answer after the open '
+                                       'was misread')
         base = cmd.split()[0]
         if base in self.files and base.endswith('.bin'):
             jid = base.rsplit('/', 1)[1][:-4]
@@ -708,16 +714,12 @@ def main_card_stubs():
     return patched, outs, pins
 
 
-def t_one_connection():
-    """ONE port, one connection: the twin session and the band session
-    share the single Board the face check opened (a second exclusive open
-    is 'port busy' on the real card, which killed the band legs in the
-    first real run), while every session still stages fresh (mkdir,
-    fixture, puts + fetch-back verify) and the band ms annotate the
-    verdict"""
+def main_on_port_stub(journal_name, first_fails=False):
+    """Walk the whole main() against a PortStub installed as board.Board;
+    -> dict(rc, lines, out, stub, built, journal)"""
     patched, outs, pins = main_card_stubs()
     face_bytes = {'/bin/kiln.bin': b'K27', '/bin/cc.bin': b'C27'}
-    stub = PortStub(outs, face_bytes, pins)
+    stub = PortStub(outs, face_bytes, pins, first_fails=first_fails)
     built = []
     orig_g = {k: getattr(g, k) for k in patched}
     orig_g['PHASE27_FACE'] = g.PHASE27_FACE
@@ -725,55 +727,88 @@ def t_one_connection():
     patched['PHASE27_FACE'] = {
         '/bin/kiln.bin': (p26.sha_of_bytes(b'K27'), 3),
         '/bin/cc.bin': (p26.sha_of_bytes(b'C27'), 3)}
-    journal = os.path.join(TMP, 'one-conn.jsonl')
-    results = os.path.join(TMP, 'one-conn-results.json')
+    journal = os.path.join(TMP, journal_name + '.jsonl')
     try:
         for k, v in patched.items():
             setattr(g, k, v)
         board_mod.Board = lambda *a, **kw: (built.append(1), stub)[1]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = g.main(['--journal', journal, '--results', results])
-        out = buf.getvalue()
-        lines = out.splitlines()
-        check('Board was constructed EXACTLY ONCE for twins+traps+bands',
-              len(built) == 1, str(len(built)))
-        check('the full stub session PASSes', rc == 0
-              and lines[-1] == 'GATE: baseline 100000 rule 95000 '
-              'drop 5.00 floor 1.0 -> PASS', '%d %r' % (rc, lines[-1]))
-        puts = [e[1] for e in stub.events if e[0] == 'put']
-        check('the band session re-staged on the shared connection after '
-              'the traps (the end rm/rmdir made the mkdir+puts needed)',
-              puts.index('/tmp/kb26/checksum_sbase.bin')
-              > puts.index('/tmp/kb26/trap_wrap.bin')
-              and sum(1 for e in stub.events
-                      if e == ('run', 'mkdir %s' % p26.REMOTE_DIR)) >= 3,
-              str(puts))
-        check('band legs completed: no band_note, per-band deltas print',
-              'split-band legs incomplete' not in out
-              and 'no split timing' not in out
-              and 'band roll (checksum): baseline 400 ms rule 360 ms '
-              'delta 40 ms (evidence)' in out
-              and 'band scan (linecount): baseline 500 ms rule 495 ms '
-              'delta 5 ms (evidence)' in out, out[-500:])
-        entries, _ = p26.read_journal(journal)
-        want = ['kcal_co', 'kcal_ko'] + \
-            ['%s_%s' % (t, s) for s in ('base', 'rule')
-             for t in sorted(g.TWINS)] + \
-            ['checksum_sbase', 'checksum_srule',
-             'linecount_sbase', 'linecount_srule']
-        check('the journal holds all 16 timed legs in plan order',
-              [e['id'] for e in entries] == want,
-              str([e['id'] for e in entries]))
-        band_e = {e['id']: e for e in entries if '_s' in e['id']}
-        check('band ms landed in the journal record as annotation',
-              band_e['checksum_srule']['bands'].get('roll') == 360
-              and band_e['linecount_sbase']['bands'].get('scan') == 500,
-              json.dumps({k: v.get('bands') for k, v in band_e.items()}))
+            rc = g.main(['--journal', journal,
+                         '--results', journal + '.res'])
+        return {'rc': rc, 'lines': buf.getvalue().splitlines(),
+                'out': buf.getvalue(), 'stub': stub, 'built': built,
+                'journal': journal}
     finally:
         for k, v in orig_g.items():
             setattr(g, k, v)
         board_mod.Board = orig_board_cls
+
+
+def t_one_connection():
+    """ONE port, one connection: the twin session and the band session
+    share the single Board the face check opened (a second exclusive open
+    is 'port busy' on the real card, which killed the band legs in the
+    first real run), while every session still stages fresh (mkdir,
+    fixture, puts + fetch-back verify) and the band ms annotate the
+    verdict"""
+    r = main_on_port_stub('one-conn')
+    rc, lines, out, stub, built = (r['rc'], r['lines'], r['out'],
+                                   r['stub'], r['built'])
+    check('Board was constructed EXACTLY ONCE for twins+traps+bands',
+          len(built) == 1, str(len(built)))
+    check('the full stub session PASSes', rc == 0
+          and lines[-1] == 'GATE: baseline 100000 rule 95000 '
+          'drop 5.00 floor 1.0 -> PASS', '%d %r' % (rc, lines[-1]))
+    puts = [e[1] for e in stub.events if e[0] == 'put']
+    check('the band session re-staged on the shared connection after '
+          'the traps (the end rm/rmdir made the mkdir+puts needed)',
+          puts.index('/tmp/kb26/checksum_sbase.bin')
+          > puts.index('/tmp/kb26/trap_wrap.bin')
+          and sum(1 for e in stub.events
+                  if e == ('run', 'mkdir %s' % p26.REMOTE_DIR)) >= 3,
+          str(puts))
+    check('band legs completed: no band_note, per-band deltas print',
+          'split-band legs incomplete' not in out
+          and 'no split timing' not in out
+          and 'band roll (checksum): baseline 400 ms rule 360 ms '
+          'delta 40 ms (evidence)' in out
+          and 'band scan (linecount): baseline 500 ms rule 495 ms '
+          'delta 5 ms (evidence)' in out, out[-500:])
+    entries, _ = p26.read_journal(r['journal'])
+    want = ['kcal_co', 'kcal_ko'] + \
+        ['%s_%s' % (t, s) for s in ('base', 'rule')
+         for t in sorted(g.TWINS)] + \
+        ['checksum_sbase', 'checksum_srule',
+         'linecount_sbase', 'linecount_srule']
+    check('the journal holds all 16 timed legs in plan order',
+          [e['id'] for e in entries] == want,
+          str([e['id'] for e in entries]))
+    band_e = {e['id']: e for e in entries if '_s' in e['id']}
+    check('band ms landed in the journal record as annotation',
+          band_e['checksum_srule']['bands'].get('roll') == 360
+          and band_e['linecount_sbase']['bands'].get('scan') == 500,
+          json.dumps({k: v.get('bands') for k, v in band_e.items()}))
+
+
+def t_shielded_open():
+    """the shield law (fix round 4): the frozen CardRunner.begin swallows
+    a misread on the FIRST command after an open; making the face check
+    early made its fetch first, so main must pay that shield itself. A
+    stub that misreads the first answer still walks to a verdict, and the
+    first command on the wire is the guarded echo, before any fetch"""
+    r = main_on_port_stub('shielded', first_fails=True)
+    check('the first command on the wire is the guarded echo',
+          r['stub'].events[0] == ('run', 'echo hi'),
+          str(r['stub'].events[:3]))
+    fetches = [i for i, e in enumerate(r['stub'].events)
+               if e[0] == 'fetch']
+    check('no fetch runs before the shielded echo',
+          fetches and fetches[0] >= 1, str(r['stub'].events[:2]))
+    check('a misread first answer is absorbed: the walk still verdicts',
+          r['rc'] == 0 and r['lines'][-1] == 'GATE: baseline 100000 rule '
+          '95000 drop 5.00 floor 1.0 -> PASS' and len(r['built']) == 1,
+          '%d %r' % (r['rc'], r['lines'][-1:]))
 
 
 def t_early_face_check():
@@ -916,8 +951,8 @@ def main():
     for fn in (t_classifier, t_verdict_math, t_verdict_abort, t_plan_order,
                t_full_plan, t_exec_contract, t_kcal_first, t_trap_pins,
                t_trap_session_order, t_run_exit, t_abort_contract,
-               t_one_connection, t_early_face_check, t_band_annotation,
-               t_port_lock, t_dry_run):
+               t_one_connection, t_shielded_open, t_early_face_check,
+               t_band_annotation, t_port_lock, t_dry_run):
         fn()
     shutil.rmtree(TMP, ignore_errors=True)
     if FAILS:
