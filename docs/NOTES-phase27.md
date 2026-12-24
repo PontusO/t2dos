@@ -604,7 +604,13 @@ best-of-3, baseline re-timed in the same session (ms):
 
 Drop 1.97 % against the floor of 830 ms - both readings, 1.0 % of the
 in-session baseline AND the pre-registered constant - a cut of 1632 ms,
-excess +802 ms over the floor. The gate's final line verbatim:
+excess +802 ms over the floor. The DECIDING floor is law 8's: 1.0
+percent of the baseline re-timed in-session; the 830 ms constant (1.0
+percent of legA26's 82753 ms) prints as the pre-registered cross-check
+only (controller ruling 2026-12-24, final review: law 8 reads "floor
+1.0 percent" of the in-session re-timed baseline, the constant is its
+parenthetical estimate; the two agreed here because the card re-timed
+83038 ms, 0.3 % from the phase-26 total). The gate's final line verbatim:
 
     GATE: baseline 83038 rule 81406 drop 1.97 floor 1.0 -> PASS
 
