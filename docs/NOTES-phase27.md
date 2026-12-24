@@ -472,7 +472,10 @@ The plan (task-4 brief, binding order, one session):
      again at the session end (a face that moved mid-session is a
      different failure): the card's `/bin/kiln.bin` `471365d2`/435011 and
      `/bin/cc.bin` `d7257891`/230296 fetched back and hashed against the
-     stamped phase-27 faces; a moved face voids the session (ABORT).
+     stamped phase-27 faces; a moved face voids the session (ABORT). The
+     early check pays the frozen begin's shield law first (fix round 4):
+     a guarded `echo hi` absorbs a misread first answer on a fresh open,
+     so no fetch is ever the first command on the wire.
 
 ONE port, ONE connection (fix round 3, from the first real run): the card
 refuses a second exclusive open of its own serial port, and
@@ -515,15 +518,19 @@ unexcepted error (JobError console glitch, face_check BoardError,
 serial-open failure) into GATE ABORT exit 2 with the reason stamped - a
 traceback escaping with Python's exit 1 would read as KILL.
 
-Receipts (fix round 3, PC only, no board touched):
+Receipts (fix round 4, PC only, no board touched):
   - a REAL card session ran between rounds and proved the laws bite: all
     12 timed legs (Kcal + baseline + rule, best-of-3) and both trap byte
     legs passed on-card, then the band session died `port busy` (second
     Board, see above) and the face-hash end found the stale card - both
-    fixed this round; the controller puts the stamped `/bin/kiln.bin`
-    before the resume.
+    fixed in round 3. Round 3's re-review found the early face check had
+    become the FIRST command on a fresh Board, losing the frozen begin's
+    shield ("the first command after a reset may be misread"): main now
+    pays a guarded `echo hi` itself before any fetch, and the suite pins
+    that a stub card misreading the first answer still walks to a verdict
+    with the echo as the first command on the wire.
   - unit tests `python3 tests/probes/speed27/test_gate27.py`:
-    `ok: 88 gate27 test(s)`, no board port, no qemu (board.py is only
+    `ok: 91 gate27 test(s)`, no board port, no qemu (board.py is only
     imported for BoardError and the prompt/exit regexes; stub boards
     record the trap-leg order and the run_exit law). The old checks stay
     green; round 1 pinned the FULL plan order (Kcal co/ko first, traps
@@ -534,7 +541,7 @@ Receipts (fix round 3, PC only, no board touched):
     the trap byte mismatch, the run_exit law and the no-leak exit-code
     contract (JobError mid-twins and a face_check BoardError both leave
     GATE ABORT exit 2, never exit 1), two-decimal drop renders; round 3
-    adds the full-session stub walk (a PortStub installed as board.Board:
+    added the full-session stub walk (a PortStub installed as board.Board:
     Board constructed EXACTLY ONCE across face check + twins + traps +
     bands, the band session re-stages on the shared connection AFTER the
     traps, all 16 legs journal in plan order, the band ms land in the
@@ -542,7 +549,9 @@ Receipts (fix round 3, PC only, no board touched):
     rule 360 ms delta 40 ms (evidence)` with no band_note, verdict PASS)
     and the early face check (a stub card serving a stale
     `/bin/kiln.bin` aborts exit 2 with the remedy printed and ZERO timed
-    legs journaled or staged).
+    legs journaled or staged); round 4 adds the shielded open (the first
+    command on the wire is the guarded echo, no fetch runs before it, and
+    a misread first answer is absorbed: the walk still PASSes).
   - `--dry-run`: `plan: 16 timed legs ... 2 trap byte legs ... face-hash
     end`; pair sanity `argwalk: pair identical` (same sha both faces) and
     stamps `checksum 3, hexfmt 2, linecount 3, wordfreq 4`; referees
