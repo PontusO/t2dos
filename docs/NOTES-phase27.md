@@ -464,10 +464,28 @@ The plan (task-4 brief, binding order, one session):
      twin source, both kilns build it) timed BASELINE then RULE best-of-3.
      EVIDENCE legs: the per-band ms deltas print in the verdict block, a
      band failure only annotates, it never changes PASS/KILL;
-  5. the end-of-leg face-hash check: the card's `/bin/kiln.bin`
-     `471365d2`/435011 and `/bin/cc.bin` `d7257891`/230296 fetched back and
-     hashed against the stamped phase-27 faces; a moved face voids the
-     session (ABORT).
+  5. the face-hash check, run TWICE (fix round 3): right after the port
+     is taken, BEFORE the card minutes (the first real run found a stale
+     phase-26 `/bin/kiln.bin` `1549717f`/414263 only at the end, after
+     every leg had paid; a mismatch now aborts with zero timed legs and
+     prints the remedy - put the stamped face, re-run to resume), and
+     again at the session end (a face that moved mid-session is a
+     different failure): the card's `/bin/kiln.bin` `471365d2`/435011 and
+     `/bin/cc.bin` `d7257891`/230296 fetched back and hashed against the
+     stamped phase-27 faces; a moved face voids the session (ABORT).
+
+ONE port, ONE connection (fix round 3, from the first real run): the card
+refuses a second exclusive open of its own serial port, and
+`CardRunner.begin` builds a fresh `board.Board` every session (board.py
+has no close) - so the band session died `port busy` while the twin
+session's Board was still alive. `SharedPortRunner` (a subclass,
+probe_speed26_lega stays frozen) re-presents the live board as
+`board.Board` around the inherited begin, so every session still stages
+fresh (the mkdir, fixture re-put and job puts + fetch-back sha verify are
+genuinely needed again: the session end rm'd the binaries and rmdir'd the
+dir); the inherited end only rm's files and never closes, so the single
+connection outlives all sessions. The program opens its one Board right
+after the port lock, before the early face check.
 
 Before the port is touched: the port lock (O_EXCL lockfile + flock, held
 before `board.Board` opens anything, second holder refused); the pair
@@ -497,26 +515,34 @@ unexcepted error (JobError console glitch, face_check BoardError,
 serial-open failure) into GATE ABORT exit 2 with the reason stamped - a
 traceback escaping with Python's exit 1 would read as KILL.
 
-Receipts (fix round 2, PC only, no board touched):
+Receipts (fix round 3, PC only, no board touched):
+  - a REAL card session ran between rounds and proved the laws bite: all
+    12 timed legs (Kcal + baseline + rule, best-of-3) and both trap byte
+    legs passed on-card, then the band session died `port busy` (second
+    Board, see above) and the face-hash end found the stale card - both
+    fixed this round; the controller puts the stamped `/bin/kiln.bin`
+    before the resume.
   - unit tests `python3 tests/probes/speed27/test_gate27.py`:
-    `ok: 77 gate27 test(s)`, no board port, no qemu (board.py is only
+    `ok: 88 gate27 test(s)`, no board port, no qemu (board.py is only
     imported for BoardError and the prompt/exit regexes; stub boards
     record the trap-leg order and the run_exit law). The old checks stay
     green; round 1 pinned the FULL plan order (Kcal co/ko first, traps
     after the twins, split bands last, face-hash end), the CardRunner
     `kind` exec contract, the Kcal-first abort (journal stays empty), the
     trap `.run` pins, the band annotation (verdict unchanged) and the
-    verdict line; round 2 adds the trap mkdir-before-first-put order
-    (stub board records events: `mkdir /tmp/kb26` precedes the first
-    put, both faces put+fetch-verified), a single byte off a trap's
-    pinned stdout is a TrapMismatch, the run_exit law ([exit 1, 42 ms]
-    parses to rc 1, echo/prompt/exit-line stripped, CRLF folded, trailing
-    blanks trimmed, no exit line is exit 0, a missing prompt or echo
-    raises BoardError), the no-leak exit-code contract (JobError
-    mid-twins and a BoardError at the face-hash end both leave GATE ABORT
-    exit 2 with the reason stamped, never a traceback to exit 1) and the
-    two-decimal drop render (768/80000 prints `drop 0.96 ... -> KILL`;
-    PASS at `drop 1.00`, KILL at `drop 0.90`).
+    verdict line; round 2 added the trap mkdir-before-first-put order,
+    the trap byte mismatch, the run_exit law and the no-leak exit-code
+    contract (JobError mid-twins and a face_check BoardError both leave
+    GATE ABORT exit 2, never exit 1), two-decimal drop renders; round 3
+    adds the full-session stub walk (a PortStub installed as board.Board:
+    Board constructed EXACTLY ONCE across face check + twins + traps +
+    bands, the band session re-stages on the shared connection AFTER the
+    traps, all 16 legs journal in plan order, the band ms land in the
+    journal entries and print as `band roll (checksum): baseline 400 ms
+    rule 360 ms delta 40 ms (evidence)` with no band_note, verdict PASS)
+    and the early face check (a stub card serving a stale
+    `/bin/kiln.bin` aborts exit 2 with the remedy printed and ZERO timed
+    legs journaled or staged).
   - `--dry-run`: `plan: 16 timed legs ... 2 trap byte legs ... face-hash
     end`; pair sanity `argwalk: pair identical` (same sha both faces) and
     stamps `checksum 3, hexfmt 2, linecount 3, wordfreq 4`; referees
