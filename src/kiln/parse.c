@@ -747,6 +747,12 @@ struct Node *parse_block(int close);
 // a statement that failed to parse: then nerr says so)
 struct Node *parse_stmt(void) {
   struct Node *nd; struct Node *v; struct Node *dt; struct Sym *s; char m[NAMEMAX + 40], *nm; int off;
+  int ln;
+  ln = tkline;        // the statement's own line (law 7): the let/break/continue
+                      // nodes are built after their last lex() has read ahead, so
+                      // nnew's stamp is the NEXT token's line - these three save
+                      // it here and stamp it back (diagnostics only, emit never
+                      // reads a line)
   if (tok == TSemi) { lex(); return 0; }
   if (tok == TLBrace) return parse_block(1);          // a block: its cells splice in
   if (tok == TReturn) {
@@ -834,6 +840,7 @@ struct Node *parse_stmt(void) {
       s->size = v->a->sym->size;              // element only while the kind says
     }                                         // struct
     nd = nnew(NLet);
+    nd->line = ln;                            // law 7: the let names its own line
     nd->sym = s;
     nd->a = v;
     return nd;
@@ -859,8 +866,20 @@ struct Node *parse_stmt(void) {
     nd->b = parse_block(1);
     return nd;
   }
-  if (tok == TBreak) { lex(); if (expect(TSemi)) return 0; return nnew(NBreak); }
-  if (tok == TContinue) { lex(); if (expect(TSemi)) return 0; return nnew(NCont); }
+  if (tok == TBreak) {                        // law 7: the break names its own line
+    lex();
+    if (expect(TSemi)) return 0;
+    nd = nnew(NBreak);
+    nd->line = ln;
+    return nd;
+  }
+  if (tok == TContinue) {                     // law 7: same for the continue
+    lex();
+    if (expect(TSemi)) return 0;
+    nd = nnew(NCont);
+    nd->line = ln;
+    return nd;
+  }
   if (tok == TId && !strcmp(name, "push")) {      // push b, v: the prelude statements
     lex();                                        // read their name like len did.
     nd = nnew(NPush);                             // Phase 10: the operand widens

@@ -349,6 +349,10 @@ int emit_program(char *path);
 int emit_expr(struct Node *e);
 int emit_stmt(struct Node *st);
 int emit_stmts(struct Node *l);
+int edie(char *msg);             // the emit-time refusals (law 9): print, count
+                                 // one error, return - never exit, so main's
+                                 // unlink + cleanup run (the slot_ok guard
+                                 // below var_addr needs this by name)
 int emit_assign(struct Node *nd);
 int emit_call(struct Node *c);
 int emit_args(struct Node *a);

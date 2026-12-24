@@ -1,0 +1,9 @@
+## error: breakline.kiln:4: break outside loop
+## exit: 1
+fn main() -> int {
+  break;
+  return 0;
+}
+# Law 7 (phase 28, review 7): a lone break names its OWN line - the break is
+# on line 4 - not line 5, where the next statement's first token lives. The
+# same off-by-one as the let: nnew(NBreak) ran after the semicolon's lex().
