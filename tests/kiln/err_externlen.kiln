@@ -1,0 +1,7 @@
+## error: cannot use a builtin or prelude word as a name
+# the extern arm of the law 3 gate: len is not a builtin, so the check.c
+# "redefinition of a builtin" path never sees it - the parse gate must.
+extern fn len(int x) -> int;
+fn main() -> int {
+  exit(0);
+}
