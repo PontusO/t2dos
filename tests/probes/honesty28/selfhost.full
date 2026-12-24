@@ -1,0 +1,18 @@
+ok $ cc -I /lib -o /src/cc2.bin /src/compiler/cc.c /src/compiler/emit.c /src/compiler/expr.c /src/compiler/fp.c /src/compiler/lex.c /src/compiler/licm.c /src/compiler/opt.c /src/compiler/regs.c /src/compiler/state.c /src/compiler/stmt.c /src/compiler/types.c   (37.5 s)  cc2.bin 230296 bytes, root/bin/cc.bin 230296 bytes: IDENTICAL
+ok $ cc -I /lib -o /src/as2.bin /src/assembler/as.c   (7.3 s)  as2.bin 81668 bytes, root/bin/as.bin 81668 bytes: IDENTICAL
+ok $ cc -I /lib -o /src/ld2.bin /src/linker/ld.c   (2.9 s)  ld2.bin 23777 bytes, root/bin/ld.bin 23777 bytes: IDENTICAL
+ok $ cc -I /lib -o /src/ar2.bin /src/binutils/ar.c   (2.1 s)  ar2.bin 14603 bytes, root/bin/ar.bin 14603 bytes: IDENTICAL
+ok $ cc -I /lib -o /src/nm2.bin /src/binutils/nm.c   (1.7 s)  nm2.bin 9453 bytes, root/bin/nm.bin 9453 bytes: IDENTICAL
+ok $ cc -I /lib -o /src/objdump2.bin /src/binutils/objdump.c   (4.3 s)  objdump2.bin 41538 bytes, root/bin/objdump.bin 41538 bytes: IDENTICAL
+ok $ cc -I /lib -o /src/kiln2.bin /src/kiln/check.c /src/kiln/emit.c /src/kiln/lex.c /src/kiln/main.c /src/kiln/optk.c /src/kiln/parse.c /src/kiln/prelude_img.c /src/kiln/state.c   (38.8 s)  kiln2.bin 438611 bytes, root/bin/kiln.bin 438611 bytes: IDENTICAL
+PASS test4 (built on the board by cc2.bin)
+PASS test5 (built on the board by cc2.bin)
+PASS test6 (built on the board by cc2.bin)
+PASS test7 (built on the board by cc2.bin)
+PASS test8 (built on the board by cc2.bin)
+PASS test9 (built on the board by cc2.bin)
+PASS test10 (built on the board by cc2.bin)
+PASS test11 (built on the board by cc2.bin)
+PASS test12 (built on the board by cc2.bin)
+PASS test15 (built on the board by cc2.bin)
+ok: selfhost

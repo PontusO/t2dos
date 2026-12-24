@@ -1,0 +1,3 @@
+total         3221     1148     3592     2611     8152     4268    27558    23976
+kiln/cc 1.12x  kiln-O/cc-O 2.27x  kiln-O/cc 0.81x  (ms totals, qemu)
+ok: 5 twins, digests equal across all builds (qemu, best of 3 runs each)
