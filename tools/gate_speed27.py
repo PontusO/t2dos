@@ -51,10 +51,18 @@ forked):
      legs: EVIDENCE legs that annotate per-band ms deltas in the verdict
      block; a band leg that dies never changes PASS/KILL (the gate law
      prices the total);
-  5. the end-of-leg face-hash check: the card's /bin/kiln.bin and
-     /bin/cc.bin fetched back and hashed against the stamped phase-27
-     faces (the probe_speed26_lega end-of-session law; every staged face
-     is already fetch-hash-verified at put, trap faces included).
+  5. the face-hash check, run TWICE (fix round 3): right after the port
+     is taken, BEFORE the card minutes (a stale /bin face must not be
+     found after every leg ran; the remedy is printed), and again at the
+     end of the session (faces that moved mid-session are a different
+     failure): the card's /bin/kiln.bin and /bin/cc.bin fetched back and
+     hashed against the stamped phase-27 faces (the probe_speed26_lega
+     end-of-session law; every staged face is already fetch-hash-verified
+     at put, trap faces included).
+ONE port, ONE connection: the program opens its single board.Board after
+the port lock and the face check, and every session reuses it
+(SharedPortRunner re-presents the live board to the frozen CardRunner's
+begin; the card refuses a second exclusive open of its own port).
 Binaries carry both an md5 and a sha256 in the plan; the put-verify on the
 card is the probe's fetch-back sha256 law (strictly stronger than md5; the
 md5 rides the journal-adjacent plan.json). The verdict line:
@@ -626,6 +634,34 @@ def verdict_lines(v):
     return lines
 
 
+class SharedPortRunner(p26.CardRunner):
+    """ONE port, one connection (the fix round 3 law): CardRunner.begin
+    builds a fresh board.Board every session, and a second exclusive open
+    of the live serial port answers 'port busy' (board.py has no close),
+    so a second run_session in the same program could never stage. When a
+    connection is already live this begin reuses it: the live board is
+    briefly presented as board.Board around the inherited begin, so the
+    staging loop runs UNCHANGED (mkdir, fixture re-put, job puts with the
+    fetch-back sha256 verify - all genuinely needed again because the
+    session end rm'd the binaries and rmdir'd the dir). end() stays as
+    inherited: it only rm's files, never closes anything (verified: the
+    inherited end runs rm/rmdir commands and board.Board has no close),
+    so the shared connection outlives every session. probe_speed26_lega
+    is the frozen phase-26 instrument and is NOT edited."""
+
+    def begin(self, jobs, log):
+        if self.b is None:
+            return p26.CardRunner.begin(self, jobs, log)
+        import board
+        live = self.b
+        saved = board.Board
+        board.Board = lambda *a, **kw: live
+        try:
+            return p26.CardRunner.begin(self, jobs, log)
+        finally:
+            board.Board = saved
+
+
 # ------------------------------------------------------------- digest pre-check
 def precheck_qemu(faces, checks, kcal, bands, traps, log):
     """laws 2 and 3 before any card ms: every twin/band face runs once
@@ -703,11 +739,14 @@ def precheck_qemu(faces, checks, kcal, bands, traps, log):
 
 
 # ------------------------------------------------------------- card session
-def face_check(runner, log):
-    """end-of-session law (probe_speed26_lega's): fetch the two compiler
+def face_check(runner, log, remedy=False):
+    """the compiler-face law (probe_speed26_lega's): fetch the two compiler
     faces back and hash them against the stamped phase-27 bytes; a moved
-    face voids the session. (Every staged binary, trap faces included, is
-    already fetch-hash-verified at put.)"""
+    face voids the session. Run TWICE: before the card minutes (fix round
+    3 - a stale face must not be discovered after ~15 min of legs; with
+    remedy=True the fix is printed) and again at the session end (faces
+    that moved mid-session are a different failure). (Every staged binary,
+    trap faces included, is already fetch-hash-verified at put.)"""
     bad = []
     for remote, (want, size) in sorted(PHASE27_FACE.items()):
         data = runner.b.fetch(remote)
@@ -717,6 +756,10 @@ def face_check(runner, log):
                                     'OK' if ok else 'MISMATCH'))
         if not ok:
             bad.append(remote)
+            if remedy:
+                log('remedy: put the stamped phase-27 face at %s (sha %s, '
+                    '%d B), then re-run the same command: the journal '
+                    'resumes where it stopped' % (remote, want[:12], size))
     return bad
 
 
@@ -883,7 +926,19 @@ def main(argv):
         fd = acquire_port_lock(port)
         precheck_qemu(faces, checks, kcal, bands, traps, log)
         import board
-        runner = p26.CardRunner(bk.FIXTURE)
+        runner = SharedPortRunner(bk.FIXTURE)
+        # fix round 3: the card's compiler faces are checked BEFORE the
+        # card minutes (the real session found a stale phase-26
+        # /bin/kiln.bin only at the face-hash end, after every leg had
+        # run). This opens the one connection of the whole program; the
+        # sessions reuse it (SharedPortRunner), never a second Board.
+        runner.b = board.Board()
+        if face_check(runner, log, remedy=True):
+            return _abort(log, journal, 'the card carries a stale compiler '
+                                        'face before the card minutes: no '
+                                        'leg is believed (the remedy is '
+                                        'printed above; re-running the '
+                                        'same command resumes)')
 
         def done_for(js):
             entries, torn = p26.read_journal(journal)

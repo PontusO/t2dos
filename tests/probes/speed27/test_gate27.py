@@ -544,9 +544,11 @@ def t_abort_contract():
                'release_port_lock': lambda fd: None,
                'precheck_qemu': lambda *a: None,
                'trap_legs': lambda runner, traps, log: None,
-               'face_check': lambda runner, log: []}
+               'face_check': lambda runner, log, remedy=False: []}
     orig_g = {k: getattr(g, k) for k in patched}
     orig_p = {k: getattr(p26, k) for k in ('run_session', 'CardRunner')}
+    orig_board_cls = board_mod.Board
+    board_mod.Board = lambda *a, **kw: types.SimpleNamespace()
     try:
         for k, v in patched.items():
             setattr(g, k, v)
@@ -566,8 +568,13 @@ def t_abort_contract():
 
         p26.run_session = lambda *a, **kw: []
 
-        def face_dies(runner, log):
-            raise board_mod.BoardError('FAKE board died on the fetch-back')
+        def face_dies(runner, log, remedy=False):
+            # the early face check (remedy=True) passes; the end-of-session
+            # fetch-back is what dies: faces moved mid-session
+            if not remedy:
+                raise board_mod.BoardError('FAKE board died on the '
+                                           'fetch-back')
+            return []
         g.face_check = face_dies
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -582,6 +589,231 @@ def t_abort_contract():
             setattr(g, k, v)
         for k, v in orig_p.items():
             setattr(p26, k, v)
+        board_mod.Board = orig_board_cls
+
+
+# ------------------------------------------------- the whole card on a stub
+def realify(obj, tag):
+    """give every fake face a real file on disk and an honest sha256: the
+    real CardRunner.begin hashes the local binary next to the fetch-back"""
+    if isinstance(obj, dict):
+        if 'bin' in obj and 'bin_sha' in obj:
+            p = os.path.join(TMP, tag + '.bin')
+            with open(p, 'wb') as f:
+                f.write(b'\x7fELF fake face ' + tag.encode())
+            obj['bin'] = os.path.relpath(p, ROOT)
+            obj['bin_sha'] = g.sha_file(p)
+        else:
+            for k, v in obj.items():
+                realify(v, '%s_%s' % (tag, k))
+
+
+class PortStub:
+    """A whole-card stub of the serial port for the full main() flow: it
+    answers shell commands and staged-binary runs, keeps put bytes for an
+    honest fetch-back, serves the run_exit raw-read contract for the trap
+    legs, and hands out the /bin compiler faces. The test counts Board()
+    constructions by installing it as board.Board."""
+
+    def __init__(self, outs, face_bytes, pins):
+        self.outs = outs                    # job id -> output lines
+        self.face_bytes = face_bytes        # /bin remote -> bytes
+        self.pins = pins                    # trap name -> (exit, bytes)
+        self.events = []
+        self.files = {}
+        self.s = self
+        self._cmd = ''
+
+    def reset_input_buffer(self):
+        pass
+
+    def run(self, cmd, wait=3.0):
+        self.events.append(('run', cmd))
+        base = cmd.split()[0]
+        if base in self.files and base.endswith('.bin'):
+            jid = base.rsplit('/', 1)[1][:-4]
+            if jid in self.outs:
+                return list(self.outs[jid])
+        return []
+
+    def put(self, local, remote):
+        self.events.append(('put', remote))
+        with open(local, 'rb') as f:
+            self.files[remote] = f.read()
+
+    def fetch(self, remote, local=None, size=None):
+        self.events.append(('fetch', remote))
+        if remote in self.files:
+            return self.files[remote]
+        return self.face_bytes[remote]
+
+    def _write(self, data):
+        self._cmd = data.decode('latin-1')[:-1]
+
+    def _read(self, wait=3.0, quiet=0.3, until_prompt=False):
+        name = self._cmd.rsplit('/', 1)[1][:-4]
+        rc, out = self.pins[name]
+        body = out.decode('latin-1').replace('\n', '\r\n')
+        return (self._cmd + '\r\n' + body + '\r\n[exit %d, 42 ms]\r\n'
+                'T2>' % rc).encode('latin-1')
+
+
+def main_card_stubs():
+    """the fake plan data + no-op locks/pre-check patch set that feeds
+    main() a session against a PortStub (the real run_session, trap_legs
+    and face_check all run)"""
+    faces, checks = fake_faces()
+    realify(faces, 'f')
+    kcal = fake_kcal()
+    realify(kcal, 'k')
+    bands = fake_bands()
+    realify(bands, 'b')
+    pins = {n: g.trap_pin(n) for n in g.TRAP_NAMES}
+    traps = {}
+    for n in g.TRAP_NAMES:
+        p = os.path.join(TMP, n + '.face')
+        with open(p, 'wb') as f:
+            f.write(b'\x7fELF fake trap face ' + n.encode())
+        traps[n] = {'bin': os.path.relpath(p, ROOT),
+                    'bin_sha': g.sha_file(p), 'md5': '', 'face_sha': 'f',
+                    'exit': pins[n][0], 'out': pins[n][1]}
+    patched = {
+        'build_faces': lambda log: (faces, {}, {},
+                                    {'base': 'off', 'rule': 'on'}),
+        'native_checks': lambda log: checks,
+        'build_kcal': lambda log: kcal,
+        'build_traps': lambda log: traps,
+        'build_bands': lambda kilns, compilers, log: bands,
+        'find_port': lambda: '/dev/fake-port',
+        'acquire_port_lock': lambda p: -7,
+        'release_port_lock': lambda fd: None,
+        'precheck_qemu': lambda *a: None}
+    outs = {'kcal_co': ['check 100000069', 'time 1200'],
+            'kcal_ko': ['check 100000069', 'time 1200']}
+    for t in g.TWINS:
+        outs['%s_base' % t] = [checks[t], 'time 20000']
+        outs['%s_rule' % t] = [checks[t], 'time 19000']
+    outs['checksum_sbase'] = [checks['checksum'], 'time roll 400',
+                              'time passes_net 10', 'time outside 5',
+                              'time 500']
+    outs['checksum_srule'] = [checks['checksum'], 'time roll 360',
+                              'time passes_net 10', 'time outside 5',
+                              'time 460']
+    outs['linecount_sbase'] = [checks['linecount'], 'time scan 500',
+                               'time passes_net 8', 'time outside 4',
+                               'time 600']
+    outs['linecount_srule'] = [checks['linecount'], 'time scan 495',
+                               'time passes_net 8', 'time outside 4',
+                               'time 595']
+    return patched, outs, pins
+
+
+def t_one_connection():
+    """ONE port, one connection: the twin session and the band session
+    share the single Board the face check opened (a second exclusive open
+    is 'port busy' on the real card, which killed the band legs in the
+    first real run), while every session still stages fresh (mkdir,
+    fixture, puts + fetch-back verify) and the band ms annotate the
+    verdict"""
+    patched, outs, pins = main_card_stubs()
+    face_bytes = {'/bin/kiln.bin': b'K27', '/bin/cc.bin': b'C27'}
+    stub = PortStub(outs, face_bytes, pins)
+    built = []
+    orig_g = {k: getattr(g, k) for k in patched}
+    orig_g['PHASE27_FACE'] = g.PHASE27_FACE
+    orig_board_cls = board_mod.Board
+    patched['PHASE27_FACE'] = {
+        '/bin/kiln.bin': (p26.sha_of_bytes(b'K27'), 3),
+        '/bin/cc.bin': (p26.sha_of_bytes(b'C27'), 3)}
+    journal = os.path.join(TMP, 'one-conn.jsonl')
+    results = os.path.join(TMP, 'one-conn-results.json')
+    try:
+        for k, v in patched.items():
+            setattr(g, k, v)
+        board_mod.Board = lambda *a, **kw: (built.append(1), stub)[1]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = g.main(['--journal', journal, '--results', results])
+        out = buf.getvalue()
+        lines = out.splitlines()
+        check('Board was constructed EXACTLY ONCE for twins+traps+bands',
+              len(built) == 1, str(len(built)))
+        check('the full stub session PASSes', rc == 0
+              and lines[-1] == 'GATE: baseline 100000 rule 95000 '
+              'drop 5.00 floor 1.0 -> PASS', '%d %r' % (rc, lines[-1]))
+        puts = [e[1] for e in stub.events if e[0] == 'put']
+        check('the band session re-staged on the shared connection after '
+              'the traps (the end rm/rmdir made the mkdir+puts needed)',
+              puts.index('/tmp/kb26/checksum_sbase.bin')
+              > puts.index('/tmp/kb26/trap_wrap.bin')
+              and sum(1 for e in stub.events
+                      if e == ('run', 'mkdir %s' % p26.REMOTE_DIR)) >= 3,
+              str(puts))
+        check('band legs completed: no band_note, per-band deltas print',
+              'split-band legs incomplete' not in out
+              and 'no split timing' not in out
+              and 'band roll (checksum): baseline 400 ms rule 360 ms '
+              'delta 40 ms (evidence)' in out
+              and 'band scan (linecount): baseline 500 ms rule 495 ms '
+              'delta 5 ms (evidence)' in out, out[-500:])
+        entries, _ = p26.read_journal(journal)
+        want = ['kcal_co', 'kcal_ko'] + \
+            ['%s_%s' % (t, s) for s in ('base', 'rule')
+             for t in sorted(g.TWINS)] + \
+            ['checksum_sbase', 'checksum_srule',
+             'linecount_sbase', 'linecount_srule']
+        check('the journal holds all 16 timed legs in plan order',
+              [e['id'] for e in entries] == want,
+              str([e['id'] for e in entries]))
+        band_e = {e['id']: e for e in entries if '_s' in e['id']}
+        check('band ms landed in the journal record as annotation',
+              band_e['checksum_srule']['bands'].get('roll') == 360
+              and band_e['linecount_sbase']['bands'].get('scan') == 500,
+              json.dumps({k: v.get('bands') for k, v in band_e.items()}))
+    finally:
+        for k, v in orig_g.items():
+            setattr(g, k, v)
+        board_mod.Board = orig_board_cls
+
+
+def t_early_face_check():
+    """the stale-card lesson (real run: a phase-26 /bin/kiln.bin
+    1549717f/414263 was found only at the face-hash end, after every leg
+    had run): the face check runs BEFORE the card minutes and a mismatch
+    aborts with ZERO timed legs journaled and the remedy printed"""
+    patched, outs, pins = main_card_stubs()
+    stub = PortStub(outs, {'/bin/kiln.bin': b'STALE-26-KILN',
+                           '/bin/cc.bin': b'C27'}, pins)
+    built = []
+    orig_g = {k: getattr(g, k) for k in patched}
+    orig_g['PHASE27_FACE'] = g.PHASE27_FACE
+    orig_board_cls = board_mod.Board
+    patched['PHASE27_FACE'] = {
+        '/bin/kiln.bin': (p26.sha_of_bytes(b'K27'), 3),
+        '/bin/cc.bin': (p26.sha_of_bytes(b'C27'), 3)}
+    journal = os.path.join(TMP, 'early-face.jsonl')
+    try:
+        for k, v in patched.items():
+            setattr(g, k, v)
+        board_mod.Board = lambda *a, **kw: (built.append(1), stub)[1]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = g.main(['--journal', journal,
+                         '--results', journal + '.res'])
+        out = buf.getvalue()
+        check('a stale /bin face aborts BEFORE the card minutes',
+              rc == 2 and out.splitlines()[-1] == 'GATE ABORT'
+              and 'kiln.bin' in out and 'MISMATCH' in out,
+              '%d %r' % (rc, out[-300:]))
+        check('the remedy is printed', 'remedy' in out and 'resume' in out,
+              out[-400:])
+        check('zero timed legs ran', not os.path.exists(journal)
+              and not any(e[0] == 'put' and 'kb26' in e[1]
+                          for e in stub.events), str(stub.events[:6]))
+    finally:
+        for k, v in orig_g.items():
+            setattr(g, k, v)
+        board_mod.Board = orig_board_cls
 
 
 def t_band_annotation():
@@ -612,6 +844,20 @@ def t_band_annotation():
     check('missing bands annotate, verdict unchanged',
           v2['status'] == 'PASS' and len(v2['band_notes']) == 2
           and g.verdict_lines(v2)[-1].endswith('-> PASS'), json.dumps(v2))
+    # fix round 3: when the bands DO run their per-band ms deltas must
+    # print in the verdict block (the real console showed the note path
+    # only, because the band legs never got to run)
+    lines_full = g.verdict_lines(v)
+    check('band deltas print when the bands ran',
+          any('band roll (checksum)' in l and 'delta 40 ms (evidence)' in l
+              for l in lines_full)
+          and any('band scan (linecount)' in l and 'delta 5 ms (evidence)'
+                  in l for l in lines_full), str(lines_full))
+    lines_miss = g.verdict_lines(v2)
+    check('bands that never ran print only the note, no deltas',
+          not any('(evidence)' in l for l in lines_miss)
+          and any('no split timing' in l for l in lines_miss),
+          str(lines_miss))
 
 
 # ------------------------------------------------------------- port lock
@@ -670,7 +916,8 @@ def main():
     for fn in (t_classifier, t_verdict_math, t_verdict_abort, t_plan_order,
                t_full_plan, t_exec_contract, t_kcal_first, t_trap_pins,
                t_trap_session_order, t_run_exit, t_abort_contract,
-               t_band_annotation, t_port_lock, t_dry_run):
+               t_one_connection, t_early_face_check, t_band_annotation,
+               t_port_lock, t_dry_run):
         fn()
     shutil.rmtree(TMP, ignore_errors=True)
     if FAILS:
