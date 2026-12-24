@@ -66,3 +66,18 @@ NOTES xref; PLACESMAX over-match >767 documented. T4: parameter-address
 sweep); no `contline.kiln` pin for NCont; `emit_stmts` stops on any `nerr`
 (diag granularity); `emit_prom` return ignored at its call site (nerr
 rides); `err_farslots` gapped var names cosmetic.
+
+## Final-review close (2026-12-26, review READY-TO-MERGE YES, no Critical/Important)
+
+The ASan close-out leg re-ran with the checker's full default fixture list
+(6, including `constintmin`) - receipt `kiln-asan-default6.tail`.
+`mv_carry` xref (T3 minor): a carried move-door whose spelled key exceeds
+PLACESMAX is skipped silently; reachable only in programs that previously
+crashed through UB, and the skip keeps the lookups' capped invariant true.
+`emit_stmts` granularity (T4 minor, as shipped): after law 9 one emit-time
+error stops the statement list, so multi-error functions print their first
+message instead of several - deliberate (a far-slot refusal speaks once per
+function), corpus-proven by the 509 green. NEXT PHASE QUEUE from the triage:
+cap the parameter-side `addw` reach like `slot_ok` does for `subw`
+(emit.c ~:344, the one with teeth), add `contline.kiln`, NOTES/doc polish on
+`mv_carry`.
