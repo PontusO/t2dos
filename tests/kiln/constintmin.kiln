@@ -1,0 +1,9 @@
+## expect: -2147483648\n0\n
+# the fold wraps like the machine: INT_MIN / -1 is INT_MIN, INT_MIN % -1 is 0
+fn main() -> int {
+  put_int((0 - 2147483647 - 1) / -1);
+  putchar(10);
+  put_int((0 - 2147483647 - 1) % -1);
+  putchar(10);
+  exit(0);
+}

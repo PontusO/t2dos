@@ -314,9 +314,13 @@ int fold_mul(void) {
     if (t == TMul) left = left * right;
     else {
       if (!right) { perr("cannot divide by zero in a const"); return left; }
-      if (t == TDiv) left = left / right;
-      else left = left % right;
-    }
+      if (right == -1) {              // law 6 (phase 28): the machine WRAPS on
+        if (t == TDiv) left = 0 - left;   // INT_MIN by -1 (ARM SDIV answers
+        else left = 0;                  // INT_MIN, SMOD answers 0) where a
+      }                             // host / or % would trap with SIGFPE.
+      else if (t == TDiv) left = left / right;   // So the fold wraps too: the
+      else left = left % right;       // answer the program gets at run time,
+    }                             // no message and no refuse.
   }
   return left;
 }
@@ -982,7 +986,9 @@ struct Node *parse_block(int close) {
 // default.
 int parse_ret(struct Fn *f) {
   int m; int kind; struct SDef *d;
-  char nm[NAMEMAX]; char cm[NAMEMAX + 80];
+  char nm[NAMEMAX]; char cm[2 * NAMEMAX + 80];   // law 5 (phase 28): the message
+                                                 // below spells TWO full names -
+                                                 // the fn's and the type's
   f->ret = RETUnit; f->retstruct = 0; f->retmut = 0;
   if (tok != TMinus) return 0;              // no arrow: the unit default
   lex();                                    // the '-' of the arrow (no token

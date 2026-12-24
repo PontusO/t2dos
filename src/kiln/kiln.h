@@ -86,6 +86,11 @@ enum { TEOF = 0, TInt, TStr, TId,
   TByte, TRegion, TIn, TRef, TBad };
 
 #define NAMEMAX 256         // an identifier (longer ones are cut)
+#define PLACESMAX (3 * NAMEMAX + 2)   // law 5 (phase 28): place_name's cap - the
+                                      // longest place a message prints (a root
+                                      // and two fields); a part that does not
+                                      // fit is dropped, and every buffer that
+                                      // receives a place is sized to this
 #define STRMAX 4096         // one string literal's bytes
 
 // ------------------------------------------------------------------ the AST
