@@ -323,7 +323,7 @@ their actual bytes shown (reverted). Evidence, both traps, all three builds
 (plain face, -O face, and the rule-off baseline build): byte-identical
 stdout, exit 1.
 
-    trap_boundary stdout (71 B): '7\n11\n13\n17\n19\n23\nkiln: index out of bounds: 6 (length 6)\n'
+    trap_boundary stdout (57 B): '7\n11\n13\n17\n19\n23\nkiln: index out of bounds: 6 (length 6)\n'
     trap_wrap stdout (49 B):     'kiln: index out of bounds: 1073741824 (length 4)\n'
 
 The printed index pins the trap iteration: boundary dies at iteration 6 of a
@@ -575,11 +575,138 @@ the artifacts to `tests/probes/speed27/` for commit):
 On KILL the law 1 revert applies: src + goldens back to the stamped
 baseline commit, records only, the kill itself is the gate working.
 
+## Task 5 close-out: the card gate is GATE PASS (session gate27-20261224-012829)
+
+### The gate session (controller-run on the card, tools/gate_speed27.py, exit 0)
+
+Two card sessions, one verdict. Session 1 `gate27-20261224-004654` is kept
+as a record, not a verdict: its 12 timed gate legs and both trap byte legs
+all passed on-card, then the laws aborted it exactly as designed - the band
+session opened a second connection to the port (the card refuses it; fixed
+in fix round 3 by `SharedPortRunner`) and the face-hash end found the card
+still carrying the phase-26 `/bin/kiln.bin` `1549717f`/414263 (fixed two
+ways: the controller put the stamped `471365d2`/435011 face, and the
+fix-round-3/4 early face check now refuses a stale card with zero timed
+legs). Its finished legs were not re-timed: session 2 resumed all 12 on
+identical bin_sha + face_sha hashes.
+
+Session 2 `gate27-20261224-012829` GATE PASS, exit 0. Kcal legs co 4698 ms
+/ ko 12082 ms (check `100000069` pinned on-card). Twins, kiln -O,
+best-of-3, baseline re-timed in the same session (ms):
+
+    twin        baseline    rule   delta
+    argwalk        13354    13354       0
+    checksum       23356    22599    -757
+    hexfmt         14834    14658    -176
+    linecount      18001    17408    -593
+    wordfreq       13493    13387    -106
+    TOTAL          83038    81406   -1632
+
+Drop 1.97 % against the floor of 830 ms - both readings, 1.0 % of the
+in-session baseline AND the pre-registered constant - a cut of 1632 ms,
+excess +802 ms over the floor. The gate's final line verbatim:
+
+    GATE: baseline 83038 rule 81406 drop 1.97 floor 1.0 -> PASS
+
+Band evidence legs (split faces, per firing hot loop): roll (checksum)
+baseline 24136 ms rule 22628 ms delta -1508 ms; scan (linecount) baseline
+17554 ms rule 17216 ms delta -338 ms. The two law 2 trap programs answered
+their PC pins on-card byte-identically, exit 1 (57 B / 49 B). The face
+check ran early AND at the session end: card `/bin/kiln.bin`
+`471365d2`/435011 and `/bin/cc.bin` `d7257891`/230296, unmoved across the
+whole session.
+
+Archives of BOTH sessions (journal + results + plan each) and the PASS
+console log are committed under `tests/probes/speed27/gate27/`. The twin
+table and the bands are machine-readable in
+`gate27-20261224-012829.gate27-results.json`; the regenerate command for a
+timing block is the controller's card session (task 4 section), so the
+archive is the record and this file the transcription - the table above
+was re-read from the results JSON at close-out.
+
+### Selfhost re-baseline at the new kiln.bin face (controller-run, PASS)
+
+`python3 tools/check_toolchain.py --selfhost` exit 0 at the rule-19 face
+`471365d2`/435011: the board cc rebuilds all seven tools byte-IDENTICAL to
+the PC builds - cc.bin 230296, as.bin 81668, ld.bin 23777, ar.bin 14603,
+nm.bin 9453, objdump.bin 41538, and the kiln.c suite to kiln2.bin 435011
+B (38.5 s leg) identical to `root/bin/kiln.bin`; the cc2.bin-built
+test4..test12 and test15 all PASS; tail `ok: selfhost`. The card now runs
+the shipped phase-27 face.
+
+### Close-out re-verify (PC only, no board touched by this task)
+
+Every NOTES block whose regenerate command is cheap was re-run at the
+close-out head; all green:
+  - `check_kiln --bump27`: `ok: 14 bump27 fixture(s)`.
+  - `tests/probes/speed27/test_gate27.py`: `ok: 91 gate27 test(s)`.
+  - `tools/preprobe27.py`: `PRE-PROBE 27: GO - every stamped hot loop
+    reads and bumps its cursor through a promote channel`.
+  - `tools/gate_speed27.py --dry-run`: exit 0, the 16 timed legs + 2 trap
+    legs + face-hash end; every plan bin_sha equals the archived card
+    session's journal sha (checksum_rule `da8474f52f0e`, linecount_sbase
+    `c7d12cefc250`, ...), trap pins exit 1 + 57/49 B.
+  - `tools/attrib27.py`: `attrib27: 245 files, 22 stamps, 223 hunks,
+    orphans 0` - every per-file stamps/hunks/footprint/drift/tail/outside/
+    owned number equals the task 3 ledger block (that block's column
+    padding is hand-aligned; the tool's own print differs in whitespace
+    only); `make` is a no-op at close-out.
+  - `bench_kiln --pc`: `ok: 5 twins, digests equal across all builds`
+    (qemu best-of-3; that day's qemu matrix kiln-O/cc-O 2.23x).
+  - `make check`: `ok: 14 case(s)`; `check_ref`: `identical: 38, ...,
+    different: 0`; `check_kiln --pc`: `ok: 495 case(s)`; `check_kiln
+    --opt-asm`: `ok: 17 app(s), 199 golden(s), 24 opt case(s)` at
+    `616585 -> 552264 bytes (-64321, -10.4%)`, goldens unmoved.
+  - Faces at close-out: `root/bin/kiln.bin` `471365d2`/435011,
+    `root/bin/cc.bin` `d7257891`/230296; frozen `editk.bin`
+    `227f09f8`/37865 and `libt2.a` `c90178bb` unmoved.
+  - Typo fixed in the task 3 block: trap_boundary stdout is 57 B, not
+    71 B (the `.run` pin, the qemu runs and the on-card legs all say 57).
+
+### The phase's final record
+
+  - RULE SHAPE: optk-era emitter rule 19 "bump", `optO && optSpeed` only
+    (plain and `-Os` bytes byte-frozen). Hot-loop array addressing is
+    strength-reduced into compiler-synthesized cursor slots (`@19c<n>`,
+    slot = base + index*stride), the bounds guard stays verbatim on the
+    REAL index, the latch bumps cursor beside index, and the `@prom`
+    channel's `c` flag lets promote win a register for a hot cursor
+    while every pre-existing slot's decision is pinned (law 10 + the
+    controller ruling). Recognition is fail-closed with a named refusal
+    list (multi-latch, nested loops, writable base, shared index,
+    non-constant stride/step, non-fall-through entry), each refusal
+    fixture-pinned byte-identical.
+  - GATE VERDICT: PASS. Card twin total 83038 -> 81406 ms, -1.97 %
+    against the pre-registered 1.0 % floor (830 ms), session
+    `gate27-20261224-012829`, digests equal on every leg, traps
+    byte-identical on-card, faces checked early and late.
+  - SIZE LEDGER (law 9): apps `-Os` 552766 B unchanged; apps `-O`
+    551628 -> 552264 B (+636 B, +0.1153 % against the +0.5 % ceiling);
+    plain faces unmoved. Shipping faces: `root/bin/kiln.bin`
+    `471365d2`/435011 (committed-cc double build, and now the card face
+    selfhost-re-baselined); frozen faces unmoved all phase.
+  - DRIFT ENVELOPE: the law 10 proof clause (zero-stamp faces
+    byte-identical; inside a firing function the rule-14 promote
+    re-decisions are accepted, disclosed drift) - spelled out in "The
+    drift envelope" above, tallied per shape by `tools/attrib27.py`
+    (233 zero-stamp files byte-identical, 22 stamps own 223 hunks,
+    orphans 0), blessed once in task 2.
+  - NEXT LEVERS (the gate passed; what the rule left on the table): the
+    three twins whose HOT loops refuse rule 19 carry the remaining
+    phase-26 hot bands argwalk 7714 ms (zero stamps - its walk shape
+    carries no indexed bump at all), hexfmt 6673 ms (multi-latch
+    statement forms, `b27lat_multi`), wordfreq 7286 ms (nested loops,
+    law 6). Widening recognition to multi-latch and nested bump shapes
+    is the named follow-up. Parked from task 4: optk comment
+    classification (would let stamps go inline) and the CURSOR-counted
+    stamp block (runners and ledger key on it).
+
 ## Open for the next task
 
-  - the bench speed gate on the card (law 1: kiln -O card total drop,
-    best-of-3, baseline re-timed in the same session, floor 1.0 %).
+  - the loop shapes rule 19 refuses in the three hot bands above
+    (multi-latch, nested loops) - the next speed lever, priced by the
+    LEG A bands in the final record;
   - optk comment classification (would let stamps go inline; measured
-    interaction documented above).
+    interaction documented in the task 1 ruling);
   - the stamp block counts CURSORS, not loops (a two-cursor loop stamps
     twice) - the ledger and the runners key on that.
