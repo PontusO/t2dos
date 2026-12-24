@@ -1,0 +1,170 @@
+{
+ "compilers": {
+  "kiln_baseline": "a905ac5d57d8f846f1b4c0fc9926976e6f26fb6f5c6e010feaf2d258026cae90",
+  "kiln_baseline_src": "repo src/kiln + git show 90a42e4:src/kiln/emit.c",
+  "kiln_rule": "525a7c623f2691eea2744fa952bc657d3dc8f9509feb6146f52f9b2fb49a6c9d",
+  "kiln_rule_path": "build/host/kiln"
+ },
+ "count": 12,
+ "entries": [
+  {
+   "best_ms": 4698,
+   "bin_sha": "ada5072db4a5ab38fb77e462240d57109ad01516825c6d26d636fe2bd80aa98c",
+   "face_sha": "9a8b9f44adcc762cbee9181adc46e123867287c6f4eeb5a46046d8f4a1b40499",
+   "id": "kcal_co",
+   "runs": [
+    4698,
+    4698,
+    4698
+   ],
+   "tag": "rule27-cal",
+   "ts": 1798069663
+  },
+  {
+   "best_ms": 12082,
+   "bin_sha": "4c5270a0bad0a8827c2ffbe2db7b065f37df2cd24fc3b039321d90a2a73ab93c",
+   "face_sha": "525a7c623f2691eea2744fa952bc657d3dc8f9509feb6146f52f9b2fb49a6c9d",
+   "id": "kcal_ko",
+   "runs": [
+    12083,
+    12083,
+    12082
+   ],
+   "tag": "rule27-cal",
+   "ts": 1798069700
+  },
+  {
+   "best_ms": 13354,
+   "bin_sha": "13b8bbafbd34f4364b70e019fbe61ff892b1b3c5e86d073e2657e76450e3dc54",
+   "face_sha": "a905ac5d57d8f846f1b4c0fc9926976e6f26fb6f5c6e010feaf2d258026cae90",
+   "id": "argwalk_base",
+   "runs": [
+    13354,
+    13354,
+    13355
+   ],
+   "tag": "rule27-base",
+   "ts": 1798069742
+  },
+  {
+   "best_ms": 23356,
+   "bin_sha": "46cafd7d4aabeb4db81e1725003b20c1deeb1a9d8f2a9180954677583d7c46c1",
+   "face_sha": "a905ac5d57d8f846f1b4c0fc9926976e6f26fb6f5c6e010feaf2d258026cae90",
+   "id": "checksum_base",
+   "runs": [
+    23356,
+    23356,
+    23358
+   ],
+   "tag": "rule27-base",
+   "ts": 1798069813
+  },
+  {
+   "best_ms": 14834,
+   "bin_sha": "79bfb98e2dd92272101cbe104bc9458192c4a7c5d0ba9c4c024c9ef071b9bd5f",
+   "face_sha": "a905ac5d57d8f846f1b4c0fc9926976e6f26fb6f5c6e010feaf2d258026cae90",
+   "id": "hexfmt_base",
+   "runs": [
+    14834,
+    14835,
+    14834
+   ],
+   "tag": "rule27-base",
+   "ts": 1798069859
+  },
+  {
+   "best_ms": 18001,
+   "bin_sha": "8b2a594824484426172ff61766078273f6fe76c64b431dcd75fa0f04984cdcb1",
+   "face_sha": "a905ac5d57d8f846f1b4c0fc9926976e6f26fb6f5c6e010feaf2d258026cae90",
+   "id": "linecount_base",
+   "runs": [
+    18005,
+    18006,
+    18001
+   ],
+   "tag": "rule27-base",
+   "ts": 1798069915
+  },
+  {
+   "best_ms": 13493,
+   "bin_sha": "64811021c15ce3d5ba9f06ae9bf7102080a3d11631923507b84b1e15526cde40",
+   "face_sha": "a905ac5d57d8f846f1b4c0fc9926976e6f26fb6f5c6e010feaf2d258026cae90",
+   "id": "wordfreq_base",
+   "runs": [
+    13493,
+    13494,
+    13494
+   ],
+   "tag": "rule27-base",
+   "ts": 1798069957
+  },
+  {
+   "best_ms": 13354,
+   "bin_sha": "13b8bbafbd34f4364b70e019fbe61ff892b1b3c5e86d073e2657e76450e3dc54",
+   "face_sha": "525a7c623f2691eea2744fa952bc657d3dc8f9509feb6146f52f9b2fb49a6c9d",
+   "id": "argwalk_rule",
+   "runs": [
+    13354,
+    13354,
+    13355
+   ],
+   "tag": "rule27-rule",
+   "ts": 1798069998
+  },
+  {
+   "best_ms": 22599,
+   "bin_sha": "da8474f52f0e76bf128a51d357fcdc9c1d5d83e52cdd9064855ec1f773b3e38f",
+   "face_sha": "525a7c623f2691eea2744fa952bc657d3dc8f9509feb6146f52f9b2fb49a6c9d",
+   "id": "checksum_rule",
+   "runs": [
+    22601,
+    22601,
+    22599
+   ],
+   "tag": "rule27-rule",
+   "ts": 1798070067
+  },
+  {
+   "best_ms": 14658,
+   "bin_sha": "3c36dd93bb47ac4cee481333cb3b600be3cef01b83b8e944177170c4700c394b",
+   "face_sha": "525a7c623f2691eea2744fa952bc657d3dc8f9509feb6146f52f9b2fb49a6c9d",
+   "id": "hexfmt_rule",
+   "runs": [
+    14658,
+    14659,
+    14658
+   ],
+   "tag": "rule27-rule",
+   "ts": 1798070113
+  },
+  {
+   "best_ms": 17408,
+   "bin_sha": "909e07f3c8d147966d5525647531f72d866ed2b93b28d95354484624574e6148",
+   "face_sha": "525a7c623f2691eea2744fa952bc657d3dc8f9509feb6146f52f9b2fb49a6c9d",
+   "id": "linecount_rule",
+   "runs": [
+    17408,
+    17410,
+    17408
+   ],
+   "tag": "rule27-rule",
+   "ts": 1798070166
+  },
+  {
+   "best_ms": 13387,
+   "bin_sha": "b4ecb64f3b27c90a3095728178cdae059bcaa84d13601f612a30526d949ad7bf",
+   "face_sha": "525a7c623f2691eea2744fa952bc657d3dc8f9509feb6146f52f9b2fb49a6c9d",
+   "id": "wordfreq_rule",
+   "runs": [
+    13387,
+    13387,
+    13388
+   ],
+   "tag": "rule27-rule",
+   "ts": 1798070208
+  }
+ ],
+ "session": "gate27-20261224-004654",
+ "tool": "probe_speed26 --leg-a",
+ "ts": 1798070213
+}
