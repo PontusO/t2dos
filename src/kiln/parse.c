@@ -120,6 +120,22 @@ int reserved(char *nm) {
       || !strcmp(nm, "const");
 }
 
+// phase 28 law 2: names the compiler's own emitter writes into the assembly -
+// the kL labels (kL plus one or more digits, nothing else: kLab is an ordinary
+// name) and the two runtime data words kargc and kargv. A fn that took one of
+// these would bind its calls onto the compiler's own labels.
+int internal_name(char *nm) {
+  char *p;
+  if (!strcmp(nm, "kargc") || !strcmp(nm, "kargv")) return 1;
+  if (nm[0] != 'k' || nm[1] != 'L') return 0;
+  p = nm + 2;
+  while (*p) {
+    if (*p < '0' || *p > '9') return 0;
+    p = p + 1;
+  }
+  return p > nm + 2;                        // bare kL (no digits) stays legal
+}
+
 // a file-scope type word: "int" (a TId today: TInt is the number literal), byte,
 // buf (a static buffer: header and block live in .Ldata, Task 3), or the name of
 // a declared struct (a struct static: one .Ldata word per field, and the def must
@@ -1058,6 +1074,17 @@ int parse_program(void) {
     if (tok != TFn) { perr_at(TFn); return nerr; }   // closes it with a ;
     lex();
     if (tok != TId) { perr_at(TId); return nerr; }
+    // phase 28 laws 2 + 3: a source-level fn name (definition or extern) must
+    // not collide with a compiler label, and must not be a builtin or prelude
+    // word (a defined fn exit today is dead: the call path answers builtins
+    // first). Library-header names are not re-gated here: their own compiles
+    // refused them at this same gate. The extern-builtin case steps past
+    // reserved() so check.c's sharper "redefinition of a builtin NAME" still
+    // speaks for it (extern_builtin.kiln pins that message).
+    if (internal_name(name)) { perr("fn name collides with a compiler label"); return nerr; }
+    if (reserved(name) && !(isext && builtin_nargs(name) >= 0)) {
+      perr("cannot use a builtin or prelude word as a name"); return nerr;
+    }
     if (fn_find(name) || stat_find(name)) { perr("redefinition of a function"); return nerr; }   // ld
     f = (struct Fn *)amalloc(sizeof(struct Fn));                                          // would say
     f->name = nsave(name);                                                   // it too late
