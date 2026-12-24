@@ -240,10 +240,12 @@ int mnemok(char *m) {
 // reach opt_pass's answer, the assembler or a -S file on any face. Every line
 // recognized lands one PromFlag in the flat proms table (parallel promwin
 // spells the window, lwin's 1-based id): PRESENT = promotable candidate,
-// ABSENT for a slot = esc=1, refuse-by-default (law 1's replacement). A
-// malformed @-line is NOT dropped: it classifies L_UNK (loud, inert) and the
-// no-leak fixture fails the run.
-struct PromFlag { int off; int isparam; };
+// ABSENT for a slot = esc=1, refuse-by-default (law 1's replacement).
+// Task 2 (law 10) adds the third flag letter c: a rule-19 cursor slot, an
+// ordinary candidate PLUS the cursor admission in pm_weights' selection
+// (prom_cursor). A malformed @-line is NOT dropped: it classifies L_UNK (loud,
+// inert) and the no-leak fixture fails the run.
+struct PromFlag { int off; int isparam; int iscursor; };
 struct PromFlag *proms;      // the channel's flags, one per recognized line
 int *promwin;                // proms[k]'s window id
 int nprom;                   // entries recorded (<= the capture's line count)
@@ -255,6 +257,18 @@ int prom_flag(int win, int off) {
   k = 0;
   while (k < nprom) {
     if (promwin[k] == win && proms[k].off == off) return 1;
+    k = k + 1;
+  }
+  return 0;
+}
+// law 10's cursor admission test: window win's channel flagged off as a
+// rule-19 cursor slot ('c'); the ONLY candidate kind the promote law lets
+// compete without the calllive economy witness (see pm_weights)
+int prom_cursor(int win, int off) {
+  int k;
+  k = 0;
+  while (k < nprom) {
+    if (promwin[k] == win && proms[k].off == off && proms[k].iscursor) return 1;
     k = k + 1;
   }
   return 0;
@@ -304,9 +318,10 @@ int build_lines(char *text, int len) {
       }
       if (c) v = -v;
       while (k < b && (text[k] == ' ' || text[k] == '\t')) k = k + 1;
-      if (k < b && (text[k] == 'p' || text[k] == 'l')) {
+      if (k < b && (text[k] == 'p' || text[k] == 'l' || text[k] == 'c')) {
         proms[nprom].off = v;
         proms[nprom].isparam = text[k] == 'p';
+        proms[nprom].iscursor = text[k] == 'c';
         promwin[nprom] = wid;
         nprom = nprom + 1;
 #ifdef KOPT_TRACE               // the grammar's both-sides pin (Task 2): every
@@ -2931,7 +2946,16 @@ int pm_weights(int w, int *anch) {
       if (wt > 0) {
         if (i >= 258) wt = wt - 1;          // a parameter costs the entry load
         if (wt > 0 && (i - 256) * 4 < 0 && pm_sf[i] == 'l') wt = 0;   // 6b
-        if (wt > 0 && !pm_calllive(w, i)) wt = 0;
+        // The one law 10 carve-out: a rule-19 cursor slot competes without
+        // the calllive economy witness. The economy exists because cc pays a
+        // CALLEE-SAVED register, and a value dead at every call it spans
+        // would waste one; a hot-loop cursor spans no call at all (that is
+        // what makes it a scan), so the witness could never be had, and the
+        // loop body - thousands of hits - is the very traffic the register
+        // pays for. Nothing else about the slot bends: @prom candidacy, the
+        // materialisation kill, law 6b, the weights and the pool order all
+        // stay; an 'l'-flagged slot keeps the economy in full.
+        if (wt > 0 && !pm_calllive(w, i) && !prom_cursor(w, (i - 256) * 4)) wt = 0;
       }
       if (wt > bw) { bw = wt; best = i; }
       i = i + 1;

@@ -1,0 +1,19 @@
+# bump27 (phase 27 rule 19 "bump"): refusal, two loops sharing one index.
+# Both while loops latch the same i and scan through it. Law 6 refuses
+# multiple loops sharing the index variable outright: a strength-reduced
+# cursor chain is only honest when one latch owns the index for the whole
+# function. Both loops keep today's emission, byte-identical, no stamp.
+fn main() -> int {
+  region r {
+    let a = [byte; 8] in r;
+    let b = [byte; 16] in r;
+    let i = 0;
+    let s = 0;
+    let t = 0;
+    while (i < 8) { s = s + a[i]; i = i + 1; }
+    while (i < 16) { t = t + b[i]; i = i + 1; }
+    put_int(s + t);
+    putchar(10);
+    exit(0);
+  }
+}

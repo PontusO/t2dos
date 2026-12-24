@@ -1,0 +1,87 @@
+baseline kiln: repo sources + git show 90a42e4:src/kiln/emit.c (rebuilt fresh this run)
+pair argwalk: pair identical (the rule refuses this twin, zero stamps)
+pair checksum: 3 stamps, all moved lines attributed
+pair hexfmt: 2 stamps, all moved lines attributed
+pair linecount: 3 stamps, all moved lines attributed
+pair wordfreq: 4 stamps, all moved lines attributed
+referee argwalk: check 758925
+referee checksum: check 935344
+referee hexfmt: check 82188
+referee linecount: check 818224
+referee wordfreq: check 643549
+kcal co: check 100000069 (pinned by Kcal.expect)
+kcal ko: check 100000069 (pinned by Kcal.expect)
+trap trap_boundary: pin exit 1, 57 stdout bytes (the .run reference)
+trap trap_wrap: pin exit 1, 49 stdout bytes (the .run reference)
+band checksum: split source build/kb26/split/checksum.kiln (roll,passes_net,outside loops), both faces built
+band linecount: split source build/kb26/split/linecount.kiln (scan,passes_net,outside loops), both faces built
+PLAN kcal_co bin build/gate27/kcal_co.bin sha ada5072db4a5 md5 f8433c07 argv x
+PLAN kcal_ko bin build/gate27/kcal_ko.bin sha 4c5270a0bad0 md5 3a2e7e35 argv x
+PLAN argwalk_base bin build/gate27/argwalk_base.bin sha 13b8bbafbd34 md5 7e6a5256 argv -l 42runner notes.txt -warn -z 7 input.raw -nohex 987654 -q --fast-mode -verbose
+PLAN checksum_base bin build/gate27/checksum_base.bin sha 46cafd7d4aab md5 26af0170 argv /tmp/kb26/prose.txt
+PLAN hexfmt_base bin build/gate27/hexfmt_base.bin sha 79bfb98e2dd9 md5 930e8465 argv /tmp/kb26/prose.txt
+PLAN linecount_base bin build/gate27/linecount_base.bin sha 8b2a59482448 md5 16707288 argv /tmp/kb26/prose.txt
+PLAN wordfreq_base bin build/gate27/wordfreq_base.bin sha 64811021c15c md5 c4d79187 argv /tmp/kb26/prose.txt the and kernel memory buffer value runner system
+PLAN argwalk_rule bin build/gate27/argwalk_rule.bin sha 13b8bbafbd34 md5 7e6a5256 argv -l 42runner notes.txt -warn -z 7 input.raw -nohex 987654 -q --fast-mode -verbose
+PLAN checksum_rule bin build/gate27/checksum_rule.bin sha da8474f52f0e md5 49686c23 argv /tmp/kb26/prose.txt
+PLAN hexfmt_rule bin build/gate27/hexfmt_rule.bin sha 3c36dd93bb47 md5 36aed05d argv /tmp/kb26/prose.txt
+PLAN linecount_rule bin build/gate27/linecount_rule.bin sha 909e07f3c8d1 md5 02d4b21a argv /tmp/kb26/prose.txt
+PLAN wordfreq_rule bin build/gate27/wordfreq_rule.bin sha b4ecb64f3b27 md5 e7129506 argv /tmp/kb26/prose.txt the and kernel memory buffer value runner system
+PLAN trap trap_boundary bin build/gate27/trap_boundary.bin sha e4d0d611e25d md5 cb11833f (one run, pin exit 1 and 57 stdout bytes)
+PLAN trap trap_wrap bin build/gate27/trap_wrap.bin sha 6cd3a1e8c546 md5 c7715850 (one run, pin exit 1 and 49 stdout bytes)
+PLAN band checksum_sbase bin build/gate27/checksum_sbase.bin sha e6c626abaca5 md5 9946dd4a argv /tmp/kb26/prose.txt
+PLAN band checksum_srule bin build/gate27/checksum_srule.bin sha 03a74558b5a8 md5 e93e6829 argv /tmp/kb26/prose.txt
+PLAN band linecount_sbase bin build/gate27/linecount_sbase.bin sha c7d12cefc250 md5 21685957 argv /tmp/kb26/prose.txt
+PLAN band linecount_srule bin build/gate27/linecount_srule.bin sha 98cd9638bc66 md5 24fcd0b7 argv /tmp/kb26/prose.txt
+plan: 16 timed legs (Kcal co+ko FIRST, then 5 baseline twin legs and 5 rule twin legs best-of-3, 4 split-band legs last as evidence), 2 trap byte legs after the twins, then the face-hash end (one session, journal /tmp/opencode/gate27.jsonl)
+port /dev/serial/by-id/usb-iLabs_Challenger_2350_WiFi_BLE_B63788AFE9874C9D-if00: taking the one-program lock before touching it
+digest pre-check argwalk: baseline == rule == referee check 758925
+digest pre-check checksum: baseline == rule == referee check 935344
+digest pre-check hexfmt: baseline == rule == referee check 82188
+digest pre-check linecount: baseline == rule == referee check 818224
+digest pre-check wordfreq: baseline == rule == referee check 643549
+band pre-check checksum (roll loop): split digests hold
+band pre-check linecount (scan loop): split digests hold
+kcal pre-check co: check 100000069
+kcal pre-check ko: check 100000069
+trap pre-check trap_boundary: exit 1, 57 bytes == the .run pin
+trap pre-check trap_wrap: exit 1, 49 bytes == the .run pin
+session gate27-20261224-004654: 12 jobs planned, 0 done in the journal, 12 to run
+stage fixture /mnt/f86c891c-33c6-4bb7-afe1-2c8846257177/src/git/t2dos/tests/kbench/fixtures/prose.txt -> /tmp/kb26/prose.txt
+stage kcal_co ada5072db4a5 put+fetch sha256 ok
+stage kcal_ko 4c5270a0bad0 put+fetch sha256 ok
+stage argwalk_base 13b8bbafbd34 put+fetch sha256 ok
+stage checksum_base 46cafd7d4aab put+fetch sha256 ok
+stage hexfmt_base 79bfb98e2dd9 put+fetch sha256 ok
+stage linecount_base 8b2a59482448 put+fetch sha256 ok
+stage wordfreq_base 64811021c15c put+fetch sha256 ok
+stage argwalk_rule 13b8bbafbd34 put+fetch sha256 ok
+stage checksum_rule da8474f52f0e put+fetch sha256 ok
+stage hexfmt_rule 3c36dd93bb47 put+fetch sha256 ok
+stage linecount_rule 909e07f3c8d1 put+fetch sha256 ok
+stage wordfreq_rule b4ecb64f3b27 put+fetch sha256 ok
+RUN kcal_co runs [4698, 4698, 4698] best 4698 ms
+RUN kcal_ko runs [12083, 12083, 12082] best 12082 ms
+RUN argwalk_base runs [13354, 13354, 13355] best 13354 ms
+RUN checksum_base runs [23356, 23356, 23358] best 23356 ms
+RUN hexfmt_base runs [14834, 14835, 14834] best 14834 ms
+RUN linecount_base runs [18005, 18006, 18001] best 18001 ms
+RUN wordfreq_base runs [13493, 13494, 13494] best 13493 ms
+RUN argwalk_rule runs [13354, 13354, 13355] best 13354 ms
+RUN checksum_rule runs [22601, 22601, 22599] best 22599 ms
+RUN hexfmt_rule runs [14658, 14659, 14658] best 14658 ms
+RUN linecount_rule runs [17408, 17410, 17408] best 17408 ms
+RUN wordfreq_rule runs [13387, 13387, 13388] best 13387 ms
+results: /tmp/opencode/gate27-results.json (12 entries)
+trap trap_boundary: exit 1, 57 stdout bytes identical to the PC pin (law 2 on-card)
+trap trap_wrap: exit 1, 49 stdout bytes identical to the PC pin (law 2 on-card)
+session gate27-20261224-004654: 4 jobs planned, 0 done in the journal, 4 to run
+split-band legs incomplete: port busy: /dev/serial/by-id/usb-iLabs_Challenger_2350_WiFi_BLE_B63788AFE9874C9D-if00 is in use by another process ([Errno 11] Could not exclusively lock port /dev/serial/by-id/usb-iLabs_Challenger_2350_WiFi_BLE_B63788AFE9874C9D-if00: [Errno 11] Resource temporarily unavailable) (evidence only: the verdict stands on the ten gate legs)
+card /bin/cc.bin d7257891/230296 B OK
+card /bin/kiln.bin 1549717f/414263 B MISMATCH
+gate session aborted: the card compiler faces moved during the session: the leg is void, this needs a fresh session
+the journal at /tmp/opencode/gate27.jsonl holds every finished leg: re-run the same command to resume (identical hashes only)
+GATE ABORT
+archived /tmp/opencode/gate27.jsonl -> build/kb26/gate27/gate27-20261224-004654.gate27.jsonl
+archived /tmp/opencode/gate27-results.json -> build/kb26/gate27/gate27-20261224-004654.gate27-results.json
+archived /mnt/f86c891c-33c6-4bb7-afe1-2c8846257177/src/git/t2dos/build/gate27/plan.json -> build/kb26/gate27/gate27-20261224-004654.plan.json

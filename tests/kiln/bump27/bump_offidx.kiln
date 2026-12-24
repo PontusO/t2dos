@@ -1,0 +1,19 @@
+# bump27 (phase 27 rule 19 "bump"): the explicit +i form. The access is
+# `a[o + i]` with o a loop-invariant local scalar (read-only in the loop): the
+# index expression is (invariant E) + i, so loop entry computes base +
+# (o + i)*stride once with the access's own arithmetic and the latch bumps the
+# cursor by step*stride. The guard still checks (o + i) against the count
+# every pass, unchanged.
+fn main() -> int {
+  region r {
+    let a = [byte; 16] in r;
+    let o = 2;
+    let i = 0;
+    let s = 0;
+    a[2] = 7; a[4] = 1; a[5] = 4;
+    while (i < 4) { s = s + a[o + i]; i = i + 1; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

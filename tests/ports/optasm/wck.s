@@ -175,7 +175,7 @@ main:
 	str	r2, [r3]
 	push	{r4, r10, r11, r7, lr}
 	mov	r7, sp
-	movw	r1, #120
+	movw	r1, #128
 	movt	r1, #0
 	sub.w	sp, sp, r1
 	movw	r0, #0
@@ -284,7 +284,7 @@ kL11:
 kL13:
 	mov	r0, r2
 kL14:
-	ldr	r10, [r9, #1392]
+	ldr	r11, [r9, #1392]
 	movw	r0, #0
 	str	r0, [r7, #-8]
 	movw	r0, #0
@@ -300,7 +300,7 @@ kL14:
 kL16:
 	ldr	r0, [r7, #-24]
 	mov	r1, r0
-	cmp	r1, r10
+	cmp	r1, r11
 	bge.w	kL17
 	ldr	r0, [r7, #-24]
 	addw	r1, r9, #1392
@@ -553,7 +553,7 @@ kL31:
 kL17:
 	ldr	r0, [r7, #-24]
 	mov	r1, r0
-	cmp	r1, r10
+	cmp	r1, r11
 	blt.w	kL44
 	movw	r0, #1
 	push	{r0}
@@ -606,7 +606,7 @@ kL44:
 	movw	r0, #1
 	str	r0, [r1]
 kL47:
-	mov	r1, r10
+	mov	r1, r11
 	ldr	r0, [r7, #-24]
 	subs	r0, r1, r0
 	str	r0, [r7, #-32]
@@ -650,7 +650,7 @@ kL50:
 kL51:
 	ldr	r0, [r7, #-52]
 	mov	r1, r0
-	cmp	r1, r10
+	cmp	r1, r11
 	bge.w	kL52
 	ldr	r0, [r7, #-52]
 	push	{r0}
@@ -775,7 +775,8 @@ kL61:
 	str	r0, [r7, #-60]
 	movw	r0, #0
 	str	r0, [r7, #-64]
-	movw	r11, #0
+	movw	r0, #0
+	str	r0, [r7, #-68]
 	movw	r0, #0
 	str	r0, [r7, #-72]
 	ldr	r0, [r9, #0]
@@ -806,7 +807,7 @@ kL64:
 kL65:
 	ldr	r0, [r7, #-80]
 	mov	r1, r0
-	cmp	r1, r10
+	cmp	r1, r11
 	bge.w	kL66
 	ldr	r0, [r7, #-80]
 	push	{r0}
@@ -977,7 +978,7 @@ kL72:
 	str	r0, [r7, #-92]
 	movw	r0, #0
 	str	r0, [r7, #-96]
-	movw	r4, #0
+	movw	r10, #0
 	movw	r0, #0
 	str	r0, [r7, #-104]
 	subw	r0, r7, #108
@@ -1044,13 +1045,16 @@ kL79:
 	cmp	r0, #0
 	bne.w	kL76
 kL80:
-	mov	r1, r4
+	mov	r1, r10
 	ldr	r0, [r7, #-112]
-	adds	r4, r1, r0
-	subw	r0, r7, #116
-	mov	r1, r0
+	adds	r10, r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-116]
+	ldr	r0, [r7, #-116]
+	subw	r1, r7, #76
+	ldr	r1, [r1]
+	adds	r0, r0, r1
+	mov	r4, r0
 kL81:
 	ldr	r0, [r7, #-116]
 	mov	r1, r0
@@ -1069,10 +1073,7 @@ kL81:
 	cmp	r0, r1
 	bhs.w	kL84
 kL83:
-	subw	r1, r7, #76
-	ldr	r1, [r1]
-	adds	r0, r0, r1
-	ldrb	r0, [r0]
+	ldrb	r0, [r4]
 	pop	{r1}
 	str	r0, [r1]
 	ldr	r0, [r7, #-120]
@@ -1205,13 +1206,17 @@ kL96:
 kL98:
 kL97:
 	subw	r0, r7, #116
-	push	{r0}
-	ldr	r0, [r7, #-116]
 	mov	r1, r0
+	ldr	r0, [r7, #-116]
+	mov	r2, r0
 	movw	r0, #1
-	adds	r0, r1, r0
-	pop	{r1}
+	adds	r0, r2, r0
 	str	r0, [r1]
+	mov	r2, r4
+	movw	r3, #1
+	movt	r3, #0
+	adds	r2, r2, r3
+	mov	r4, r2
 	b.w	kL81
 kL82:
 	b.w	kL75
@@ -1277,7 +1282,10 @@ kL101:
 	ldr	r0, [r7, #-96]
 	adds	r0, r1, r0
 	str	r0, [r7, #-64]
-	adds	r11, r11, r4
+	ldr	r0, [r7, #-68]
+	mov	r1, r0
+	adds	r0, r1, r10
+	str	r0, [r7, #-68]
 	ldr	r0, [r7, #-80]
 	push	{r0}
 	addw	r0, r9, #8
@@ -1288,7 +1296,7 @@ kL101:
 	push	{r0}
 	ldr	r0, [r7, #-96]
 	push	{r0}
-	mov	r0, r4
+	mov	r0, r10
 	push	{r0}
 	ldr	r0, [r7, #-56]
 	push	{r0}
@@ -1606,7 +1614,7 @@ kL126:
 	push	{r0}
 	ldr	r0, [r7, #-64]
 	push	{r0}
-	mov	r0, r11
+	ldr	r0, [r7, #-68]
 	push	{r0}
 	ldr	r0, [r7, #-56]
 	push	{r0}
@@ -2044,3 +2052,4 @@ kL15:
 	.byte	4, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0
 	.byte	13, 0, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0
 	.byte	0, 0, 0, 0, 0, 0, 0, 0
+# KOPTFIRE 19 main chunk stride 1 step 1

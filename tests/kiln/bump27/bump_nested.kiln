@@ -1,0 +1,22 @@
+# bump27 (phase 27 rule 19 "bump"): refusal, nested loops. The candidate
+# loop's body contains a second loop: the enclosing loop is refused (a nested
+# loop can write the index outside the rule's latch accounting - the fail
+# closed law). The inner loop carries no array access, so it has nothing to
+# strength-reduce. Both keep today's emission, byte-identical, no stamp.
+fn main() -> int {
+  region r {
+    let a = [byte; 16] in r;
+    let i = 0;
+    let j = 0;
+    let s = 0;
+    while (i < 16) {
+      s = s + a[i];
+      j = 0;
+      while (j < 4) { s = s + 1; j = j + 1; }
+      i = i + 1;
+    }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

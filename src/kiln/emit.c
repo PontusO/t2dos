@@ -31,11 +31,19 @@ int emret;                        // inside a -> & return route (phase 14 law 7)
                                   // returned borrow's word travels the HEADER (buf)
                                   // or base (struct) - the NBorrow arm's two #8 loads
                                   // gate on this, every lend keeps them
+char b27tf[4096];                 // rule 19's stamp ledger: one "# KOPTFIRE 19
+                                  // <fn> <base> stride <s> step <k>" line per cursor
+int b27tfl;                       // line per firing, appended after opt_pass's answer
+                                  // (never oput into the capture: a bare comment in
+                                  // the text reads L_UNK to optk, the hunk counts it
+                                  // a possible call, and promote flips slots the
+                                  // firing has no right to flip - measured, NOTES)
 
 // ------------------------------------------------------------------ the output
 // the capture, live only when optO: start it fresh (emit_program runs once per
 // compile, but the reset keeps the state honest)
 int ocap_init(void) {
+  b27tfl = 0;                     // the rule 19 stamp ledger starts fresh too
   occap = 16384;
   ocap = malloc(occap);
   if (!ocap) { kwrite2("kiln: out of memory\n"); exit(1); }
@@ -109,13 +117,15 @@ int prom_trace_on(void) {
 #endif
 
 // the function-close channel (phase 23 Task 2; grammar pinned byte-for-byte in
-// docs/NOTES-phase23.md): one "@prom <off> <p|l>" line per SCALAR slot the
+// docs/NOTES-phase23.md): one "@prom <off> <p|l|c>" line per SCALAR slot the
 // escape census left clean (esc == 0, not a static), spliced into the capture
 // right after this function's NAME: line. <off> is the signed r7 frame offset
 // exactly as optk's froff reads it from the TEXT: -(4*(off+1)) for a local's
 // subw, 8 + extra + 4*(nparams-1-off) for a parameter's addw (extra 4 below a
 // -> Point / -> buf return's hidden destination word) - var_addr's own math.
-// A slot with no line means esc == 1: optk refuses it by default. Speed face
+// A slot with no line means esc == 1: optk refuses it by default. Task 2 adds
+// the third flag letter: c = rule-19 cursor slot (an ordinary candidate plus
+// the law 10 admission, see emit_prom's locals walk). Speed face
 // only (optSpeed): plain and -Os answer as if none of this existed. With
 // KOPT_TRACE=1 the same walk prints the full slot census - every parameter and
 // local, both esc faces - to STDERR, never into the assembly.
@@ -146,7 +156,17 @@ int emit_prom(struct Fn *f) {
     off = -4 * (s->off + 1);
     if (trace) { sprintf(line, "prom %s off=%d l esc=%d\n", s->name, off, s->esc); kwrite2(line); }
     if (s->kind == KScalar && !s->esc && !s->isstatic) {
-      sprintf(line, "@prom %d l\n", off);
+      // Task 2 (law 10): a rule-19 cursor slot rides the channel flagged 'c'
+      // (the grammar's third flag letter): same candidacy, plus the promote
+      // law's cursor admission (its weights may compete even though a hot
+      // scan spans no call, the economy law optk's calllive mirrors). Only
+      // b27_scan mints @19c names, so this is spelling for those slots and
+      // for nothing else; the census line above keeps its p|l shape.
+      if (s->name[0] == '@' && s->name[1] == '1' && s->name[2] == '9'
+          && s->name[3] == 'c')
+        sprintf(line, "@prom %d c\n", off);
+      else
+        sprintf(line, "@prom %d l\n", off);
       k = strlen(line);
       memcpy(p, line, k); p = p + k; n = n + k;
     }
@@ -1013,13 +1033,516 @@ int emit_pstore(struct Node *nd) {
   return 0;                                   // the stashed place, now dead
 }
 
+// ------------------------------------------------- phase 27 rule 19 "the bump"
+// Loop addressing strength reduction, speed face only: b27_scan runs from
+// emit_fn when optO && optSpeed (law 4), so plain and -Os never see a cursor
+// and emit byte-identical to before. Shape (law 6, fail closed; every refusal
+// is today's emission, byte-identical):
+//
+//   - a while loop whose entry is a straight fall-through. kiln has no goto,
+//     so the one way the header label gains an entry edge besides the
+//     fall-through and the latch back-edge is a continue in the body, and a
+//     body with a NCont is refused (that edge would enter without passing the
+//     cursor init or the latch).
+//   - the loop's body holds no other loop. A loop nested the other way, in a
+//     non-firing outer loop, is a candidate in its own right: its entry runs
+//     the cursor init afresh every outer pass and its analysis is self-
+//     contained - that is the kbench twins' hot-loop shape (NOTES-phase27).
+//   - exactly one top-level statement is the latch: `i = i + K` or `i = i - K`
+//     with K an NInt (the signed step). i is KScalar, written nowhere else in
+//     the loop and never borrowed there, and no other loop of the function
+//     writes i (law 6's shared-index refusal).
+//   - every array access in the loop (condition and body, nested expressions
+//     and call arguments) has a base that is an NVar of KArrByte or KArrInt
+//     whose slot no statement of the loop writes, and an index tree that
+//     classifies: NInt literals and loop-invariant scalar leaves (KScalar
+//     locals/params, not static, not written nor borrowed in the loop) joined
+//     by + and -, with i appearing exactly once and never under a *. That is
+//     `i` itself or the explicit `E + i` form: the cursor delta step*stride
+//     needs i linear with coefficient 1. An access that does not involve i
+//     and is fully loop-invariant stays today's code (it needs no cursor);
+//     anything else - a Buf/runtime-length or dyntrap access, a struct array,
+//     a borrow of an element (emit_eaddr's path), a string index, an index
+//     tree the classifier refuses - kills the candidate.
+//   - each distinct (base, index-tree) access shape gets one cursor slot,
+//     a compiler-synthesized local appended to f->locals (so the phase 23
+//     @prom channel lists it as an ordinary clean scalar: `<off> l`); more
+//     than B27MAXC groups on one index, or more than B27MAXN firing loops in
+//     one function, and the extra candidates are refused.
+//
+// Emission skeleton (the exact lines the twins' gap priced, law 2's guard
+// untouched - the compare, the count source, the polarity, the raise target
+// and the trap tail all stay today's emission on the REAL index):
+//
+//   loop entry  today's address formation (index, base, scale) once -> cursor slot
+//               (the firing stamp for this loop goes to the b27tf ledger, which
+//               the compile appends to the file after opt_pass - see b27_stamp)
+//   per access  the unchanged guard, then the base register fetch loads the
+//               cursor slot; the adds/load/store lines stay today's
+//   latch       today's index store, then for every cursor: slot += step*stride
+//
+// The cursor holds base + index*stride (mod 2^32) by induction: the entry
+// init computes it with the access's own arithmetic, the only write of i in
+// the loop is the latch, whose bump adds step*stride beside it, so an access
+// whose guard passed sees the identical address bits today's rebuild computed
+// - including the wrap cases, where the guard still traps on the index.
+#define B27MAXC 4                 // cursors per loop (spec: a small fixed cap)
+#define B27MAXN 8                 // firing loops per function
+#define B27MAXS 24                // analysis set sizes (overflow refuses)
+struct Node *b27loop[B27MAXN];    // the firing loops of this function
+struct Sym *b27idx[B27MAXN];      // each one's index name
+struct Node *b27latch[B27MAXN];   // and its single latch statement
+int b27step[B27MAXN];             // the signed latch constant
+int b27nc[B27MAXN];               // cursors riding this loop (1..B27MAXC)
+struct Node *b27tree[B27MAXN * B27MAXC];   // the access shape of each cursor
+struct Sym *b27base[B27MAXN * B27MAXC];    // its base name
+struct Sym *b27cur[B27MAXN * B27MAXC];     // its synthesized cursor slot
+int b27stride[B27MAXN * B27MAXC];          // 1 (byte) or 4 (int)
+int b27n;                         // firing loops recorded for this function
+int b27act;                       // the loop being emitted, -1: none of ours
+struct Fn *b27fn;                 // the fn b27_scan last scanned: its name rides
+                                  // every stamp line (task 3 attributes app+fn+cursor)
+struct Fn *b27scanned[64];        // emit_fn idempotence (a fn is scanned once)
+int b27scanned_n;
+
+// analysis scratch, one candidate loop at a time
+struct Sym *b27wset[B27MAXS];     // names whose SLOT a statement writes
+int b27wn;
+struct Sym *b27bset[B27MAXS];     // names a borrow mentions (a callee can write
+int b27bn;                        // a &mut target, so invariance must count it)
+struct Node *b27acc[B27MAXS];     // the mapped NIndex nodes
+struct Sym *b27accb[B27MAXS];     // and their base names
+int b27an;
+int b27bad;                       // 1: this candidate is refused
+struct Sym *b27lat_sym;           // the top-level latch found: name, node, step
+struct Node *b27lat_nd;
+int b27lat_k;
+int b27lat_multi;
+
+int b27_in(struct Sym **set, int n, struct Sym *s) {
+  int i;
+  i = 0;
+  while (i < n) { if (set[i] == s) return 1; i = i + 1; }
+  return 0;
+}
+
+int b27_notew(struct Sym *s) {
+  if (!s || b27_in(b27wset, b27wn, s)) return 0;
+  if (b27wn >= B27MAXS) { b27bad = 1; return 1; }
+  b27wset[b27wn] = s; b27wn = b27wn + 1;
+  return 0;
+}
+
+int b27_noteb(struct Sym *s) {
+  if (!s || b27_in(b27bset, b27bn, s)) return 0;
+  if (b27bn >= B27MAXS) { b27bad = 1; return 1; }
+  b27bset[b27bn] = s; b27bn = b27bn + 1;
+  return 0;
+}
+
+// the same access shape: the tree an earlier cursor was built from, node for
+// node. The NVar leaves key on the Sym (the same slot), the literals and the
+// operators on their val, so two sources of one shape share one cursor.
+int b27_tree_eq(struct Node *a, struct Node *b) {
+  if (!a || !b) return a == b;
+  if (a->kind != b->kind || a->val != b->val) return 0;
+  if (a->kind == NInt) return 1;
+  if (a->kind == NVar) return a->sym == b->sym;
+  if (a->kind == NBin) return b27_tree_eq(a->a, b->a) && b27_tree_eq(a->b, b->b);
+  return 0;
+}
+
+// a loop-invariant arithmetic leaf: a scalar slot the loop never writes and
+// never lends (kiln locals cannot be written across a call, statics can: the
+// address the guard checked against them could drift mid-loop)
+int b27_leaf_ok(struct Sym *s) {
+  if (!s || s->isstatic) return 0;
+  if (s->kind != KScalar) return 0;
+  if (b27_in(b27wset, b27wn, s)) return 0;
+  if (b27_in(b27bset, b27bn, s)) return 0;
+  return 1;
+}
+
+// an index tree against the loop's index i: 0 loop-invariant, 1 a sum that is
+// linear in i with coefficient 1, -1 refused. i exactly once, never under a *.
+int b27_cls(struct Node *t, struct Sym *i) {
+  int a; int b;
+  if (!t) return -1;
+  if (t->kind == NInt) return 0;
+  if (t->kind == NVar) {
+    if (!t->sym) return -1;
+    if (t->sym == i) return 1;
+    if (b27_leaf_ok(t->sym)) return 0;
+    return -1;
+  }
+  if (t->kind == NBin) {
+    a = b27_cls(t->a, i);
+    b = b27_cls(t->b, i);
+    if (a < 0 || b < 0) return -1;
+    if (t->val == TMul) return (a || b) ? -1 : 0;
+    if (t->val == TPlus || t->val == TMinus) return (a && b) ? -1 : a + b;
+    return -1;
+  }
+  return -1;
+}
+
+// pass one over the candidate: the write and borrow sets, and the shapes that
+// kill it outright (a nested loop, a continue edge, a second write to i, a
+// borrow of i, a borrow whose chain holds an element = emit_eaddr's path)
+int b27_markw(struct Node *nd, struct Sym *i, struct Node *latch) {
+  struct Node *p;
+  if (!nd) return 0;
+  if (nd->kind == NWhile || nd->kind == NCont) { b27bad = 1; return 0; }
+  if (nd->kind == NAssign || nd->kind == NLet) {
+    if (nd->sym == i && nd != latch) b27bad = 1;
+    if (nd->sym && nd->sym != i) b27_notew(nd->sym);
+  }
+  if (nd->kind == NPush || nd->kind == NClear) {
+    if (nd->sym) b27_notew(nd->sym);          // push/reserve/clear move a Buf
+  }
+  if (nd->kind == NBorrow) {
+    if (nd->sym) { b27_noteb(nd->sym); if (nd->sym == i) b27bad = 1; }
+    p = nd->a;
+    while (p) {
+      if (p->kind == NIndex) { b27bad = 1; break; }
+      if (p->kind == NVar && p->sym) {
+        b27_noteb(p->sym);
+        if (p->sym == i) b27bad = 1;
+      }
+      p = p->a;
+    }
+  }
+  b27_markw(nd->a, i, latch);
+  b27_markw(nd->b, i, latch);
+  b27_markw(nd->c, i, latch);
+  return 0;
+}
+
+// pass two: every NIndex the loop can run must sit on the shape. A borrow
+// chain's NIndex died in pass one, so its subtree stays unvisited here.
+int b27_accw(struct Node *nd, struct Sym *i) {
+  if (!nd || b27bad) return 0;
+  if (nd->kind == NBorrow) return 0;
+  if (nd->kind == NIndex) {
+    if (!nd->a || nd->a->kind != NVar || !nd->a->sym) { b27bad = 1; return 0; }
+    if (nd->a->sym->kind != KArrByte && nd->a->sym->kind != KArrInt) {
+      b27bad = 1; return 0;                   // a Buf (the dyntrap path), a struct
+    }                                         // array, a place: none of them ours
+    if (b27_in(b27wset, b27wn, nd->a->sym)) { b27bad = 1; return 0; }  // base written
+    if (b27_cls(nd->b, i) == 0) return 0;     // i-free and invariant: today's code
+    if (b27_cls(nd->b, i) != 1) { b27bad = 1; return 0; }
+    if (b27an >= B27MAXS) { b27bad = 1; return 0; }
+    b27acc[b27an] = nd; b27accb[b27an] = nd->a->sym; b27an = b27an + 1;
+    return 0;                                 // the index tree holds no statement
+  }
+  b27_accw(nd->a, i);
+  b27_accw(nd->b, i);
+  b27_accw(nd->c, i);
+  return 0;
+}
+
+// the latch: the top-level statement list (a block splices: its only runtime
+// effect is the order of its statements), one `i = i + K` / `i = i - K` cell
+int b27_latw(struct Node *cells) {
+  struct Node *st;
+  while (cells) {
+    st = cells->a;
+    if (st) {
+      if (st->kind == NBlock) b27_latw(st->a);
+      else if (st->kind == NAssign && st->sym && !st->b
+               && st->sym->kind == KScalar && st->a && st->a->kind == NBin
+               && st->a->a && st->a->a->kind == NVar && st->a->a->sym == st->sym
+               && st->a->b && st->a->b->kind == NInt
+               && (st->a->val == TPlus || st->a->val == TMinus)) {
+        if (b27lat_nd && b27lat_nd != st) { b27lat_multi = 1; }
+        else {
+          b27lat_nd = st; b27lat_sym = st->sym;
+          b27lat_k = st->a->val == TMinus ? -st->a->b->val : st->a->b->val;
+        }
+      }
+    }
+    cells = cells->b;
+  }
+  return 0;
+}
+
+// law 6's shared-index refusal, read through the cursor's live window: a
+// second while loop whose BODY writes i is a second owner and refuses (the
+// bump_shared fixture). A loop that merely CONTAINS this one is walked into
+// (to reach loops deeper still) but its direct statements are not owners: a
+// `let k = 0` reset in an enclosing loop body runs outside this cursor's
+// live window, and the entry rebuilds the cursor from the real index anyway.
+// That is the kbench twins' hot-loop shape, and the twins carry the gate.
+int b27_written(struct Node *nd, struct Sym *i) {
+  if (!nd) return 0;
+  if ((nd->kind == NAssign || nd->kind == NLet) && nd->sym == i) return 1;
+  if (nd->kind == NPush && nd->sym == i) return 1;
+  return b27_written(nd->a, i) || b27_written(nd->b, i) || b27_written(nd->c, i);
+}
+
+// does the loop `self` sit at or below these cells?
+int b27_path(struct Node *cells, struct Node *self) {
+  struct Node *st;
+  while (cells) {
+    st = cells->a;
+    if (st == self) return 1;
+    if (st) {
+      if (st->kind == NWhile && b27_path(st->b, self)) return 1;
+      if (st->kind == NIf
+          && (b27_path(st->b, self) || b27_path(st->c, self))) return 1;
+      if ((st->kind == NRegion || st->kind == NBlock) && b27_path(st->a, self))
+        return 1;
+    }
+    cells = cells->b;
+  }
+  return 0;
+}
+
+int b27_other_writes(struct Node *cells, struct Node *self, struct Sym *i) {
+  struct Node *st;
+  while (cells) {
+    st = cells->a;
+    if (st && st->kind == NWhile && st != self) {
+      if (b27_path(st->b, self)) {                     // an ancestor: walk in,
+        if (b27_other_writes(st->b, self, i)) return 1;   // its own writes no claim
+      }
+      else if (b27_written(st->b, i)) return 1;        // a second owner
+    }
+    if (st && st->kind == NIf) {
+      if (!b27_path(st->b, self)
+          && (b27_written(st->b, i) || b27_written(st->c, i))) return 1;
+      if (b27_other_writes(st->b, self, i)
+          || b27_other_writes(st->c, self, i)) return 1;
+    }
+    if (st && (st->kind == NRegion || st->kind == NBlock)) {
+      if (b27_path(st->a, self)) {
+        if (b27_other_writes(st->a, self, i)) return 1;
+      }
+      else if (b27_written(st->a, i)) return 1;
+    }
+    cells = cells->b;
+  }
+  return 0;
+}
+
+// one candidate: analyze, and record it with its cursor groups when the shape
+// holds exactly. Nothing is allocated here: b27_scan lands the slots.
+int b27_cand(struct Fn *f, struct Node *loop) {
+  struct Sym *i;
+  int g, x, found, j;
+  b27lat_nd = 0; b27lat_sym = 0; b27lat_k = 0; b27lat_multi = 0;
+  b27_latw(loop->b);
+  if (b27lat_multi || !b27lat_sym) return 0;
+  i = b27lat_sym;
+  b27bad = 0; b27wn = 0; b27bn = 0; b27an = 0;
+  b27_markw(loop->a, i, b27lat_nd);
+  b27_markw(loop->b, i, b27lat_nd);
+  if (!b27bad) {
+    b27_accw(loop->a, i);
+    b27_accw(loop->b, i);
+  }
+  if (b27bad || b27an == 0) return 0;         // nothing to strength-reduce
+  if (b27_other_writes(f->body, loop, i)) return 0;
+  if (b27n >= B27MAXN) return 0;
+  g = 0;
+  x = 0;
+  while (x < b27an) {                          // group the accesses by shape,
+    found = -1;                                // straight into this loop's slots
+    j = 0;
+    while (j < g) {
+      if (b27base[b27n * B27MAXC + j] == b27accb[x]
+          && b27_tree_eq(b27tree[b27n * B27MAXC + j], b27acc[x]->b)) {
+        found = j; break;
+      }
+      j = j + 1;
+    }
+    if (found < 0) {
+      if (g >= B27MAXC) return 0;              // over the cap: the loop is refused
+      b27base[b27n * B27MAXC + g] = b27accb[x];
+      b27tree[b27n * B27MAXC + g] = b27acc[x]->b;
+      b27stride[b27n * B27MAXC + g] = b27accb[x]->kind == KArrInt ? 4 : 1;
+      g = g + 1;
+    }
+    x = x + 1;
+  }
+  b27loop[b27n] = loop;
+  b27idx[b27n] = i;
+  b27latch[b27n] = b27lat_nd;
+  b27step[b27n] = b27lat_k;
+  b27nc[b27n] = g;
+  b27n = b27n + 1;
+  return 1;
+}
+
+// the candidate sweep: every while at any depth; a loop inside a refused
+// outer loop is still a candidate (its own analysis is self-contained)
+int b27_collect_stmt(struct Fn *f, struct Node *st);
+int b27_collect(struct Fn *f, struct Node *cells) {
+  while (cells) { b27_collect_stmt(f, cells->a); cells = cells->b; }
+  return 0;
+}
+
+int b27_collect_stmt(struct Fn *f, struct Node *st) {
+  if (!st) return 0;
+  if (st->kind == NWhile) {
+    b27_cand(f, st);
+    return b27_collect(f, st->b);
+  }
+  if (st->kind == NIf) {
+    b27_collect(f, st->b);
+    return b27_collect(f, st->c);
+  }
+  if (st->kind == NRegion || st->kind == NBlock) return b27_collect(f, st->a);
+  return 0;
+}
+
+// emit_fn's per-function pass (speed face only): record the firing loops, then
+// append one cursor slot per cursor to f->locals and grow nlocals/frame with
+// parse.c's own layout law (append only: no pre-existing slot moves, so every
+// other frame offset and every pinned emit line stays put). A KScalar local
+// with esc == 0, so emit_prom lists it on the @prom channel as `<off> l`.
+int b27_scan(struct Fn *f) {
+  int j, c, tot, k;
+  char nm[16];
+  struct Sym *tail;
+  b27fn = f;                        // the stamp's fn name (task 3's attribution key)
+  j = 0;
+  while (j < b27scanned_n) { if (b27scanned[j] == f) return 0; j = j + 1; }
+  if (b27scanned_n < 64) { b27scanned[b27scanned_n] = f; b27scanned_n = b27scanned_n + 1; }
+  b27n = 0;
+  b27act = -1;
+  b27_collect(f, f->body);
+  tot = 0;
+  j = 0;
+  while (j < b27n) { tot = tot + b27nc[j]; j = j + 1; }
+  if (tot == 0) return 0;
+  c = 0;
+  j = 0;
+  while (j < b27n) {
+    k = 0;
+    while (k < b27nc[j]) {
+      sprintf(nm, "@19c%d", c);                // not a kiln spelling: no source
+      f->locals = sym_link(f->locals, nm, sym_count(f->locals), 0);  // name reaches it
+      tail = f->locals;
+      while (tail->next) tail = tail->next;    // sym_link appends: the new cell
+      b27cur[j * B27MAXC + k] = tail;
+      c = c + 1;
+      k = k + 1;
+    }
+    j = j + 1;
+  }
+  f->nlocals = f->nlocals + tot;
+  f->frame = (4 * (f->nlocals + ((f->ret == RETStruct || f->ret == RETBuf) ? 1 : 0)) + 7) & -8;
+  return 0;
+}
+
+// the access redirect: the cursor for this (base, shape) access of the loop
+// being emitted, 0 when there is none (then the caller rebuilds as today)
+struct Sym *b27_match(struct Sym *base, struct Node *tree) {
+  int c; int c0;
+  if (b27act < 0) return 0;
+  c0 = b27act * B27MAXC;
+  c = 0;
+  while (c < b27nc[b27act]) {
+    if (b27base[c0 + c] == base && b27_tree_eq(b27tree[c0 + c], tree))
+      return b27cur[c0 + c];
+    c = c + 1;
+  }
+  return 0;
+}
+
+// loop entry, before the header label: the firing stamp and each cursor's
+// init - today's address formation run once, guard NOT run (pure arithmetic:
+// a huge index at entry only lands wrapped bits in the slot, and the per-
+// access guard still refuses to read through them)
+//
+// Task 2 (law 10): the cursor slot's own accesses spell PLAIN frame form,
+// "ldr/str rD, [r7, #off]", exactly what reattr's fold answers and what
+// promote's law reads as a plain reference. The var_addr anchor idiom cannot
+// reach that form for these slots: reattr folds a chain only when the anchor
+// register is dead at the stop, dead() reads a label as alive (cc's wall),
+// and every cursor's chain runs into the loop's label - RS_ENDDEAD, the
+// anchor survives, and promote's materialisation law kills the slot (the
+// pre-probe measured it: no cursor wins a channel through anchors). The
+// plain spelling keeps the emitted semantics identical (same slot, same
+// value) and stays inside the assembler's offok range (a word-aligned
+// negative r7 displacement, |off| <= 252). Out of range: keep the anchor
+// form, which simply never promotes - fail closed, the loop still runs the
+// cursor through the frame exactly as Task 1 shipped it.
+int b27_poff(struct Sym *cur) {
+  int off;
+  off = -4 * (cur->off + 1);                  // var_addr's own local math
+  if (off < -252) return 0;
+  return off;
+}
+
+int b27_stamp(int j) {
+  int c; int c0; int k; int o;
+  char line[2 * NAMEMAX + 64];
+  c0 = j * B27MAXC;
+  c = 0;
+  while (c < b27nc[j]) {
+    sprintf(line, "# KOPTFIRE 19 %s %s stride %d step %d\n",
+            b27fn->name, b27base[c0 + c]->name, b27stride[c0 + c], b27step[j]);
+    k = 0;
+    while (line[k] && b27tfl < 4095) { b27tf[b27tfl] = line[k]; b27tfl = b27tfl + 1; k = k + 1; }
+    emit_expr(b27tree[c0 + c]);                // the index value in r0
+    var_base(1, b27base[c0 + c]);              // the base in r1
+    if (b27stride[c0 + c] == 4) oput("\tlsl\tr0, r0, #2\n");
+    oput("\tadds\tr0, r0, r1\n");              // the address in r0
+    o = b27_poff(b27cur[c0 + c]);
+    if (o) ol1("\tstr\tr0, [r7, #%d]\n", o);   // parked, plain form
+    else {
+      var_addr(1, b27cur[c0 + c]);
+      oput("\tstr\tr0, [r1]\n");
+    }
+    c = c + 1;
+  }
+  return 0;
+}
+
+// the latch's second half: every cursor takes step*stride beside the index
+int b27_bump(int j) {
+  int c; int c0; int d; int o;
+  c0 = j * B27MAXC;
+  c = 0;
+  while (c < b27nc[j]) {
+    d = b27step[j] * b27stride[c0 + c];
+    o = b27_poff(b27cur[c0 + c]);
+    if (o) {
+      ol1("\tldr\tr2, [r7, #%d]\n", o);
+      imm2(3, d);
+      oput("\tadds\tr2, r2, r3\n");
+      ol1("\tstr\tr2, [r7, #%d]\n", o);
+      c = c + 1;
+      continue;
+    }
+    var_addr(1, b27cur[c0 + c]);
+    oput("\tldr\tr2, [r1]\n");
+    imm2(3, d);
+    oput("\tadds\tr2, r2, r3\n");
+    oput("\tstr\tr2, [r1]\n");
+    c = c + 1;
+  }
+  return 0;
+}
+
+int b27_find(struct Node *loop) {
+  int j;
+  j = 0;
+  while (j < b27n) { if (b27loop[j] == loop) return j; j = j + 1; }
+  return -1;
+}
+
 // a[i] = v: index first (its trap wants r0), the value after, the store last.
 // From Task 3 the target may be an element of a struct array: it takes a WHOLE
 // value (a[i] = P {..}), the two-phase whole-place copy emit_pstore runs.
 int emit_ixstore(struct Node *nd) {
   struct Sym *s;
   struct Node *bx;
+  struct Sym *b27c;
   int lok;
+  int k;
   bx = nd->b;                                 // (the check pass proved this chain)
   s = bx->a->sym;
   if (s && s->sdef) {                         // a whole-element store goes to the
@@ -1057,9 +1580,17 @@ int emit_ixstore(struct Node *nd) {
   oput("\tpush\t{r0}\n");
   emit_expr(nd->a);
   oput("\tpop\t{r1}\n");
-  var_base(2, s);
-  if (s->kind == KArrInt) oput("\tlsl\tr1, r1, #2\n");
-  oput("\tadds\tr2, r2, r1\n");
+  b27c = b27_match(s, nd->b->b);               // rule 19 (fire): the guard above
+  if (b27c) {                                  // and the store below stay today's;
+    k = b27_poff(b27c);                        // the cursor already holds base +
+    if (k) ol1("\tldr\tr2, [r7, #%d]\n", k);   // index*stride: plain fetch, no adds
+    else { var_addr(2, b27c); oput("\tldr\tr2, [r2]\n"); }
+  }
+  else {                                       // the rebuild is what the cursor
+    var_base(2, s);                            // replaces (no per-iter scale)
+    if (s->kind == KArrInt) oput("\tlsl\tr1, r1, #2\n");
+    oput("\tadds\tr2, r2, r1\n");
+  }
   if (s->kind == KArrByte) oput("\tstrb\tr0, [r2]\n");
   else oput("\tstr\tr0, [r2]\n");
   return 0;
@@ -1467,6 +1998,7 @@ int emit_eaddr(struct Node *pl) {
 int emit_expr(struct Node *e) {
   char m[300];
   struct Sym *ebs;
+  struct Sym *b27c;
   struct SDef *d;
   struct Node *p;
   int lok;
@@ -1605,11 +2137,19 @@ int emit_expr(struct Node *e) {
       return 0;
     }
     if (ebs && (ebs->kind == KArrByte || ebs->kind == KArrInt)) {
-      emit_expr(e->b);
-      emit_bounds(e->line, ebs->size);
-      var_base(1, ebs);
-      if (ebs->kind == KArrInt) oput("\tlsl\tr0, r0, #2\n");
-      oput("\tadds\tr0, r0, r1\n");
+      b27c = b27_match(ebs, e->b);             // rule 19 (fire): the guard below
+      emit_expr(e->b);                         // stays byte-identical to the
+      emit_bounds(e->line, ebs->size);         // refuse face; only the address
+      if (b27c) {                              // formation moves to the cursor:
+        off = b27_poff(b27c);                  // it holds base + index*stride,
+        if (off) ol1("\tldr\tr0, [r7, #%d]\n", off);   // plain fetch, no adds
+        else { var_addr(1, b27c); oput("\tldr\tr0, [r1]\n"); }
+      }
+      else {
+        var_base(1, ebs);
+        if (ebs->kind == KArrInt) oput("\tlsl\tr0, r0, #2\n");
+        oput("\tadds\tr0, r0, r1\n");
+      }
       if (ebs->kind == KArrByte) oput("\tldrb\tr0, [r0]\n");
       else oput("\tldr\tr0, [r0]\n");
       return 0;
@@ -2593,9 +3133,13 @@ int emit_if(struct Node *nd) {
 }
 
 int emit_loop(struct Node *nd) {
-  int top; int end; int ob; int oc;
-  top = labn;
-  end = labn + 1;
+  int top; int end; int ob; int oc; int oj; int osv;
+  osv = b27act;
+  oj = b27_find(nd);                    // rule 19: -1 unless b27_scan recorded
+  if (oj >= 0) b27_stamp(oj);           // this very loop under the speed face
+  b27act = oj;                          // (init lines ride before the header
+  top = labn;                           // label: with no continue in the body,
+  end = labn + 1;                       // falling in is the loop's only entry)
   labn = labn + 2;
   ol1("kL%d:\n", top);
   emit_expr(nd->a);
@@ -2612,7 +3156,8 @@ int emit_loop(struct Node *nd) {
   looprn = looprn - 1;
   loop_brk = ob;
   loop_cont = oc;
-  ol1("\tb.w\tkL%d\n", top);
+  b27act = osv;                               // the latch's cursor bumps are in
+  ol1("\tb.w\tkL%d\n", top);                  // the body: close the loop's scope
   ol1("kL%d:\n", end);
   return 0;
 }
@@ -2651,7 +3196,12 @@ int emit_stmt(struct Node *st) {
     return 0;
   }
   if (st->kind == NCall) return emit_call(st);         // its result, if any, is dropped
-  if (st->kind == NLet || st->kind == NAssign) return emit_assign(st);
+  if (st->kind == NLet || st->kind == NAssign) {
+    if (emit_assign(st)) return 1;
+    if (b27act >= 0 && st == b27latch[b27act])  // rule 19: the recorded latch
+      b27_bump(b27act);                         // stores the index as today,
+    return 0;                                   // then every cursor takes
+  }                                             // step*stride beside it
   return emit_expr(st);       // an expression statement: the value is dropped (every
 }                             // other kind has a generator above, and the check pass
                               // has already said what it says about the node itself)
@@ -2679,6 +3229,13 @@ int emit_fn(struct Fn *f) {
   dynlab = -1;
   fitcnt = 0;
   dyfitlab = -1;
+  b27n = 0;
+  b27act = -1;
+  if (optO && optSpeed) b27_scan(f);    // phase 27 rule 19: record this fn's
+                                        // firing loops and append their cursor
+                                        // slots BEFORE the prologue bakes the
+                                        // frame (law 4: plain and -Os never
+                                        // scan, so they stay byte-identical)
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   fnlaboff = 0;
@@ -2938,6 +3495,14 @@ int emit_program(char *path) {
     txt = opt_pass(ocap, oclen);   // its answer reaches the file (v0: the same
     if (write(ofd, txt, optolen) != optolen) {   // bytes - the identity pass-through)
       kwrite2("kiln: cannot write ");
+      kwrite2(path);
+      kwrite2("\n");
+      close(ofd);
+      unlink(path);
+      return 1;
+    }
+    if (b27tfl > 0 && write(ofd, b27tf, b27tfl) != b27tfl) {   // rule 19's stamp
+      kwrite2("kiln: cannot write ");                          // ledger, last bytes
       kwrite2(path);
       kwrite2("\n");
       close(ofd);

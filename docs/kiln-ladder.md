@@ -37,7 +37,13 @@ ranking puts byte/word RMW widths and loop addressing on top and spill
 near the bottom; hexfmt and wordfreq leave 31-59 cyc/iter uniform
 unpriced after every carried shape is paid - the measured uniform
 overhead is the named target); the follow-up speed phase gates at 1.0
-percent of the card total or dies, HANDOVER 0al.),
+percent of the card total or dies, HANDOVER 0al.), and PHASE 27 PASSED
+that gate (2026-12-24, HANDOVER 0am.: emitter rule 19 "bump" ships on
+the `-O` face only, strength-reducing hot-loop array addressing into
+register cursors, and the card twin total drops 1.97 % against the
+1.0 % floor in the gate session; the three hot bands the rule REFUSES
+(argwalk 7714, hexfmt 6673, wordfreq 7286 ms, LEG A band prices) are
+the named next lever),
 the syscall surface exports that stand between kiln and 13 of the 19 unported
 tools
 (one plumbing phase), and two storage shapes (file-scope data segments,
@@ -140,6 +146,34 @@ for the compiler itself, `root/bin/kiln.bin`, restates to 414263 B, sha256
 `1549717ff7f3b38d...`: forced committed-cc double build, `cmp` clean;
 `root/bin` is gitignored, so this line plus the NOTES CLOSE section and
 HANDOVER 0ak. are the receipt.
+
+Phase 27 restatement (2026-12-24, HANDOVER 0am., NOTES-phase27 task 5
+close-out): the speed rule shipped emitter rule 19 "bump" (the `-O`
+speed face only - plain and `-Os` bytes are unmoved by construction):
+hot-loop array addressing is strength-reduced into compiler-synthesized
+cursor slots (slot = base + index*stride, formed once at loop entry,
+bumped beside the index at the latch), the bounds guard stays verbatim
+on the REAL index, and the `@prom` channel's `c` flag wins a promote
+register for a hot cursor while every pre-existing slot's decision
+stays pinned (233 zero-stamp corpus files byte-identical; the drift
+inside firing functions is the disclosed rule 14 promote re-decision
+envelope, attributed per shape). The phase-26 pre-registered card gate
+(1.0 % of the twin total, re-timed in-session) came back PASS: card
+session `gate27-20261224-012829` baseline 83038 ms rule 81406 ms, drop
+1.97 % (cut 1632 ms vs the 830 ms floor), band evidence roll -1508 ms
+and scan -338 ms, the law 2 trap programs byte-identical on-card,
+digests equal on every leg; archives at
+`tests/probes/speed27/gate27/`. The `-O` apps ledger moves 551628 ->
+552264 B (+636 B, +0.1153 %, inside the +0.5 % size ceiling) and the
+`-Os` ledger stays 552766 B. The ladder's size face entry for the
+compiler itself, `root/bin/kiln.bin`, restates to 435011 B, sha256
+`471365d28db15fff...`: forced committed-cc double build, `cmp` clean,
+and now the card's own face (selfhost re-baselined there, seven tools
+byte-IDENTICAL); `root/bin` is gitignored, so this line plus the NOTES
+close-out section and HANDOVER 0am. are the receipt. What the rule left
+on the table, priced: the three twins whose hot loops REFUSE it -
+argwalk 7714 ms (zero stamps, no indexed bump), hexfmt 6673 ms
+(multi-latch forms), wordfreq 7286 ms (nested loops).
 
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):

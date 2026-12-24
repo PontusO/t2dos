@@ -1,0 +1,16 @@
+# bump27 (phase 27 rule 19 "bump"): refusal, non-constant step. The latch
+# bumps i by the local st, not a compile-time constant, so the cursor's per
+# iteration delta (step*stride) is not a constant the latch can bake. The rule
+# refuses: today's emission, byte-identical, no stamp.
+fn main() -> int {
+  region r {
+    let a = [byte; 16] in r;
+    let st = 1;
+    let i = 0;
+    let s = 0;
+    while (i < 16) { s = s + a[i]; i = i + st; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}

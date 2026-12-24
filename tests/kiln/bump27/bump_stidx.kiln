@@ -1,0 +1,21 @@
+# bump27 (phase 27 rule 19 "bump"): fires, the offset-index STORE. The store
+# place `dst[off + i]` and the load `src[i]` are two cursor groups; the
+# kbench copy loops (txt[n + c] = chunk[c]) are exactly this shape. This is
+# the site the first emission round miscompiled (the store kept today's
+# `adds` on top of a cursor that already carries the index - the address
+# double-counted it); the digests caught it and the pin keeps it dead: the
+# sum below only comes out right when both cursors walk one byte per pass.
+fn main() -> int {
+  region r {
+    let src = [byte; 8] in r;
+    let dst = [byte; 16] in r;
+    let off = 2;
+    let i = 0;
+    src[0] = 11; src[1] = 22; src[2] = 33; src[3] = 44;
+    src[4] = 55; src[5] = 66; src[6] = 77; src[7] = 88;
+    while (i < 8) { dst[off + i] = src[i]; i = i + 1; }
+    put_int(dst[9] + dst[2]);
+    putchar(10);
+    exit(0);
+  }
+}

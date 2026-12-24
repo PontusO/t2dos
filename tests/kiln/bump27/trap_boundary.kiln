@@ -1,0 +1,21 @@
+# bump27 (phase 27 rule 19 "bump", law 2): the boundary-crossing trap on a
+# FIRING loop. A region byte array of length 6, one index, a single top-level
+# latch - rule 19 fires (the loop carries a cursor). The while condition runs
+# to 8 but the array is 6 long, so the index crosses LENGTH mid-loop: the
+# first six iterations print their (distinct, non-zero) values on BOTH faces,
+# and the seventh access raises the bounds trap naming index 6, length 6.
+# The guard is unchanged emission checking the REAL index, so the trap fires
+# on exactly the same access on the plain and the -O face: same stdout bytes,
+# same printed index, same exit (trap_boundary.run pins both).
+fn main() -> int {
+  region r {
+    let a = [byte; 6] in r;
+    let i = 0;
+    let s = 0;
+    a[0] = 7; a[1] = 11; a[2] = 13; a[3] = 17; a[4] = 19; a[5] = 23;
+    while (i < 8) { put_int(a[i]); putchar(10); s = s + a[i]; i = i + 1; }
+    put_int(s);
+    putchar(10);
+    exit(0);
+  }
+}
