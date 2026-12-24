@@ -634,6 +634,21 @@ B (38.5 s leg) identical to `root/bin/kiln.bin`; the cc2.bin-built
 test4..test12 and test15 all PASS; tail `ok: selfhost`. The card now runs
 the shipped phase-27 face.
 
+### check_ports --board --opt (controller-run on the card, PASS)
+
+`python3 tools/check_ports.py --board --opt`, full log
+`/tmp/opencode/ports27.log`; tail verbatim:
+
+    ok: 178 A/B case(s), 50 skipped, 1 card-path disclosure(s)
+
+178 PASS lines, zero FAIL. The 50 skips are the documented carve-out
+classes (argv words over the kernel spawn budget MAX_ARGS 15 / ARG_BYTES
+256, the stdin legs (the card console is stdin and `sh` has no `<`), the
+no-clock mtime legs, `free`'s runner constants, and the 207-B card path
+the card's own `mkdir` refuses at 200 B by arithmetic), and the one
+disclosure is the known card-path one - the same on-card face as the
+phase-21 close-out's board leg.
+
 ### Close-out re-verify (PC only, no board touched by this task)
 
 Every NOTES block whose regenerate command is cheap was re-run at the
