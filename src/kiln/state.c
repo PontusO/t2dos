@@ -7,6 +7,8 @@ char *arena; int apos; int asize;
 char *srcname;
 int line; char *srcp;
 int tok; int tkline; int num; char name[NAMEMAX]; char str[STRMAX]; int slen;
+int numbad; int strbad;             // lex's honesty flags (phase 28 laws 1+4): the
+                                    // current TInt/TStr is one it cannot hold
 struct Fn *fnlist;
 
 // stderr: kiln's own messages, so they never land in a compiled program's stdout

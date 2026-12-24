@@ -249,7 +249,10 @@ int fold_primary(void) {
   struct Sym *k;
   struct Node *pend;
   int v;
-  if (tok == TInt) { v = num; lex(); return v; }
+  if (tok == TInt) {                            // an over-big literal (law 1) is
+    if (numbad) { perr("number does not fit an int"); return 0; }   // refused before
+    v = num; lex(); return v;                   // its value can fold into a const
+  }
   if (tok == TLParen) {
     lex();
     v = fold_add();
@@ -462,8 +465,14 @@ struct Node *parse_post(struct Node *nd) {
 struct Node *parse_primary(void) {
   struct Node *nd; struct Node *dt; char *nm; int v; struct Node *nl; char m[300];
   struct SDef *d; struct Sym *k;
-  if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
-  if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
+  if (tok == TInt) {                            // law 1 (phase 28): the lexer flagged
+    if (numbad) { perr("number does not fit an int"); return 0; }   // a literal it
+    nd = nnew(NInt); nd->val = num; lex(); return nd;               // cannot hold -
+  }                                             // refuse before anything reads num
+  if (tok == TStr) {                            // law 4: an over-long literal, same
+    if (strbad) { perr("string literal too long"); return 0; }      // deal
+    nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd;
+  }
   if (tok == TRef) {                            // &name or &mut name: the check pass
     lex();                                      // allows it only as a call argument,
     nd = nnew(NBorrow);                         // and Task 4's rules give &mut teeth
@@ -510,7 +519,10 @@ struct Node *parse_primary(void) {
     nd = nnew(NArrNew);                         // earlier const (check and emit read
     nd->val = v;                                // the count as a plain number either
     nd->s2 = nm;                                // way, from the literal or the fold)
-    if (tok == TInt) { nd->off = num; lex(); }
+    if (tok == TInt) {                          // the count, law 1: an over-big
+      if (numbad) { perr("number does not fit an int"); return 0; }   // literal never
+      nd->off = num; lex();                     // reaches the pool check as a count
+    }
     else if (k && k->kind == KConst) { nd->off = k->val; lex(); }
     else { perr_at(TInt); return 0; }
     if (expect(TRBrack)) return 0;

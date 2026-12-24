@@ -557,8 +557,8 @@ kL25:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	movw	r0, #49664
-	movt	r0, #3051
+	movw	r0, #0
+	movt	r0, #32768
 	push	{r0}
 	bl	put_int
 	add	sp, #4

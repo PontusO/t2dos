@@ -235,6 +235,9 @@ extern int num;                       // TInt: its value
 extern char name[NAMEMAX];            // TId: its text
 extern char str[STRMAX];              // TStr: its bytes (NUL terminated after slen)
 extern int slen;                      // TStr: their length
+extern int numbad;                    // TInt: the literal is past int's reach and
+                                      // is not the INT_MIN idiom (lex sets, parse refuses)
+extern int strbad;                    // TStr: more bytes than a literal can hold
 extern struct Fn *fnlist;             // parse.c: this source's functions, source order
 extern struct Fn *prevfns;            // the functions of the sources before it
 extern struct Sym *statlist;          // parse.c: file-scope names (statics), in order
