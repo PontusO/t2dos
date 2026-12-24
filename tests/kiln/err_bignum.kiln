@@ -1,0 +1,5 @@
+## error: number does not fit an int
+fn main() -> int {
+  put_int(9999999999);
+  exit(0);
+}

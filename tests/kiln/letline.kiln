@@ -1,0 +1,9 @@
+## error: letline.kiln:4: an array wants 'in' with a region
+## exit: 1
+fn main() -> int {
+  let a = [int; 4];
+  return 0;
+}
+# Law 7 (phase 28, review 7): the error must name the let's OWN line - this
+# let sits on line 4 - not the line of the token after its semicolon, which
+# the old nnew(NLet) stamped after expect(TSemi) had already read ahead.

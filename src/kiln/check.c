@@ -515,7 +515,8 @@ int mv_dead_plain_s(struct Sym *s) {
 // (only a join moves a borrow: the move doors refuse it), and a dead tether
 // is law 1's "read-only name tethered to its call's lends" speaking.
 int mv_use(struct Node *nd, struct Sym *s) {
-  char m[NAMEMAX + 128];
+  char m[2 * NAMEMAX + 128];    // law 5 (phase 28): the tether sentence names
+                                // TWO names - the borrow and its tether
   int i;
   if (!s) return 0;
   i = mv_find(s->name);
@@ -703,7 +704,8 @@ int mv_bind_place(char *key, int dep, int ln) {
 // split's poison says 'p.b' while a moved root at a field door still says
 // 'p' (the root's mv_use at the NDot arm runs FIRST and keeps its line).
 int mv_use_place(char *key, int ln) {
-  char m[NAMEMAX + 128];
+  char m[PLACESMAX + 128];      // law 5 (phase 28): the message spells the
+                                // whole place key, capped at PLACESMAX
   int i;
   i = mv_find(key);
   if (i < 0 || mvstate[i] == LIVE) return 0;
@@ -785,7 +787,8 @@ int mv_dead_field(char *place, char *key, int *ln) {
 // source row below, but a full table speaks through mv_bind_place's kerr(ln),
 // and a carry that overflows must cite the move, not kiln:0.
 int mv_carry(char *src, char *dst, int ln) {
-  char k[2 * NAMEMAX + 16];
+  char k[PLACESMAX + 128];   // law 5 (phase 28): the destination's name plus
+  char *tail;                // the carried tail, never more than PLACESMAX
   int i;
   int j;
   i = 0;
@@ -799,8 +802,10 @@ int mv_carry(char *src, char *dst, int ln) {
   i = 0;
   while (i < mvn) {                    // carry the source's dead doors
     if (mv_prefixed(mvname[i], src) && mvstate[i] == MOVED) {
-      strcpy(k, dst);
-      sprintf(k + strlen(k), "%s", mvname[i] + strlen(src));   // "o.g.b" rides
+      tail = mvname[i] + strlen(src);
+      if (strlen(dst) + strlen(tail) > PLACESMAX) continue;   // law 5: a door
+      strcpy(k, dst);                      // whose carried key cannot be
+      sprintf(k + strlen(k), "%s", tail);  // spelled whole is not carried -
       j = mv_bind_place(k, mvdep[i], ln);     // `let v = o;` as "v.g.b": the tail
       if (j >= 0) {                         // root's spelling, unchanged
         mvstate[j] = MOVED;                 // bind-then-move: bind is the one
@@ -857,7 +862,7 @@ int mv_bgate_dead_s(char *nm) {
 }
 
 int place_root_dead_s(struct Node *a) {
-  char *rk; struct Node *p; int i; char key[NAMEMAX + 32];
+  char *rk; struct Node *p; int i; char key[PLACESMAX + 128];   // law 5: place-sized
   if (!a) return 0;
   if (a->kind == NVar)
     return (a->sym && a->sym->name) ? mv_bgate_dead_s(a->sym->name) : 0;
@@ -1029,19 +1034,23 @@ static int check_ret_buf(struct Node *nd, struct Fn *f);      // the return-law
 // but never a bare string literal (the i positions below judge it).
 // The arguments are checked first: their kinds are what the contracts read.
 int check_call(struct Node *nd) {
-  struct Fn *f; char m[NAMEMAX + 128]; int want; int have; int i; int c; int save;
+  struct Fn *f;
+  char m[PLACESMAX + NAMEMAX + 128];  // law 5 (phase 28): the worst message
+                                      // here spells a name AND a place
+  int want; int have; int i; int c; int save;
   int mbor;                              // 1: an M door already spoke about a
                                          // bound borrow name (phase 14 law 5)
   struct Node *arg; struct Node *a2; struct Sym *p; struct Sym *bs;
   struct SDef *d;
-  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16]; int ok; int lim; int slf;
+  char w1[2 * NAMEMAX + 128];           // law 5: mv_borrow_gate's two-name
+  char w2[NAMEMAX + 16]; int ok; int lim; int slf;   // sentence lands in w1
   int ov; int need; int hit;          // the shared fit tail below (phase 19): the
                                       // count that overshoots and the target size
                                       // it misses; hit is a DEDICATED flag, set
                                       // only when a violation fires - no value
                                       // guard (a 0-byte borrow must still speak)
-  char w1p[NAMEMAX + 16];             // the phase 10 lend-law wording: the place
-  char fk[NAMEMAX + 32]; int fl;      // law 6's travel guard: the dead door
+  char w1p[PLACESMAX + 128];            // the phase 10 lend-law wording: the place
+  char fk[PLACESMAX + 128]; int fl;     // law 6's travel guard: the dead door
   struct Node *rn; struct Sym *rs;    // under a place, and its root
   arg = nd->a;                                  // the bind-first law at the argument
   while (arg) {                                 // position, every callee (the spec's
@@ -1779,16 +1788,23 @@ struct SDef *place_sdef(struct Node *nd) {
 // the place as its writer spelled it: the root, then each step in reading
 // order (o, o.q, o.i.x, a[]). The borrow-return mismatch names the PLACE
 // (Task 3): `return &o.q` said only `&o` while blaming a Q.
+// Law 5 (phase 28): the spelling CAPS at PLACESMAX bytes. A chain of long
+// names can spell more than any message buffer holds, so a part that does
+// not fit is dropped: the message still names the front of the place, and
+// every buffer that receives a place is sized to PLACESMAX + its text.
 void place_name(char *out, struct Node *nd) {
+  int n;
   if (!nd) { strcpy(out, ""); return; }
   if (nd->kind == NDot) {
     place_name(out, nd->a);
-    sprintf(out + strlen(out), ".%s", nd->s);
+    n = strlen(out);
+    if (n + 1 + strlen(nd->s) <= PLACESMAX) sprintf(out + n, ".%s", nd->s);
     return;
   }
   if (nd->kind == NIndex) {
     place_name(out, nd->a);
-    sprintf(out + strlen(out), "[]");
+    n = strlen(out);
+    if (n + 2 <= PLACESMAX) sprintf(out + n, "[]");
     return;
   }
   strcpy(out, nd->s ? nd->s : "?");
@@ -2203,11 +2219,11 @@ int late_static(char *nm, char *m) {
 }
 
 int check_expr1(struct Node *nd) {
-  char m[2 * NAMEMAX + 128];      // the move message names the same name twice
-  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];   // the mismatch's two words
-  char w3[2 * NAMEMAX + 128];         // a returned borrow's place, spelled
-  char pk[2 * NAMEMAX + 64];          // the place-key spells (law 1): "p.b",
-  char fk[NAMEMAX + 64];              // "o.g.b", and the travel guard's field
+  char m[PLACESMAX + 2 * NAMEMAX + 256];   // law 5 (phase 28): the worst
+  char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];   // message here spells a place
+  char w3[PLACESMAX + 128];         // AND two words ("return &place: wants X,
+  char pk[PLACESMAX + 128];         // this is Y"). The place buffers - w3, the
+  char fk[PLACESMAX + 128];         // law 1 key and the travel guard's field -
   char *rk;                           // a place's root spelling
   int fl;                             // the guard's dead-field line
   struct Node *rp;                    // a place's root node / root Sym (laws
@@ -3308,7 +3324,9 @@ int ret_wrong(int ln, struct SDef *want) {
 // never join the mv table (the let's rule), so mv_move answers that case quietly
 // and a returned element poisons nothing — the array itself never moves.
 int ret_value(struct Node *nd, struct Fn *f) {
-  char m[NAMEMAX + 128]; char w1[NAMEMAX + 16]; char w2[NAMEMAX + 16];
+  char m[PLACESMAX + NAMEMAX + 128];   // law 5 (phase 28): the travel sentence
+  char w1[PLACESMAX + 128];            // names a root AND a dead-field place
+  char w2[NAMEMAX + 16];
   struct Node *p;
   struct Sym *s;
   struct SDef *d;
@@ -3363,7 +3381,8 @@ int ret_value(struct Node *nd, struct Fn *f) {
 //                        answers with the wants family, an array has no word
 //                        (the plan's wording), and anything else is law 2's.
 static int check_ret_struct(struct Node *nd, struct Fn *f) {
-  char m[NAMEMAX + 128];
+  char m[2 * NAMEMAX + 128];    // law 5 (phase 28): "wants X, this is Y"
+                                // spells TWO struct names
   struct Node *e;
   struct SDef *d;
   struct Fn *g;
@@ -3450,7 +3469,7 @@ static int check_ret_struct(struct Node *nd, struct Fn *f) {
 // never copies, so the return IS a move.
 static int check_ret_buf(struct Node *nd, struct Fn *f) {
   char m[NAMEMAX + 64];
-  char pk[2 * NAMEMAX + 64];
+  char pk[PLACESMAX + 128];     // law 5 (phase 28): the returned place, spelled
   struct Node *e;
   struct Node *rn;
   struct Sym *s;

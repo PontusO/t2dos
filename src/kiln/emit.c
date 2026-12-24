@@ -46,8 +46,8 @@ int ocap_init(void) {
   b27tfl = 0;                     // the rule 19 stamp ledger starts fresh too
   occap = 16384;
   ocap = malloc(occap);
-  if (!ocap) { kwrite2("kiln: out of memory\n"); exit(1); }
-  oclen = 0;
+  if (!ocap) { kwrite2("kiln: out of memory\n"); return 1; }   // law 9: the caller
+  oclen = 0;                                                   // stops the compile
   ocap[0] = 0;
   return 0;
 }
@@ -55,15 +55,21 @@ int ocap_init(void) {
 // append n bytes, doubling the capacity when they do not fit (one spare byte
 // past oclen always holds, so the text is NUL-terminated for the readers)
 int ocap_add(char *s, int n) {
-  char *big;
+  char *big; int need;
   if (n <= 0) return 0;
   if (oclen + n + 1 > occap) {
-    while (oclen + n + 1 > occap) occap = occap * 2;
-    big = malloc(occap);
-    if (!big) { kwrite2("kiln: out of memory\n"); exit(1); }
+    need = occap;                             // the doubled size is committed only
+    while (oclen + n + 1 > need) need = need * 2;   // with the new buffer: a failed
+    big = malloc(need);                       // law 9 keeps the old capture, and
+    if (!big) {                               // occap must not outrun what is
+      kwrite2("kiln: out of memory\n");       // really allocated behind it
+      nerr = nerr + 1;
+      return 1;
+    }
     memcpy(big, ocap, oclen);
     free(ocap);
     ocap = big;
+    occap = need;
   }
   memcpy(ocap + oclen, s, n);
   oclen = oclen + n;
@@ -78,15 +84,21 @@ int ocap_add(char *s, int n) {
 // splices once per function, at that function's recorded NAME:-line end, so
 // every later splice point (recorded after this one ran) is already shifted.
 int ocap_insert(int at, char *s, int n) {
-  char *big; int i;
+  char *big; int i; int need;
   if (n <= 0 || at < 0 || at > oclen) return 0;
-  while (oclen + n + 1 > occap) {
-    occap = occap * 2;
-    big = malloc(occap);
-    if (!big) { kwrite2("kiln: out of memory\n"); exit(1); }
+  need = occap;                               // same law 9 rule as ocap_add: the
+  while (oclen + n + 1 > need) need = need * 2;   // bigger occap rides in only
+  if (oclen + n + 1 > occap) {                // with the buffer that holds it
+    big = malloc(need);
+    if (!big) {
+      kwrite2("kiln: out of memory\n");
+      nerr = nerr + 1;
+      return 1;
+    }
     memcpy(big, ocap, oclen);
     free(ocap);
     ocap = big;
+    occap = need;
   }
   i = oclen - at;
   while (i > 0) { ocap[at + n + i - 1] = ocap[at + i - 1]; i = i - 1; }
@@ -138,7 +150,11 @@ int emit_prom(struct Fn *f) {
   if (f->ret == RETStruct || f->ret == RETBuf) extra = 4;   // var_addr's shift
   cnt = np + sym_count(f->locals);
   buf = malloc(cnt * 32 + 16);          // one channel line: "@prom " plus a
-  if (!buf) { kwrite2("kiln: out of memory\n"); exit(1); }  // signed word, 2, \n
+  if (!buf) {                           // law 9: counted, no exit (the channel
+    kwrite2("kiln: out of memory\n");   // is skipped and the compile ends
+    nerr = nerr + 1;                    // nonzero)
+    return 1;
+  }                                     // signed word, 2, \n
   n = 0; p = buf;
   s = f->params;
   while (s) {
@@ -180,7 +196,12 @@ int emit_prom(struct Fn *f) {
 int oflush(void) {
   if (opos > 0) {
     if (optO) { ocap_add(obuf, opos); opos = 0; return 0; }
-    if (write(ofd, obuf, opos) != opos) { kwrite2("kiln: cannot write the assembly\n"); exit(1); }
+    if (write(ofd, obuf, opos) != opos) {           // law 9: count the error and
+      kwrite2("kiln: cannot write the assembly\n"); // return - main unlinks the
+      opos = 0;                                     // output and cleans its temps
+      nerr = nerr + 1;
+      return 1;
+    }
     opos = 0;
   }
   return 0;
@@ -192,7 +213,11 @@ int oput(char *s) {
   if (n >= OBUFSZ) {                        // a line bigger than the buffer: straight out
     oflush();
     if (optO) { ocap_add(s, n); return 0; }
-    if (write(ofd, s, n) != n) { kwrite2("kiln: cannot write the assembly\n"); exit(1); }
+    if (write(ofd, s, n) != n) {            // law 9: the same counted error, no exit
+      kwrite2("kiln: cannot write the assembly\n");
+      nerr = nerr + 1;
+      return 1;
+    }
     return 0;
   }
   if (opos + n > OBUFSZ) oflush();
@@ -295,6 +320,18 @@ int notyet(struct Node *nd) {
 // ------------------------------------------------------------------ expressions
 // (the prototypes are in kiln.h: these functions call each other in a ring)
 
+// subw r7 reaches 4095 and no further (law 8): a slot deeper in the frame than
+// that cannot be addressed by one instruction, so kiln refuses the function by
+// name instead of emitting a line that dies inside as - on a temp file that is
+// gone before anyone can read it. The same refusal family as the >= 32 lengths
+// and >= 64 regions tables. Every subw r7 site that takes a Sym or region
+// offset checks here first; edie counts the error, so the statement and fn
+// loops stop and main leaves no corpse (law 9's path).
+int slot_ok(int off) {
+  if (4 * (off + 1) > 4095) return edie("kiln: too many locals in one function\n");
+  return 0;
+}
+
 // the address of a name in rd (cc's shapes: a local below r7, a parameter above it.
 // The caller pushed the arguments left to right, so the last parameter is the
 // shallowest: 8 + 4*(nparams-1-off), counting r7's own saved r7 and lr)
@@ -305,6 +342,7 @@ int var_addr(int rd, struct Sym *s) {
   if (s->isparam && ecurf          // destination; phase 9: so does a -> buf fn,
       && (ecurf->ret == RETStruct || ecurf->ret == RETBuf)) extra = 4;
   if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + extra + 4 * (sym_count(ecurf->params) - 1 - s->off));
+  if (slot_ok(s->off)) return 1;   // law 8: the frame's far edge
   return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
 }
 
@@ -363,6 +401,7 @@ int emit_bump(int sz) {
 // word itself in rd): r7 - 4*(nlocals+1), inside the one hidden word of the
 // frame parse.c reserved for it (only -> Point fns have it).
 int emit_dest_slot(int rd) {
+  if (slot_ok(ecurf->nlocals)) return 1;     // law 8: the frame's far edge
   ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (ecurf->nlocals + 1));
   return ol2("\tldr\tr%d, [r%d]\n", rd, rd);
 }
@@ -2827,10 +2866,12 @@ int regst[64]; int regn;
 int loopregn[32]; int looprn;
 
 // a table the compiler runs out of is a compile error, not memory corruption: the
-// named message goes out and the compiler exits nonzero without writing more
+// named message goes out, one error is counted so the fn and program loops stop
+// and answer nonzero, and main's unlink + cleanup run - no half-written output,
+// no temp left behind (law 9: this used to exit(1) right here, skipping both)
 int edie(char *msg) {
   kwrite2(msg);
-  exit(1);
+  nerr = nerr + 1;
   return 1;
 }
 
@@ -3010,6 +3051,7 @@ int unwind_pending(int to) {                 // the fire-test of the leg below a
 
 int emit_unwind(int to) {
   if (!unwind_pending(to)) return 0;         // r1/r2 only: a return's value lives in r0
+  if (slot_ok(regst[to])) return 1;          // law 8: the mark cell's slot
   ol1("\tsubw\tr1, r7, #%d\n", 4 * (regst[to] + 1));
   oput("\tldr\tr1, [r1]\n");                 // the outermost closed region's mark:
   ol1("\taddw\tr2, r9, #%d\n", DCUR);        // restoring it releases every region
@@ -3019,7 +3061,8 @@ int emit_unwind(int to) {
 
 int emit_region(struct Node *nd) {
   if (regn >= 64) return edie("kiln: too many nested regions\n");
-  regst[regn] = nd->sym->off;
+  if (slot_ok(nd->sym->off)) return 1;       // law 8: a mark cell deep in a fat
+  regst[regn] = nd->sym->off;                // frame cannot be reached by subw:
   nd->sym->esc = 1;                      // census ESCAPING (NOTES 2385): the
                                          // region's KMark cell is read and
                                          // reparked by emit_unwind (2372) via
@@ -3027,7 +3070,8 @@ int emit_region(struct Node *nd) {
   regn = regn + 1;
   ol1("\taddw\tr0, r9, #%d\n", DCUR);
   oput("\tldr\tr0, [r0]\n");
-  ol1("\tsubw\tr1, r7, #%d\n", 4 * (nd->sym->off + 1));
+  ol1("\tsubw\tr1, r7, #%d\n", 4 * (nd->sym->off + 1));   // the mark lands in its
+                                             // slot (guarded above)
   oput("\tstr\tr0, [r1]\n");
   emit_stmts(nd->a);
   emit_unwind(regn - 1);                      // the fallthrough exit closes it
@@ -3207,7 +3251,18 @@ int emit_stmt(struct Node *st) {
                               // has already said what it says about the node itself)
 
 // a chain of list cells, in order
-int emit_stmts(struct Node *l) { while (l) { emit_stmt(l->a); l = l->b; } return 0; }
+int emit_stmts(struct Node *l) {
+  while (l) {
+    emit_stmt(l->a);
+    if (nerr) return 1;             // law 9: a refusal inside a statement (edie
+                                    // counts one) stops the rest of the function
+                                    // at the next statement boundary, so the old
+                                    // exit(1)'s message is not repeated per far
+                                    // slot; emit_program's nerr check stops there
+    l = l->b;
+  }
+  return 0;
+}
 
 // ------------------------------------------------------------------ a function
 int emit_fn(struct Fn *f) {
@@ -3251,6 +3306,7 @@ int emit_fn(struct Fn *f) {
   if (f->ret == RETStruct || f->ret == RETBuf) {   // park the caller's dest word
     oput("\taddw\tr0, r7, #8\n");         // (pushed last, right above the saved
     oput("\tldr\tr0, [r0]\n");            // r7): every return shape and the
+    if (slot_ok(f->nlocals)) return 1;   // law 8: the frame's far edge, checked
     ol1("\tsubw\tr1, r7, #%d\n", 4 * (f->nlocals + 1));   // forward find it here
     oput("\tstr\tr0, [r1]\n");            // again. Below sp already: the frame
   }                                       // holds the one hidden word for it
@@ -3406,8 +3462,9 @@ int emit_program(char *path) {
   if (!obuf) { kwrite2("kiln: out of memory\n"); return 1; }
   opos = 0;
   labn = 0;
-  if (optO) ocap_init();        // -O: the text lands in the capture, not the fd;
-                                // the open still speaks for an unwritable path
+  if (optO) {                       // -O: the text lands in the capture, not the fd;
+    if (ocap_init()) return 1;      // the open still speaks for an unwritable path
+  }
   ofd = open(path, 577, 420);                          // O_WRONLY|O_CREAT|O_TRUNC 0644
   if (ofd < 0) { kwrite2("kiln: cannot write "); kwrite2(path); kwrite2("\n"); return 1; }
   oput("\t.syntax unified\n\t.thumb\n\t.text\n");

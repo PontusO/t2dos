@@ -120,6 +120,22 @@ int reserved(char *nm) {
       || !strcmp(nm, "const");
 }
 
+// phase 28 law 2: names the compiler's own emitter writes into the assembly -
+// the kL labels (kL plus one or more digits, nothing else: kLab is an ordinary
+// name) and the two runtime data words kargc and kargv. A fn that took one of
+// these would bind its calls onto the compiler's own labels.
+int internal_name(char *nm) {
+  char *p;
+  if (!strcmp(nm, "kargc") || !strcmp(nm, "kargv")) return 1;
+  if (nm[0] != 'k' || nm[1] != 'L') return 0;
+  p = nm + 2;
+  while (*p) {
+    if (*p < '0' || *p > '9') return 0;
+    p = p + 1;
+  }
+  return p > nm + 2;                        // bare kL (no digits) stays legal
+}
+
 // a file-scope type word: "int" (a TId today: TInt is the number literal), byte,
 // buf (a static buffer: header and block live in .Ldata, Task 3), or the name of
 // a declared struct (a struct static: one .Ldata word per field, and the def must
@@ -249,7 +265,10 @@ int fold_primary(void) {
   struct Sym *k;
   struct Node *pend;
   int v;
-  if (tok == TInt) { v = num; lex(); return v; }
+  if (tok == TInt) {                            // an over-big literal (law 1) is
+    if (numbad) { perr("number does not fit an int"); return 0; }   // refused before
+    v = num; lex(); return v;                   // its value can fold into a const
+  }
   if (tok == TLParen) {
     lex();
     v = fold_add();
@@ -295,9 +314,13 @@ int fold_mul(void) {
     if (t == TMul) left = left * right;
     else {
       if (!right) { perr("cannot divide by zero in a const"); return left; }
-      if (t == TDiv) left = left / right;
-      else left = left % right;
-    }
+      if (right == -1) {              // law 6 (phase 28): the machine WRAPS on
+        if (t == TDiv) left = 0 - left;   // INT_MIN by -1 (ARM SDIV answers
+        else left = 0;                  // INT_MIN, SMOD answers 0) where a
+      }                             // host / or % would trap with SIGFPE.
+      else if (t == TDiv) left = left / right;   // So the fold wraps too: the
+      else left = left % right;       // answer the program gets at run time,
+    }                             // no message and no refuse.
   }
   return left;
 }
@@ -462,8 +485,14 @@ struct Node *parse_post(struct Node *nd) {
 struct Node *parse_primary(void) {
   struct Node *nd; struct Node *dt; char *nm; int v; struct Node *nl; char m[300];
   struct SDef *d; struct Sym *k;
-  if (tok == TInt) { nd = nnew(NInt); nd->val = num; lex(); return nd; }
-  if (tok == TStr) { nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd; }
+  if (tok == TInt) {                            // law 1 (phase 28): the lexer flagged
+    if (numbad) { perr("number does not fit an int"); return 0; }   // a literal it
+    nd = nnew(NInt); nd->val = num; lex(); return nd;               // cannot hold -
+  }                                             // refuse before anything reads num
+  if (tok == TStr) {                            // law 4: an over-long literal, same
+    if (strbad) { perr("string literal too long"); return 0; }      // deal
+    nd = nnew(NStr); nd->s = ssave(str, slen); nd->val = slen; lex(); return nd;
+  }
   if (tok == TRef) {                            // &name or &mut name: the check pass
     lex();                                      // allows it only as a call argument,
     nd = nnew(NBorrow);                         // and Task 4's rules give &mut teeth
@@ -510,7 +539,10 @@ struct Node *parse_primary(void) {
     nd = nnew(NArrNew);                         // earlier const (check and emit read
     nd->val = v;                                // the count as a plain number either
     nd->s2 = nm;                                // way, from the literal or the fold)
-    if (tok == TInt) { nd->off = num; lex(); }
+    if (tok == TInt) {                          // the count, law 1: an over-big
+      if (numbad) { perr("number does not fit an int"); return 0; }   // literal never
+      nd->off = num; lex();                     // reaches the pool check as a count
+    }
     else if (k && k->kind == KConst) { nd->off = k->val; lex(); }
     else { perr_at(TInt); return 0; }
     if (expect(TRBrack)) return 0;
@@ -715,6 +747,12 @@ struct Node *parse_block(int close);
 // a statement that failed to parse: then nerr says so)
 struct Node *parse_stmt(void) {
   struct Node *nd; struct Node *v; struct Node *dt; struct Sym *s; char m[NAMEMAX + 40], *nm; int off;
+  int ln;
+  ln = tkline;        // the statement's own line (law 7): the let/break/continue
+                      // nodes are built after their last lex() has read ahead, so
+                      // nnew's stamp is the NEXT token's line - these three save
+                      // it here and stamp it back (diagnostics only, emit never
+                      // reads a line)
   if (tok == TSemi) { lex(); return 0; }
   if (tok == TLBrace) return parse_block(1);          // a block: its cells splice in
   if (tok == TReturn) {
@@ -802,6 +840,7 @@ struct Node *parse_stmt(void) {
       s->size = v->a->sym->size;              // element only while the kind says
     }                                         // struct
     nd = nnew(NLet);
+    nd->line = ln;                            // law 7: the let names its own line
     nd->sym = s;
     nd->a = v;
     return nd;
@@ -827,8 +866,20 @@ struct Node *parse_stmt(void) {
     nd->b = parse_block(1);
     return nd;
   }
-  if (tok == TBreak) { lex(); if (expect(TSemi)) return 0; return nnew(NBreak); }
-  if (tok == TContinue) { lex(); if (expect(TSemi)) return 0; return nnew(NCont); }
+  if (tok == TBreak) {                        // law 7: the break names its own line
+    lex();
+    if (expect(TSemi)) return 0;
+    nd = nnew(NBreak);
+    nd->line = ln;
+    return nd;
+  }
+  if (tok == TContinue) {                     // law 7: same for the continue
+    lex();
+    if (expect(TSemi)) return 0;
+    nd = nnew(NCont);
+    nd->line = ln;
+    return nd;
+  }
   if (tok == TId && !strcmp(name, "push")) {      // push b, v: the prelude statements
     lex();                                        // read their name like len did.
     nd = nnew(NPush);                             // Phase 10: the operand widens
@@ -954,7 +1005,9 @@ struct Node *parse_block(int close) {
 // default.
 int parse_ret(struct Fn *f) {
   int m; int kind; struct SDef *d;
-  char nm[NAMEMAX]; char cm[NAMEMAX + 80];
+  char nm[NAMEMAX]; char cm[2 * NAMEMAX + 80];   // law 5 (phase 28): the message
+                                                 // below spells TWO full names -
+                                                 // the fn's and the type's
   f->ret = RETUnit; f->retstruct = 0; f->retmut = 0;
   if (tok != TMinus) return 0;              // no arrow: the unit default
   lex();                                    // the '-' of the arrow (no token
@@ -1046,6 +1099,17 @@ int parse_program(void) {
     if (tok != TFn) { perr_at(TFn); return nerr; }   // closes it with a ;
     lex();
     if (tok != TId) { perr_at(TId); return nerr; }
+    // phase 28 laws 2 + 3: a source-level fn name (definition or extern) must
+    // not collide with a compiler label, and must not be a builtin or prelude
+    // word (a defined fn exit today is dead: the call path answers builtins
+    // first). Library-header names are not re-gated here: their own compiles
+    // refused them at this same gate. The extern-builtin case steps past
+    // reserved() so check.c's sharper "redefinition of a builtin NAME" still
+    // speaks for it (extern_builtin.kiln pins that message).
+    if (internal_name(name)) { perr("fn name collides with a compiler label"); return nerr; }
+    if (reserved(name) && !(isext && builtin_nargs(name) >= 0)) {
+      perr("cannot use a builtin or prelude word as a name"); return nerr;
+    }
     if (fn_find(name) || stat_find(name)) { perr("redefinition of a function"); return nerr; }   // ld
     f = (struct Fn *)amalloc(sizeof(struct Fn));                                          // would say
     f->name = nsave(name);                                                   // it too late

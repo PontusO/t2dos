@@ -1,0 +1,21 @@
+## expect: 10\n
+# the legal side of laws 2 + 3: near-miss names stay legal. A rewrite of
+# internal_name or reserved() that gets too broad trips this case, which
+# the kL2 refusal fixtures (err_fnlabel/err_fndef) cannot see.
+fn kL() -> int {
+  return 1;
+}
+fn kLab() -> int {
+  return 2;
+}
+fn kargc2() -> int {
+  return 3;
+}
+fn kargv_() -> int {
+  return 4;
+}
+fn main() -> int {
+  put_int(kL() + kLab() + kargc2() + kargv_());
+  putchar(10);
+  exit(0);
+}

@@ -1,0 +1,7 @@
+## error: cannot use a builtin or prelude word as a name
+fn exit(int code) -> int {
+  return 0;
+}
+fn main() -> int {
+  exit(0);
+}

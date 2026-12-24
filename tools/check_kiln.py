@@ -39,6 +39,17 @@ must happen; everything after them is the program:
                        NAME.s (the goldens are Task 5's; --bless is how they move).
   check_kiln.py --pc -v           print the commands, what each program printed and
                        exited with, and the golden diff when a golden differs.
+  check_kiln.py --asan [case ...] the crash fixtures under AddressSanitizer
+                       (phase 28 law 5's regression leg): build build/kiln-asan
+                       (the Makefile's build/host/kiln sources with
+                       -g -fsanitize=address on top) and compile the named
+                       sources (default: err_longname, err_longmove,
+                       constintmin, err_bignum, err_strlong, err_fnlabel)
+                       with it. Any 'AddressSanitizer' or 'runtime error' text
+                       in the output, or a broken ## exit pin, fails. Leak
+                       detection stays off: kiln allocates on arenas and never
+                       frees them, so this leg is the overflow check, not a
+                       leak check. The default (--pc) flow is untouched.
   check_kiln.py --bump27 [case ...] the phase-27 rule-19 ("bump") fixtures: every
                        tests/kiln/bump27/NAME.kiln pairs with NAME.expect, whose
                        first line is FIRE, REFUSE or RUN and whose rest are
@@ -845,6 +856,86 @@ def opt_prom_fixtures(fails, tmp):
         fails.append('prom fixtures: an env-less kiln -O traced the @prom flags')
 
 
+# ------------------------------------------------------------------ the --asan leg
+ASAN = os.path.join(ROOT, 'build', 'kiln-asan')   # the -fsanitize=address kiln
+ASAN_FIXTURES = ('err_longname', 'err_longmove', 'constintmin',   # the phase 28
+                 'err_bignum', 'err_strlong', 'err_fnlabel')      # crash cures
+
+
+def build_asan():
+    """build/kiln-asan: the Makefile's build/host/kiln rule (same sources, same
+    -w -I . -I src/kiln) with -g -fsanitize=address on top, check_basic.py's
+    ASan build style. The --asan flag triggers it; no Makefile rule exists."""
+    os.makedirs(os.path.dirname(ASAN), exist_ok=True)
+    srcs = sorted(glob.glob(os.path.join(ROOT, 'src', 'kiln', '*.c')))
+    r = subprocess.run(['gcc', '-g', '-fsanitize=address', '-fno-omit-frame-pointer',
+                        '-w', '-I', '.', '-I', 'src/kiln', '-o', ASAN] + srcs,
+                       capture_output=True, text=True, cwd=ROOT, timeout=600)
+    if r.returncode != 0:
+        print('the AddressSanitizer build of kiln failed:')
+        print(r.stderr)
+    return r.returncode == 0
+
+
+def asan_main(only):
+    """the crash fixtures compiled by the ASan kiln (docstring): a sanitizer
+    report or a broken ## exit pin on ANY of them fails the leg"""
+    if not build_asan():
+        return 1
+    paths = []
+    for a in (only or ASAN_FIXTURES):
+        b = os.path.basename(a)
+        p = os.path.join(CASES, b if b.endswith('.kiln') else b + '.kiln')
+        if not os.path.exists(p):
+            raise SystemExit('no such case: %s' % a)
+        paths.append(p)
+    work = os.path.join(ROOT, 'root', 'tmp', 'kilnasen-%d' % os.getpid())
+    os.makedirs(work, exist_ok=True)
+    ok = True
+    try:
+        for path in paths:
+            case = Case(path)
+            binp = os.path.join(work, case.name + '.bin')
+            if os.path.exists(binp):
+                os.remove(binp)
+            cmd = [ASAN] + extern_libs(case.rel) + ['-o', binp, case.rel]
+            env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0',
+                       T2_TOOLS=os.path.join(ROOT, 'build', 'host'))
+            # T2_TOOLS: kiln finds its binutils by walking three levels up
+            # from its own path, and build/kiln-asan sits one level shallow;
+            # the tools stay the plain build/host ones - the leg grades kiln
+            r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT,
+                               timeout=120, env=env)
+            why = None
+            for out in (r.stderr, r.stdout):
+                for mark in ('AddressSanitizer', 'runtime error'):
+                    if why is None and mark in out:
+                        why = "%r in the output:\n%s" % (mark, out[:1500])
+            refusal = case.error is not None or case.once is not None \
+                or case.never is not None
+            if not refusal:
+                want = 0                          # a good program compiles clean
+            elif case.exit_set:
+                want = case.exit                  # the pinned EXACT refusal exit
+            else:
+                want = 1                          # a clean refusal is exit 1
+            if why is None and r.returncode != want:
+                why = 'compile exit %d, the pin wants %d: %s' \
+                      % (r.returncode, want, r.stderr[:400])
+            if why is not None:
+                print('FAIL %s (asan)' % case.name)
+                print('  ' + why.replace('\n', '\n  '))
+                ok = False
+            elif verbose:
+                print('  $ %s -> %d' % (' '.join(cmd), r.returncode))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if ok:
+        print('PASS asan: %d fixture(s), no sanitizer report and every exit pin held'
+              % len(paths))
+    return 0 if ok else 1
+
+
 # ------------------------------------------------------------------ the --bump27 leg
 BUMP27 = os.path.join(CASES, 'bump27')          # the phase 27 rule-19 fixtures
 BUMP19 = 'KOPTFIRE 19'                          # the firing stamp, house id form
@@ -1283,6 +1374,8 @@ def main():
         return opt_asm_main()
     if '--bump27' in sys.argv:
         return bump27_main(only)
+    if '--asan' in sys.argv:
+        return asan_main(only)
     if '--pc' not in sys.argv:
         print(__doc__.strip())
         return 1

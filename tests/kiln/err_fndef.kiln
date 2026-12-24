@@ -1,0 +1,5 @@
+## error: fn name collides with a compiler label
+fn kL2() -> int { return 0; }
+fn main() -> int {
+  exit(0);
+}

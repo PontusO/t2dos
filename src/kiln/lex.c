@@ -64,12 +64,32 @@ char *tok_name(int t) {
   return "an operator";
 }
 
+// the INT_MIN idiom: a digit span past INT_MAX is accepted only when it spells
+// exactly "2147483648" - the usual way to write the most negative int, whose
+// positive form has no place to live. "02147483648" and "21474836480" spell
+// other numbers and refuse.
+int is_intmin(char *d, char *end) {
+  char *lit; int i;
+  lit = "2147483648";
+  i = 0;
+  while (i < 10) {
+    if (d == end) return 0;                       // fewer digits than the idiom
+    if (*d != lit[i]) return 0;
+    d = d + 1; i = i + 1;
+  }
+  if (d != end) return 0;                         // more digits than the idiom
+  return 1;
+}
+
 // one token. '#' starts a comment that runs to the end of the line, which is what
 // makes a case file's '## expect:' header read as a comment. An unknown character
 // leaves tok = TBad and is skipped, so the parser can carry on reporting; '&' and '|'
 // are unknown until borrows arrive with their own tokens in a later phase.
 int lex(void) {
-  int c; int i; int n; int v; int h; int sat; char *was;
+  int c; int i; int n; int v; int h; int sat; char *was; char *digits;
+  numbad = 0; strbad = 0;                         // the two flags describe only the
+                                                  // token about to be read: a stale
+                                                  // one can never ride a later token
   while (1) {
     c = *srcp & 255;
     if (c == 0) break;
@@ -83,21 +103,26 @@ int lex(void) {
   c = *srcp & 255;
   if (c == 0) { tok = TEOF; return tok; }
 
-  // a number: decimal. A literal past int's range saturates rather than wrapping:
-  // the check pass reads an array count from it, and a wrapped count would defeat
-  // both the pool bound and the bounds check (kiln's own ints do not saturate).
-  // The guard waits for the digit that would pass INT_MAX, so every literal that
-  // fits int keeps its value. Saturation is flagged, not compared: the sentinel
-  // 200000000 is itself a legal accumulator ("2000000000" passes through it).
+  // a number: decimal. A literal past int's range is refused, not wrapped and no
+  // longer saturated: the check pass reads an array count from it, and a bad count
+  // would defeat both the pool bound and the bounds check (kiln's own ints do not
+  // saturate). Law 1 (phase 28): the lexer flags it (numbad) and the parser
+  // refuses before anything reads the value, so an impossible count cannot reach
+  // the pool at all. The one literal past INT_MAX that is accepted is the digit
+  // text 2147483648 alone: it reads as INT_MIN (see is_intmin).
   if (c >= '0' && c <= '9') {
     v = 0; sat = 0;
+    digits = srcp;                                // the literal's first digit
     while (c >= '0' && c <= '9') {
       if (sat || v > 214748364 || (v == 214748364 && c > '7')) { sat = 1; }
       else { v = v * 10 + (c - '0'); }
       srcp = srcp + 1; c = *srcp & 255;
     }
-    if (sat) { v = 200000000; }
-    num = v;
+    if (sat) {
+      if (is_intmin(digits, srcp)) { v = -2147483647 - 1; }
+      else { numbad = 1; }                        // the token stays TInt with a
+    }                                             // meaningless value: the parser
+    num = v;                                      // refuses it before reading num
     tok = TInt;
     return tok;
   }
@@ -143,15 +168,19 @@ int lex(void) {
           c = v;
         }
       }
-      if (n < STRMAX - 1) str[n] = c;
-      n = n + 1;
+      if (n < STRMAX - 1) str[n] = c;                // up to the cap the bytes are
+      else strbad = 1;                            // kept; one past it is law 4's lie,
+      n = n + 1;                                  // told as strbad for the parser to
+                                                  // refuse. The scan runs on to the
+                                                  // closing quote so the rest of the
+                                                  // file still lexes
       if (srcp == was) srcp = srcp + 1;             // a plain byte: take it now
     }
     if (*srcp != '"') { str[0] = 0; slen = 0; tok = TBad; return tok; }
     srcp = srcp + 1;
-    if (n > STRMAX - 1) n = STRMAX - 1;
-    str[n] = 0;
-    slen = n;
+    if (n > STRMAX - 1) n = STRMAX - 1;           // bounds the terminating NUL's
+    str[n] = 0;                                   // write only: an over-long literal
+    slen = n;                                     // is told by strbad, not hushed
     tok = TStr;
     return tok;
   }

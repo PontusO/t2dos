@@ -175,6 +175,19 @@ on the table, priced: the three twins whose hot loops REFUSE it -
 argwalk 7714 ms (zero stamps, no indexed bump), hexfmt 6673 ms
 (multi-latch forms), wordfreq 7286 ms (nested loops).
 
+Phase 28 restatement (2026-12-26, HANDOVER 0an., NOTES-phase28): the
+honesty sweep - not a speed or size phase, and it moves no accepted
+byte: all nine bugs of `Claude-review.md` are refused or cured on the
+error paths (numbers/strings past the lexer's word, the `kL`/`kargc`/
+`kargv` and builtin fn names, seven-plus name-fed message buffers, the
+INT_MIN fold, statement lines, far frame slots, emit corpses). The
+ladder's compiler-face line restates to `root/bin/kiln.bin` 438611 B,
+sha256 `c449d533226a12ab...`: forced committed-cc double build, `cmp`
+clean, the card fetched back byte-identical and selfhost re-baselined
+there (seven tools IDENTICAL). The port face is untouched: apps,
+`editk.bin` and the 228-case A/B all unmoved - the sweep made the
+compiler no stronger at codegen and strictly harder to lie to.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 

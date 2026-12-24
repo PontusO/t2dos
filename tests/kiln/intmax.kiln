@@ -1,8 +1,11 @@
-## expect: 2000000000\n2147483647\n1999999999\n200000000\n
-# the lexer's saturation guard: literals up to INT_MAX keep their value -
-# the whole [2000000000, 2147483647] band once printed 200000000 - and only
-# a literal past INT_MAX saturates to the sentinel 200000000 (array counts
-# read the literal, and a wrapped count would defeat the pool bound).
+## expect: 2000000000\n2147483647\n1999999999\n-2147483648\n
+# the lexer's number guard: literals up to INT_MAX keep their value - the
+# whole [2000000000, 2147483647] band once printed 200000000 - and a literal
+# past INT_MAX now refuses ("number does not fit an int", err_bignum.kiln):
+# array counts read the literal, and no count that cannot be an int may
+# reach the pool at all. The one accepted exception is the digit text
+# 2147483648 alone: it reads as INT_MIN, -2147483648, the usual idiom for
+# the most negative int.
 fn main() -> int {
   put_int(2000000000);
   putchar(10);
@@ -10,7 +13,7 @@ fn main() -> int {
   putchar(10);
   put_int(1999999999);                    # just below the old bad guard
   putchar(10);
-  put_int(9999999999);                    # past INT_MAX: the sentinel, by design
+  put_int(2147483648);                    # the INT_MIN idiom
   putchar(10);
   exit(0);
 }

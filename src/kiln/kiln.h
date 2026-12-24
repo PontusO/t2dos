@@ -86,6 +86,11 @@ enum { TEOF = 0, TInt, TStr, TId,
   TByte, TRegion, TIn, TRef, TBad };
 
 #define NAMEMAX 256         // an identifier (longer ones are cut)
+#define PLACESMAX (3 * NAMEMAX + 2)   // law 5 (phase 28): place_name's cap - the
+                                      // longest place a message prints (a root
+                                      // and two fields); a part that does not
+                                      // fit is dropped, and every buffer that
+                                      // receives a place is sized to this
 #define STRMAX 4096         // one string literal's bytes
 
 // ------------------------------------------------------------------ the AST
@@ -235,6 +240,9 @@ extern int num;                       // TInt: its value
 extern char name[NAMEMAX];            // TId: its text
 extern char str[STRMAX];              // TStr: its bytes (NUL terminated after slen)
 extern int slen;                      // TStr: their length
+extern int numbad;                    // TInt: the literal is past int's reach and
+                                      // is not the INT_MIN idiom (lex sets, parse refuses)
+extern int strbad;                    // TStr: more bytes than a literal can hold
 extern struct Fn *fnlist;             // parse.c: this source's functions, source order
 extern struct Fn *prevfns;            // the functions of the sources before it
 extern struct Sym *statlist;          // parse.c: file-scope names (statics), in order
@@ -341,6 +349,10 @@ int emit_program(char *path);
 int emit_expr(struct Node *e);
 int emit_stmt(struct Node *st);
 int emit_stmts(struct Node *l);
+int edie(char *msg);             // the emit-time refusals (law 9): print, count
+                                 // one error, return - never exit, so main's
+                                 // unlink + cleanup run (the slot_ok guard
+                                 // below var_addr needs this by name)
 int emit_assign(struct Node *nd);
 int emit_call(struct Node *c);
 int emit_args(struct Node *a);
