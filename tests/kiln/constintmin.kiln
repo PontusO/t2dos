@@ -1,9 +1,20 @@
-## expect: -2147483648\n0\n
+## expect: -2147483648\n0\n-2147483648\n0\n
 # the fold wraps like the machine: INT_MIN / -1 is INT_MIN, INT_MIN % -1 is 0
+# The two const lines are the fold's OWN pin (law 6): the compiler folds them
+# at parse time, so a fold that hosts a real INT_MIN / -1 division dies with
+# SIGFPE right here - revert the right == -1 arm in fold_mul and this case
+# goes RED. The main lines keep the runtime==fold honesty of the brief's
+# original fixture (there the division runs and ARM wraps).
+const A = (0 - 2147483647 - 1) / (0 - 1);
+const B = (0 - 2147483647 - 1) % (0 - 1);
 fn main() -> int {
   put_int((0 - 2147483647 - 1) / -1);
   putchar(10);
   put_int((0 - 2147483647 - 1) % -1);
+  putchar(10);
+  put_int(A);
+  putchar(10);
+  put_int(B);
   putchar(10);
   exit(0);
 }
