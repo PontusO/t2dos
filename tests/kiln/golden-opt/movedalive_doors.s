@@ -527,8 +527,6 @@ kL39:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	subw	r0, r7, #12
-	push	{r0}
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	ldr	r0, [r1, #4]
@@ -590,8 +588,7 @@ kL41:
 	b.w	kL41
 kL42:
 	add	sp, #12
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #-12]

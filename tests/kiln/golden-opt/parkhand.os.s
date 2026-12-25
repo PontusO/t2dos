@@ -12,17 +12,13 @@ hand:
 	str	r0, [r7, #-8]
 	movw	r0, #0
 	str	r0, [r7, #-12]
-	subw	r0, r7, #4
-	mov	r1, r0
 	movw	r0, #7
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	ldr	r0, [r7, #-4]
 	cmp	r0, #0
 	beq.w	kL1
-	subw	r0, r7, #8
-	mov	r1, r0
 	movw	r0, #1
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 kL1:
 	movw	r0, #2
 	str	r0, [r7, #-12]

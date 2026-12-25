@@ -134,1514 +134,1186 @@ wide:
 	str	r0, [r7, #-248]
 	movw	r0, #63
 	str	r0, [r7, #-252]
-	subw	r0, r7, #256
-	mov	r1, r0
 	movw	r0, #64
+	subw	r1, r7, #256
 	str	r0, [r1]
-	subw	r0, r7, #260
-	mov	r1, r0
 	movw	r0, #65
+	subw	r1, r7, #260
 	str	r0, [r1]
-	subw	r0, r7, #264
-	mov	r1, r0
 	movw	r0, #66
+	subw	r1, r7, #264
 	str	r0, [r1]
-	subw	r0, r7, #268
-	mov	r1, r0
 	movw	r0, #67
+	subw	r1, r7, #268
 	str	r0, [r1]
-	subw	r0, r7, #272
-	mov	r1, r0
 	movw	r0, #68
+	subw	r1, r7, #272
 	str	r0, [r1]
-	subw	r0, r7, #276
-	mov	r1, r0
 	movw	r0, #69
+	subw	r1, r7, #276
 	str	r0, [r1]
-	subw	r0, r7, #280
-	mov	r1, r0
 	movw	r0, #70
+	subw	r1, r7, #280
 	str	r0, [r1]
-	subw	r0, r7, #284
-	mov	r1, r0
 	movw	r0, #71
+	subw	r1, r7, #284
 	str	r0, [r1]
-	subw	r0, r7, #288
-	mov	r1, r0
 	movw	r0, #72
+	subw	r1, r7, #288
 	str	r0, [r1]
-	subw	r0, r7, #292
-	mov	r1, r0
 	movw	r0, #73
+	subw	r1, r7, #292
 	str	r0, [r1]
-	subw	r0, r7, #296
-	mov	r1, r0
 	movw	r0, #74
+	subw	r1, r7, #296
 	str	r0, [r1]
-	subw	r0, r7, #300
-	mov	r1, r0
 	movw	r0, #75
+	subw	r1, r7, #300
 	str	r0, [r1]
-	subw	r0, r7, #304
-	mov	r1, r0
 	movw	r0, #76
+	subw	r1, r7, #304
 	str	r0, [r1]
-	subw	r0, r7, #308
-	mov	r1, r0
 	movw	r0, #77
+	subw	r1, r7, #308
 	str	r0, [r1]
-	subw	r0, r7, #312
-	mov	r1, r0
 	movw	r0, #78
+	subw	r1, r7, #312
 	str	r0, [r1]
-	subw	r0, r7, #316
-	mov	r1, r0
 	movw	r0, #79
+	subw	r1, r7, #316
 	str	r0, [r1]
-	subw	r0, r7, #320
-	mov	r1, r0
 	movw	r0, #80
+	subw	r1, r7, #320
 	str	r0, [r1]
-	subw	r0, r7, #324
-	mov	r1, r0
 	movw	r0, #81
+	subw	r1, r7, #324
 	str	r0, [r1]
-	subw	r0, r7, #328
-	mov	r1, r0
 	movw	r0, #82
+	subw	r1, r7, #328
 	str	r0, [r1]
-	subw	r0, r7, #332
-	mov	r1, r0
 	movw	r0, #83
+	subw	r1, r7, #332
 	str	r0, [r1]
-	subw	r0, r7, #336
-	mov	r1, r0
 	movw	r0, #84
+	subw	r1, r7, #336
 	str	r0, [r1]
-	subw	r0, r7, #340
-	mov	r1, r0
 	movw	r0, #85
+	subw	r1, r7, #340
 	str	r0, [r1]
-	subw	r0, r7, #344
-	mov	r1, r0
 	movw	r0, #86
+	subw	r1, r7, #344
 	str	r0, [r1]
-	subw	r0, r7, #348
-	mov	r1, r0
 	movw	r0, #87
+	subw	r1, r7, #348
 	str	r0, [r1]
-	subw	r0, r7, #352
-	mov	r1, r0
 	movw	r0, #88
+	subw	r1, r7, #352
 	str	r0, [r1]
-	subw	r0, r7, #356
-	mov	r1, r0
 	movw	r0, #89
+	subw	r1, r7, #356
 	str	r0, [r1]
-	subw	r0, r7, #360
-	mov	r1, r0
 	movw	r0, #90
+	subw	r1, r7, #360
 	str	r0, [r1]
-	subw	r0, r7, #364
-	mov	r1, r0
 	movw	r0, #91
+	subw	r1, r7, #364
 	str	r0, [r1]
-	subw	r0, r7, #368
-	mov	r1, r0
 	movw	r0, #92
+	subw	r1, r7, #368
 	str	r0, [r1]
-	subw	r0, r7, #372
-	mov	r1, r0
 	movw	r0, #93
+	subw	r1, r7, #372
 	str	r0, [r1]
-	subw	r0, r7, #376
-	mov	r1, r0
 	movw	r0, #94
+	subw	r1, r7, #376
 	str	r0, [r1]
-	subw	r0, r7, #380
-	mov	r1, r0
 	movw	r0, #95
+	subw	r1, r7, #380
 	str	r0, [r1]
-	subw	r0, r7, #384
-	mov	r1, r0
 	movw	r0, #96
+	subw	r1, r7, #384
 	str	r0, [r1]
-	subw	r0, r7, #388
-	mov	r1, r0
 	movw	r0, #97
+	subw	r1, r7, #388
 	str	r0, [r1]
-	subw	r0, r7, #392
-	mov	r1, r0
 	movw	r0, #98
+	subw	r1, r7, #392
 	str	r0, [r1]
-	subw	r0, r7, #396
-	mov	r1, r0
 	movw	r0, #99
+	subw	r1, r7, #396
 	str	r0, [r1]
-	subw	r0, r7, #400
-	mov	r1, r0
 	movw	r0, #100
+	subw	r1, r7, #400
 	str	r0, [r1]
-	subw	r0, r7, #404
-	mov	r1, r0
 	movw	r0, #101
+	subw	r1, r7, #404
 	str	r0, [r1]
-	subw	r0, r7, #408
-	mov	r1, r0
 	movw	r0, #102
+	subw	r1, r7, #408
 	str	r0, [r1]
-	subw	r0, r7, #412
-	mov	r1, r0
 	movw	r0, #103
+	subw	r1, r7, #412
 	str	r0, [r1]
-	subw	r0, r7, #416
-	mov	r1, r0
 	movw	r0, #104
+	subw	r1, r7, #416
 	str	r0, [r1]
-	subw	r0, r7, #420
-	mov	r1, r0
 	movw	r0, #105
+	subw	r1, r7, #420
 	str	r0, [r1]
-	subw	r0, r7, #424
-	mov	r1, r0
 	movw	r0, #106
+	subw	r1, r7, #424
 	str	r0, [r1]
-	subw	r0, r7, #428
-	mov	r1, r0
 	movw	r0, #107
+	subw	r1, r7, #428
 	str	r0, [r1]
-	subw	r0, r7, #432
-	mov	r1, r0
 	movw	r0, #108
+	subw	r1, r7, #432
 	str	r0, [r1]
-	subw	r0, r7, #436
-	mov	r1, r0
 	movw	r0, #109
+	subw	r1, r7, #436
 	str	r0, [r1]
-	subw	r0, r7, #440
-	mov	r1, r0
 	movw	r0, #110
+	subw	r1, r7, #440
 	str	r0, [r1]
-	subw	r0, r7, #444
-	mov	r1, r0
 	movw	r0, #111
+	subw	r1, r7, #444
 	str	r0, [r1]
-	subw	r0, r7, #448
-	mov	r1, r0
 	movw	r0, #112
+	subw	r1, r7, #448
 	str	r0, [r1]
-	subw	r0, r7, #452
-	mov	r1, r0
 	movw	r0, #113
+	subw	r1, r7, #452
 	str	r0, [r1]
-	subw	r0, r7, #456
-	mov	r1, r0
 	movw	r0, #114
+	subw	r1, r7, #456
 	str	r0, [r1]
-	subw	r0, r7, #460
-	mov	r1, r0
 	movw	r0, #115
+	subw	r1, r7, #460
 	str	r0, [r1]
-	subw	r0, r7, #464
-	mov	r1, r0
 	movw	r0, #116
+	subw	r1, r7, #464
 	str	r0, [r1]
-	subw	r0, r7, #468
-	mov	r1, r0
 	movw	r0, #117
+	subw	r1, r7, #468
 	str	r0, [r1]
-	subw	r0, r7, #472
-	mov	r1, r0
 	movw	r0, #118
+	subw	r1, r7, #472
 	str	r0, [r1]
-	subw	r0, r7, #476
-	mov	r1, r0
 	movw	r0, #119
+	subw	r1, r7, #476
 	str	r0, [r1]
-	subw	r0, r7, #480
-	mov	r1, r0
 	movw	r0, #120
+	subw	r1, r7, #480
 	str	r0, [r1]
-	subw	r0, r7, #484
-	mov	r1, r0
 	movw	r0, #121
+	subw	r1, r7, #484
 	str	r0, [r1]
-	subw	r0, r7, #488
-	mov	r1, r0
 	movw	r0, #122
+	subw	r1, r7, #488
 	str	r0, [r1]
-	subw	r0, r7, #492
-	mov	r1, r0
 	movw	r0, #123
+	subw	r1, r7, #492
 	str	r0, [r1]
-	subw	r0, r7, #496
-	mov	r1, r0
 	movw	r0, #124
+	subw	r1, r7, #496
 	str	r0, [r1]
-	subw	r0, r7, #500
-	mov	r1, r0
 	movw	r0, #125
+	subw	r1, r7, #500
 	str	r0, [r1]
-	subw	r0, r7, #504
-	mov	r1, r0
 	movw	r0, #126
+	subw	r1, r7, #504
 	str	r0, [r1]
-	subw	r0, r7, #508
-	mov	r1, r0
 	movw	r0, #127
+	subw	r1, r7, #508
 	str	r0, [r1]
-	subw	r0, r7, #512
-	mov	r1, r0
 	movw	r0, #128
+	subw	r1, r7, #512
 	str	r0, [r1]
-	subw	r0, r7, #516
-	mov	r1, r0
 	movw	r0, #129
+	subw	r1, r7, #516
 	str	r0, [r1]
-	subw	r0, r7, #520
-	mov	r1, r0
 	movw	r0, #130
+	subw	r1, r7, #520
 	str	r0, [r1]
-	subw	r0, r7, #524
-	mov	r1, r0
 	movw	r0, #0
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-4]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-8]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-12]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-16]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-20]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-24]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-28]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-32]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-36]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-40]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-44]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-48]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-52]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-56]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-60]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-64]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-68]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-72]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-76]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-80]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-84]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-88]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-92]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-96]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-100]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-104]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-108]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-112]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-116]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-120]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-124]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-128]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-132]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-136]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-140]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-144]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-148]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-152]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-156]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-160]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-164]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-168]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-172]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-176]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-180]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-184]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-188]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-192]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-196]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-200]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-204]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-208]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-212]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-216]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-220]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-224]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-228]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-232]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-236]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-240]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-244]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-248]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	ldr	r0, [r7, #-252]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #256
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #260
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #264
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #268
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #272
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #276
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #280
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #284
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #288
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #292
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #296
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #300
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #304
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #308
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #312
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #316
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #320
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #324
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #328
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #332
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #336
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #340
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #344
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #348
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #352
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #356
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #360
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #364
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #368
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #372
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #376
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #380
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #384
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #388
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #392
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #396
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #400
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #404
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #408
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #412
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #416
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #420
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #424
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #428
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #432
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #436
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #440
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #444
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #448
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #452
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #456
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #460
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #464
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #468
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #472
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #476
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #480
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #484
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #488
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #492
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #496
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #500
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #504
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #508
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #512
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #516
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
-	subw	r0, r7, #524
-	push	{r0}
 	subw	r0, r7, #524
 	ldr	r0, [r0]
 	mov	r1, r0
 	subw	r0, r7, #520
 	ldr	r0, [r0]
 	adds	r0, r1, r0
-	pop	{r1}
+	subw	r1, r7, #524
 	str	r0, [r1]
 	subw	r0, r7, #524
 	ldr	r0, [r0]
@@ -1712,11 +1384,8 @@ kL1:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	bl	wide
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	movw	r0, #48
 	push	{r0}
 	ldr	r0, [r7, #-4]

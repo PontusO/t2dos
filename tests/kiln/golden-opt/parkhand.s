@@ -3,36 +3,26 @@
 	.text
 	.global	hand
 hand:
-	push	{r4, r7, lr}
+	push	{r4, r5, r6, r7, lr}
 	mov	r7, sp
 	sub	sp, #16
-	movw	r0, #0
-	str	r0, [r7, #-4]
-	movw	r0, #0
-	str	r0, [r7, #-8]
 	movw	r4, #0
-	subw	r0, r7, #4
-	mov	r1, r0
-	movw	r0, #7
-	str	r0, [r1]
-	ldr	r0, [r7, #-4]
+	movw	r6, #0
+	movw	r5, #0
+	movw	r4, #7
+	mov	r0, r4
 	cmp	r0, #0
 	beq.w	kL1
-	subw	r0, r7, #8
-	mov	r1, r0
 	movw	r0, #1
-	str	r0, [r1]
+	mov	r6, r0
 kL1:
-	movw	r4, #2
-	ldr	r0, [r7, #-4]
+	movw	r5, #2
+	adds	r0, r4, r6
 	mov	r1, r0
-	ldr	r0, [r7, #-8]
-	adds	r0, r1, r0
-	mov	r1, r0
-	adds	r0, r1, r4
+	adds	r0, r1, r5
 kL0:
 	mov	sp, r7
-	pop	{r4, r7, pc}
+	pop	{r4, r5, r6, r7, pc}
 	.global	main
 main:
 	push	{r7, lr}

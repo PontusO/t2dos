@@ -73,16 +73,15 @@ kL2:
 	add	sp, #4
 	.global	rep
 rep:
-	push	{r4, r7, lr}
+	push	{r4, r5, r7, lr}
 	mov	r7, sp
 	movw	r1, #16
 	movt	r1, #0
 	sub.w	sp, sp, r1
-	ldr	r4, [r7, #16]
-	ldr	r0, [r7, #12]
+	ldr	r5, [r7, #20]
+	ldr	r0, [r7, #16]
 	str	r0, [r7, #-16]
-	movw	r0, #0
-	str	r0, [r7, #-4]
+	movw	r4, #0
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-8]
 	ldr	r0, [r9, #0]
@@ -131,18 +130,12 @@ kL9:
 	subw	r1, r7, #12
 	str	r0, [r1]
 kL10:
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	cmp	r1, r4
+	cmp	r4, r5
 	bge.w	kL11
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL10
 kL11:
 	ldr	r0, [r7, #-16]
@@ -159,7 +152,7 @@ kL12:
 	bne.w	kL12
 kL3:
 	mov	sp, r7
-	pop	{r4, r7, pc}
+	pop	{r4, r5, r7, pc}
 kL5:
 	movw	r0, #2
 	push	{r0}

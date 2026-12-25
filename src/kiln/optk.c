@@ -2533,6 +2533,10 @@ int pm_pool[PM_POOL] = {4, 5, 6, 10, 11};   // cc's regnm order
 int pm_poolmask;               // the pool as a register bitmap
 int *pm_ws; int *pm_we;        // window w's line range [pm_ws[w], pm_we[w])
 int *pm_pdep;                  // per-line while-nest depth (cc's pdep)
+int *pm_lend;                  // per-line: the last branch back to this loop
+                               // head, -1 when the line heads no loop
+int *pm_lo; int *pm_hi;        // per-slot span, first and last line (pm_weights)
+int *pm_cfree;                 // per-slot: 1 when the span holds no call
 int *pm_own; int *pm_clos;     // unpreserved pool writes, and their bl closure
 int *pm_hcall; int *pm_hunk;   // has_calls / has_unknown (calllive pre-checks)
 char *pm_wname;                // = bl_wname: window names, PM_WNS-strided
@@ -2809,6 +2813,8 @@ int pm_callee(int w, char *nm) {
 }
 // the window's variant-C pool (fp.analyze_fn's poolC): avail B minus the
 // hazes of the window's call targets
+int pm_avail;                  // pool registers the window's own text leaves free
+int pm_haz;                    // pool registers a callee may write unpreserved
 int pm_poolwin(int w) {
   int p; int r; int a; int i; int haz; int t;
   char nm[PM_WNS];
@@ -2831,6 +2837,7 @@ int pm_poolwin(int w) {
     }
     i = i + 1;
   }
+  pm_avail = a; pm_haz = haz;               // both halves, for pm_weights
   return a & ~haz;
 }
 // fp.cl_reach mirrored verbatim (regs.c:996) over window w's [s, e]: does
@@ -2895,26 +2902,44 @@ int *pm_selreg; int *pm_bme; int *pm_np;    // selected k to register, the
 // window keeps its frame slots)
 int pm_weights(int w, int *anch) {
   int i; int k; int off; int plain; int n; int x; int dep; int t; int r;
-  int m; int npro; int best; int bw; int wt; int cnt; int pool; int popc;
+  int m; int npro; int best; int bw; int wt; int cnt; int pool;
+  int wild; int used; int npar;
   i = 0;
   while (i < 512) { pm_sw[i] = 0; pm_sf[i] = 0; pm_sreg[i] = -1; i = i + 1; }
   i = pm_ws[w];
   while (i <= pm_we[w] && i < nlines + 4) { pm_pdep[i] = 0; i = i + 1; }
+  // Loop regions (phase 29). A loop is its head label t plus the LAST branch
+  // back to t: pm_lend[t] holds that line. Counting one level per head, not
+  // per branch, keeps a loop whose if/else arms each jump back to the head
+  // (or that holds a continue) at its real depth; one level per branch
+  // priced such a cold loop 8 times over a hot one.
+  wild = 0;
   i = pm_ws[w];
-  while (i < pm_we[w]) {                    // a branch back to t loops t..i
+  while (i < pm_we[w]) { pm_lend[i] = -1; i = i + 1; }
+  i = pm_ws[w];
+  while (i < pm_we[w]) {
     if (lkind[i] == L_BR || (lkind[i] == L_INS && bra_ins(i))) {
-      if (llab[i] >= 0) {
+      if (llab[i] < 0) wild = 1;            // a branch nobody can follow
+      else {
         t = labat(llab[i]);
-        if (t >= pm_ws[w] && t < i) {
-          pm_pdep[t] = pm_pdep[t] + 1;
-          pm_pdep[i + 1] = pm_pdep[i + 1] - 1;
-        }
+        if (t < pm_ws[w] || t >= pm_we[w]) wild = 1;   // leaves the window
+        else if (t < i) pm_lend[t] = i;     // ascending walk: the last wins
       }
+    }
+    i = i + 1;
+  }
+  i = pm_ws[w];
+  while (i < pm_we[w]) {
+    if (pm_lend[i] >= 0) {
+      pm_pdep[i] = pm_pdep[i] + 1;
+      pm_pdep[pm_lend[i] + 1] = pm_pdep[pm_lend[i] + 1] - 1;
     }
     i = i + 1;
   }
   i = pm_ws[w] + 1;
   while (i < pm_we[w]) { pm_pdep[i] = pm_pdep[i] + pm_pdep[i - 1]; i = i + 1; }
+  i = 0;
+  while (i < 512) { pm_lo[i] = -1; pm_hi[i] = -1; pm_cfree[i] = 0; i = i + 1; }
   i = pm_ws[w];
   while (i < pm_we[w]) {
     k = pm_r7ref(i, &off, &plain);
@@ -2929,50 +2954,111 @@ int pm_weights(int w, int *anch) {
           while (dep > 0 && wt < 100000) { wt = wt * 8; dep = dep - 1; }
           pm_sw[n] = pm_sw[n] + wt;
           if (!pm_sf[n]) pm_sf[n] = *pm_body(i);
+          if (pm_lo[n] < 0) pm_lo[n] = i;
+          pm_hi[n] = i;
         }
       }
     }
     i = i + 1;
   }
+  // Spans (phase 29). A slot's span starts as first reference to last
+  // reference and grows over every loop region it touches, until none is
+  // left half inside. After that no branch crosses a span edge backward, so
+  // control enters the span from above, leaves below and never comes back:
+  // outside its span the slot's value is never read again. Two things follow.
+  //   - A span with no call in it holds a value that is never live across a
+  //     call. Such a slot may take a register a callee writes unpreserved
+  //     (pm_haz), and needs no calllive witness (that economy guards the
+  //     callee-saved registers only).
+  //   - Two slots whose spans do not overlap may share one register.
+  // Parameters span the whole window (their value arrives at the entry load).
+  // A window with a branch nobody can follow gets whole-window spans, which
+  // switches both off.
+  i = 0;
+  while (i < 512) {
+    if (pm_sw[i] > 0) {
+      if (wild || i >= 258) { pm_lo[i] = pm_ws[w]; pm_hi[i] = pm_we[w] - 1; }
+      else {
+        m = 1;
+        while (m) {
+          m = 0;
+          t = pm_ws[w];
+          while (t < pm_we[w]) {
+            if (pm_lend[t] >= 0 && t <= pm_hi[i] && pm_lend[t] >= pm_lo[i]
+                && (t < pm_lo[i] || pm_lend[t] > pm_hi[i])) {
+              if (t < pm_lo[i]) pm_lo[i] = t;
+              if (pm_lend[t] > pm_hi[i]) pm_hi[i] = pm_lend[t];
+              m = 1;
+            }
+            t = t + 1;
+          }
+        }
+      }
+      pm_cfree[i] = 1;
+      t = pm_lo[i];
+      while (t <= pm_hi[i]) { if (pm_iscall(t)) pm_cfree[i] = 0; t = t + 1; }
+    }
+    i = i + 1;
+  }
   pool = pm_poolwin(w);
-  popc = 0;
-  x = 0;
-  while (x < PM_POOL) { if (pool & (1 << pm_pool[x])) popc = popc + 1; x = x + 1; }
-  npro = 0;
-  while (npro < 5 && npro < popc) {         // the cc loop: ascending scan,
-    best = -1; bw = 0; i = 0;               // strict >, ties to the low slot
-    while (i < 512) {
+  used = 0; npar = 0; cnt = 0;
+  while (cnt < 512) {                       // every slot gets one look at most
+    best = -1; bw = 0; i = 0;               // the cc scan: ascending, strict >,
+    while (i < 512) {                       // ties to the low slot
       wt = pm_sw[i];
       if (wt > 0) {
         if (i >= 258) wt = wt - 1;          // a parameter costs the entry load
         if (wt > 0 && (i - 256) * 4 < 0 && pm_sf[i] == 'l') wt = 0;   // 6b
-        // The one law 10 carve-out: a rule-19 cursor slot competes without
-        // the calllive economy witness. The economy exists because cc pays a
-        // CALLEE-SAVED register, and a value dead at every call it spans
-        // would waste one; a hot-loop cursor spans no call at all (that is
-        // what makes it a scan), so the witness could never be had, and the
-        // loop body - thousands of hits - is the very traffic the register
-        // pays for. Nothing else about the slot bends: @prom candidacy, the
-        // materialisation kill, law 6b, the weights and the pool order all
-        // stay; an 'l'-flagged slot keeps the economy in full.
-        if (wt > 0 && !pm_calllive(w, i) && !prom_cursor(w, (i - 256) * 4)) wt = 0;
+        // The calllive economy stays for a slot whose span holds a call: it
+        // would take a callee-saved register, and a value dead at every call
+        // wastes one. A rule-19 cursor and a call-free span are exempt.
+        if (wt > 0 && !pm_cfree[i] && !pm_calllive(w, i)
+            && !prom_cursor(w, (i - 256) * 4)) wt = 0;
+        if (wt <= 0) pm_sw[i] = 0;          // out for good, do not ask again
       }
       if (wt > bw) { bw = wt; best = i; }
       i = i + 1;
     }
     if (best < 0) break;
-    pm_sw[best] = -2 - npro;
-    x = 0; cnt = 0; r = -1;
-    while (x < PM_POOL) {                   // the pool register: k-th survivor
-      if (pool & (1 << pm_pool[x])) {
-        if (cnt == npro) { r = pm_pool[x]; break; }
-        cnt = cnt + 1;
+    cnt = cnt + 1;
+    pm_sw[best] = -2;                       // looked at, whatever the answer
+    if (best >= 258 && npar >= 5) continue; // the entry-load table holds five
+    m = pool;                               // the registers this slot may take
+    if (pm_cfree[best]) m = pm_avail;
+    i = 0;
+    while (i < 512) {                       // minus those a chosen slot holds
+      if (pm_sreg[i] >= 0 && pm_lo[i] <= pm_hi[best] && pm_lo[best] <= pm_hi[i])
+        m = m & ~(1 << pm_sreg[i]);         // while this one is alive
+      i = i + 1;
+    }
+    r = -1;
+    if (pm_cfree[best]) {                   // a call-free slot takes a callee-
+      x = 0;                                // written register first and leaves
+      while (x < PM_POOL && r < 0) {        // the preserved ones to the others
+        if ((m & pm_haz) & (1 << pm_pool[x])) r = pm_pool[x];
+        x = x + 1;
       }
+    }
+    x = 0;
+    while (x < PM_POOL && r < 0) {          // then a register already in the
+      if ((m & used) & (1 << pm_pool[x])) r = pm_pool[x];   // save list (free)
       x = x + 1;
     }
+    x = 0;
+    while (x < PM_POOL && r < 0) {
+      if (m & (1 << pm_pool[x])) r = pm_pool[x];
+      x = x + 1;
+    }
+    if (r < 0) continue;                    // every register is busy here
     pm_sreg[best] = r;
-    pm_selreg[npro] = r;
-    npro = npro + 1;
+    used = used | (1 << r);
+    if (best >= 258) npar = npar + 1;
+  }
+  npro = 0;                                 // the save list: the registers in
+  x = 0;                                    // use, in pool order
+  while (x < PM_POOL) {
+    if (used & (1 << pm_pool[x])) { pm_selreg[npro] = pm_pool[x]; npro = npro + 1; }
+    x = x + 1;
   }
   if (!npro) return 0;
   // the entry loads need the mov r7, sp anchor (cc's phold); cc's promote
@@ -3111,6 +3197,9 @@ int promote_pass() {
   pm_bme = (int *)malloc((nwin + 2) * 4); pm_np = (int *)malloc((nwin + 2) * 4);
   pm_wname = bl_wname;
   pm_pdep = (int *)malloc((nlines + 4) * 4);
+  pm_lend = (int *)malloc((nlines + 4) * 4);
+  pm_lo = (int *)malloc(512 * 4); pm_hi = (int *)malloc(512 * 4);
+  pm_cfree = (int *)malloc(512 * 4);
   pm_sw = (int *)malloc(512 * 4); pm_sf = (int *)malloc(512 * 4);
   pm_sreg = (int *)malloc(512 * 4); pm_selreg = (int *)malloc(5 * 4);
   pm_iena = (int *)malloc((nlines + 2) * 4);

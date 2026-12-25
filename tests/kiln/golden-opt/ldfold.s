@@ -67,9 +67,8 @@ kL0:
 	str	r1, [r2]
 	movw	r4, #0
 	movw	r4, #0
-	addw	r0, r9, #8
-	mov	r1, r0
 	movw	r0, #2
+	addw	r1, r9, #8
 	str	r0, [r1]
 	ldr	r0, [r9, #8]
 	mov	r1, r0

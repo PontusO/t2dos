@@ -39,14 +39,11 @@ scale:
 	movw	r0, #3
 	muls	r0, r1
 	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	ldr	r0, [r7, #-8]
 kL3:
 	mov	sp, r7
@@ -54,18 +51,14 @@ kL3:
 	.global	moved
 moved:
 	push	{r7, lr}
-	mov	r7, sp
-	addw	r0, r9, #8
-	push	{r0}
 	ldr	r0, [r9, #12]
 	mov	r1, r0
 	movw	r0, #3
 	muls	r0, r1
-	pop	{r1}
+	addw	r1, r9, #8
 	str	r0, [r1]
 	ldr	r0, [r9, #8]
 kL4:
-	mov	sp, r7
 	pop	{r7, pc}
 	.global	main
 main:

@@ -12,7 +12,7 @@ kL0:
 	pop	{r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #16
 	movw	r0, #0
@@ -76,8 +76,7 @@ kL1:
 	str	r1, [r2]
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
-	movw	r0, #1
-	str	r0, [r7, #-8]
+	movw	r4, #1
 	ldr	r0, [r9, #0]
 	movw	r1, #8
 	movt	r1, #0
@@ -137,7 +136,7 @@ kL9:
 	pop	{r0}
 	subw	r1, r7, #16
 	str	r0, [r1]
-	ldr	r0, [r7, #-8]
+	mov	r0, r4
 	cmp	r0, #0
 	beq.w	kL10
 	ldr	r0, [r9, #0]
@@ -272,7 +271,7 @@ kL14:
 	add	sp, #4
 kL2:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL4:
 	movw	r0, #2
 	push	{r0}

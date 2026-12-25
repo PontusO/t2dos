@@ -353,6 +353,8 @@ APPS = os.path.join(ROOT, 'src', 'kiln', 'apps')
 OPTCASES = os.path.join(CASES, 'optcases')
 
 KL_DEF = re.compile(r'^kL\d+:$')
+# a function's return pop: {r7, pc}, or the list promote grew ({r4, r7, pc})
+EPI_POP = re.compile(r'^\tpop\t\{(r\d+, )*r7(, r\d+)*, pc\}$')
 KL_BR = re.compile(r'^\tb\w*\.w\t(kL\d+)$')
 
 
@@ -379,10 +381,10 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('an unreferenced kL label')
     for i in range(len(lines) - 1):
         nxt = lines[i + 1] or ''
-        if lines[i] == '\tpop\t{r7, pc}':
+        if EPI_POP.match(lines[i]):          # promote may grow the list
             if KL_DEF.match(nxt):
                 have.add('a trap tail after a pop {r7, pc}')
-            if nxt.startswith('\t.global\t'):
+            if lines[i] == '\tpop\t{r7, pc}' and nxt.startswith('\t.global\t'):
                 have.add('a function boundary right after a pop {r7, pc}')
         if (lines[i].startswith('\tpop\t{r') and lines[i] != '\tpop\t{r7, pc}'
                 and nxt.startswith('\tmov')):
@@ -531,7 +533,7 @@ def opt_shape_problems(name, text, leg='plain'):
             w += 1
         wnum[i] = w
     epipos = {wnum[i]: i for i, l in enumerate(lines)
-              if l == '\tpop\t{r7, pc}' and wnum[i]}
+              if EPI_POP.match(l) and wnum[i]}
     traps = {}
     for i, l in enumerate(lines):
         if KL_DEF.match(l) and wnum[i] in epipos and i > epipos[wnum[i]]:
@@ -622,19 +624,26 @@ FOLD_SHAPES = {
                'a compact sub sp,#N frame reservation',
                'a surviving movw/movt/sub.w frame trio'],
     'dropframe': ['a surviving movw/movt/sub.w frame trio'],
+    # kiln-29 (promote by span): the slot bigframe stored right after its
+    # call now rides a register, so the folded frame store is gone and the
+    # grown save list is the answer.
     'bigframe': ['a compact sub sp,#N frame reservation',
                  'a surviving movw/movt/sub.w frame trio',
-                 'a reattribution fold: a frame store right after a call'],
+                 'a grown save list: channel registers in the push'],
     'bufpark': ['a compact sub sp,#N frame reservation',
                 'a trio kept right above the folded park head'],
     # stage C (Task 3): reattr's -O answers. parkrmw: the parks across bl fold.
     # parkrefuse: the control folds while all three refused parks stay put.
     # parkhand: the handoffs refuse (label wall), bigframe: its bl park folds.
-    'parkrmw': ['a reattribution fold: a frame store right after a call',
-                'an [r7, #off] direct frame access'],
-    'parkrefuse': ['a reattribution fold: a frame store right after a call',
-                   'a store park kept: pop {r1} straight into str r0, [r1]'],
-    'parkhand': ['a handoff kept: mov r1, r0 ahead of a store through [r1]'],
+    # kiln-29 (direct-store assignment): under -O a scalar `x = expr` no longer
+    # parks its slot address, so these three sources have no park left for
+    # reattr to fold or refuse on the -O face (their plain faces still carry
+    # every park, OPT_SHAPES above). With no address taken, promote now gives
+    # their slots registers, and that is the shape the -O face answers with.
+    'parkrmw': ['a grown save list: channel registers in the push'],
+    'parkrefuse': ['a grown save list: channel registers in the push'],
+    'parkhand': ['a grown save list: channel registers in the push',
+                 'a grown return: the pop lists its push\'s channels'],
     # stage D (Task 4): the promote port's -O answers. promsimple: base
     # receipts; promselect: the cap; promparam: the shifted hidden dest;
     # promcall: the unresolved-call pool; prom6b: the load-first params.

@@ -76,11 +76,8 @@ kL1:
 	str	r0, [r1, #4]
 	addw	r0, r9, #20
 	str	r0, [r1, #8]
-	subw	r0, r7, #4
-	push	{r0}
 	bl	sborrowm
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	subw	r1, r7, #4
 	ldr	r1, [r1]
 	ldr	r2, [r1]

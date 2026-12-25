@@ -104,19 +104,13 @@ kL1:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	bl	key
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #8
-	push	{r0}
+	str	r0, [r7, #-4]
 	movw	r0, #2
 	mov	r1, r0
 	movw	r0, #2
 	subs	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 kL3:
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
@@ -185,8 +179,6 @@ kL10:
 	ldr	r2, [r2]
 	adds	r2, r2, r1
 	strb	r0, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	push	{r0}
 	movw	r0, #2
@@ -214,8 +206,7 @@ kL12:
 	subs	r0, r1, r0
 	pop	{r1}
 	subs	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	addw	r2, r9, #0

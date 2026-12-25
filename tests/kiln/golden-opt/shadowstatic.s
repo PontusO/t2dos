@@ -3,17 +3,14 @@
 	.text
 	.global	f
 f:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
-	subw	r0, r7, #4
-	mov	r1, r0
-	movw	r0, #3
-	str	r0, [r1]
-	ldr	r0, [r7, #-4]
+	movw	r4, #3
+	mov	r0, r4
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.global	main
 main:
 	push	{r7, lr}
@@ -80,9 +77,8 @@ kL1:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	addw	r0, r9, #8
-	mov	r1, r0
 	movw	r0, #4
+	addw	r1, r9, #8
 	str	r0, [r1]
 	ldr	r0, [r9, #8]
 	mov	r1, r0

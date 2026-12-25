@@ -3,24 +3,20 @@
 	.text
 	.global	count
 count:
-	push	{r7, lr}
+	push	{r4, r5, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
+	movw	r5, #0
 	movw	r0, #0
-	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	mov	r1, r0
-	movw	r0, #0
-	str	r0, [r1]
+	mov	r4, r0
 kL1:
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	ldr	r0, [r7, #8]
+	mov	r1, r4
+	ldr	r0, [r7, #16]
 	ldr	r0, [r0]
 	cmp	r1, r0
 	bge.w	kL2
-	ldr	r0, [r7, #-8]
-	addw	r1, r7, #8
+	mov	r0, r4
+	addw	r1, r7, #16
 	ldr	r1, [r1]
 	ldr	r2, [r1]
 	cmp	r0, r2
@@ -33,29 +29,21 @@ kL3:
 	movw	r0, #32
 	cmp	r1, r0
 	blt.w	kL5
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r5
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r5, r0
 kL5:
-	subw	r0, r7, #8
-	push	{r0}
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL1
 kL2:
-	ldr	r0, [r7, #-4]
+	mov	r0, r5
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r5, r7, pc}
 kL4:
 	push	{r0}
 	addw	r0, r9, #28
@@ -255,7 +243,7 @@ kL14:
 	add	sp, #4
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #16
 	movw	r0, #0
@@ -550,18 +538,14 @@ kL35:
 	push	{r0}
 	bl	echo
 	add	sp, #4
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	count
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	movw	r0, #48
 	mov	r1, r0
-	ldr	r0, [r7, #-12]
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -595,7 +579,7 @@ kL35:
 	add	sp, #4
 kL16:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL18:
 	movw	r0, #2
 	push	{r0}

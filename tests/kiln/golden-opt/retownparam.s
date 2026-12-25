@@ -104,14 +104,11 @@ kL6:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	f
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	ldr	r0, [r7, #-12]
 	ldr	r0, [r0, #0]
 	mov	r1, r0

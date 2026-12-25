@@ -123,8 +123,6 @@ kL8:
 	ldr	r2, [r2]
 	adds	r2, r2, r1
 	strb	r0, [r2]
-	subw	r0, r7, #8
-	push	{r0}
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #-20]
@@ -149,8 +147,7 @@ kL10:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #12
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	mov	r2, sp
@@ -165,8 +162,6 @@ kL10:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	subw	r0, r7, #12
-	push	{r0}
 	bl	one
 	cmp	r0, #0
 	beq.w	kL12
@@ -179,13 +174,9 @@ kL12:
 	movne	r0, #1
 	moveq	r0, #0
 kL13:
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #4
-	push	{r0}
+	str	r0, [r7, #-12]
 	bl	one
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	movw	r0, #48
 	mov	r1, r0
 	ldr	r0, [r7, #-12]
@@ -217,14 +208,11 @@ kL13:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	subw	r0, r7, #8
-	push	{r0}
 	movw	r0, #3
 	push	{r0}
 	bl	take
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	movw	r0, #48
 	mov	r1, r0
 	ldr	r0, [r7, #-8]

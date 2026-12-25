@@ -18,10 +18,8 @@ seven:
 	str	r0, [r7, #-8]
 	movw	r0, #0
 	str	r0, [r7, #-12]
-	subw	r0, r7, #16
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 kL1:
 	ldr	r0, [r7, #-12]
 	mov	r1, r0
@@ -48,13 +46,11 @@ kL1:
 	ldr	r0, [r7, #12]
 	adds	r0, r1, r0
 	str	r0, [r7, #-8]
-	addw	r0, r7, #8
-	push	{r0}
 	ldr	r0, [r7, #8]
 	mov	r1, r0
 	movw	r0, #1
 	subs	r0, r1, r0
-	pop	{r1}
+	addw	r1, r7, #8
 	str	r0, [r1]
 	b.w	kL1
 kL2:

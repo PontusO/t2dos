@@ -3,39 +3,31 @@
 	.text
 	.global	sum3
 sum3:
-	push	{r4, r5, r6, r7, lr}
+	push	{r4, r5, r6, r7, r10, lr}
 	mov	r7, sp
 	sub	sp, #8
-	ldr	r4, [r7, #20]
 	ldr	r5, [r7, #24]
 	ldr	r6, [r7, #28]
-	subw	r0, r7, #4
-	mov	r1, r0
+	ldr	r10, [r7, #32]
 	movw	r0, #0
-	str	r0, [r1]
+	mov	r4, r0
 kL1:
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #40
 	cmp	r1, r0
 	bge.w	kL2
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
+	adds	r0, r4, r10
 	mov	r1, r0
 	adds	r0, r1, r6
 	mov	r1, r0
 	adds	r0, r1, r5
-	mov	r1, r0
-	adds	r0, r1, r4
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL1
 kL2:
-	ldr	r0, [r7, #-4]
+	mov	r0, r4
 kL0:
 	mov	sp, r7
-	pop	{r4, r5, r6, r7, pc}
+	pop	{r4, r5, r6, r7, r10, pc}
 	.global	main
 main:
 	push	{r7, lr}

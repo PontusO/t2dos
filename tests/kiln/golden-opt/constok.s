@@ -42,7 +42,7 @@ kL0:
 	pop	{r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r5, r7, lr}
 	mov	r7, sp
 	sub	sp, #16
 	movw	r0, #0
@@ -105,27 +105,21 @@ kL1:
 	addw	r2, r9, #4
 	str	r1, [r2]
 	bl	key
-	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	push	{r0}
+	mov	r5, r0
 	movw	r0, #2
 	mov	r1, r0
 	movw	r0, #2
 	subs	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 kL3:
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #2
 	cmp	r1, r0
 	bge.w	kL4
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
-	adds	r0, r1, r0
-	str	r0, [r7, #-8]
-	ldr	r0, [r7, #-8]
+	adds	r4, r1, r0
+	mov	r0, r4
 	push	{r0}
 	movw	r0, #1000
 	mov	r1, r0
@@ -182,9 +176,7 @@ kL10:
 	ldr	r2, [r2]
 	adds	r2, r2, r1
 	strb	r0, [r2]
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
+	mov	r0, r5
 	push	{r0}
 	movw	r0, #2
 	mov	r1, r0
@@ -210,17 +202,14 @@ kL12:
 	subs	r0, r2, r0
 	subs	r0, r1, r0
 	pop	{r1}
-	subs	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	subs	r5, r1, r0
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	addw	r2, r9, #0
 	str	r1, [r2]
 	movw	r0, #48
 	mov	r1, r0
-	ldr	r0, [r7, #-4]
-	adds	r0, r1, r0
+	adds	r0, r1, r5
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -253,7 +242,7 @@ kL12:
 	add	sp, #4
 kL2:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r5, r7, pc}
 kL11:
 	push	{r0}
 	addw	r0, r9, #28

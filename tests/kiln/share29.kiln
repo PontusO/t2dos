@@ -1,0 +1,101 @@
+## expect: 4950 285 15 13 1275 47 9 4950\n
+# phase 29: promote shares a register between variables whose lifetimes do
+# not overlap, and gives a variable that is never live across a call a
+# register a callee may overwrite. Each function below leans on one edge of
+# those two rules; the printed numbers are the same on the plain, -O and -Os
+# builds.
+
+fn bump(int v) -> int {
+  let a = v + 1;
+  let b = a * 2;
+  let c = b - a;
+  return c;
+}
+
+# two loops in a row: i/s and j/t never live at the same time, so they may
+# share registers; the first loop's answer must survive the second.
+fn twoloops() -> int {
+  let s = 0;
+  let i = 0;
+  while (i < 100) { s = s + i; i = i + 1; }
+  put_int(s); putchar(32);
+  let t = 0;
+  let j = 0;
+  while (j < 10) { t = t + j * j; j = j + 1; }
+  return t;
+}
+
+# carried: x is written at the bottom of the loop, a call follows, and the
+# value is read at the top of the next round. It IS live across the call.
+fn carried() -> int {
+  let x = 0;
+  let k = 0;
+  let acc = 0;
+  while (k < 5) {
+    acc = acc + x;
+    x = k + 1;
+    k = bump(k);
+  }
+  return acc + x;
+}
+
+# continue and break: two branches back to one loop head, and an early way
+# out, with a value read after the loop.
+fn skips() -> int {
+  let n = 0;
+  let i = 0;
+  let last = 0;
+  while (i < 50) {
+    i = i + 1;
+    if (i % 2 == 0) { continue; }
+    if (i > 13) { break; }
+    n = n + 1;
+    last = i;
+  }
+  return last;
+}
+
+# nested loops with the inner counter reborn every round, and an outer
+# value that lives across the whole nest.
+fn nest() -> int {
+  let tot = 0;
+  let a = 0;
+  while (a < 50) {
+    let b = 0;
+    while (b <= a) { tot = tot + 1; b = b + 1; }
+    a = a + 1;
+  }
+  return tot;
+}
+
+# call-free locals next to locals that span calls, in one function.
+fn mixed(int p) -> int {
+  let keep = p * 2;
+  let u = 0;
+  let w = 0;
+  while (u < 4) { w = w + u; u = u + 1; }
+  let r = bump(w);
+  let z = 0;
+  let q = 0;
+  while (q < 3) { z = z + q; q = q + 1; }
+  return keep + r + z + bump(keep);
+}
+
+fn main() -> int {
+  let first = twoloops();
+  put_int(first); putchar(32);
+  put_int(carried()); putchar(32);
+  put_int(skips()); putchar(32);
+  put_int(nest()); putchar(32);
+  put_int(mixed(9)); putchar(32);
+  let g = 0;
+  let h = 0;
+  while (g < 9) { h = h + 1; g = g + 1; }
+  put_int(h); putchar(32);
+  let s2 = 0;
+  let i2 = 0;
+  while (i2 < 100) { s2 = s2 + i2; i2 = i2 + 1; }
+  put_int(s2);
+  putchar(10);
+  exit(0);
+}

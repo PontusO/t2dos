@@ -86,25 +86,20 @@ kL2:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	addw	r0, r9, #8
-	mov	r1, r0
 	movw	r0, #7
+	addw	r1, r9, #8
 	str	r0, [r1]
-	addw	r0, r9, #8
-	push	{r0}
 	ldr	r0, [r9, #8]
 	push	{r0}
 	bl	id
 	add	sp, #4
-	pop	{r1}
+	addw	r1, r9, #8
 	str	r0, [r1]
-	addw	r0, r9, #8
-	push	{r0}
 	ldr	r0, [r9, #8]
 	push	{r0}
 	bl	use
 	add	sp, #4
-	pop	{r1}
+	addw	r1, r9, #8
 	str	r0, [r1]
 	movw	r0, #48
 	push	{r0}

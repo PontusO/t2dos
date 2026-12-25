@@ -6,10 +6,8 @@ fill:
 	push	{r7, lr}
 	mov	r7, sp
 	sub	sp, #8
-	subw	r0, r7, #4
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 kL1:
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
@@ -69,14 +67,11 @@ kL5:
 	strb	r0, [r3]
 	add	r2, #1
 	str	r2, [r1]
-	subw	r0, r7, #4
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	b.w	kL1
 kL2:
 	movw	r0, #0
@@ -239,11 +234,10 @@ kL15:
 	add	r1, #4
 	b.w	kL15
 kL16:
-	str	r0, [r7, #-16]
-	subw	r0, r7, #20
-	mov	r1, r0
-	movw	r0, #0
+	subw	r1, r7, #16
 	str	r0, [r1]
+	movw	r0, #0
+	str	r0, [r7, #-20]
 kL17:
 	ldr	r0, [r7, #-20]
 	mov	r1, r0
@@ -262,14 +256,11 @@ kL19:
 	ldr	r2, [r2]
 	adds	r2, r2, r1
 	strb	r0, [r2]
-	subw	r0, r7, #20
-	push	{r0}
 	ldr	r0, [r7, #-20]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-20]
 	b.w	kL17
 kL18:
 	movw	r0, #0

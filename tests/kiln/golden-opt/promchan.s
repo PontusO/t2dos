@@ -3,26 +3,20 @@
 	.text
 	.global	keep
 keep:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
-	movw	r0, #0
-	str	r0, [r7, #-4]
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #8]
+	movw	r4, #0
+	ldr	r0, [r7, #12]
 	mov	r1, r0
-	ldr	r0, [r7, #-4]
-	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
-	ldr	r0, [r7, #-4]
+	adds	r4, r1, r4
+	mov	r0, r4
 kL0:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #24
 	movw	r0, #0
@@ -86,8 +80,7 @@ kL1:
 	str	r1, [r2]
 	movw	r0, #0
 	str	r0, [r7, #-4]
-	movw	r0, #0
-	str	r0, [r7, #-8]
+	movw	r4, #0
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-12]
 	ldr	r0, [r9, #0]
@@ -296,38 +289,29 @@ kL22:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #12
-	subw	r0, r7, #4
-	push	{r0}
 	movw	r0, #2
 	push	{r0}
 	bl	keep
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	addw	r2, r9, #0
 	str	r1, [r2]
 kL24:
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	mov	r1, r4
 	ldr	r0, [r7, #-4]
 	cmp	r1, r0
 	bge.w	kL25
-	subw	r0, r7, #8
-	push	{r0}
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL24
 kL25:
 	movw	r0, #48
 	mov	r1, r0
-	ldr	r0, [r7, #-8]
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -357,7 +341,7 @@ kL25:
 	add	sp, #4
 kL2:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL8:
 	push	{r0}
 	addw	r0, r9, #28

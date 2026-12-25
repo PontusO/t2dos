@@ -11,14 +11,10 @@ scale:
 	movw	r0, #3
 	muls	r0, r1
 	mov	r4, r0
-	subw	r0, r7, #8
-	push	{r0}
 	mov	r1, r4
 	movw	r0, #1
-	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
-	ldr	r0, [r7, #-8]
+	adds	r4, r1, r0
+	mov	r0, r4
 kL0:
 	mov	sp, r7
 	pop	{r4, r7, pc}

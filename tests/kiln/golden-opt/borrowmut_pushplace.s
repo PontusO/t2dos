@@ -251,14 +251,11 @@ kL20:
 	add	sp, #4
 	pop	{r0}
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	heldqm
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	addw	r1, r1, #4

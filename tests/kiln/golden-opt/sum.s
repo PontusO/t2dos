@@ -3,7 +3,7 @@
 	.text
 	.global	main
 main:
-	push	{r4, r7, lr}
+	push	{r4, r5, r6, r7, r10, lr}
 	mov	r7, sp
 	sub	sp, #24
 	movw	r0, #0
@@ -65,20 +65,15 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
+	movw	r4, #0
 	movw	r0, #0
-	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	mov	r1, r0
-	movw	r0, #0
-	str	r0, [r1]
+	mov	r5, r0
 kL2:
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #9
 	cmp	r1, r0
 	bgt.w	kL3
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #2
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
@@ -86,67 +81,46 @@ kL2:
 	movw	r0, #1
 	cmp	r1, r0
 	bne.w	kL4
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL2
 kL4:
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	ldr	r0, [r7, #-4]
-	adds	r0, r1, r0
-	str	r0, [r7, #-8]
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	adds	r5, r5, r4
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL2
 kL3:
-	movw	r0, #0
-	str	r0, [r7, #-12]
-	subw	r0, r7, #16
-	mov	r1, r0
+	movw	r10, #0
 	movw	r0, #100
-	str	r0, [r1]
+	mov	r4, r0
 kL5:
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	cmp	r1, r0
 	blt.w	kL6
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	ldr	r0, [r7, #-16]
+	mov	r1, r5
+	mov	r0, r4
 	sdiv	r0, r1, r0
-	mov	r4, r0
-	mov	r1, r4
+	mov	r6, r0
+	mov	r1, r6
 	movw	r0, #0
 	cmp	r1, r0
 	ble.w	kL7
-	subw	r0, r7, #12
-	mov	r1, r0
 	movw	r0, #1
-	str	r0, [r1]
+	mov	r10, r0
 kL7:
-	ldr	r0, [r7, #-12]
-	mov	r1, r0
+	mov	r1, r10
 	movw	r0, #1
 	cmp	r1, r0
 	bne.w	kL8
 	movs	r0, #1
 	b.w	kL9
 kL8:
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	cmp	r1, r0
 	ite	eq
@@ -161,7 +135,7 @@ kL9:
 	beq.w	kL10
 	movw	r0, #48
 	push	{r0}
-	mov	r1, r4
+	mov	r1, r6
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
@@ -181,14 +155,10 @@ kL9:
 	pop	{r4}
 	add	sp, #4
 kL10:
-	subw	r0, r7, #16
-	push	{r0}
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #10
 	sdiv	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL5
 kL6:
 	movw	r0, #0
@@ -207,7 +177,7 @@ kL6:
 	add	sp, #4
 kL1:
 	mov	sp, r7
-	pop	{r4, r7, pc}
+	pop	{r4, r5, r6, r7, r10, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0

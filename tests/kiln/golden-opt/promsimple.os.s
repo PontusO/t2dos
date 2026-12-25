@@ -8,10 +8,8 @@ hot:
 	sub	sp, #8
 	movw	r0, #0
 	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 kL1:
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
@@ -23,14 +21,11 @@ kL1:
 	ldr	r0, [r7, #8]
 	adds	r0, r1, r0
 	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	b.w	kL1
 kL2:
 	ldr	r0, [r7, #-8]
@@ -101,14 +96,11 @@ kL3:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	movw	r0, #2
 	push	{r0}
 	bl	hot
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	movw	r0, #48
 	mov	r1, r0
 	ldr	r0, [r7, #-4]

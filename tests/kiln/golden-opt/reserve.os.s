@@ -145,14 +145,11 @@ kL4:
 	movw	r0, #0
 	cmp	r1, r0
 	ble.w	kL10
-	subw	r0, r7, #8
-	push	{r0}
 	movw	r0, #0
 	mov	r1, r0
 	ldr	r0, [r7, #-8]
 	subs	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 kL10:
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
@@ -214,12 +211,9 @@ kL14:
 	str	r2, [r1]
 	b.w	kL16
 kL11:
-	subw	r0, r7, #12
-	push	{r0}
 	movw	r0, #1
 	negs	r0, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 kL17:
 	ldr	r0, [r7, #-12]
 	push	{r0}
@@ -234,14 +228,11 @@ kL17:
 	movlt	r0, #0
 	cmp	r0, #0
 	beq.w	kL18
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-12]
 	mov	r1, r0
 	movw	r0, #10
 	muls	r0, r1
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	b.w	kL17
 kL18:
 kL19:
@@ -315,14 +306,11 @@ kL23:
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-12]
 	mov	r1, r0
 	movw	r0, #10
 	sdiv	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	b.w	kL19
 kL20:
 kL16:
@@ -540,8 +528,6 @@ kL33:
 	add	r1, r0, #12
 	str	r1, [r0, #8]
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	push	{r0}
 	movw	r0, #1000
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -584,8 +570,7 @@ kL35:
 kL37:
 	mov	r0, r2
 kL38:
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	ldr	r0, [r7, #-12]
 	push	{r0}
 	bl	put_int
