@@ -91,20 +91,15 @@ kL2:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	movw	r0, #6
 	push	{r0}
 	bl	fact
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	movw	r0, #0
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	mov	r1, r0
 	movw	r0, #100
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 kL4:
 	ldr	r0, [r7, #-12]
 	mov	r1, r0
@@ -121,10 +116,8 @@ kL4:
 	movw	r0, #0
 	cmp	r1, r0
 	ble.w	kL6
-	subw	r0, r7, #8
-	mov	r1, r0
 	movw	r0, #1
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 kL6:
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
@@ -171,14 +164,11 @@ kL8:
 	pop	{r4}
 	add	sp, #4
 kL9:
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-12]
 	mov	r1, r0
 	movw	r0, #10
 	sdiv	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	b.w	kL4
 kL5:
 	movw	r0, #0

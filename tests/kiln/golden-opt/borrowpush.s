@@ -3,25 +3,22 @@
 	.text
 	.global	fill
 fill:
-	push	{r4, r7, lr}
+	push	{r4, r5, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
-	ldr	r4, [r7, #12]
-	subw	r0, r7, #4
-	mov	r1, r0
+	ldr	r5, [r7, #16]
 	movw	r0, #0
-	str	r0, [r1]
+	mov	r4, r0
 kL1:
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	mov	r0, r4
+	mov	r1, r4
+	mov	r0, r5
 	cmp	r1, r0
 	ite	lt
 	movlt	r0, #1
 	movge	r0, #0
 	cmp	r0, #0
 	beq.w	kL2
-	addw	r1, r7, #16
+	addw	r1, r7, #20
 	ldr	r1, [r1]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
@@ -62,7 +59,7 @@ kL4:
 	str	r3, [r2, #4]
 kL5:
 	movw	r0, #65
-	addw	r1, r7, #16
+	addw	r1, r7, #20
 	ldr	r1, [r1]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
@@ -70,20 +67,16 @@ kL5:
 	strb	r0, [r3]
 	add	r2, #1
 	str	r2, [r1]
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL1
 kL2:
 	movw	r0, #0
 kL0:
 	mov	sp, r7
-	pop	{r4, r7, pc}
+	pop	{r4, r5, r7, pc}
 kL7:
 	movw	r0, #2
 	push	{r0}
@@ -262,13 +255,11 @@ kL17:
 kL19:
 	movw	r0, #90
 	strb	r0, [r4]
-	subw	r0, r7, #20
-	mov	r1, r0
 	ldr	r0, [r7, #-20]
-	mov	r2, r0
+	mov	r1, r0
 	movw	r0, #1
-	adds	r0, r2, r0
-	str	r0, [r1]
+	adds	r0, r1, r0
+	str	r0, [r7, #-20]
 	mov	r2, r4
 	movw	r3, #1
 	movt	r3, #0

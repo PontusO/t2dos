@@ -65,10 +65,8 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 kL2:
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
@@ -204,14 +202,11 @@ kL12:
 	ldr	r1, [r1]
 	addw	r2, r9, #0
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	b.w	kL2
 kL3:
 	movw	r0, #99

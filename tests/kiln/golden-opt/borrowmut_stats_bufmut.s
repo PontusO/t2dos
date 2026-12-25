@@ -329,8 +329,6 @@ kL29:
 	add	sp, #4
 	pop	{r0}
 	str	r0, [r7, #-12]
-	subw	r0, r7, #16
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	heldm
@@ -351,8 +349,7 @@ kL29:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #8
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 	subw	r1, r7, #4
 	ldr	r1, [r1]
 	addw	r2, r9, #0

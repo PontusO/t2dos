@@ -3,7 +3,7 @@
 	.text
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
 	movw	r0, #0
@@ -65,18 +65,15 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	mov	r1, r0
 	movw	r0, #9
-	str	r0, [r1]
+	mov	r4, r0
 kL2:
 	movw	r0, #1
 	cmp	r0, #0
 	beq.w	kL3
 	movw	r0, #48
 	mov	r1, r0
-	ldr	r0, [r7, #-4]
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -90,13 +87,10 @@ kL2:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
-	subs	r0, r1, r0
-	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	subs	r4, r1, r0
+	mov	r1, r4
 	movw	r0, #0
 	cmp	r1, r0
 	ite	lt
@@ -123,7 +117,7 @@ kL3:
 	add	sp, #4
 kL1:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0

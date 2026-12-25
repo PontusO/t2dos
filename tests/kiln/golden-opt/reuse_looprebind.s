@@ -9,7 +9,7 @@ kL0:
 	pop	{r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #16
 	movw	r0, #0
@@ -71,13 +71,10 @@ kL1:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	mov	r4, r0
 kL3:
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #2
 	cmp	r1, r0
 	bge.w	kL4
@@ -118,14 +115,10 @@ kL8:
 	str	r1, [r2]
 	movw	r0, #5
 	str	r0, [r7, #-16]
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL3
 kL4:
 	ldr	r0, [r7, #-16]
@@ -161,7 +154,7 @@ kL4:
 	add	sp, #4
 kL2:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL6:
 	movw	r0, #2
 	push	{r0}

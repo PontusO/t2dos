@@ -7,8 +7,6 @@ kL38:
 	movw	r0, #16
 	cmp	r1, r0
 	bge.w	kL39
-	subw	r0, r7, #24
-	push	{r0}
 	ldr	r0, [r7, #-24]
 	push	{r0}
 	ldr	r0, [r7, #-16]
@@ -23,14 +21,10 @@ kL40:
 	ldrb	r0, [r0]
 	pop	{r1}
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #16
-	push	{r0}
+	str	r0, [r7, #-24]
 	ldr	r0, [r7, #-16]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 	b.w	kL38

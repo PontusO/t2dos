@@ -189,29 +189,21 @@ kL9:
 	str	r1, [r2]
 	movw	r0, #0
 	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 kL11:
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #5000
 	cmp	r1, r0
 	bge.w	kL12
-	subw	r0, r7, #8
-	push	{r0}
 	bl	leak
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #4
-	push	{r0}
+	str	r0, [r7, #-8]
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	b.w	kL11
 kL12:
 	ldr	r0, [r7, #-8]

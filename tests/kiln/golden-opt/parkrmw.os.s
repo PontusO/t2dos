@@ -100,33 +100,21 @@ kL3:
 	str	r0, [r7, #-4]
 	movw	r0, #0
 	str	r0, [r7, #-8]
-	subw	r0, r7, #4
-	push	{r0}
 	bl	probe
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #8
-	push	{r0}
+	str	r0, [r7, #-4]
 	bl	probe2
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #8
-	push	{r0}
+	str	r0, [r7, #-8]
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	probe3
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #4
-	push	{r0}
+	str	r0, [r7, #-8]
 	ldr	r0, [r7, #-4]
 	push	{r0}
 	bl	probe
 	pop	{r1}
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	movw	r0, #48
 	push	{r0}
 	ldr	r0, [r7, #-4]

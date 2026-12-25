@@ -135,14 +135,11 @@ kL10:
 	ldr	r0, [r7, #12]
 	cmp	r1, r0
 	bge.w	kL11
-	subw	r0, r7, #4
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	b.w	kL10
 kL11:
 	ldr	r0, [r7, #-16]

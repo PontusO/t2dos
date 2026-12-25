@@ -112,19 +112,13 @@ kL7:
 	str	r0, [r7, #-8]
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-12]
-	subw	r0, r7, #16
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	id
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #20
-	push	{r0}
+	str	r0, [r7, #-16]
 	bl	glob
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-20]
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	addw	r2, r9, #0

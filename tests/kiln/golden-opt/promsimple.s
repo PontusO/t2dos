@@ -3,35 +3,29 @@
 	.text
 	.global	hot
 hot:
-	push	{r4, r5, r7, lr}
+	push	{r4, r5, r6, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
-	ldr	r5, [r7, #16]
+	ldr	r6, [r7, #20]
 	movw	r4, #0
-	subw	r0, r7, #8
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	mov	r5, r0
 kL1:
 	mov	r1, r4
 	movw	r0, #8
 	cmp	r1, r0
 	bge.w	kL2
-	adds	r4, r4, r5
-	subw	r0, r7, #8
-	push	{r0}
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	adds	r4, r4, r6
+	mov	r1, r5
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r5, r0
 	b.w	kL1
 kL2:
-	ldr	r0, [r7, #-8]
+	mov	r0, r5
 kL0:
 	mov	sp, r7
-	pop	{r4, r5, r7, pc}
+	pop	{r4, r5, r6, r7, pc}
 	.global	main
 main:
 	push	{r7, lr}
@@ -96,14 +90,11 @@ kL3:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	subw	r0, r7, #4
-	push	{r0}
 	movw	r0, #2
 	push	{r0}
 	bl	hot
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	movw	r0, #48
 	mov	r1, r0
 	ldr	r0, [r7, #-4]

@@ -125,7 +125,7 @@ kL2:
 	add	sp, #4
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
 	movw	r0, #0
@@ -187,28 +187,20 @@ kL9:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
+	movw	r4, #0
 	movw	r0, #0
-	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	mov	r1, r0
-	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 kL11:
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #5000
 	cmp	r1, r0
 	bge.w	kL12
 	bl	leak
 	str	r0, [r7, #-8]
-	subw	r0, r7, #4
-	push	{r0}
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	mov	r4, r0
 	b.w	kL11
 kL12:
 	ldr	r0, [r7, #-8]
@@ -227,7 +219,7 @@ kL12:
 	add	sp, #4
 kL10:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0

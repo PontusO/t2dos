@@ -78,14 +78,11 @@ kL1:
 	str	r1, [r2]
 	movw	r0, #12
 	str	r0, [r7, #-4]
-	subw	r0, r7, #8
-	push	{r0}
 	movw	r0, #3
 	push	{r0}
 	bl	use
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-8]
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
 	movw	r0, #9

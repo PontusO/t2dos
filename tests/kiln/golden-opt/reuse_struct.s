@@ -112,8 +112,6 @@ kL6:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-12]
-	subw	r0, r7, #4
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	push	{r0}
 	ldr	r0, [r7, #-12]
@@ -122,8 +120,7 @@ kL6:
 	add	sp, #4
 	pop	{r1}
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	addw	r2, r9, #0
@@ -159,8 +156,6 @@ kL9:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-20]
-	subw	r0, r7, #4
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	push	{r0}
 	ldr	r0, [r7, #-20]
@@ -169,8 +164,7 @@ kL9:
 	add	sp, #4
 	pop	{r1}
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	subw	r1, r7, #16
 	ldr	r1, [r1]
 	addw	r2, r9, #0

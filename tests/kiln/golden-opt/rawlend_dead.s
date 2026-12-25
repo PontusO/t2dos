@@ -247,8 +247,6 @@ kL19:
 	addw	r0, r0, #4
 	ldr	r0, [r0]
 	str	r0, [r7, #-12]
-	subw	r0, r7, #16
-	push	{r0}
 	movw	r0, #2
 	push	{r0}
 	ldr	r0, [r7, #-8]
@@ -273,8 +271,7 @@ kL20:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #12
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 	ldr	r0, [r7, #-16]
 	mov	r1, r0
 	movw	r0, #8

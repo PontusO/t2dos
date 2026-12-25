@@ -6,18 +6,14 @@ sum3:
 	push	{r7, lr}
 	mov	r7, sp
 	sub	sp, #8
-	subw	r0, r7, #4
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 kL1:
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #40
 	cmp	r1, r0
 	bge.w	kL2
-	subw	r0, r7, #4
-	push	{r0}
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	ldr	r0, [r7, #16]
@@ -28,8 +24,7 @@ kL1:
 	mov	r1, r0
 	ldr	r0, [r7, #8]
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-4]
 	b.w	kL1
 kL2:
 	ldr	r0, [r7, #-4]

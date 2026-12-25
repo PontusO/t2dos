@@ -200,14 +200,11 @@ kL14:
 	ldr	r0, [sp]
 	add	sp, #4
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	view
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #-12]

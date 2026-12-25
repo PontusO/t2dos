@@ -101,22 +101,16 @@ kL6:
 	str	r0, [r7, #-8]
 	movw	r0, #0
 	str	r0, [r7, #-12]
-	subw	r0, r7, #12
-	push	{r0}
 	movw	r0, #3
 	push	{r0}
 	bl	use
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #12
-	push	{r0}
+	str	r0, [r7, #-12]
 	ldr	r0, [r7, #-12]
 	push	{r0}
 	bl	use
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-12]
 	movw	r0, #0
 	movw	r1, #800
 	movt	r1, #0

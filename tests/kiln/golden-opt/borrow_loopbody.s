@@ -104,18 +104,13 @@ kL6:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-8]
-	subw	r0, r7, #12
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	lentp2
 	add	sp, #4
-	pop	{r1}
-	str	r0, [r1]
-	subw	r0, r7, #16
-	mov	r1, r0
+	str	r0, [r7, #-12]
 	movw	r0, #0
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 kL7:
 	ldr	r0, [r7, #-16]
 	mov	r1, r0
@@ -143,14 +138,11 @@ kL7:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	subw	r0, r7, #16
-	push	{r0}
 	ldr	r0, [r7, #-16]
 	mov	r1, r0
 	movw	r0, #2
 	adds	r0, r1, r0
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 	b.w	kL7
 kL8:
 	movw	r0, #10

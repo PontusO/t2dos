@@ -133,16 +133,13 @@ kL9:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-12]
-	subw	r0, r7, #16
-	push	{r0}
 	ldr	r0, [r7, #-8]
 	push	{r0}
 	ldr	r0, [r7, #-12]
 	push	{r0}
 	bl	pick
 	add	sp, #8
-	pop	{r1}
-	str	r0, [r1]
+	str	r0, [r7, #-16]
 	movw	r0, #48
 	mov	r1, r0
 	ldr	r0, [r7, #-16]

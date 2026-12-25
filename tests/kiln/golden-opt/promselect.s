@@ -6,19 +6,17 @@ seven:
 	push	{r4, r5, r6, r7, r10, r11, lr}
 	mov	r7, sp
 	sub	sp, #16
-	ldr	r10, [r7, #32]
-	ldr	r11, [r7, #36]
+	ldr	r11, [r7, #32]
 	ldr	r0, [r7, #40]
 	mov	r1, r0
-	adds	r6, r1, r11
-	mov	r1, r10
+	ldr	r0, [r7, #36]
+	adds	r10, r1, r0
+	mov	r1, r11
 	ldr	r0, [r7, #28]
-	adds	r5, r1, r0
+	adds	r6, r1, r0
 	movw	r4, #0
-	subw	r0, r7, #16
-	mov	r1, r0
 	movw	r0, #0
-	str	r0, [r1]
+	mov	r5, r0
 kL1:
 	mov	r1, r4
 	movw	r0, #8
@@ -27,27 +25,24 @@ kL1:
 	mov	r1, r4
 	movw	r0, #1
 	adds	r4, r1, r0
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	mov	r1, r5
 	ldr	r0, [r7, #40]
-	adds	r0, r1, r0
-	str	r0, [r7, #-16]
+	adds	r5, r1, r0
+	mov	r1, r10
+	ldr	r0, [r7, #36]
+	adds	r10, r1, r0
 	adds	r6, r6, r11
-	adds	r5, r5, r10
-	addw	r0, r7, #28
-	push	{r0}
 	ldr	r0, [r7, #28]
 	mov	r1, r0
 	movw	r0, #1
 	subs	r0, r1, r0
-	pop	{r1}
+	addw	r1, r7, #28
 	str	r0, [r1]
 	b.w	kL1
 kL2:
-	adds	r0, r6, r5
+	adds	r0, r10, r6
 	mov	r1, r0
-	ldr	r0, [r7, #-16]
-	adds	r0, r1, r0
+	adds	r0, r1, r5
 	mov	r1, r0
 	ldr	r0, [r7, #28]
 	adds	r0, r1, r0

@@ -188,6 +188,16 @@ there (seven tools IDENTICAL). The port face is untouched: apps,
 `editk.bin` and the 228-case A/B all unmoved - the sweep made the
 compiler no stronger at codegen and strictly harder to lie to.
 
+Phase 29 restatement (2026-12-25, HANDOVER 0ao., NOTES-phase29): the
+direct-store assignment. Under `-O` and `-Os` a scalar `x = expr` stores
+straight to its slot, where the old shape parked the slot address across
+the right side and so kept hot-loop variables out of promote. Board twin
+total for `kiln -O` is 75796 ms against 45245 ms for `cc -O` (1.68x;
+phase 27's gate run had 81406 ms, a different session). The `-O` apps
+ledger moves 552264 -> 532112 B and the `-Os` ledger 552766 -> 538847 B.
+Plain bytes are unmoved. `root/bin/kiln.bin` restates to 438999 B, sha256
+`d218cd5c7e0e65b8...`, selfhost-checked on the card.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 

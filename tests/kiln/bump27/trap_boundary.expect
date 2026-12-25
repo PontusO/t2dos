@@ -5,34 +5,35 @@ RUN
 ; access's own address formation, guard NOT run), then the guard exactly as
 ; the plain face emits it (the `i < 8` loop test, then the bounds compare on
 ; the REAL index against the baked length 6, the bhs to the shared trap
-; tail), the load straight off the cursor channel r4, the latch with its
-; cursor bump by step*stride = 1, and the stamp. The runtime pairing is in
+; tail), the load straight off the cursor channel r5, the latch with its
+; cursor bump by step*stride = 1, and the stamp. Since the direct-store
+; assignment (kiln-29) the index i itself rides a channel too (r4), so the
+; loop test and the guard read `mov rX, r4` where they read [r7, #-12]. The runtime pairing is in
 ; trap_boundary.run: identical stdout bytes and exit on the plain and the
 ; -O face (the trap line names the crossing index 6 and length 6).
-	ldr	r0, [r7, #-12]
+	mov	r0, r4
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	adds	r0, r0, r1
-	mov	r4, r0
+	mov	r5, r0
 kL38:
-	ldr	r0, [r7, #-12]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #8
 	cmp	r1, r0
 	bge.w	kL39
-	ldr	r0, [r7, #-12]
+	mov	r0, r4
 	movw	r1, #6
 	movt	r1, #0
 	cmp	r0, r1
 	bhs.w	kL32
 kL40:
-	ldrb	r0, [r4]
+	ldrb	r0, [r5]
 	push	{r0}
 	bl	put_int
-	mov	r2, r4
+	mov	r2, r5
 	movw	r3, #1
 	movt	r3, #0
 	adds	r2, r2, r3
-	mov	r4, r2
+	mov	r5, r2
 	b.w	kL38
 # KOPTFIRE 19 main a stride 1 step 1

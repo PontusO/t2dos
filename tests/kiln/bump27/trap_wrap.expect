@@ -22,8 +22,6 @@ kL36:
 	movt	r0, #32767
 	cmp	r1, r0
 	bge.w	kL37
-	subw	r0, r7, #16
-	push	{r0}
 	ldr	r0, [r7, #-16]
 	push	{r0}
 	ldr	r0, [r7, #-12]

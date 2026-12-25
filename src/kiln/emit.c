@@ -1946,6 +1946,23 @@ int emit_assign(struct Node *nd) {
   if (nd->b && nd->b->kind == NDot) return emit_fstore(nd);
   if (nd->b) return emit_ixstore(nd);
   if (!nd->sym) return kerr(nd->line, "no such name");   // the check pass is the gate;
+  if (optO) {
+    // -O and -Os: value first, then the store. The plain shape below parks
+    // the slot address on the stack across the right side; when that side
+    // holds a bounds check, its branch stops optk from folding the park away,
+    // and promote then drops the slot because its address is still taken. So
+    // every hot `h = h + a[i]` kept h in the frame. A name's address is fixed
+    // (r7 or r9 plus a constant) and no right side can change it, so nothing
+    // has to be evaluated before the value.
+    emit_expr(nd->a);                       // errors ride nerr, as below
+    if (!nd->sym->isstatic && !nd->sym->isparam && 4 * (nd->sym->off + 1) <= 255) {
+      if (slot_ok(nd->sym->off)) return 1;
+      return ol1("\tstr\tr0, [r7, #-%d]\n", 4 * (nd->sym->off + 1));
+    }
+    if (var_addr(1, nd->sym)) return 1;     // statics, params, far slots
+    oput("\tstr\tr0, [r1]\n");
+    return 0;
+  }
   var_addr(0, nd->sym);                                   // this is the belt
   oput("\tpush\t{r0}\n");
   emit_expr(nd->a);
