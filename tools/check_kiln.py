@@ -624,9 +624,12 @@ FOLD_SHAPES = {
                'a compact sub sp,#N frame reservation',
                'a surviving movw/movt/sub.w frame trio'],
     'dropframe': ['a surviving movw/movt/sub.w frame trio'],
+    # kiln-29 (promote by span): the slot bigframe stored right after its
+    # call now rides a register, so the folded frame store is gone and the
+    # grown save list is the answer.
     'bigframe': ['a compact sub sp,#N frame reservation',
                  'a surviving movw/movt/sub.w frame trio',
-                 'a reattribution fold: a frame store right after a call'],
+                 'a grown save list: channel registers in the push'],
     'bufpark': ['a compact sub sp,#N frame reservation',
                 'a trio kept right above the folded park head'],
     # stage C (Task 3): reattr's -O answers. parkrmw: the parks across bl fold.

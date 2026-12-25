@@ -15,57 +15,49 @@ FIRE
 	ldr	r2, [r2]
 	adds	r2, r2, r1
 	strb	r0, [r2]
-	ldr	r0, [r7, #-20]
+	mov	r0, r4
 	subw	r1, r7, #8
 	ldr	r1, [r1]
-	adds	r5, r0, r1
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
-	ldr	r0, [r7, #-20]
-	adds	r0, r1, r0
+	adds	r6, r0, r1
+	adds	r0, r10, r4
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	adds	r0, r0, r1
-	mov	r4, r0
+	mov	r5, r0
 kL43:
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #8
 	cmp	r1, r0
 	bge.w	kL44
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
-	ldr	r0, [r7, #-20]
-	adds	r0, r1, r0
+	adds	r0, r10, r4
 	movw	r1, #16
 	movt	r1, #0
 	cmp	r0, r1
 	bhs.w	kL46
 kL45:
 	push	{r0}
-	ldr	r0, [r7, #-20]
+	mov	r0, r4
 	movw	r1, #8
 	movt	r1, #0
 	cmp	r0, r1
 	bhs.w	kL35
 kL47:
-	ldrb	r0, [r5]
+	ldrb	r0, [r6]
 	pop	{r1}
-	strb	r0, [r4]
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	strb	r0, [r5]
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	str	r0, [r7, #-20]
+	mov	r4, r0
+	mov	r2, r6
+	movw	r3, #1
+	movt	r3, #0
+	adds	r6, r2, r3
 	mov	r2, r5
 	movw	r3, #1
 	movt	r3, #0
-	adds	r5, r2, r3
-	mov	r2, r4
-	movw	r3, #1
-	movt	r3, #0
 	adds	r2, r2, r3
-	mov	r4, r2
+	mov	r5, r2
 	b.w	kL43
 # KOPTFIRE 19 main src stride 1 step 1
 # KOPTFIRE 19 main dst stride 1 step 1

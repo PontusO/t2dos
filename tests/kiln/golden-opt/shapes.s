@@ -384,7 +384,7 @@ kL6:
 	add	sp, #4
 	.global	main
 main:
-	push	{r4, r5, r7, lr}
+	push	{r4, r5, r6, r7, lr}
 	mov	r7, sp
 	sub	sp, #48
 	movw	r0, #0
@@ -512,7 +512,7 @@ kL31:
 	push	{r0}
 	bl	area
 	add	sp, #8
-	mov	r5, r0
+	mov	r6, r0
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-20]
 	ldr	r0, [r9, #0]
@@ -945,9 +945,8 @@ kL73:
 	push	{r0}
 	bl	emit
 	add	sp, #8
-	str	r0, [r7, #-48]
-	ldr	r0, [r7, #-48]
-	mov	r1, r0
+	mov	r5, r0
+	mov	r1, r5
 	movw	r0, #65
 	cmp	r1, r0
 	beq.w	kL74
@@ -987,7 +986,7 @@ kL74:
 kL75:
 	movw	r0, #48
 	mov	r1, r0
-	mov	r2, r5
+	mov	r2, r6
 	movw	r0, #4
 	sdiv	r0, r2, r0
 	adds	r0, r1, r0
@@ -1115,7 +1114,7 @@ kL75:
 	str	r1, [r2]
 kL24:
 	mov	sp, r7
-	pop	{r4, r5, r7, pc}
+	pop	{r4, r5, r6, r7, pc}
 kL55:
 	push	{r0}
 	addw	r0, r9, #28

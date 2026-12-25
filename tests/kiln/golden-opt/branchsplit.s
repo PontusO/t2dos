@@ -452,7 +452,7 @@ kL27:
 	add	sp, #4
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #24
 	movw	r0, #0
@@ -622,10 +622,8 @@ kL47:
 	ldr	r0, [sp]
 	add	sp, #4
 	str	r0, [r7, #-12]
-	movw	r0, #1
-	str	r0, [r7, #-16]
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	movw	r4, #1
+	mov	r1, r4
 	movw	r0, #2
 	cmp	r1, r0
 	bge.w	kL48
@@ -688,7 +686,7 @@ kL49:
 	add	sp, #4
 kL34:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL36:
 	movw	r0, #2
 	push	{r0}

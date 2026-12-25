@@ -28,7 +28,7 @@ kL0:
 	pop	{r4, r5, r6, r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
 	movw	r0, #0
@@ -94,11 +94,10 @@ kL3:
 	push	{r0}
 	bl	hot
 	add	sp, #4
-	str	r0, [r7, #-4]
+	mov	r4, r0
 	movw	r0, #48
 	mov	r1, r0
-	ldr	r0, [r7, #-4]
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -142,7 +141,7 @@ kL3:
 	add	sp, #4
 kL4:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0

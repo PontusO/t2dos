@@ -460,7 +460,7 @@ kL33:
 	pop	{r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #16
 	movw	r0, #0
@@ -601,7 +601,7 @@ kL41:
 kL43:
 	mov	r0, r2
 kL44:
-	str	r0, [r7, #-16]
+	mov	r4, r0
 	ldr	r0, [r7, #-12]
 	ldr	r0, [r0]
 	push	{r0}
@@ -847,7 +847,7 @@ kL57:
 	add	sp, #4
 kL35:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL58:
 	push	{r0}
 	addw	r0, r9, #1107

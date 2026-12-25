@@ -28,21 +28,21 @@ kL2:
 	pop	{r4, r7, pc}
 	.global	scale
 scale:
-	push	{r4, r5, r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
-	ldr	r0, [r7, #16]
+	ldr	r0, [r7, #12]
 	mov	r1, r0
 	movw	r0, #3
 	muls	r0, r1
-	mov	r5, r0
-	mov	r1, r5
+	mov	r4, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r4, r1, r0
 	mov	r0, r4
 kL3:
 	mov	sp, r7
-	pop	{r4, r5, r7, pc}
+	pop	{r4, r7, pc}
 	.global	moved
 moved:
 	push	{r7, lr}

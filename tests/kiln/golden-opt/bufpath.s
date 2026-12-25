@@ -358,7 +358,7 @@ main:
 	str	r1, [r3]
 	addw	r3, r9, #2196
 	str	r2, [r3]
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	movw	r1, #16
 	movt	r1, #0
@@ -668,13 +668,12 @@ kL48:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #8
-	str	r0, [r7, #-16]
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	mov	r4, r0
+	mov	r1, r4
 	movw	r0, #0
 	cmp	r1, r0
 	blt.w	kL49
-	ldr	r0, [r7, #-16]
+	mov	r0, r4
 	push	{r0}
 	ldr	r0, [r7, #-12]
 	push	{r0}
@@ -804,7 +803,7 @@ kL56:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	ldr	r0, [r7, #-16]
+	mov	r0, r4
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -839,7 +838,7 @@ kL49:
 	add	sp, #4
 kL26:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL47:
 	push	{r0}
 	addw	r0, r9, #2100

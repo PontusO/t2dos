@@ -422,7 +422,7 @@ kL27:
 	add	sp, #4
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
 	movw	r0, #0
@@ -520,8 +520,8 @@ kL28:
 	push	{r0}
 	bl	append_int
 	add	sp, #8
-	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
+	mov	r4, r0
+	mov	r0, r4
 	push	{r0}
 	bl	put_int
 	add	sp, #4
@@ -555,7 +555,7 @@ kL28:
 	add	sp, #4
 kL29:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0

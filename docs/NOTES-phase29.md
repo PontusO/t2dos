@@ -1,7 +1,8 @@
-# NOTES: kiln phase 29, the direct-store assignment
+# NOTES: kiln phase 29, direct-store assignment and promote by span
 
-Branch `kiln-29`, 2026-12-25. One emitter change on the `-O` and `-Os` faces.
-Plain output is untouched.
+Branch `kiln-29`, 2026-12-25. Step 1 is one emitter change on the `-O` and
+`-Os` faces. Step 2 (further down) reworks how promote picks variables, `-O`
+only. Plain output is untouched by both.
 
 ## What was wrong
 
@@ -106,21 +107,94 @@ Reattr's park fold and its refusals now see far fewer parks on the `-O` face.
 `bigframe` still pins one fold. The plain-face shape pins still cover the
 emitter side.
 
+## Step 2: promote picks the hot variables
+
+With the address shape gone, promote still chose badly. Three causes, all in
+`pm_weights` (`src/kiln/optk.c`), all fixed there:
+
+1. **Loop depth was counted per branch, not per loop.** A loop whose if/else
+   arms each jump back to the head (the file-load loop in every twin), or one
+   with a `continue`, counted as two levels deep. Its variables weighed 8
+   times too much and the cold load loop won the registers. Depth is now one
+   level per loop head (`pm_lend`).
+2. **Variables that never live across a call were refused.** The `calllive`
+   rule (copied from cc) gives no register to a value that is dead at every
+   call when the function has calls. A hot loop with no call in it is exactly
+   that. Such a variable now gets a register, and it may take one that a
+   callee is allowed to overwrite (r5 and r6 in a function that calls a
+   library function), because nothing has to survive a call in it.
+3. **One register per variable for the whole function.** The cap was five
+   variables. Now two variables whose lifetimes do not overlap share a
+   register, so the cap is five at the same time.
+
+Both 2 and 3 rest on a slot's **span**: first reference to last reference,
+grown over every loop it touches until no loop is half inside. After that no
+branch crosses a span edge backward, so outside its span the value is never
+read again. "No call inside the span" is the test for 2, "spans do not
+overlap" the test for 3. Parameters span the whole function. A function with
+a branch whose target cannot be followed gets whole-function spans, which
+switches both off. `calllive` itself is not a safe test for 2 (a value
+written at the bottom of a loop, then a call, then read at the top of the
+next round passes it), which is why the span is used.
+
+The old `calllive` economy still applies to a slot whose span holds a call.
+
+In `hexfmt` the hot loop now has `h`, `j`, `i`, `b` and `n` in r4, r5, r6,
+r10 and r11.
+
+New case `tests/kiln/share29.kiln`: two loops in a row, a value carried
+across a call around the loop, `continue` and `break`, a nested loop, and
+call-free locals next to call-spanning ones. Same output plain, `-O`, `-Os`.
+
+### Numbers after step 2
+
+Board, `bench_kiln.py --board`, one run each, digests equal on all 20 builds:
+
+| twin | cc -O ms | kiln -O ms, step 1 | kiln -O ms, step 2 |
+|---|---|---|---|
+| argwalk | 5669 | 12664 | 11226 |
+| checksum | 14655 | 21075 | 17296 |
+| hexfmt | 8049 | 13507 | 11703 |
+| linecount | 10774 | 16296 | 12637 |
+| wordfreq | 6114 | 12254 | 10280 |
+| total | 45261 | 75796 | 63142 |
+
+`kiln -O` over `cc -O` is 1.40x (1.68x after step 1; phase 27's gate run
+works out to 1.80x). Against phase 27's 81406 ms the total is 22 % faster.
+`kiln -O` is now 0.67x of plain cc.
+
+qemu total: 1761 ms (2000 after step 1).
+
+Size: apps `-O` assembly 532112 B to 528949 B. `-Os` does not run promote and
+stays at 538847 B.
+
+### Checks after step 2
+
+The same PC set as above, all passing (`check_kiln.py --pc` is now 510 cases,
+`--opt-asm` 201 goldens), the scratch A/B on 240 cases, and the same four
+`ls` failures in `check_ports.py --pc`. Board: bench digests equal on all builds,
+`check_ports.py --board --opt` 178 A/B cases pass (50 skipped), selfhost seven
+tools identical. `root/bin/kiln.bin` is 442679 B, sha256 `50522b31902d38f3...`.
+
+Moved with step 2: 241 `-O` goldens, the bump27 pinned windows again, and the
+`bigframe` `-O` shape pin in `tools/check_kiln.py` (its store right after a
+call is now a register move).
+
+`tools/fingerprint_promote.py` and `tools/probe_promote23.py` mirror cc's
+promote laws. kiln's selection no longer matches cc's on the three points
+above, so they no longer describe it.
+
 ## Next, in order
 
-1. Promote picks the wrong variables. In `main` of the twins only r4, r10 and
-   r11 are free (r5 and r6 are refused because of the extern `argz` call), and
-   the weights hand them to the cold file-load loop. The `calllive` rule also
-   refuses loop variables that are not live across a call. Fixes: lift
-   `calllive` for loop variables, get r5/r6 back where the callee keeps them,
-   and let two variables whose lifetimes do not overlap share a register.
-2. Cheap peephole rules (counts over the 17 apps before this change):
+1. Cheap peephole rules (counts over the 17 apps before this change):
    `mov r1, r0; movw r0, #n; adds/subs/cmp` with the constant used directly
    (494 sites), the dead `movt rX, #0` after `movw` (219 sites, 117 of them
    fold into one `cmp rX, #n`), and `subw rX, r7, #n; ldr rX, [rX]` as one
    `ldr` (106 sites).
-3. New after this change: dead register writes such as `movw r4, #0` right
+2. New after this change: dead register writes such as `movw r4, #0` right
    before `movw r4, #7`, and frames that keep `sub sp, #16` with no slot left
    in use.
+3. `argwalk` gains least (11226 ms against 5669): look at what its hot
+   loop still keeps in memory.
 4. Then widen rule 19 to nested and multi-latch loops. Re-measure first: the
    phase 26 prices were taken with the loop variables in memory.

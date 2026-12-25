@@ -117,7 +117,7 @@ main:
 	str	r1, [r3]
 	addw	r3, r9, #128
 	str	r2, [r3]
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	movw	r1, #16
 	movt	r1, #0
@@ -269,7 +269,7 @@ kL15:
 	movw	r0, #65535
 	movt	r0, #65535
 kL21:
-	str	r0, [r7, #-16]
+	mov	r4, r0
 	movw	r0, #1
 	push	{r0}
 	ldr	r0, [r7, #-12]
@@ -331,7 +331,7 @@ kL23:
 	add	sp, #4
 kL10:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL22:
 	push	{r0}
 	addw	r0, r9, #71

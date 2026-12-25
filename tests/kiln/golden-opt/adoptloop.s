@@ -869,10 +869,9 @@ kL63:
 	subw	r1, r7, #16
 	str	r0, [r1]
 	movw	r0, #0
-	str	r0, [r7, #-20]
+	mov	r4, r0
 kL64:
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #300
 	cmp	r1, r0
 	ite	lt
@@ -929,11 +928,10 @@ kL68:
 	strb	r0, [r3]
 	add	r2, #1
 	str	r2, [r1]
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	str	r0, [r7, #-20]
+	mov	r4, r0
 	b.w	kL64
 kL65:
 	ldr	r0, [r7, #-16]

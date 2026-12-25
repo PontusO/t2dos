@@ -268,7 +268,7 @@ kL5:
 	add	sp, #4
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #40
 	movw	r0, #0
@@ -905,9 +905,8 @@ kL65:
 	push	{r0}
 	bl	shout
 	add	sp, #4
-	str	r0, [r7, #-20]
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	mov	r4, r0
+	mov	r1, r4
 	movw	r0, #65
 	cmp	r1, r0
 	beq.w	kL70
@@ -951,9 +950,8 @@ kL71:
 	push	{r0}
 	bl	shout
 	add	sp, #4
-	str	r0, [r7, #-24]
-	ldr	r0, [r7, #-24]
-	mov	r1, r0
+	mov	r4, r0
+	mov	r1, r4
 	movw	r0, #65
 	cmp	r1, r0
 	beq.w	kL72
@@ -1408,7 +1406,7 @@ kL105:
 	add	sp, #4
 kL20:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL93:
 	push	{r0}
 	addw	r0, r9, #28

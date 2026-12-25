@@ -243,7 +243,7 @@ kL14:
 	add	sp, #4
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #16
 	movw	r0, #0
@@ -542,11 +542,10 @@ kL35:
 	push	{r0}
 	bl	count
 	add	sp, #4
-	str	r0, [r7, #-12]
+	mov	r4, r0
 	movw	r0, #48
 	mov	r1, r0
-	ldr	r0, [r7, #-12]
-	adds	r0, r1, r0
+	adds	r0, r1, r4
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -580,7 +579,7 @@ kL35:
 	add	sp, #4
 kL16:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL18:
 	movw	r0, #2
 	push	{r0}

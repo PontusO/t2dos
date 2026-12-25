@@ -785,14 +785,11 @@ kL55:
 kL56:
 	movw	r0, #4700
 	adds	r0, r9, r0
-	ldr	r0, [r0]
-	str	r0, [r7, #-4]
+	ldr	r4, [r0]
 	movw	r0, #0
 	str	r0, [r7, #-8]
-	movw	r0, #1
-	str	r0, [r7, #-12]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	movw	r10, #1
+	mov	r1, r4
 	movw	r0, #1
 	cmp	r1, r0
 	ble.w	kL57
@@ -910,17 +907,14 @@ kL67:
 	beq.w	kL73
 	movw	r0, #1
 	str	r0, [r7, #-8]
-	movw	r0, #2
-	str	r0, [r7, #-12]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	movw	r10, #2
+	mov	r1, r4
 	movw	r0, #1
 	subs	r0, r1, r0
-	str	r0, [r7, #-4]
+	mov	r4, r0
 kL73:
 kL57:
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #3
 	cmp	r1, r0
 	beq.w	kL74
@@ -964,14 +958,13 @@ kL75:
 	pop	{r4}
 	add	sp, #4
 kL74:
-	ldr	r0, [r7, #-12]
+	mov	r0, r10
 	push	{r0}
 	addw	r0, r9, #1044
 	push	{r0}
 	bl	argz
 	add	sp, #8
-	ldr	r0, [r7, #-12]
-	mov	r1, r0
+	mov	r1, r10
 	movw	r0, #1
 	adds	r0, r1, r0
 	push	{r0}

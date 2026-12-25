@@ -692,7 +692,7 @@ kL48:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	str	r0, [r7, #-20]
+	mov	r11, r0
 	addw	r0, r9, #1210
 	push	{r0}
 	movw	r0, #1
@@ -709,8 +709,8 @@ kL48:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #8
-	str	r0, [r7, #-24]
-	ldr	r0, [r7, #-24]
+	mov	r4, r0
+	mov	r0, r4
 	push	{r0}
 	ldr	r0, [r7, #-8]
 	ldr	r0, [r0, #8]
@@ -737,7 +737,7 @@ kL50:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #12
-	ldr	r0, [r7, #-24]
+	mov	r0, r4
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -765,7 +765,7 @@ kL50:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	str	r0, [r7, #-28]
+	mov	r10, r0
 	addw	r0, r9, #1271
 	push	{r0}
 	mov	r2, sp
@@ -999,7 +999,7 @@ kL53:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #8
-	mov	r11, r0
+	mov	r6, r0
 	addw	r0, r9, #1358
 	push	{r0}
 	mov	r2, sp
@@ -1014,7 +1014,7 @@ kL53:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	mov	r10, r0
+	mov	r5, r0
 	addw	r0, r9, #1389
 	push	{r0}
 	mov	r2, sp
@@ -1029,44 +1029,8 @@ kL53:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	mov	r6, r0
+	mov	r4, r0
 	ldr	r0, [r7, #-16]
-	push	{r0}
-	bl	put_int
-	add	sp, #4
-	movw	r0, #32
-	push	{r0}
-	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
-	movs	r1, #1
-	movs	r0, #16
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
-	add	sp, #4
-	ldr	r0, [r7, #-20]
-	push	{r0}
-	bl	put_int
-	add	sp, #4
-	movw	r0, #32
-	push	{r0}
-	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
-	movs	r1, #1
-	movs	r0, #16
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
-	add	sp, #4
-	ldr	r0, [r7, #-28]
 	push	{r0}
 	bl	put_int
 	add	sp, #4
@@ -1121,6 +1085,42 @@ kL53:
 	pop	{r4}
 	add	sp, #4
 	mov	r0, r6
+	push	{r0}
+	bl	put_int
+	add	sp, #4
+	movw	r0, #32
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #16
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+	mov	r0, r5
+	push	{r0}
+	bl	put_int
+	add	sp, #4
+	movw	r0, #32
+	push	{r0}
+	mov	r2, sp
+	push	{r4}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	movs	r1, #1
+	movs	r0, #16
+	blx	r8
+	mov	sp, r4
+	pop	{r4}
+	add	sp, #4
+	mov	r0, r4
 	push	{r0}
 	bl	put_int
 	add	sp, #4

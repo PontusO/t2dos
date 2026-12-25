@@ -663,7 +663,7 @@ kL49:
 	pop	{r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r7, lr}
 	mov	r7, sp
 	sub	sp, #32
 	movw	r0, #0
@@ -982,8 +982,8 @@ kL71:
 	push	{r0}
 	bl	take
 	add	sp, #4
-	str	r0, [r7, #-28]
-	ldr	r0, [r7, #-28]
+	mov	r4, r0
+	mov	r0, r4
 	push	{r0}
 	bl	put_int
 	add	sp, #4
@@ -1058,7 +1058,7 @@ kL72:
 	add	sp, #4
 kL51:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r7, pc}
 kL66:
 	push	{r0}
 	addw	r0, r9, #1064

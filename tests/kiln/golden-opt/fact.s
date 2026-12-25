@@ -29,7 +29,7 @@ kL0:
 	pop	{r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r5, r6, r7, r10, lr}
 	mov	r7, sp
 	sub	sp, #16
 	movw	r0, #0
@@ -95,40 +95,34 @@ kL2:
 	push	{r0}
 	bl	fact
 	add	sp, #4
-	str	r0, [r7, #-4]
-	movw	r0, #0
-	str	r0, [r7, #-8]
+	mov	r10, r0
+	movw	r6, #0
 	movw	r0, #100
-	str	r0, [r7, #-12]
+	mov	r4, r0
 kL4:
-	ldr	r0, [r7, #-12]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	cmp	r1, r0
 	blt.w	kL5
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	ldr	r0, [r7, #-12]
+	mov	r1, r10
+	mov	r0, r4
 	sdiv	r0, r1, r0
-	str	r0, [r7, #-16]
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	mov	r5, r0
+	mov	r1, r5
 	movw	r0, #0
 	cmp	r1, r0
 	ble.w	kL6
 	movw	r0, #1
-	str	r0, [r7, #-8]
+	mov	r6, r0
 kL6:
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	mov	r1, r6
 	movw	r0, #1
 	cmp	r1, r0
 	bne.w	kL7
 	movs	r0, #1
 	b.w	kL8
 kL7:
-	ldr	r0, [r7, #-12]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	cmp	r1, r0
 	ite	eq
@@ -143,8 +137,7 @@ kL8:
 	beq.w	kL9
 	movw	r0, #48
 	push	{r0}
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
+	mov	r1, r5
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
@@ -164,11 +157,10 @@ kL8:
 	pop	{r4}
 	add	sp, #4
 kL9:
-	ldr	r0, [r7, #-12]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #10
 	sdiv	r0, r1, r0
-	str	r0, [r7, #-12]
+	mov	r4, r0
 	b.w	kL4
 kL5:
 	movw	r0, #0
@@ -187,7 +179,7 @@ kL5:
 	add	sp, #4
 kL3:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r5, r6, r7, r10, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0

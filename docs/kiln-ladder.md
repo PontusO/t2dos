@@ -197,6 +197,14 @@ phase 27's gate run had 81406 ms, a different session). The `-O` apps
 ledger moves 552264 -> 532112 B and the `-Os` ledger 552766 -> 538847 B.
 Plain bytes are unmoved. `root/bin/kiln.bin` restates to 438999 B, sha256
 `d218cd5c7e0e65b8...`, selfhost-checked on the card.
+Step 2 of the same phase (promote by span, `-O` only): promote counts
+loop depth once per loop head, lets a variable that is never live across
+a call use the r5/r6 hazard registers, and shares one register between
+variables whose spans do not overlap. Board twin total for `kiln -O` is
+63142 ms against 45261 ms for `cc -O` (1.40x). The `-O` apps ledger moves
+532112 -> 528949 B; `-Os` (no promote) stays at 538847 B. Plain bytes are
+unmoved. `root/bin/kiln.bin` restates to 442679 B, sha256
+`50522b31902d38f3...`, selfhost-checked on the card.
 
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):

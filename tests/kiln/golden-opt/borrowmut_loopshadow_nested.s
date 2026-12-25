@@ -462,7 +462,7 @@ kL33:
 	pop	{r7, pc}
 	.global	main
 main:
-	push	{r7, lr}
+	push	{r4, r5, r6, r7, r10, lr}
 	mov	r7, sp
 	sub	sp, #32
 	movw	r0, #0
@@ -640,10 +640,9 @@ kL48:
 	add	sp, #8
 	str	r0, [r7, #-16]
 	movw	r0, #0
-	str	r0, [r7, #-20]
+	mov	r5, r0
 kL49:
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	mov	r1, r5
 	movw	r0, #2
 	cmp	r1, r0
 	ite	lt
@@ -652,37 +651,33 @@ kL49:
 	cmp	r0, #0
 	beq.w	kL50
 	movw	r0, #0
-	str	r0, [r7, #-24]
+	mov	r4, r0
 kL51:
-	ldr	r0, [r7, #-24]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	cmp	r1, r0
 	bge.w	kL52
-	ldr	r0, [r7, #-24]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #1
 	adds	r0, r1, r0
-	str	r0, [r7, #-24]
+	mov	r4, r0
 	b.w	kL51
 kL52:
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	mov	r1, r5
 	movw	r0, #1
 	cmp	r1, r0
 	bne.w	kL53
 	movw	r0, #1
-	str	r0, [r7, #-28]
+	mov	r10, r0
 	b.w	kL54
 kL53:
 	movw	r0, #2
-	str	r0, [r7, #-32]
+	mov	r6, r0
 kL54:
-	ldr	r0, [r7, #-20]
-	mov	r1, r0
+	mov	r1, r5
 	movw	r0, #1
 	adds	r0, r1, r0
-	str	r0, [r7, #-20]
+	mov	r5, r0
 	b.w	kL49
 kL50:
 	subw	r1, r7, #16
@@ -814,7 +809,7 @@ kL59:
 	add	sp, #4
 kL35:
 	mov	sp, r7
-	pop	{r7, pc}
+	pop	{r4, r5, r6, r7, r10, pc}
 kL60:
 	push	{r0}
 	addw	r0, r9, #1107

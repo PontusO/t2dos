@@ -39,7 +39,7 @@ kL3:
 	pop	{r4, r7, pc}
 	.global	main
 main:
-	push	{r4, r7, lr}
+	push	{r4, r5, r7, lr}
 	mov	r7, sp
 	sub	sp, #8
 	movw	r0, #0
@@ -105,15 +105,15 @@ kL4:
 	push	{r0}
 	bl	leaf
 	add	sp, #4
-	mov	r4, r0
+	mov	r5, r0
 	movw	r0, #2
 	push	{r0}
 	bl	thr
 	add	sp, #4
-	str	r0, [r7, #-8]
+	mov	r4, r0
 	movw	r0, #48
 	push	{r0}
-	mov	r1, r4
+	mov	r1, r5
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
@@ -134,8 +134,7 @@ kL4:
 	add	sp, #4
 	movw	r0, #48
 	push	{r0}
-	ldr	r0, [r7, #-8]
-	mov	r1, r0
+	mov	r1, r4
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
@@ -184,7 +183,7 @@ kL4:
 	add	sp, #4
 kL5:
 	mov	sp, r7
-	pop	{r4, r7, pc}
+	pop	{r4, r5, r7, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0
