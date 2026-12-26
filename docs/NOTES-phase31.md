@@ -130,9 +130,10 @@ so no code changed.
 
 ## Gates
 
-All PC. `make` first, because `kiln.bin` is built by the committed `cc` and
-the sources have to stay inside the subset it compiles - clean, and
-`root/bin/kiln.bin` rebuilt at 337461 B.
+PC first. `make` before anything, because `kiln.bin` is built by the committed
+`cc` and the sources have to stay inside the subset it compiles - clean, and
+`root/bin/kiln.bin` rebuilt at 337461 B, up from phase 30's 337377 B: the
+guard added 84 bytes.
 
 | gate | result |
 |---|---|
@@ -142,16 +143,16 @@ the sources have to stay inside the subset it compiles - clean, and
 | `check_edit --pc` | 14 cases |
 | `make check` | green |
 | `check_ref` | 38 identical, 0 different |
+| `check_toolchain --selfhost` (board) | `ok: selfhost` - seven tools byte-IDENTICAL, 10 test programs pass |
 
 Goldens unmoved: `git status tests/kiln/golden/` is empty. The only tree
 changes are `src/kiln/emit.c` and the two new fixtures.
 
-Not run, and why: no board leg. The change is a refusal path that no accepted
-program reaches, the plain and `-O` assembly are byte-identical to phase 30's,
-and `check_ref` plus `make check` cover the toolchain side. `check_toolchain
---selfhost` would re-prove what `make` already showed (kiln.bin builds under
-the committed cc); it is the one gate worth running before the merge if the
-owner wants the board touched at all.
+The board leg is the one that matters here, and it was worth running even
+though the change is a refusal path no accepted program reaches: `kiln.bin`
+grew, so the fixed point had to be re-proved. The board's `cc -O` rebuilt it
+from source in 204.8 s to 337461 B, byte-IDENTICAL to the PC build. The other
+six tools are untouched by this pass and came back identical as expected.
 
 ## Not done
 
