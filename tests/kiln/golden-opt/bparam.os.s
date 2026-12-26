@@ -25,22 +25,15 @@ kL1:
 	bhs.w	kL4
 kL3:
 	ldr	r3, [r1, #8]
-	adds	r0, r0, r3
-	ldrb	r0, [r0]
-	mov	r1, r0
-	movw	r0, #32
-	cmp	r1, r0
+	ldrb	r0, [r0, r3]
+	cmp	r0, #32
 	blt.w	kL5
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 	str	r0, [r7, #-4]
 kL5:
 	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 	str	r0, [r7, #-8]
 	b.w	kL1
 kL2:
@@ -133,8 +126,7 @@ kL9:
 	ldr	r1, [r1]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
 	movw	r0, #0
@@ -313,7 +305,6 @@ kL15:
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
 	movw	r1, #272
-	movt	r1, #0
 	adds	r2, r0, r1
 	addw	r3, r9, #4
 	ldr	r3, [r3]
@@ -336,8 +327,7 @@ kL20:
 	add	r1, r0, #12
 	str	r1, [r0, #8]
 	str	r0, [r7, #-8]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -377,16 +367,13 @@ kL22:
 	str	r3, [r2, #4]
 kL23:
 	movw	r0, #107
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -426,16 +413,13 @@ kL26:
 	str	r3, [r2, #4]
 kL27:
 	movw	r0, #105
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -475,16 +459,13 @@ kL30:
 	str	r3, [r2, #4]
 kL31:
 	movw	r0, #108
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -524,12 +505,10 @@ kL34:
 	str	r3, [r2, #4]
 kL35:
 	movw	r0, #110
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
 	ldr	r0, [r7, #-8]

@@ -14,7 +14,6 @@ hand:
 	str	r0, [r7, #-12]
 	movw	r0, #7
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
 	cmp	r0, #0
 	beq.w	kL1
 	movw	r0, #1

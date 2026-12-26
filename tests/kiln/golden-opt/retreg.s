@@ -10,7 +10,6 @@ leak:
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
 	movw	r1, #272
-	movt	r1, #0
 	adds	r2, r0, r1
 	addw	r3, r9, #4
 	ldr	r3, [r3]
@@ -24,17 +23,18 @@ kL1:
 kL3:
 	cmp	r1, r2
 	bhs.w	kL4
+kL13:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL3
+	cmp	r1, r2
+	blo.w	kL13
 kL4:
 	movw	r1, #256
 	str	r1, [r0, #4]
 	add	r1, r0, #12
 	str	r1, [r0, #8]
 	str	r0, [r7, #-8]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -60,12 +60,14 @@ kL8:
 kL5:
 	cmp	r1, #0
 	beq.w	kL6
+kL14:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL5
+	cmp	r1, #0
+	bne.w	kL14
 kL6:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
@@ -74,12 +76,10 @@ kL6:
 	str	r3, [r2, #4]
 kL7:
 	movw	r0, #1
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
 	movw	r0, #9
@@ -191,17 +191,16 @@ kL9:
 	movw	r0, #0
 	str	r0, [r7, #-8]
 kL11:
-	mov	r1, r4
 	movw	r0, #5000
-	cmp	r1, r0
+	cmp	r4, r0
 	bge.w	kL12
+kL15:
 	bl	leak
 	str	r0, [r7, #-8]
-	mov	r1, r4
-	movw	r0, #1
-	adds	r0, r1, r0
-	mov	r4, r0
-	b.w	kL11
+	adds	r4, r4, #1
+	movw	r0, #5000
+	cmp	r4, r0
+	blt.w	kL15
 kL12:
 	ldr	r0, [r7, #-8]
 	push	{r0}

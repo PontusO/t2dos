@@ -67,16 +67,9 @@ kL0:
 	str	r1, [r2]
 	movw	r0, #0
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
-	movw	r0, #1
+	adds	r0, r0, #1
 	ldr	r0, [r7, #-4]
 	cmp	r0, #0
 	ite	eq

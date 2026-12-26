@@ -13,10 +13,8 @@ kL0:
 use:
 	push	{r7, lr}
 	mov	r7, sp
-	ldr	r0, [r7, #8]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	ldr	r1, [r7, #8]
+	adds	r0, r1, #1
 kL1:
 	mov	sp, r7
 	pop	{r7, pc}
@@ -101,15 +99,12 @@ kL2:
 	add	sp, #4
 	addw	r1, r9, #8
 	str	r0, [r1]
-	movw	r0, #48
-	push	{r0}
-	ldr	r0, [r9, #8]
-	mov	r1, r0
+	movw	r3, #48
+	ldr	r1, [r9, #8]
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

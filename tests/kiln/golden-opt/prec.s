@@ -65,19 +65,13 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	movw	r0, #2
-	mov	r1, r0
-	movw	r0, #3
-	mov	r2, r0
+	movw	r1, #2
+	movw	r2, #3
 	movw	r0, #4
 	muls	r0, r2
 	adds	r4, r1, r0
-	movw	r0, #65
-	mov	r1, r0
-	adds	r0, r1, r4
-	mov	r1, r0
-	movw	r0, #14
-	subs	r0, r1, r0
+	adds	r1, r4, #65
+	subs	r0, r1, #14
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

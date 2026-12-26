@@ -69,7 +69,6 @@ kL0:
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
 	movw	r1, #272
-	movt	r1, #0
 	adds	r2, r0, r1
 	addw	r3, r9, #4
 	ldr	r3, [r3]
@@ -92,8 +91,7 @@ kL5:
 	add	r1, r0, #12
 	str	r1, [r0, #8]
 	str	r0, [r7, #-8]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -133,12 +131,10 @@ kL7:
 	str	r3, [r2, #4]
 kL8:
 	movw	r0, #65
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
 	movw	r0, #1
@@ -150,8 +146,7 @@ kL8:
 	ldr	r0, [r0]
 	push	{r0}
 	ldr	r0, [sp, #0]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	cmp	r0, r2
 	bhi.w	kL11
@@ -174,7 +169,6 @@ kL10:
 	str	r1, [r2]
 	movw	r0, #66
 	str	r0, [r7, #-12]
-	ldr	r0, [r7, #-12]
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

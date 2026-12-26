@@ -12,9 +12,7 @@ leaf:
 	str	r0, [r7, #-8]
 kL1:
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #12
-	cmp	r1, r0
+	cmp	r0, #12
 	bge.w	kL2
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
@@ -22,9 +20,7 @@ kL1:
 	adds	r0, r1, r0
 	str	r0, [r7, #-4]
 	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 	str	r0, [r7, #-8]
 	b.w	kL1
 kL2:
@@ -121,14 +117,13 @@ kL4:
 	add	sp, #4
 	str	r0, [r7, #-8]
 	movw	r0, #48
-	push	{r0}
+	mov	r3, r0
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -143,14 +138,13 @@ kL4:
 	pop	{r4}
 	add	sp, #4
 	movw	r0, #48
-	push	{r0}
+	mov	r3, r0
 	ldr	r0, [r7, #-8]
 	mov	r1, r0
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

@@ -5,23 +5,16 @@
 add3:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	sub	sp, #8
-	ldr	r0, [r7, #20]
-	mov	r1, r0
+	ldr	r1, [r7, #20]
 	movw	r0, #100
 	muls	r0, r1
 	mov	r4, r0
-	mov	r0, r4
-	push	{r0}
-	ldr	r0, [r7, #16]
-	mov	r1, r0
+	ldr	r1, [r7, #16]
 	movw	r0, #10
 	muls	r0, r1
-	pop	{r1}
-	adds	r4, r1, r0
-	mov	r1, r4
+	adds	r4, r4, r0
 	ldr	r0, [r7, #12]
-	adds	r0, r1, r0
+	adds	r0, r4, r0
 kL0:
 	mov	sp, r7
 	pop	{r4, r7, pc}

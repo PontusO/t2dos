@@ -6,9 +6,7 @@ fact:
 	push	{r7, lr}
 	mov	r7, sp
 	ldr	r0, [r7, #8]
-	mov	r1, r0
-	movw	r0, #2
-	cmp	r1, r0
+	cmp	r0, #2
 	bge.w	kL1
 	movw	r0, #1
 	b.w	kL0
@@ -16,9 +14,7 @@ kL1:
 	ldr	r0, [r7, #8]
 	push	{r0}
 	ldr	r0, [r7, #8]
-	mov	r1, r0
-	movw	r0, #1
-	subs	r0, r1, r0
+	subs	r0, r0, #1
 	push	{r0}
 	bl	fact
 	add	sp, #4
@@ -102,54 +98,40 @@ kL2:
 	str	r0, [r7, #-12]
 kL4:
 	ldr	r0, [r7, #-12]
-	mov	r1, r0
-	movw	r0, #1
-	cmp	r1, r0
+	cmp	r0, #1
 	blt.w	kL5
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	ldr	r0, [r7, #-12]
 	sdiv	r0, r1, r0
 	str	r0, [r7, #-16]
-	ldr	r0, [r7, #-16]
-	mov	r1, r0
-	movw	r0, #0
-	cmp	r1, r0
+	cmp	r0, #0
 	ble.w	kL6
 	movw	r0, #1
 	str	r0, [r7, #-8]
 kL6:
 	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	movw	r0, #1
-	cmp	r1, r0
+	cmp	r0, #1
 	bne.w	kL7
 	movs	r0, #1
 	b.w	kL8
 kL7:
 	ldr	r0, [r7, #-12]
-	mov	r1, r0
-	movw	r0, #1
-	cmp	r1, r0
+	cmp	r0, #1
 	ite	eq
 	moveq	r0, #1
 	movne	r0, #0
-	cmp	r0, #0
-	ite	ne
-	movne	r0, #1
-	moveq	r0, #0
 kL8:
 	cmp	r0, #0
 	beq.w	kL9
 	movw	r0, #48
-	push	{r0}
+	mov	r3, r0
 	ldr	r0, [r7, #-16]
 	mov	r1, r0
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

@@ -5,22 +5,17 @@
 leaf:
 	push	{r4, r5, r6, r7, lr}
 	mov	r7, sp
-	sub	sp, #8
 	ldr	r6, [r7, #20]
 	movw	r4, #0
-	movw	r0, #0
-	mov	r5, r0
+	movw	r5, #0
 kL1:
-	mov	r1, r4
-	movw	r0, #12
-	cmp	r1, r0
+	cmp	r4, #12
 	bge.w	kL2
+kL6:
 	adds	r4, r4, r6
-	mov	r1, r5
-	movw	r0, #1
-	adds	r0, r1, r0
-	mov	r5, r0
-	b.w	kL1
+	adds	r5, r5, #1
+	cmp	r4, #12
+	blt.w	kL6
 kL2:
 	mov	r0, r5
 kL0:
@@ -31,8 +26,7 @@ thr:
 	push	{r4, r7, lr}
 	mov	r7, sp
 	ldr	r4, [r7, #12]
-	adds	r0, r4, r4
-	mov	r1, r0
+	adds	r1, r4, r4
 	adds	r0, r1, r4
 kL3:
 	mov	sp, r7
@@ -111,14 +105,12 @@ kL4:
 	bl	thr
 	add	sp, #4
 	mov	r4, r0
-	movw	r0, #48
-	push	{r0}
+	movw	r3, #48
 	mov	r1, r5
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -132,14 +124,12 @@ kL4:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	movw	r0, #48
-	push	{r0}
+	movw	r3, #48
 	mov	r1, r4
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

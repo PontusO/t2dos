@@ -31,12 +31,14 @@ kL4:
 kL1:
 	cmp	r1, #0
 	beq.w	kL2
+kL15:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL1
+	cmp	r1, #0
+	bne.w	kL15
 kL2:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
@@ -48,8 +50,7 @@ kL3:
 	addw	r1, r9, #8
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
 	addw	r1, r9, #8
@@ -78,12 +79,14 @@ kL9:
 kL6:
 	cmp	r1, #0
 	beq.w	kL7
+kL16:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL6
+	cmp	r1, #0
+	bne.w	kL16
 kL7:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
@@ -95,8 +98,7 @@ kL8:
 	addw	r1, r9, #8
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
 	movw	r0, #0

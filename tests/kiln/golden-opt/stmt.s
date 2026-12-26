@@ -66,20 +66,13 @@ kL0:
 	addw	r2, r9, #4
 	str	r1, [r2]
 	movw	r4, #0
-	mov	r1, r4
-	movw	r0, #1
-	adds	r4, r1, r0
-	mov	r1, r4
-	movw	r0, #1
-	adds	r0, r1, r0
-	movw	r0, #1
+	adds	r4, r4, #1
+	adds	r0, r4, #1
 	cmp	r4, #0
 	ite	eq
 	moveq	r0, #1
 	movne	r0, #0
-	movw	r0, #64
-	mov	r1, r0
-	adds	r0, r1, r4
+	adds	r0, r4, #64
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

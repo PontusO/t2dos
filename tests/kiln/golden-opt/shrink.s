@@ -5,15 +5,11 @@
 scale:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	sub	sp, #8
-	ldr	r0, [r7, #12]
-	mov	r1, r0
+	ldr	r1, [r7, #12]
 	movw	r0, #3
 	muls	r0, r1
 	mov	r4, r0
-	mov	r1, r4
-	movw	r0, #1
-	adds	r4, r1, r0
+	adds	r4, r4, #1
 	mov	r0, r4
 kL0:
 	mov	sp, r7

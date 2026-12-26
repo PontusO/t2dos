@@ -74,9 +74,7 @@ kL0:
 	movw	r0, #11
 	push	{r0}
 	ldr	r0, [sp, #0]
-	movw	r1, #11
-	movt	r1, #0
-	cmp	r0, r1
+	cmp	r0, #11
 	bhi.w	kL3
 kL2:
 	mov	r2, sp
@@ -116,7 +114,6 @@ kL3:
 	ldr	r0, [r0]
 	push	{r0}
 	movw	r0, #11
-	movt	r0, #0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

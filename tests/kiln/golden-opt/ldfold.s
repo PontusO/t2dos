@@ -65,15 +65,11 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	movw	r4, #0
-	movw	r4, #0
 	movw	r0, #2
 	addw	r1, r9, #8
 	str	r0, [r1]
-	ldr	r0, [r9, #8]
-	mov	r1, r0
-	movw	r0, #3
-	adds	r4, r1, r0
+	ldr	r1, [r9, #8]
+	adds	r4, r1, #3
 	movw	r0, #1
 	push	{r0}
 	addw	r0, r9, #123
@@ -81,9 +77,7 @@ kL0:
 	movw	r0, #3
 	push	{r0}
 	ldr	r0, [sp, #0]
-	movw	r1, #3
-	movt	r1, #0
-	cmp	r0, r1
+	cmp	r0, #3
 	bhi.w	kL3
 kL2:
 	mov	r2, sp
@@ -123,7 +117,6 @@ kL3:
 	ldr	r0, [r0]
 	push	{r0}
 	movw	r0, #3
-	movt	r0, #0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

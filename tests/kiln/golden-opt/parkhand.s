@@ -5,20 +5,14 @@
 hand:
 	push	{r4, r5, r6, r7, lr}
 	mov	r7, sp
-	sub	sp, #16
-	movw	r4, #0
 	movw	r6, #0
-	movw	r5, #0
 	movw	r4, #7
-	mov	r0, r4
-	cmp	r0, #0
+	cmp	r4, #0
 	beq.w	kL1
-	movw	r0, #1
-	mov	r6, r0
+	movw	r6, #1
 kL1:
 	movw	r5, #2
-	adds	r0, r4, r6
-	mov	r1, r0
+	adds	r1, r4, r6
 	adds	r0, r1, r5
 kL0:
 	mov	sp, r7

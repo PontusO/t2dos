@@ -77,9 +77,7 @@ kL0:
 	mov	r1, r0
 	ldr	r0, [r7, #-4]
 	adds	r0, r1, r0
-	mov	r1, r0
-	movw	r0, #14
-	subs	r0, r1, r0
+	subs	r0, r0, #14
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

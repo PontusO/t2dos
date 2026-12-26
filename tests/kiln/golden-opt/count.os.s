@@ -89,19 +89,10 @@ kL2:
 	pop	{r4}
 	add	sp, #4
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #1
-	subs	r0, r1, r0
+	subs	r0, r0, #1
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #0
-	cmp	r1, r0
-	ite	lt
-	movlt	r0, #1
-	movge	r0, #0
 	cmp	r0, #0
-	bne.w	kL3
+	blt.w	kL3
 kL4:
 	b.w	kL2
 kL3:

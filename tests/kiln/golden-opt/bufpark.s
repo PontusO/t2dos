@@ -84,7 +84,6 @@ tag:
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
 	movw	r1, #272
-	movt	r1, #0
 	adds	r2, r0, r1
 	addw	r3, r9, #4
 	ldr	r3, [r3]
@@ -98,9 +97,11 @@ kL4:
 kL6:
 	cmp	r1, r2
 	bhs.w	kL7
+kL17:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL6
+	cmp	r1, r2
+	blo.w	kL17
 kL7:
 	movw	r1, #256
 	str	r1, [r0, #4]
@@ -109,28 +110,26 @@ kL7:
 	movw	r1, #4
 	str	r1, [r0]
 	push	{r0}
-	addw	r0, r9, #119
-	mov	r1, r0
-	movw	r2, #4
-	adds	r2, r1, r2
+	addw	r1, r9, #119
+	adds	r2, r1, #4
 	ldr	r0, [sp]
 	add	r0, #12
 kL8:
 	cmp	r1, r2
 	bhs.w	kL9
+kL18:
 	ldrb	r3, [r1]
 	strb	r3, [r0]
 	add	r1, #1
 	add	r0, #1
-	b.w	kL8
+	cmp	r1, r2
+	blo.w	kL18
 kL9:
 	pop	{r0}
 	str	r0, [r7, #-8]
-	ldr	r0, [r7, #-12]
-	mov	r1, r0
+	ldr	r1, [r7, #-12]
 	ldr	r0, [r7, #-8]
 	movw	r2, #12
-	movt	r2, #0
 kL10:
 	ldr	r3, [r0]
 	str	r3, [r1]
@@ -241,9 +240,7 @@ kL11:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
-	movw	r1, #16
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #16
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -256,16 +253,17 @@ kL13:
 kL15:
 	cmp	r1, r2
 	bhs.w	kL16
+kL19:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL15
+	cmp	r1, r2
+	blo.w	kL19
 kL16:
 	push	{r0}
 	bl	tag
 	ldr	r0, [sp]
 	add	sp, #4
 	str	r0, [r7, #-8]
-	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	print
 	add	sp, #4

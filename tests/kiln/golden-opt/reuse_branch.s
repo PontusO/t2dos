@@ -66,22 +66,15 @@ kL0:
 	addw	r2, r9, #4
 	str	r1, [r2]
 	movw	r4, #1
-	mov	r1, r4
-	movw	r0, #1
-	subs	r4, r1, r0
-	mov	r0, r4
-	cmp	r0, #0
+	subs	r4, r4, #1
+	cmp	r4, #0
 	beq.w	kL2
-	movw	r0, #1
-	mov	r4, r0
+	movw	r4, #1
 	b.w	kL3
 kL2:
-	movw	r0, #2
-	mov	r4, r0
+	movw	r4, #2
 kL3:
-	mov	r1, r4
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r4, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

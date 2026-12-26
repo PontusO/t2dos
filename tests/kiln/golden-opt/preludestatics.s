@@ -154,8 +154,7 @@ kL3:
 	push	{r0}
 	bl	print
 	add	sp, #4
-	movw	r0, #48
-	mov	r1, r0
+	movw	r1, #48
 	addw	r0, r9, #8
 	ldr	r0, [r0, #0]
 	adds	r0, r1, r0
@@ -172,8 +171,7 @@ kL3:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	movw	r0, #48
-	mov	r1, r0
+	movw	r1, #48
 	ldr	r0, [r9, #16]
 	adds	r0, r1, r0
 	push	{r0}

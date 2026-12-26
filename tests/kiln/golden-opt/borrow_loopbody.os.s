@@ -76,9 +76,7 @@ kL1:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -104,7 +102,6 @@ kL6:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-8]
-	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	lentp2
 	add	sp, #4
@@ -113,9 +110,7 @@ kL6:
 	str	r0, [r7, #-16]
 kL7:
 	ldr	r0, [r7, #-16]
-	mov	r1, r0
-	movw	r0, #3
-	cmp	r1, r0
+	cmp	r0, #3
 	bge.w	kL8
 	movw	r0, #48
 	mov	r1, r0
@@ -139,9 +134,7 @@ kL7:
 	pop	{r4}
 	add	sp, #4
 	ldr	r0, [r7, #-16]
-	mov	r1, r0
-	movw	r0, #2
-	adds	r0, r1, r0
+	adds	r0, r0, #2
 	str	r0, [r7, #-16]
 	b.w	kL7
 kL8:

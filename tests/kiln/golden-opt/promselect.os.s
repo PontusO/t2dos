@@ -22,14 +22,10 @@ seven:
 	str	r0, [r7, #-16]
 kL1:
 	ldr	r0, [r7, #-12]
-	mov	r1, r0
-	movw	r0, #8
-	cmp	r1, r0
+	cmp	r0, #8
 	bge.w	kL2
 	ldr	r0, [r7, #-12]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 	str	r0, [r7, #-12]
 	ldr	r0, [r7, #-16]
 	mov	r1, r0
@@ -47,9 +43,7 @@ kL1:
 	adds	r0, r1, r0
 	str	r0, [r7, #-8]
 	ldr	r0, [r7, #8]
-	mov	r1, r0
-	movw	r0, #1
-	subs	r0, r1, r0
+	subs	r0, r0, #1
 	addw	r1, r7, #8
 	str	r0, [r1]
 	b.w	kL1

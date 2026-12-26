@@ -10,9 +10,7 @@ sum3:
 	str	r0, [r7, #-4]
 kL1:
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #40
-	cmp	r1, r0
+	cmp	r0, #40
 	bge.w	kL2
 	ldr	r0, [r7, #-4]
 	mov	r1, r0

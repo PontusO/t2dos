@@ -69,7 +69,6 @@ kL0:
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
 	movw	r1, #272
-	movt	r1, #0
 	adds	r2, r0, r1
 	addw	r3, r9, #4
 	ldr	r3, [r3]
@@ -83,9 +82,11 @@ kL2:
 kL4:
 	cmp	r1, r2
 	bhs.w	kL5
+kL15:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL4
+	cmp	r1, r2
+	blo.w	kL15
 kL5:
 	movw	r1, #256
 	str	r1, [r0, #4]
@@ -94,33 +95,31 @@ kL5:
 	movw	r1, #2
 	str	r1, [r0]
 	push	{r0}
-	addw	r0, r9, #119
-	mov	r1, r0
-	movw	r2, #2
-	adds	r2, r1, r2
+	addw	r1, r9, #119
+	adds	r2, r1, #2
 	ldr	r0, [sp]
 	add	r0, #12
 kL6:
 	cmp	r1, r2
 	bhs.w	kL7
+kL16:
 	ldrb	r3, [r1]
 	strb	r3, [r0]
 	add	r1, #1
 	add	r0, #1
-	b.w	kL6
+	cmp	r1, r2
+	blo.w	kL16
 kL7:
 	pop	{r0}
 	str	r0, [r7, #-8]
 	movw	r0, #0
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	cmp	r0, r2
 	bhs.w	kL9
 kL8:
 	ldr	r3, [r1, #8]
-	adds	r0, r0, r3
-	ldrb	r0, [r0]
+	ldrb	r0, [r0, r3]
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -148,8 +147,7 @@ kL8:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	movw	r0, #48
-	mov	r1, r0
+	movw	r1, #48
 	ldr	r0, [r7, #-8]
 	ldr	r0, [r0]
 	adds	r0, r1, r0
@@ -180,8 +178,7 @@ kL8:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -207,12 +204,14 @@ kL13:
 kL10:
 	cmp	r1, #0
 	beq.w	kL11
+kL17:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL10
+	cmp	r1, #0
+	bne.w	kL17
 kL11:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
@@ -221,24 +220,20 @@ kL11:
 	str	r3, [r2, #4]
 kL12:
 	movw	r0, #33
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
 	movw	r0, #2
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
 	cmp	r0, r2
 	bhs.w	kL9
 kL14:
 	ldr	r3, [r1, #8]
-	adds	r0, r0, r3
-	ldrb	r0, [r0]
+	ldrb	r0, [r0, r3]
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -266,8 +261,7 @@ kL14:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	movw	r0, #48
-	mov	r1, r0
+	movw	r1, #48
 	ldr	r0, [r7, #-8]
 	ldr	r0, [r0]
 	adds	r0, r1, r0

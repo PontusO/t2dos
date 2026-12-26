@@ -13,8 +13,7 @@ first:
 	bhs.w	kL2
 kL1:
 	ldr	r3, [r1, #8]
-	adds	r0, r0, r3
-	ldrb	r0, [r0]
+	ldrb	r0, [r0, r3]
 kL0:
 	mov	sp, r7
 	pop	{r7, pc}
@@ -232,9 +231,7 @@ kL6:
 	add	sp, #4
 	pop	{r1}
 	adds	r0, r1, r0
-	mov	r1, r0
-	movw	r0, #68
-	cmp	r1, r0
+	cmp	r0, #68
 	beq.w	kL8
 	movw	r0, #1
 	push	{r0}
@@ -252,9 +249,7 @@ kL6:
 	add	sp, #4
 kL8:
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 	str	r0, [r7, #-4]
 	b.w	kL6
 kL7:

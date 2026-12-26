@@ -4,10 +4,8 @@
 	.global	bump
 bump:
 	push	{r7, lr}
-	ldr	r0, [r9, #8]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	ldr	r1, [r9, #8]
+	adds	r0, r1, #1
 	addw	r1, r9, #8
 	str	r0, [r1]
 	movw	r0, #0
