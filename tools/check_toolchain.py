@@ -534,7 +534,8 @@ SELFHOST = [('cc', sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.jo
             ('as', ['src/assembler/as.c']), ('ld', ['src/linker/ld.c']),
             ('ar', ['src/binutils/ar.c']), ('nm', ['src/binutils/nm.c']), ('objdump', ['src/binutils/objdump.c']),
             ('kiln', sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, 'src', 'kiln', '*.c'))))]
-SELFHOST_TIMEOUT = {'kiln': 120.0}   # per-tool board compile caps; default 300.0 (kiln measured 20.5 s on the board)
+SELFHOST_FLAGS = {'kiln': '-O '}     # kiln.bin is built with -O (the root Makefile's kiln.bin rule): its plain code is too close to the SRAM limit
+SELFHOST_TIMEOUT = {'kiln': 900.0}   # per-tool board compile caps; default 300.0 (kiln: 20.5 s plain on the board, far longer now that it is built with -O)
 
 
 def check_selfhost():
@@ -565,7 +566,7 @@ def check_selfhost():
                 r.run('mkdir ' + d)
                 made.add(d)
             r.put(os.path.join(ROOT, src), bp)
-        cmd = 'cc -I /lib -o /src/%s2.bin %s' % (name, ' '.join(bpaths))
+        cmd = 'cc %s-I /lib -o /src/%s2.bin %s' % (SELFHOST_FLAGS.get(name, ''), name, ' '.join(bpaths))
         t0 = time.time()
         out, code = r.run(cmd, SELFHOST_TIMEOUT.get(name, 300.0))
         dt = time.time() - t0

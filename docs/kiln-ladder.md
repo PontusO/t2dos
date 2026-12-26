@@ -206,6 +206,13 @@ variables whose spans do not overlap. Board twin total for `kiln -O` is
 unmoved. `root/bin/kiln.bin` restates to 442679 B, sha256
 `50522b31902d38f3...`, selfhost-checked on the card.
 
+Phase 30 (tidy sweep rules 20 to 29 after promote, loop turn rule 30,
+`xdead` across labels): board twin total for `kiln -O` 63142 to 42873 ms,
+0.95x `cc -O`. App assembly `-O` 528949 to 490674 B. `root/bin/kiln.bin` is
+built with `cc -O` from this phase on (code 377538 to 241700 B) and restates
+to 337377 B, sha256 `dc066293a9250841...`, selfhost-checked. Details in
+`docs/NOTES-phase30.md`.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 
