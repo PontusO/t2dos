@@ -58,6 +58,10 @@ root/bin/ld.bin: src/linker/ld.c $(TOOLS) src/lib/t2obj.h src/lib/t2obj.c
 # the kiln compiler: a host build for the PC (tools/check_kiln.py drives it) and a board
 # build with src/compiler/cc, which is what proves src/kiln stays in the subset cc
 # compiles. Adding a file to src/kiln lands here free.
+# kiln.bin is always built with -O: its code runs from SRAM and the plain build
+# (378 KB of code) was close to all the SRAM a program gets; -O gives 242 KB.
+# Makefile.board, check_toolchain.py's SELFHOST_FLAGS and check_make.py's
+# plan-board fixture carry the same flag.
 KILN_SRC = $(sort $(wildcard src/kiln/*.c))
 # the prelude: prelude.kiln is the source, prelude_img.c the committed generated
 # image (the board build has no python, so the generated file is what compiles
@@ -69,7 +73,7 @@ build/host/kiln: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c
 	@mkdir -p build/host
 	gcc -O2 -w -I . -I src/kiln -o $@ $(KILN_SRC)
 root/bin/kiln.bin: $(KILN_SRC) src/kiln/kiln.h src/kiln/prelude_img.c $(TOOLS)
-	$(call CCBIN,$(KILN_SRC),-I src/kiln)
+	$(call CCBIN,$(KILN_SRC),-O -I src/kiln)
 # the editor port (phase 4b1): built by the HOST kiln - PC parity only, the board
 # build (and the --selfhost entry) is 4b2's. check_edit's port leg auto-grows as
 # this joins the tree, which is why it rides in all.

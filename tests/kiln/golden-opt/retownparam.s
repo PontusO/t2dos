@@ -76,9 +76,7 @@ kL1:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -91,9 +89,11 @@ kL3:
 kL5:
 	cmp	r1, r2
 	bhs.w	kL6
+kL10:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL5
+	cmp	r1, r2
+	blo.w	kL10
 kL6:
 	push	{r0}
 	movw	r0, #3
@@ -104,35 +104,19 @@ kL6:
 	str	r0, [r1, #4]
 	pop	{r0}
 	str	r0, [r7, #-8]
-	ldr	r0, [r7, #-8]
 	push	{r0}
 	bl	f
 	add	sp, #4
 	str	r0, [r7, #-12]
-	ldr	r0, [r7, #-12]
-	ldr	r0, [r0, #0]
-	mov	r1, r0
-	movw	r0, #3
-	cmp	r1, r0
-	beq.w	kL7
-	movs	r0, #0
-	b.w	kL8
+	ldr	r1, [r0, #0]
+	cmp	r1, #3
+	bne.w	kL9
 kL7:
 	ldr	r0, [r7, #-12]
-	ldr	r0, [r0, #4]
-	mov	r1, r0
-	movw	r0, #4
-	cmp	r1, r0
-	ite	eq
-	moveq	r0, #1
-	movne	r0, #0
-	cmp	r0, #0
-	ite	ne
-	movne	r0, #1
-	moveq	r0, #0
+	ldr	r1, [r0, #4]
+	cmp	r1, #4
 kL8:
-	cmp	r0, #0
-	beq.w	kL9
+	bne.w	kL9
 	movw	r0, #79
 	push	{r0}
 	mov	r2, sp

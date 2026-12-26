@@ -4,8 +4,7 @@
 	.global	pick
 pick:
 	push	{r7, lr}
-	ldr	r0, [r9, #8]
-	mov	r1, r0
+	ldr	r1, [r9, #8]
 	ldr	r0, [r9, #12]
 	cmp	r1, r0
 	bge.w	kL1
@@ -20,8 +19,7 @@ thrice:
 	push	{r4, r7, lr}
 	mov	r7, sp
 	ldr	r4, [r7, #12]
-	adds	r0, r4, r4
-	mov	r1, r0
+	adds	r1, r4, r4
 	adds	r0, r1, r4
 kL2:
 	mov	sp, r7
@@ -30,15 +28,11 @@ kL2:
 scale:
 	push	{r4, r7, lr}
 	mov	r7, sp
-	sub	sp, #8
-	ldr	r0, [r7, #12]
-	mov	r1, r0
+	ldr	r1, [r7, #12]
 	movw	r0, #3
 	muls	r0, r1
 	mov	r4, r0
-	mov	r1, r4
-	movw	r0, #1
-	adds	r4, r1, r0
+	adds	r4, r4, #1
 	mov	r0, r4
 kL3:
 	mov	sp, r7
@@ -46,8 +40,7 @@ kL3:
 	.global	moved
 moved:
 	push	{r7, lr}
-	ldr	r0, [r9, #12]
-	mov	r1, r0
+	ldr	r1, [r9, #12]
 	movw	r0, #3
 	muls	r0, r1
 	addw	r1, r9, #8

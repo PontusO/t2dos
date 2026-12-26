@@ -10,7 +10,6 @@ lit:
 	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
 	push	{r0}
 	ldr	r0, [r7, #12]
 	ldr	r1, [sp]
@@ -37,9 +36,7 @@ factory:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -66,21 +63,18 @@ kL5:
 	pop	{r0}
 	str	r0, [r7, #-8]
 	ldr	r0, [r7, #12]
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	str	r0, [r1, #0]
 	ldr	r0, [r7, #12]
 	mov	r1, r0
 	movw	r0, #2
 	muls	r0, r1
-	subw	r1, r7, #8
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-8]
 	str	r0, [r1, #4]
 	ldr	r0, [r7, #-12]
 	mov	r1, r0
 	ldr	r0, [r7, #-8]
 	movw	r2, #8
-	movt	r2, #0
 kL6:
 	ldr	r3, [r0]
 	str	r3, [r1]
@@ -197,9 +191,7 @@ kL7:
 	movw	r0, #5
 	push	{r0}
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -222,9 +214,7 @@ kL12:
 	add	sp, #8
 	str	r0, [r7, #-8]
 	ldr	r0, [r9, #0]
-	movw	r1, #16
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #16
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -249,9 +239,7 @@ kL15:
 	bl	lit
 	add	sp, #8
 	movw	r0, #60
-	mov	r1, r0
-	movw	r0, #8
-	adds	r0, r1, r0
+	adds	r0, r0, #8
 	ldr	r1, [sp]
 	str	r0, [r1, #8]
 	pop	{r0}
@@ -259,9 +247,7 @@ kL15:
 	movw	r0, #3
 	push	{r0}
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -285,9 +271,7 @@ kL18:
 	str	r0, [r7, #-16]
 	ldr	r0, [r7, #-12]
 	ldr	r0, [r0, #4]
-	mov	r1, r0
-	movw	r0, #91
-	cmp	r1, r0
+	cmp	r0, #91
 	bne.w	kL19
 	movw	r0, #79
 	push	{r0}
@@ -306,9 +290,7 @@ kL18:
 kL19:
 	ldr	r0, [r7, #-12]
 	ldr	r0, [r0, #8]
-	mov	r1, r0
-	movw	r0, #68
-	cmp	r1, r0
+	cmp	r0, #68
 	bne.w	kL20
 	movw	r0, #75
 	push	{r0}
@@ -327,9 +309,7 @@ kL19:
 kL20:
 	ldr	r0, [r7, #-16]
 	ldr	r0, [r0, #0]
-	mov	r1, r0
-	movw	r0, #3
-	cmp	r1, r0
+	cmp	r0, #3
 	bne.w	kL21
 	movw	r0, #79
 	push	{r0}
@@ -348,9 +328,7 @@ kL20:
 kL21:
 	ldr	r0, [r7, #-16]
 	ldr	r0, [r0, #4]
-	mov	r1, r0
-	movw	r0, #6
-	cmp	r1, r0
+	cmp	r0, #6
 	bne.w	kL22
 	movw	r0, #75
 	push	{r0}
@@ -369,9 +347,7 @@ kL21:
 kL22:
 	ldr	r0, [r7, #-8]
 	ldr	r0, [r0, #4]
-	mov	r1, r0
-	movw	r0, #95
-	cmp	r1, r0
+	cmp	r0, #95
 	bne.w	kL23
 	movw	r0, #79
 	push	{r0}
@@ -390,9 +366,7 @@ kL22:
 kL23:
 	ldr	r0, [r7, #-8]
 	ldr	r0, [r0, #0]
-	mov	r1, r0
-	movw	r0, #5
-	cmp	r1, r0
+	cmp	r0, #5
 	bne.w	kL24
 	movw	r0, #75
 	push	{r0}

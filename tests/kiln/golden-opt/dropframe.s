@@ -6,8 +6,7 @@ twice:
 	push	{r4, r7, lr}
 	mov	r7, sp
 	ldr	r4, [r7, #12]
-	mov	r1, r4
-	adds	r0, r1, r4
+	adds	r0, r4, r4
 kL0:
 	mov	sp, r7
 	pop	{r4, r7, pc}

@@ -72,9 +72,7 @@ kL0:
 	str	r0, [r7, #-4]
 kL2:
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r0, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

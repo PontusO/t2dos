@@ -5,24 +5,19 @@
 sum3:
 	push	{r4, r5, r6, r7, r10, lr}
 	mov	r7, sp
-	sub	sp, #8
 	ldr	r5, [r7, #24]
 	ldr	r6, [r7, #28]
 	ldr	r10, [r7, #32]
-	movw	r0, #0
-	mov	r4, r0
+	movw	r4, #0
 kL1:
-	mov	r1, r4
-	movw	r0, #40
-	cmp	r1, r0
+	cmp	r4, #40
 	bge.w	kL2
-	adds	r0, r4, r10
-	mov	r1, r0
-	adds	r0, r1, r6
-	mov	r1, r0
-	adds	r0, r1, r5
-	mov	r4, r0
-	b.w	kL1
+kL5:
+	adds	r1, r4, r10
+	adds	r1, r1, r6
+	adds	r4, r1, r5
+	cmp	r4, #40
+	blt.w	kL5
 kL2:
 	mov	r0, r4
 kL0:

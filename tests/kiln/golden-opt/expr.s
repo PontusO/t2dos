@@ -65,11 +65,8 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	movw	r0, #2
-	mov	r1, r0
-	movw	r0, #3
-	adds	r0, r1, r0
-	mov	r1, r0
+	movw	r1, #2
+	adds	r1, r1, #3
 	movw	r0, #4
 	muls	r0, r1
 	mov	r1, r0
@@ -77,9 +74,7 @@ kL0:
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
 	mov	r4, r0
-	movw	r0, #59
-	mov	r1, r0
-	adds	r0, r1, r4
+	adds	r0, r4, #59
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -93,21 +88,16 @@ kL0:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	movw	r0, #9
-	mov	r1, r0
+	movw	r1, #9
 	movw	r0, #2
 	sdiv	r0, r1, r0
-	push	{r0}
-	movw	r0, #9
-	mov	r1, r0
+	mov	r3, r0
+	movw	r1, #9
 	movw	r0, #2
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	subs	r4, r1, r0
-	movw	r0, #63
-	mov	r1, r0
-	adds	r0, r1, r4
+	subs	r4, r3, r0
+	adds	r0, r4, #63
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

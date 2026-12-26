@@ -2,35 +2,20 @@ REFUSE
 ; today's emission, verbatim: per-access address rebuild, no cursor,
 ; the whole -O face byte-identical to the rule-off face, no stamp.
 kL31:
-	mov	r1, r4
-	movw	r0, #16
-	cmp	r1, r0
+	cmp	r4, #16
 	bge.w	kL32
-	mov	r1, r4
-	movw	r0, #1
-	adds	r4, r1, r0
-	mov	r1, r5
-	movw	r0, #3
-	cmp	r1, r0
-	ite	gt
-	movgt	r0, #1
-	movle	r0, #0
-	cmp	r0, #0
-	bne.w	kL31
+kL41:
+	adds	r4, r4, #1
+	cmp	r5, #3
+	bgt.w	kL31
 kL33:
-	mov	r0, r5
-	push	{r0}
 	mov	r0, r4
-	movw	r1, #16
-	movt	r1, #0
-	cmp	r0, r1
+	cmp	r0, #16
 	bhs.w	kL35
 kL34:
-	subw	r1, r7, #8
-	ldr	r1, [r1]
-	adds	r0, r0, r1
-	ldrb	r0, [r0]
-	pop	{r1}
-	adds	r0, r1, r0
-	mov	r5, r0
-	b.w	kL31
+	ldr	r1, [r7, #-8]
+	ldrb	r0, [r0, r1]
+	adds	r5, r5, r0
+	cmp	r4, #16
+	blt.w	kL41
+kL32:

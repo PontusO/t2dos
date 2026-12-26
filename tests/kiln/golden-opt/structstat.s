@@ -6,10 +6,8 @@ bump:
 	push	{r7, lr}
 	mov	r7, sp
 	ldr	r0, [r7, #8]
-	ldr	r0, [r0, #4]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	ldr	r1, [r0, #4]
+	adds	r0, r1, #1
 	addw	r1, r7, #8
 	ldr	r1, [r1]
 	str	r0, [r1, #4]
@@ -91,8 +89,7 @@ kL2:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	movw	r0, #48
-	mov	r1, r0
+	movw	r1, #48
 	addw	r0, r9, #8
 	ldr	r0, [r0, #0]
 	adds	r0, r1, r0

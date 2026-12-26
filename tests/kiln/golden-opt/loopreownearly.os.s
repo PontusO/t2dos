@@ -7,11 +7,10 @@ take:
 	mov	r7, sp
 	ldr	r0, [r7, #8]
 	ldr	r0, [r0, #0]
-	push	{r0}
+	mov	r2, r0
 	ldr	r0, [r7, #8]
 	ldr	r0, [r0, #4]
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r2, r0
 kL0:
 	mov	sp, r7
 	pop	{r7, pc}
@@ -84,9 +83,7 @@ kL1:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-8]
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -115,14 +112,10 @@ kL6:
 	str	r0, [r1]
 kL7:
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #0
-	cmp	r1, r0
+	cmp	r0, #0
 	ble.w	kL8
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -170,9 +163,7 @@ kL11:
 	pop	{r4}
 	add	sp, #4
 	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #1
-	subs	r0, r1, r0
+	subs	r0, r0, #1
 	str	r0, [r7, #-4]
 	b.w	kL7
 kL8:

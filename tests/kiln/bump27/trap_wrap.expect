@@ -9,31 +9,23 @@ RUN
 ; a cursor-guarded rule would have read a[0] here. The runtime pairing is in
 ; trap_wrap.run: identical stdout bytes and exit on the plain and the -O
 ; face (the trap line names the wrapping index 1073741824 and length 4).
-	mov	r0, r4
-	subw	r1, r7, #8
-	ldr	r1, [r1]
-	lsl	r0, r0, #2
-	adds	r0, r0, r1
-	mov	r5, r0
+	lsl	r1, r1, #2
+	str	r0, [r2, r1]
+	ldr	r1, [r7, #-8]
+	lsl	r0, r4, #2
+	adds	r5, r0, r1
 kL36:
-	mov	r1, r4
 	movw	r0, #65535
 	movt	r0, #32767
-	cmp	r1, r0
+	cmp	r4, r0
 	bge.w	kL37
-	mov	r0, r6
-	push	{r0}
 	mov	r0, r4
-	movw	r1, #4
-	movt	r1, #0
-	cmp	r0, r1
+	cmp	r0, #4
 	bhs.w	kL32
 kL38:
 	ldr	r0, [r5]
-	mov	r2, r5
-	movw	r3, #16
-	movt	r3, #0
-	adds	r2, r2, r3
-	mov	r5, r2
+	adds	r6, r6, r0
+	adds	r4, r4, #4
+	adds	r5, r5, #16
 	b.w	kL36
 # KOPTFIRE 19 main a stride 4 step 4

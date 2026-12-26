@@ -87,9 +87,7 @@ kL1:
 	str	r0, [r7, #-8]
 kL3:
 	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	movw	r0, #3
-	cmp	r1, r0
+	cmp	r0, #3
 	bge.w	kL4
 	ldr	r0, [r7, #-4]
 	push	{r0}
@@ -101,9 +99,7 @@ kL3:
 	adds	r0, r1, r0
 	str	r0, [r7, #-4]
 	ldr	r0, [r7, #-8]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 	str	r0, [r7, #-8]
 	b.w	kL3
 kL4:

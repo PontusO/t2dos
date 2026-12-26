@@ -10,12 +10,10 @@ pick:
 	sub.w	sp, sp, r1
 	ldr	r0, [r7, #8]
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
+	ldr	r1, [r7, #-4]
 	ldr	r0, [r7, #12]
 	addw	r0, r0, #4
 	movw	r2, #8
-	movt	r2, #0
 kL1:
 	ldr	r3, [r0]
 	str	r3, [r1]
@@ -93,9 +91,7 @@ kL2:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
-	movw	r1, #16
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #16
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -108,9 +104,11 @@ kL4:
 kL6:
 	cmp	r1, r2
 	bhs.w	kL7
+kL13:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL6
+	cmp	r1, r2
+	blo.w	kL13
 kL7:
 	push	{r0}
 	movw	r0, #9
@@ -127,12 +125,9 @@ kL7:
 	pop	{r0}
 	pop	{r0}
 	str	r0, [r7, #-8]
-	ldr	r0, [r7, #-8]
 	push	{r0}
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -145,20 +140,19 @@ kL8:
 kL9:
 	cmp	r1, r2
 	bhs.w	kL10
+kL14:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL9
+	cmp	r1, r2
+	blo.w	kL14
 kL10:
 	push	{r0}
 	bl	pick
 	ldr	r0, [sp]
 	add	sp, #8
 	str	r0, [r7, #-12]
-	ldr	r0, [r7, #-12]
-	ldr	r0, [r0, #0]
-	mov	r1, r0
-	movw	r0, #5
-	cmp	r1, r0
+	ldr	r1, [r0, #0]
+	cmp	r1, #5
 	bne.w	kL11
 	movw	r0, #79
 	push	{r0}
@@ -176,10 +170,8 @@ kL10:
 	add	sp, #4
 kL11:
 	ldr	r0, [r7, #-12]
-	ldr	r0, [r0, #4]
-	mov	r1, r0
-	movw	r0, #6
-	cmp	r1, r0
+	ldr	r1, [r0, #4]
+	cmp	r1, #6
 	bne.w	kL12
 	movw	r0, #75
 	push	{r0}

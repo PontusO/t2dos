@@ -69,9 +69,7 @@ kL0:
 	cmp	r0, #0
 	beq.w	kL2
 	movw	r4, #3
-	mov	r1, r4
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r4, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -90,9 +88,7 @@ kL2:
 	cmp	r0, #0
 	beq.w	kL3
 	movw	r4, #4
-	mov	r1, r4
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r4, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -107,11 +103,8 @@ kL2:
 	pop	{r4}
 	add	sp, #4
 kL3:
-	movw	r4, #5
 	movw	r4, #6
-	mov	r1, r4
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r4, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

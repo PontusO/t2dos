@@ -1387,14 +1387,13 @@ kL1:
 	bl	wide
 	str	r0, [r7, #-4]
 	movw	r0, #48
-	push	{r0}
+	mov	r3, r0
 	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

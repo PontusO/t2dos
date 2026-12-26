@@ -68,9 +68,7 @@ kL0:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
-	movw	r1, #8
-	movt	r1, #0
-	adds	r2, r0, r1
+	adds	r2, r0, #8
 	addw	r3, r9, #4
 	ldr	r3, [r3]
 	cmp	r2, r3
@@ -83,35 +81,31 @@ kL2:
 kL4:
 	cmp	r1, r2
 	bhs.w	kL5
+kL21:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL4
+	cmp	r1, r2
+	blo.w	kL21
 kL5:
 	str	r0, [r7, #-8]
 	movw	r0, #0
-	movw	r1, #8
-	movt	r1, #0
-	cmp	r0, r1
+	cmp	r0, #8
 	bhs.w	kL7
 kL6:
 	mov	r1, r0
 	movw	r0, #77
-	subw	r2, r7, #8
-	ldr	r2, [r2]
-	adds	r2, r2, r1
-	strb	r0, [r2]
-	movw	r0, #0
-	mov	r5, r0
+	ldr	r2, [r7, #-8]
+	strb	r0, [r2, r1]
+	movw	r5, #0
 kL8:
-	mov	r1, r5
 	movw	r0, #20000
-	cmp	r1, r0
+	cmp	r5, r0
 	bge.w	kL9
+kL25:
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-16]
 	ldr	r0, [r9, #0]
 	movw	r1, #272
-	movt	r1, #0
 	adds	r2, r0, r1
 	addw	r3, r9, #4
 	ldr	r3, [r3]
@@ -125,9 +119,11 @@ kL10:
 kL11:
 	cmp	r1, r2
 	bhs.w	kL12
+kL22:
 	str	r3, [r1]
 	add	r1, #4
-	b.w	kL11
+	cmp	r1, r2
+	blo.w	kL22
 kL12:
 	movw	r1, #256
 	str	r1, [r0, #4]
@@ -135,19 +131,12 @@ kL12:
 	str	r1, [r0, #8]
 	subw	r1, r7, #20
 	str	r0, [r1]
-	movw	r0, #0
-	mov	r4, r0
+	movw	r4, #0
 kL13:
-	mov	r1, r4
-	movw	r0, #200
-	cmp	r1, r0
-	ite	lt
-	movlt	r0, #1
-	movge	r0, #0
-	cmp	r0, #0
-	beq.w	kL14
-	subw	r1, r7, #20
-	ldr	r1, [r1]
+	cmp	r4, #200
+	bge.w	kL14
+kL24:
+	ldr	r1, [r7, #-20]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
 	cmp	r2, r3
@@ -173,12 +162,14 @@ kL18:
 kL15:
 	cmp	r1, #0
 	beq.w	kL16
+kL23:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL15
+	cmp	r1, #0
+	bne.w	kL23
 kL16:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
@@ -187,43 +178,32 @@ kL16:
 	str	r3, [r2, #4]
 kL17:
 	movw	r0, #65
-	subw	r1, r7, #20
-	ldr	r1, [r1]
+	ldr	r1, [r7, #-20]
 	ldr	r2, [r1]
 	ldr	r3, [r1, #8]
-	adds	r3, r3, r2
-	strb	r0, [r3]
+	strb	r0, [r3, r2]
 	add	r2, #1
 	str	r2, [r1]
-	mov	r1, r4
-	movw	r0, #1
-	adds	r0, r1, r0
-	mov	r4, r0
-	b.w	kL13
+	adds	r4, r4, #1
+	cmp	r4, #200
+	blt.w	kL24
 kL14:
 	subw	r1, r7, #16
 	ldr	r1, [r1]
 	addw	r2, r9, #0
 	str	r1, [r2]
-	mov	r1, r5
-	movw	r0, #1
-	adds	r0, r1, r0
-	mov	r5, r0
-	b.w	kL8
+	adds	r5, r5, #1
+	movw	r0, #20000
+	cmp	r5, r0
+	blt.w	kL25
 kL9:
 	movw	r0, #0
-	movw	r1, #8
-	movt	r1, #0
-	cmp	r0, r1
+	cmp	r0, #8
 	bhs.w	kL7
 kL19:
-	subw	r1, r7, #8
-	ldr	r1, [r1]
-	adds	r0, r0, r1
-	ldrb	r0, [r0]
-	mov	r1, r0
-	movw	r0, #77
-	cmp	r1, r0
+	ldr	r1, [r7, #-8]
+	ldrb	r1, [r0, r1]
+	cmp	r1, #77
 	bne.w	kL20
 	movw	r0, #0
 	push	{r0}
@@ -270,7 +250,6 @@ kL7:
 	ldr	r0, [r0]
 	push	{r0}
 	movw	r0, #8
-	movt	r0, #0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

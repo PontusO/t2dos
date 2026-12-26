@@ -36,7 +36,7 @@ SH_SRC := /src/userland/sh.c /lib/sys.h
 /src/ar.bin: $(CCFLAGS) $(AR_SRC)
 /src/nm.bin: $(CCFLAGS) $(NM_SRC)
 /src/objdump.bin: $(CCFLAGS) $(OD_SRC)
-/src/kiln.bin: $(CCFLAGS) $(KILN_SRC)
+/src/kiln.bin: -O $(CCFLAGS) $(KILN_SRC)
 /src/basic.bin: $(CCFLAGS) $(BASIC_SRC)
 /src/sh.bin: $(CCFLAGS) $(SH_SRC)
 tools: /src/cc.bin /src/as.bin /src/ld.bin /src/ar.bin /src/nm.bin /src/objdump.bin /src/kiln.bin

@@ -351,6 +351,10 @@ int var_addr(int rd, struct Sym *s) {
 // will hold the one main gave it (Task 3's static bufs).
 int var_base(int rd, struct Sym *s) {
   if (s->isstatic) return r9_addr(rd, s->off);
+  if (optO && !s->isparam && 4 * (s->off + 1) <= 252) {   // phase 30: one load, no address
+    if (slot_ok(s->off)) return 1;                        // formed first (as emit_assign's
+    return ol2("\tldr\tr%d, [r7, #-%d]\n", rd, 4 * (s->off + 1));   // direct store)
+  }
   var_addr(rd, s);
   return ol2("\tldr\tr%d, [r%d]\n", rd, rd);
 }
@@ -2508,43 +2512,81 @@ int emit_arg(struct Node *c) {
   oput("\tlsl\tr0, r0, #2\n");
   oput("\tadds\tr0, r0, r1\n");
   oput("\tldr\tr2, [r0]\n");             // r2 = argv[i], the source
-  var_base(0, b->sym);                   // the header: its cap bounds, its block
-  oput("\tldr\tr5, [r0, #4]\n");         // r5 = the live cap (a static's is fixed,
-  oput("\tldr\tr3, [r0, #8]\n");         // r3 = the block   a grown one has moved)
-  imm(0, 0);                             // r0 = n, the byte count
-  ol1("kL%d:\n", lscan);                 // the scan: to the NUL, but never past
-  oput("\tcmp\tr0, r5\n");               // the cap - at the cap only the NUL can
-  ol1("\tblo.w\tkL%d\n", latcap);        // still end the copy
-  oput("\tmov\tr6, r2\n");
-  oput("\tadds\tr6, r0\n");
-  oput("\tldrb\tr6, [r6]\n");
-  oput("\tcmp\tr6, #0\n");
-  ol1("\tbeq.w\tkL%d\n", lcopy);         // exactly cap bytes: it fits
-  oput("\tadd\tr0, #1\n");               // one byte wanted past the cap: the fit
-  oput("\tmov\tr2, r5\n");               // trap's dynamic tail reads the wanted
-  ol1("\tb.w\tkL%d\n", get_dyfit());     // count in r0 and the limit in r2
-  ol1("kL%d:\n", latcap);
-  oput("\tmov\tr6, r2\n");
-  oput("\tadds\tr6, r0\n");
-  oput("\tldrb\tr6, [r6]\n");
-  oput("\tcmp\tr6, #0\n");
-  ol1("\tbeq.w\tkL%d\n", lcopy);
-  oput("\tadd\tr0, #1\n");
-  ol1("\tb.w\tkL%d\n", lscan);
-  ol1("kL%d:\n", lcopy);                 // the copy: n bytes, r2's NUL not among
-  oput("\tmov\tr1, r0\n");               // them; r1 holds the count to the end
-  imm(0, 0);
-  ol1("kL%d:\n", lmove);
-  oput("\tcmp\tr0, r1\n");
-  ol1("\tbhs.w\tkL%d\n", lset);
-  oput("\tmov\tr6, r2\n");
-  oput("\tadds\tr6, r0\n");
-  oput("\tldrb\tr6, [r6]\n");
-  oput("\tmov\tr5, r3\n");
-  oput("\tadds\tr5, r0\n");
-  oput("\tstrb\tr6, [r5]\n");
-  oput("\tadd\tr0, #1\n");
-  ol1("\tb.w\tkL%d\n", lmove);
+  if (optO) {
+    // phase 30: the same scan and copy in r0-r3 and r12 only, with indexed
+    // byte accesses. The plain shape below names r5 and r6, and a window
+    // that names them cannot promote into them: every function calling
+    // arg() lost two of its five channels to this copy. The cap rides r3
+    // through the scan; the block is loaded once the scan is done.
+    var_base(0, b->sym);
+    oput("\tldr\tr3, [r0, #4]\n");       // r3 = the live cap
+    imm(0, 0);
+    ol1("kL%d:\n", lscan);
+    oput("\tcmp\tr0, r3\n");
+    ol1("\tblo.w\tkL%d\n", latcap);
+    oput("\tldrb\tr12, [r2, r0]\n");
+    oput("\tcmp\tr12, #0\n");
+    ol1("\tbeq.w\tkL%d\n", lcopy);
+    oput("\tadd\tr0, #1\n");
+    oput("\tmov\tr2, r3\n");
+    ol1("\tb.w\tkL%d\n", get_dyfit());
+    ol1("kL%d:\n", latcap);
+    oput("\tldrb\tr12, [r2, r0]\n");
+    oput("\tcmp\tr12, #0\n");
+    ol1("\tbeq.w\tkL%d\n", lcopy);
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lscan);
+    ol1("kL%d:\n", lcopy);
+    oput("\tmov\tr1, r0\n");
+    var_base(3, b->sym);
+    oput("\tldr\tr3, [r3, #8]\n");       // r3 = the block
+    imm(0, 0);
+    ol1("kL%d:\n", lmove);
+    oput("\tcmp\tr0, r1\n");
+    ol1("\tbhs.w\tkL%d\n", lset);
+    oput("\tldrb\tr12, [r2, r0]\n");
+    oput("\tstrb\tr12, [r3, r0]\n");
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lmove);
+  } else {
+    var_base(0, b->sym);                   // the header: its cap bounds, its block
+    oput("\tldr\tr5, [r0, #4]\n");         // r5 = the live cap (a static's is fixed,
+    oput("\tldr\tr3, [r0, #8]\n");         // r3 = the block   a grown one has moved)
+    imm(0, 0);                             // r0 = n, the byte count
+    ol1("kL%d:\n", lscan);                 // the scan: to the NUL, but never past
+    oput("\tcmp\tr0, r5\n");               // the cap - at the cap only the NUL can
+    ol1("\tblo.w\tkL%d\n", latcap);        // still end the copy
+    oput("\tmov\tr6, r2\n");
+    oput("\tadds\tr6, r0\n");
+    oput("\tldrb\tr6, [r6]\n");
+    oput("\tcmp\tr6, #0\n");
+    ol1("\tbeq.w\tkL%d\n", lcopy);         // exactly cap bytes: it fits
+    oput("\tadd\tr0, #1\n");               // one byte wanted past the cap: the fit
+    oput("\tmov\tr2, r5\n");               // trap's dynamic tail reads the wanted
+    ol1("\tb.w\tkL%d\n", get_dyfit());     // count in r0 and the limit in r2
+    ol1("kL%d:\n", latcap);
+    oput("\tmov\tr6, r2\n");
+    oput("\tadds\tr6, r0\n");
+    oput("\tldrb\tr6, [r6]\n");
+    oput("\tcmp\tr6, #0\n");
+    ol1("\tbeq.w\tkL%d\n", lcopy);
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lscan);
+    ol1("kL%d:\n", lcopy);                 // the copy: n bytes, r2's NUL not among
+    oput("\tmov\tr1, r0\n");               // them; r1 holds the count to the end
+    imm(0, 0);
+    ol1("kL%d:\n", lmove);
+    oput("\tcmp\tr0, r1\n");
+    ol1("\tbhs.w\tkL%d\n", lset);
+    oput("\tmov\tr6, r2\n");
+    oput("\tadds\tr6, r0\n");
+    oput("\tldrb\tr6, [r6]\n");
+    oput("\tmov\tr5, r3\n");
+    oput("\tadds\tr5, r0\n");
+    oput("\tstrb\tr6, [r5]\n");
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lmove);
+  }
   ol1("kL%d:\n", lset);                   // the count lands as the live len: this is
   var_base(2, b->sym);                    // what makes the bytes readable (r2's src
   oput("\tstr\tr0, [r2]\n");              // pointer is dead, the header is not)

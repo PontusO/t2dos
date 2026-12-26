@@ -11,16 +11,13 @@ add3:
 	movw	r0, #100
 	muls	r0, r1
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
-	push	{r0}
+	mov	r2, r0
 	ldr	r0, [r7, #12]
 	mov	r1, r0
 	movw	r0, #10
 	muls	r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r2, r0
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
 	mov	r1, r0
 	ldr	r0, [r7, #8]
 	adds	r0, r1, r0

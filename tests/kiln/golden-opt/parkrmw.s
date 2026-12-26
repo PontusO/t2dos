@@ -4,10 +4,8 @@
 	.global	probe
 probe:
 	push	{r7, lr}
-	movw	r0, #40
-	mov	r1, r0
-	movw	r0, #2
-	adds	r0, r1, r0
+	movw	r1, #40
+	adds	r0, r1, #2
 kL0:
 	pop	{r7, pc}
 	.global	probe2
@@ -15,9 +13,7 @@ probe2:
 	push	{r7, lr}
 	mov	r7, sp
 	bl	probe
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+	adds	r0, r0, #1
 kL1:
 	mov	sp, r7
 	pop	{r7, pc}
@@ -25,8 +21,7 @@ kL1:
 probe3:
 	push	{r7, lr}
 	mov	r7, sp
-	ldr	r0, [r7, #8]
-	mov	r1, r0
+	ldr	r1, [r7, #8]
 	movw	r0, #2
 	muls	r0, r1
 kL2:
@@ -112,14 +107,12 @@ kL3:
 	bl	probe
 	pop	{r1}
 	adds	r5, r1, r0
-	movw	r0, #48
-	push	{r0}
+	movw	r3, #48
 	mov	r1, r5
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -133,14 +126,12 @@ kL3:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	movw	r0, #48
-	push	{r0}
+	movw	r3, #48
 	mov	r1, r4
 	movw	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
-	pop	{r1}
-	adds	r0, r1, r0
+	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

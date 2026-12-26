@@ -67,12 +67,8 @@ kL0:
 	str	r1, [r2]
 	movw	r0, #1
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
-	mov	r1, r0
-	movw	r0, #1
-	subs	r0, r1, r0
+	subs	r0, r0, #1
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
 	cmp	r0, #0
 	beq.w	kL2
 	movw	r0, #1
@@ -83,9 +79,7 @@ kL2:
 	str	r0, [r7, #-12]
 kL3:
 	ldr	r0, [r7, #-12]
-	mov	r1, r0
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r0, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

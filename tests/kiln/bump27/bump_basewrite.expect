@@ -4,9 +4,12 @@ REFUSE
 kL38:
 	cmp	r1, #0
 	beq.w	kL39
+kL50:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
-	b.w	kL38
+	cmp	r1, #0
+	bne.w	kL50
+kL39:

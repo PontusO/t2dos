@@ -517,6 +517,7 @@ int regword(char *t, int n) {               // t[0..n) as a register number, -1 
 }
 int mnis(char *s) { return !strcmp(opmn, s); }
 int peep_push2(int a);       // cc's opt.c carries the same same-file forward
+int bra_ins(int i);          // (reattr section) a branch line peep rewrote
 int ren12(int i);            // references (peep_push falls back one line down)
 // the registers an instruction line writes and reads (conservative: a register the first
 // operand also reads counts as read, an unknown form as kind 4) - cc's opt.c:52 over the
@@ -581,6 +582,8 @@ int dead(int reg, int i, int depth) {
   while (i < nlines) {
     if (lwin[i] != w) return 0;             // the function ended: the walk may not speak past it
     k = lkind[i];
+    if (k == L_INS && bra_ins(i)) k = L_BR;  // a branch peep rewrote (pset files it under
+                                            // L_INS; lcond and llab still hold): still a branch
     if (k == L_LAB) return 0;               // cc's break -> "alive" (opt.c: the label may be
                                             // an outside branch's target mid-span)
     else if (k == L_BR) {
@@ -634,6 +637,7 @@ int fdead(int i, int depth) {
   while (i < nlines) {
     if (lwin[i] != w) return 0;
     k = lkind[i];
+    if (k == L_INS && bra_ins(i)) k = L_BR;  // as in dead(): a rewritten branch
     if (k == L_BR) {
       if (lcond[i] >= 0) return 0;
       t = labat(llab[i]); if (t < 0 || depth > 6) return 0;
@@ -655,6 +659,86 @@ int fdead(int i, int depth) {
   }
   return 0;
 }
+// Phase 30: the full walk. dead() gives up at every label, which is cc's
+// wall and costs nearly every fold inside a loop (a loop body starts and ends
+// at labels). xdead() answers the same question by following every path from
+// line i: through labels, down both sides of a conditional branch, around
+// loops. A line seen before on this query is not walked again (a path that
+// comes back without reading the register adds no read). Any line it cannot
+// judge answers "alive", as in dead(): a window edge, a branch with no known
+// target, a bx, an unknown line. At a call only r0-r3 and r12 die; r4 and up
+// answer "alive" there (a callee may or may not keep them: the safe side).
+// The sweeps that run after promote use it (pxd, see kdead()); the first
+// sweep keeps dead(), so the text reattr, promote and trim read is unchanged.
+int *xvis; int *xstk; int xstamp; int pxd;
+int xdead(int reg, int i) {
+  int w; int sp; int k; int t; int j; int a; int c; int bit;
+  if (i >= nlines) return 0;
+  w = lwin[i];
+  if (!w || reg < 0 || reg > 12) return 0;
+  if (!xvis) {
+    xvis = (int *)malloc((nlines + 4) * 4);
+    xstk = (int *)malloc((nlines + 4) * 4);
+    if (!xvis || !xstk) { xvis = 0; return 0; }
+    j = 0;
+    while (j < nlines + 4) { xvis[j] = 0; j = j + 1; }
+    xstamp = 0;
+  }
+  xstamp = xstamp + 1;
+  bit = 1 << reg;
+  sp = 0; xstk[sp] = i; sp = sp + 1;
+  while (sp > 0) {
+    sp = sp - 1; i = xstk[sp];
+    while (1) {
+      if (i >= nlines || lwin[i] != w) return 0;
+      if (xvis[i] == xstamp) break;
+      xvis[i] = xstamp;
+      k = lkind[i];
+      if (k == L_INS && bra_ins(i)) k = L_BR;
+      if (k == L_LAB || k == L_DEL) i = i + 1;
+      else if (k == L_BR) {
+        t = labat(llab[i]);
+        if (t < 0 || lwin[t] != w) return 0;
+        if (lcond[i] < 0) i = t;
+        else { xstk[sp] = t; sp = sp + 1; i = i + 1; }
+      }
+      else if (k == L_BAR) {
+        if (lcond[i] == 2) { if (reg == 0) return 0; break; }   // the return: r0 is the result
+        if (lcond[i] != 1) return 0;                             // bx
+        opinfo(i);
+        if (opmask & bit) return 0;
+        if (reg <= 3 || reg == 12) break;
+        return 0;
+      }
+      else if (k == L_INS) {
+        opinfo(i);
+        if (opkind == 4) return 0;
+        if (opkind == 3) {                     // it block (dead() has the same arm, but
+          j = i; a = 0; c = opn; t = opn;      // reads opn after the inner opinfo calls
+                                               // cleared it, so its ite case never fires)
+          while (c > 0) {
+            j = nx(j); if (j >= nlines || lwin[j] != w || lkind[j] != L_INS) return 0;
+            opinfo(j); if (opkind != 0 || (opmask & bit)) return 0;
+            if (oprd == reg) a = a + 1;
+            c = c - 1;
+          }
+          if (a == 2 && t == 2) break;         // ite: written on both sides
+          i = nx(j);
+        }
+        else {
+          if (opmask & bit) return 0;
+          if (opkind == 2) { if (reg == 0) return 0; break; }
+          if (opkind == 1) { if (reg <= 3 || reg == 12) break; return 0; }
+          if (oprd == reg) break;
+          i = i + 1;
+        }
+      }
+      else return 0;
+    }
+  }
+  return 1;
+}
+int kdead(int reg, int i) { if (pxd) return xdead(reg, i); return dead(reg, i, 0); }
 // the load mnemonic of "LD\tr0, [r0]" on line i (its access size in *sz), else 0
 char *ldform(int i, int *sz) {
   if (isins(i, "ldr\tr0, [r0]")) { *sz = 4; return "ldr"; }
@@ -836,6 +920,34 @@ int peep_r1fr(int a) {
 // ite C ; movC r0, #1 ; mov!C r0, #0 ; cmp r0, #0 ; beq/bne -> b!C/bC - cc's
 // peep_ite. The fold drops four lines and rewrites the branch's TEXT (the
 // re-emitter prints text, so the flipped condition must reach the bytes).
+// a branch line: L_BR, or in the late sweeps one that an earlier rewrite
+// filed under L_INS (pset does; lcond and llab still hold on such a line)
+int isbr(int i) {
+  if (i < 0 || i >= nlines) return 0;
+  if (lkind[i] == L_BR) return 1;
+  return pxd && lkind[i] == L_INS && bra_ins(i);
+}
+// 1 when no branch in the window targets the kL label on line l (a label the
+// thread rule emptied: every label line stays in the text, law 1, so a rule
+// that wants to read across one has to prove nobody lands there)
+int lab_unref(int l) {
+  int i; int w;
+  if (llab[l] < 0) return 0;
+  w = lwin[l]; if (!w) return 0;
+  i = l - 1;
+  while (i >= 0 && lwin[i] == w) {
+    if ((lkind[i] == L_BR || (lkind[i] == L_INS && bra_ins(i))) && llab[i] == llab[l]) return 0;
+    if (lkind[i] == L_UNK) return 0;
+    i = i - 1;
+  }
+  i = l + 1;
+  while (i < nlines && lwin[i] == w) {
+    if ((lkind[i] == L_BR || (lkind[i] == L_INS && bra_ins(i))) && llab[i] == llab[l]) return 0;
+    if (lkind[i] == L_UNK) return 0;
+    i = i + 1;
+  }
+  return 1;
+}
 int peep_ite(int a) {
   int b; int c; int d; int e; int cc; int k; int n; char *t;
   if (!lwin[a] || !space(40)) return 0;
@@ -843,7 +955,10 @@ int peep_ite(int a) {
   n = clen(a);
   if (n != 8 || t[0] != 'i' || t[1] != 't' || t[2] != 'e' || t[3] != '\t' || t[6] != '\n') return 0;
   cc = ccidx(t[4], t[5]); if (cc < 0) return 0;
-  b = nx(a); c = nx(b); d = nx(c); e = nx(d);
+  b = nx(a); c = nx(b); d = nx(c);
+  while (pxd && d < nlines && lkind[d] == L_LAB && lab_unref(d)) d = nx(d);   // a join nobody
+  if (d >= nlines) return 0;                                                  // jumps to any more
+  e = nx(d);
   if (b >= nlines || c >= nlines || d >= nlines || e >= nlines) return 0;
   if (lwin[b] != lwin[a] || lwin[c] != lwin[a] || lwin[d] != lwin[a] || lwin[e] != lwin[a]) return 0;
   if (!preins(b, "mov") || !preins(c, "mov") || !isins(d, "cmp\tr0, #0")) return 0;
@@ -854,9 +969,9 @@ int peep_ite(int a) {
   t = lpool + ltext[c] + 1;
   if (t[0] != 'm' || t[1] != 'o' || t[2] != 'v' || strcmp(t + 5, "\tr0, #0\n")
     || t[3] != ccchr(cc ^ 1, 0) || t[4] != ccchr(cc ^ 1, 1)) return 0;
-  if (lkind[e] != L_BR || (lcond[e] != 0 && lcond[e] != 1)) return 0;
+  if (!isbr(e) || (lcond[e] != 0 && lcond[e] != 1)) return 0;
   k = labat(llab[e]); if (k < 0) return 0;
-  if (!dead(0, nx(e), 0) || !dead(0, nx(k), 0) || !fdead(nx(e), 0) || !fdead(k, 0)) return 0;
+  if (!kdead(0, nx(e)) || !kdead(0, nx(k)) || !fdead(nx(e), 0) || !fdead(k, 0)) return 0;
                                             // (nx(k): the branch's own target label is the
                                             // entry being analysed, not a mid-span unknown)
   if (lcond[e] == 0) lcond[e] = cc ^ 1; else lcond[e] = cc;
@@ -883,7 +998,12 @@ int peep_br(int a) {
     }
     if (n) return 1;
   }
-  else if (j < nlines && lwin[j] == w && lkind[j] == L_BR && lcond[j] < 0) {   // bC L1 ; b L2 ; L1: -> b!C L2 ; L1:
+  else if (pxd && llab[a] >= 0 && j < nlines && lkind[j] == L_LAB) {   // bC L ; L: (late sweeps)
+    n = j;
+    while (n < nlines && lkind[n] == L_LAB && lwin[n] == w) { if (llab[n] == llab[a]) { pdel(a); return 1; } n = nx(n); }
+  }
+  if (lcond[a] < 0) n = 0;
+  else if (j < nlines && lwin[j] == w && isbr(j) && lcond[j] < 0) {   // bC L1 ; b L2 ; L1: -> b!C L2 ; L1:
     n = nx(j);
     if (n < nlines && lwin[n] == w && lkind[n] == L_LAB && llab[a] >= 0 && llab[n] == llab[a]) {
       if (!space(32)) return 0;
@@ -894,12 +1014,12 @@ int peep_br(int a) {
   }
   t = labat(llab[a]); if (t < 0) return 0;  // a branch to a b.w goes straight to its target
   u = t; while (u < nlines && lkind[u] == L_LAB) u = nx(u);
-  if (u < nlines && lwin[u] == w && lkind[u] == L_BR && lcond[u] < 0 && llab[u] != llab[a] && labat(llab[u]) >= 0) {
+  if (u < nlines && lwin[u] == w && isbr(u) && lcond[u] < 0 && llab[u] != llab[a] && labat(llab[u]) >= 0) {
     if (!space(32)) return 0;
     llab[a] = llab[u]; pchg = 1;
     pset(a); btext(lcond[a], llab[a]); return 1;
   }
-  if (lcond[a] >= 0 && u < nlines && lwin[u] == w && lkind[u] == L_BR && lcond[u] == lcond[a] && llab[u] != llab[a] && labat(llab[u]) >= 0) {
+  if (lcond[a] >= 0 && u < nlines && lwin[u] == w && isbr(u) && lcond[u] == lcond[a] && llab[u] != llab[a] && labat(llab[u]) >= 0) {
     if (!space(32)) return 0;
     llab[a] = llab[u]; pchg = 1;            // the flags are the same there: it branches on too
     pset(a); btext(lcond[a], llab[a]); return 1;
@@ -1005,7 +1125,7 @@ int tor9(int a) {
 int peep_dce(int i) {
   opinfo(i);
   if (opkind != 0) return 0;
-  if (oprd >= 0 && oprd <= 3 && mnis("mov") && dead(oprd, nx(i), 0)) { pdel(i); return 1; }
+  if (oprd >= 0 && oprd <= 3 && mnis("mov") && kdead(oprd, nx(i))) { pdel(i); return 1; }
   return 0;
 }
 // ------------------------------------------------------------------ harvest (Task 5)
@@ -1118,7 +1238,7 @@ int peep_hsrc(int a) {
     renreg(j, ra, to, 1);
   }
   else {
-    if (!dead(ra, nx(j), 0)) return 0;        // the copy must be the last use
+    if (!kdead(ra, nx(j))) return 0;          // the copy must be the last use
     renreg(j, ra, to, 0);
   }
   pdel(a);
@@ -1138,16 +1258,316 @@ int peep_tohi(int a) {
   while (*u && *u != ',') u = u + 1;
   if (*u != ',' || u[1] != ' ') return 0;
   ra = hp_wordreg(u + 2);
-  if (ra < 0 || ra > 3 || !(hp_mask[lwin[a]] & (1 << rp))) return 0;
+  if (ra < 0 || ra > 3) return 0;
+  if (!(hp_mask[lwin[a]] & (1 << rp)) && !(pxd && rp <= 3 && rp != ra)) return 0;   // phase 30: a
+                                              // copy into r0-r3 folds the same way
   opinfo(a);
   if (opkind != 0 || oprd != ra || !oppw || !hiok()) return 0;
-  if (!dead(ra, nx(b), 0)) return 0;
+  if (!kdead(ra, nx(b))) return 0;
   hp_regname(rp, to);
   hp_redest(a, to);
   pdel(b);
   return 1;
 }
 
+// ------------------------------------------------------------------ tidy (phase 30)
+// The late rules: one more sweep after the dead traps, on the final text, so
+// nothing upstream (reattr, promote, trim, rule 18) ever reads their output.
+// They only delete lines or make them shorter, so both faces run them. All of
+// them lean on xdead(), the walk that follows every path.
+//   20  movw rX, #n ; movt rX, #0        the movt goes (movw clears the top)
+//   21  movw rB, #n ; cmp/adds/subs with rB  the constant moves into the
+//       instruction (n <= 255, rB not read afterwards)
+//   22  mov rD, rS ; ... readers of rD   the readers read rS, the copy goes
+//   23  ite C + cmp r0, #0 + ite ne      the second 0/1 normalisation goes
+//   24  movs r0, #0 ; b L  where L: cmp r0, #0 ; beq M   the jump goes to M
+//   25  a write nobody reads (mov, movw, movs, ldr, ldrb)
+//   26  str rX, [r7, #N] ; ldr rX, [r7, #N]   the reload goes
+//   27  adds rT, rA, rB ; LD/ST rX, [rT]  one indexed access [rA, rB]
+//   28  push {r0} ; X ; pop {r1}          the word rides in r2 or r3 when X
+//       leaves that register alone (X may hold bounds checks: peep_push stops
+//       at the first branch)
+//   29  sub sp, #N after mov r7, sp       the frame goes when promote left no
+//       slot in use (stage B only drops a frame the emitter sized 0)
+int ptidy;                    // 1 in the late sweep: the arms below may fire
+int t18_movimm(int i, char *mn, int *pr, int *pv);
+int sptext(int i);
+int *t18_epi;                 // stage E's table: w: window w's LAST epilogue-pop line (-1 none)
+int movreg(int i, int *bd, int *ad);
+int tidy_low(int r) { return (r >= 0 && r <= 6) || r == 10 || r == 11; }
+// "\tmn\trA, rB\n" or "\tmn\trA, rB, rC\n", plain registers only: the count
+int tidy_ops(int i, int *r) {
+  char *t; int n; int k; int v;
+  t = lpool + ltext[i];
+  if (*t != '\t') return 0;
+  t = t + 1;
+  while (*t && *t != '\t') t = t + 1;
+  if (*t != '\t') return 0;
+  t = t + 1; k = 0;
+  while (k < 3) {
+    n = 0; while (idchar(t[n])) n = n + 1;
+    v = regword(t, n); if (v < 0 || v > 12) return 0;
+    r[k] = v; k = k + 1; t = t + n;
+    if (*t == '\n' || *t == 0) return k;
+    if (t[0] != ',' || t[1] != ' ') return 0;
+    t = t + 2;
+  }
+  return 0;
+}
+int tidy_movt(int a) {
+  int b; int r; int v; int r2; int v2;
+  if (!t18_movimm(a, "movw", &r, &v)) return 0;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a]) return 0;
+  if (!t18_movimm(b, "movt", &r2, &v2) || r2 != r || v2 != 0) return 0;
+  r2 = nx(b);                                 // the prologue's frame trio stays whole: it is
+  if (r2 < nlines && isins(r2, "sub.w\tsp, sp, r1")) return 0;   // the shape stage B and the
+                                              // shape pins read as "this frame was refused"
+  pdel(b);
+  return 1;
+}
+int tidy_imm(int a) {
+  int b; int rb; int n; int r[3]; int c; int o; char nm[4];
+  if (!space(64)) return 0;
+  if (!t18_movimm(a, "movw", &rb, &n) || n < 0 || n > 255 || rb > 12) return 0;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a] || lkind[b] != L_INS) return 0;
+  opinfo(b);
+  if (opkind != 0) return 0;
+  c = tidy_ops(b, r);
+  if (mnis("cmp") && c == 2 && r[1] == rb && r[0] != rb) {
+    if (!xdead(rb, nx(b))) return 0;
+    pset(b); ap("\tcmp\t"); hp_regname(r[0], nm); ap(nm); ap(", #"); apnum(n); ap("\n"); endl();
+    pdel(a); return 1;
+  }
+  if (c != 3) return 0;
+  o = -1;
+  if (mnis("adds")) {
+    if (r[2] == rb && r[1] != rb) o = r[1];
+    else if (r[1] == rb && r[2] != rb) o = r[2];
+  }
+  else if (mnis("subs")) { if (r[2] == rb && r[1] != rb) o = r[1]; }
+  if (o < 0) return 0;
+  c = mnis("adds");                           // (xdead below runs opinfo over other lines)
+  if (r[0] != rb && !xdead(rb, nx(b))) return 0;
+  if (c) { pset(b); ap("\tadds\t"); } else { pset(b); ap("\tsubs\t"); }
+  hp_regname(r[0], nm); ap(nm); ap(", "); hp_regname(o, nm); ap(nm); ap(", #"); apnum(n); ap("\n"); endl();
+  pdel(a);
+  return 1;
+}
+int tidy_copy(int a) {
+  int rd; int rs; int j; int w; int cnt; int steps; int done; int stop; int k;
+  int rl[8]; int sk[8]; char to[4];
+  if (!movreg(a, &rd, &rs)) return 0;
+  if (rd > 3 || !tidy_low(rs) || rd == rs) return 0;
+  w = lwin[a]; if (!w) return 0;
+  j = nx(a); cnt = 0; steps = 0; done = 0; stop = -1;
+  while (1) {
+    if (j >= nlines || lwin[j] != w) return 0;
+    if (isbr(j) && lcond[j] >= 0) {           // a conditional branch (a bounds check, mostly):
+      k = labat(llab[j]);                     // walk on when the copy is not read over there
+      if (k < 0 || lwin[k] != w || !xdead(rd, k)) { stop = j; break; }
+      j = nx(j);
+      continue;
+    }
+    if (lkind[j] == L_LAB && lab_unref(j)) { j = nx(j); continue; }   // nobody lands here
+    if (lkind[j] != L_INS || bra_ins(j)) { stop = j; break; }
+    opinfo(j);
+    if (opkind != 0) { stop = j; break; }
+    if (opmask & (1 << rd)) {
+      if (!hiok() && !mnis("lsl")) return 0;
+      if (oprd == rd && !oppw) return 0;
+      if (cnt == 8) return 0;
+      rl[cnt] = j; sk[cnt] = oprd >= 0; cnt = cnt + 1;
+    }
+    if (oprd == rd) { done = 1; break; }
+    steps = steps + 1;
+    if (oprd == rs || steps > 12) { stop = nx(j); break; }
+    j = nx(j);
+  }
+  if (!done && !xdead(rd, stop)) return 0;
+  if (!space(64 * (cnt + 1))) return 0;
+  hp_regname(rs, to);
+  k = 0;
+  while (k < cnt) { renreg(rl[k], rd, to, sk[k]); k = k + 1; }
+  pdel(a);
+  return 1;
+}
+int tidy_bool(int a) {
+  int b; int c; int d; int e; int f; int g; int cc; char *t;
+  if (!lwin[a]) return 0;
+  t = lpool + ltext[a] + 1;
+  if (clen(a) != 8 || t[0] != 'i' || t[1] != 't' || t[2] != 'e' || t[3] != '\t' || t[6] != '\n') return 0;
+  cc = ccidx(t[4], t[5]); if (cc < 0) return 0;
+  b = nx(a); c = nx(b); d = nx(c); e = nx(d); f = nx(e); g = nx(f);
+  if (g >= nlines || lwin[g] != lwin[a]) return 0;
+  if (lkind[b] != L_INS || lkind[c] != L_INS || clen(b) != 14 || clen(c) != 14) return 0;
+  t = lpool + ltext[b] + 1;
+  if (t[0] != 'm' || t[1] != 'o' || t[2] != 'v' || strcmp(t + 5, "\tr0, #1\n")
+    || t[3] != ccchr(cc, 0) || t[4] != ccchr(cc, 1)) return 0;
+  t = lpool + ltext[c] + 1;
+  if (t[0] != 'm' || t[1] != 'o' || t[2] != 'v' || strcmp(t + 5, "\tr0, #0\n")
+    || t[3] != ccchr(cc ^ 1, 0) || t[4] != ccchr(cc ^ 1, 1)) return 0;
+  if (!isins(d, "cmp\tr0, #0") || !isins(e, "ite\tne") || !isins(f, "movne\tr0, #1")
+    || !isins(g, "moveq\tr0, #0")) return 0;
+  if (!fdead(nx(g), 0)) return 0;
+  pdel(d); pdel(e); pdel(f); pdel(g);
+  return 1;
+}
+int tidy_thread(int a) {
+  int b; int t; int c; int d; int m; int v; int eq;
+  if (!lwin[a] || !space(32)) return 0;
+  if (isins(a, "movs\tr0, #0") || isins(a, "movw\tr0, #0")) v = 0;
+  else if (isins(a, "movs\tr0, #1") || isins(a, "movw\tr0, #1")) v = 1;
+  else return 0;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a]) return 0;
+  if (!(lkind[b] == L_BR || (lkind[b] == L_INS && bra_ins(b))) || lcond[b] >= 0) return 0;
+  t = labat(llab[b]); if (t < 0 || lwin[t] != lwin[a]) return 0;
+  c = t; while (c < nlines && lkind[c] == L_LAB) c = nx(c);
+  if (c >= nlines || lwin[c] != lwin[a] || !isins(c, "cmp\tr0, #0")) return 0;
+  d = nx(c);
+  if (d >= nlines || lwin[d] != lwin[a]) return 0;
+  if (!(lkind[d] == L_BR || (lkind[d] == L_INS && bra_ins(d)))) return 0;
+  eq = ccidx('e', 'q');
+  if (v == 0 && lcond[d] != eq) return 0;
+  if (v == 1 && lcond[d] != (eq ^ 1)) return 0;
+  m = labat(llab[d]); if (m < 0 || lwin[m] != lwin[a]) return 0;
+  if (!fdead(m, 0)) return 0;                 // the new path arrives without the cmp's flags
+  llab[b] = llab[d];
+  pset(b); btext(-1, llab[b]);
+  return 1;
+}
+int tidy_dw(int i) {
+  char *t; int rd; int fl;
+  opinfo(i);
+  if (opkind != 0 || !oppw || !tidy_low(oprd)) return 0;
+  if (!(mnis("mov") || mnis("movw") || mnis("movs") || mnis("ldr") || mnis("ldrb"))) return 0;
+  t = lpool + ltext[i];
+  while (*t) { if (*t == ':' || *t == '!') return 0; t = t + 1; }
+  rd = oprd; fl = mnis("movs");               // (the walks below run opinfo themselves)
+  if (fl && !fdead(nx(i), 0)) return 0;
+  if (!xdead(rd, nx(i))) return 0;
+  pdel(i);
+  return 1;
+}
+int tidy_idx(int a) {
+  int b; int r[3]; int rx; int n; int ld; char *t; char nm[4]; char mn[8];
+  if (!lwin[a] || !space(64)) return 0;
+  if (!preins(a, "adds\tr") || tidy_ops(a, r) != 3) return 0;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a] || lkind[b] != L_INS) return 0;
+  ld = 0;
+  if (preins(b, "ldr\tr") || preins(b, "ldrb\tr")) ld = 1;
+  else if (!preins(b, "str\tr") && !preins(b, "strb\tr")) return 0;
+  t = lpool + ltext[b] + 1;
+  n = 0; while (t[n] != '\t') { mn[n] = t[n]; n = n + 1; } mn[n] = 0;
+  t = t + n + 1;
+  n = 0; while (idchar(t[n])) n = n + 1;
+  rx = regword(t, n); if (rx < 0 || rx > 12) return 0;
+  t = t + n;
+  if (t[0] != ',' || t[1] != ' ' || t[2] != '[') return 0;
+  t = t + 3;
+  n = 0; while (idchar(t[n])) n = n + 1;
+  if (regword(t, n) != r[0] || t[n] != ']' || t[n + 1] != '\n') return 0;
+  if (!ld && rx == r[0]) return 0;            // a store of the address itself
+  if (!fdead(nx(b), 0)) return 0;             // the adds set the flags
+  if (!(ld && rx == r[0]) && !xdead(r[0], nx(b))) return 0;
+  pset(b); ap("\t"); ap(mn); ap("\t"); hp_regname(rx, nm); ap(nm); ap(", [");
+  hp_regname(r[1], nm); ap(nm); ap(", "); hp_regname(r[2], nm); ap(nm); ap("]\n"); endl();
+  pdel(a);
+  return 1;
+}
+int tidy_push(int a) {
+  int w; int j; int e; int n; int used; int t; int rt; int i; char nm[4];
+  w = lwin[a];
+  if (!w || !space(64) || !t18_epi) return 0;
+  j = nx(a); n = 0; used = 0; e = -1;
+  while (j < nlines && lwin[j] == w) {
+    if (isins(j, "pop\t{r1}")) { e = j; break; }
+    n = n + 1; if (n > 60) return 0;
+    if (lkind[j] == L_LAB) { if (llab[j] < 0) return 0; }
+    else if (isbr(j)) { if (labat(llab[j]) < 0) return 0; }
+    else if (lkind[j] == L_INS) {
+      if (sptext(j)) return 0;
+      opinfo(j);
+      if (opkind == 1 || opkind == 2 || opkind == 4 || mnis("push") || mnis("pop")) return 0;
+      used = used | opmask;
+      if (oprd >= 0) used = used | (1 << oprd);
+    }
+    else return 0;
+    j = nx(j);
+  }
+  if (e < 0) return 0;
+  j = nx(a);
+  while (j < e) {                             // every edge out of X goes to a trap tail,
+    if (lkind[j] != L_DEL && isbr(j)) {       // every edge into X starts inside X
+      t = labat(llab[j]);
+      if (!(t > a && t < e) && !(lwin[t] == w && t18_epi[w] >= 0 && t > t18_epi[w])) return 0;
+    }
+    else if (lkind[j] == L_LAB) {
+      i = a;
+      while (i >= 0 && lwin[i] == w) { if (isbr(i) && llab[i] == llab[j]) return 0; if (lkind[i] == L_UNK) return 0; i = i - 1; }
+      i = e;
+      while (i < nlines && lwin[i] == w) { if (isbr(i) && llab[i] == llab[j]) return 0; if (lkind[i] == L_UNK) return 0; i = i + 1; }
+    }
+    j = nx(j);
+  }
+  rt = -1;
+  if (!(used & 4) && xdead(2, nx(a))) rt = 2;
+  else if (!(used & 8) && xdead(3, nx(a))) rt = 3;
+  if (rt < 0) return 0;
+  hp_regname(rt, nm);
+  pset(a); ap("\tmov\t"); ap(nm); ap(", r0\n"); endl();
+  pset(e); ap("\tmov\tr1, "); ap(nm); ap("\n"); endl();
+  return 1;
+}
+int fp17_word(char *t, char *w);
+// the window keeps its locals area but no line reaches below r7 any more:
+// every slot was promoted. r7 may still appear as the frame anchor itself
+// (mov r7, sp / mov sp, r7 / the save lists) and as the base of a parameter
+// access above it ([r7, #N] and addw rX, r7, #N, N never negative there).
+// Any other mention of r7, and any line the classifier could not read,
+// keeps the frame. main keeps it always (its entry glue, as in stage B).
+int tidy_frame(int a) {
+  int b; int w; int i; char *t; char *u;
+  w = lwin[a];
+  if (!w || wmain[w]) return 0;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != w || pnum(b, "sub\tsp, #") < 0) return 0;
+  i = a - 1;
+  while (i >= 0 && lwin[i] == w) i = i - 1;
+  i = i + 1;
+  while (i < nlines && lwin[i] == w) {
+    if (lkind[i] == L_UNK) return 0;
+    if (lkind[i] == L_INS || lkind[i] == L_BAR) {
+      t = lpool + ltext[i];
+      if (fp17_word(t, "r7") && !isins(i, "mov\tr7, sp") && !isins(i, "mov\tsp, r7")
+          && !ispre(t, "\tpush\t{") && !ispre(t, "\tpop\t{")) {
+        u = t;
+        while (*u && !(u[0] == 'r' && u[1] == '7')) u = u + 1;
+        if (!(u > t + 1 && *(u - 1) == '[' && u[2] == ',' && u[3] == ' ' && u[4] == '#'
+              && u[5] >= '0' && u[5] <= '9')
+            && !(preins(i, "addw\tr") && u[2] == ',' && u[3] == ' ' && u[4] == '#'
+                 && u[5] >= '0' && u[5] <= '9')) return 0;
+        if (fp17_word(u + 2, "r7")) return 0;   // a second mention on the line
+      }
+    }
+    i = i + 1;
+  }
+  pdel(b);
+  return 1;
+}
+int tidy_stld(int a) {
+  int b;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a] || !lwin[a] || lkind[b] != L_INS) return 0;
+  if (!preins(a, "str\tr") || !preins(b, "ldr\tr")) return 0;
+  if (strcmp(lpool + ltext[a] + 5, lpool + ltext[b] + 5)) return 0;
+  if (!ispre(lpool + ltext[a] + 5, "r0, [r7, #") && !ispre(lpool + ltext[a] + 6, ", [r7, #")) return 0;
+  pdel(b);
+  return 1;
+}
 // ------------------------------------------------------------------ flag axes
 // (phase 23 Task 1): the two optimized faces share this file. -Os arrives with
 // optO set and optSpeed clear: the SIZE face. -O sets both: the SPEED face,
@@ -1203,12 +1623,23 @@ int peep() {
     i = 0;
     while (i < nlines) {
       k = lkind[i]; hit = 0; kfire = 0;
-      if (k == L_BR) { kfire = 1; hit = rule_face(1) && peep_br(i); }
+      if (k == L_BR || (pxd && k == L_INS && bra_ins(i))) { kfire = 1; hit = rule_face(1) && peep_br(i); }
       else if (k == L_INS && lwin[i]) {
         hit = 0;
         if (preins(i, "mov\tr")) { kfire = 15; hit = rule_face(15) && peep_hsrc(i); }
         if (!hit) { kfire = 16; hit = rule_face(16) && peep_tohi(i); }
         if (!hit && preins(i, "mov\tr")) { kfire = 9; hit = rule_face(9) && peep_dce(i); }
+        if (ptidy) {
+          if (!hit && preins(i, "movw\tr")) { kfire = 20; hit = tidy_movt(i); if (!hit) { kfire = 21; hit = tidy_imm(i); } }
+          if (!hit && preins(i, "mov\tr")) { kfire = 22; hit = tidy_copy(i); }
+          if (!hit && preins(i, "ite\t")) { kfire = 23; hit = tidy_bool(i); }
+          if (!hit && preins(i, "mov")) { kfire = 24; hit = tidy_thread(i); }
+          if (!hit) { kfire = 25; hit = tidy_dw(i); }
+          if (!hit && preins(i, "str\tr")) { kfire = 26; hit = tidy_stld(i); }
+          if (!hit && preins(i, "adds\tr")) { kfire = 27; hit = tidy_idx(i); }
+          if (!hit && isins(i, "push\t{r0}")) { kfire = 28; hit = tidy_push(i); }
+          if (!hit && isins(i, "mov\tr7, sp")) { kfire = 29; hit = tidy_frame(i); }
+        }
         if (!hit && isins(i, "push\t{r0}")) { kfire = 2; hit = rule_face(2) && peep_push(i); }
         if (!hit && preins(i, "ite\t")) { kfire = 5; hit = rule_face(5) && peep_ite(i); }
         if (!hit && froff(i) != 1) { kfire = 6; hit = rule_face(6) && peep_astore(i); if (!hit) { kfire = 7; hit = rule_face(7) && peep_ld(i); } }
@@ -1612,7 +2043,8 @@ int trim_frames() {
 // sweep is one late pass of opt_pass after trim and harvest, so whatever
 // stage path a face took, rule_face(18) is reached exactly once, and plain
 // cannot fire twice-guarded.
-int *t18_epi;                  // w: window w's LAST epilogue-pop line (-1 none)
+                               // (t18_epi itself is declared in the tidy section: w: window
+                               // w's LAST epilogue-pop line, -1 none)
 int *t18_dead;                 // i: line i is a dead site's branch line
 int *t18_ck;                   // i: dead site i's compare line
 int *t18_ld;                   // per compare line: up to 4 freed loader lines
@@ -1632,8 +2064,17 @@ int t18_textis(int i, char *s) {   // line i's text is EXACTLY s then line end
   return t[n] == '\n' || t[n] == 0;
 }
 int t18_epop(int i) {              // the epilogue drain pop (lcond 2 spells it)
-  return i >= 0 && i < nlines && lkind[i] == L_BAR && lcond[i] == 2
-      && t18_textis(i, "\tpop\t{r7, pc}");
+  char *t; int n;
+  if (i < 0 || i >= nlines) return 0;
+  if (lkind[i] == L_BAR && lcond[i] == 2 && t18_textis(i, "\tpop\t{r7, pc}")) return 1;
+  // phase 30: a promoted window's epilogue lists its channels too, and
+  // pm_apply's rewrite files the line under L_INS: "\tpop\t{..., pc}". Without
+  // this arm every promoted window had no epilogue on record, so no trap tail
+  // was known in it and rule 18 never fired there.
+  if (lkind[i] != L_INS || !preins(i, "pop\t{r")) return 0;
+  t = lpool + ltext[i];
+  n = 0; while (t[n]) n = n + 1;
+  return n > 6 && !strcmp(t + n - 6, ", pc}\n");
 }
 // a SURVIVING branch line: L_BR as decoded, or a peep-demoted L_INS still
 // spelling "b<cc>.w kL<n>" (the probe reads final text, where that line IS a
@@ -3324,6 +3765,96 @@ int promote_pass() {
 // (the round-trip law), and once rules fire it is the capture with exactly
 // the folds' deletions, rewrites and branch retargets applied - every other
 // byte as emit.c wrote it.
+// ------------------------------------------------------------------ loop turn (phase 30)
+// A while loop comes out of the emitter as
+//     kLh:  [loads]  cmp a, b ; bCC.w kLx ;  body... ;  b.w kLh ;  kLx:
+// so every trip takes two branches: the jump back and the test. Turned, the
+// jump back becomes its own copy of the test:
+//     kLh:  [loads]  cmp a, b ; bCC.w kLx ;  kLn: body... ;
+//           [loads]  cmp a, b ; b!CC.w kLn ;  kLx:
+// one taken branch a trip. The copied lines are the head's own: up to three
+// plain loads or moves (mov, movw, movt, ldr, ldrb) and one cmp, nothing with
+// a side effect. It applies only where the line after the jump back is the
+// exit label itself, so falling out of the copied test lands where the head's
+// branch went. It trades bytes for speed (the copied test): speed face only.
+// It runs last of all, after the tidy sweep: the new label and the copied
+// lines are spliced into existing line texts, which no rule could read.
+int turn_loops() {
+  int b; int h; int c; int e; int n; int x; int k; int nl; int w; int i; int lead[4];
+  int *newlab; int nextlab; char *t; int ok; int est;
+  newlab = (int *)malloc((nlines + 4) * 4);
+  if (!newlab) return 0;
+  i = 0; while (i < nlines + 4) { newlab[i] = -1; i = i + 1; }
+  nextlab = maxlab + 1;
+  b = 0;
+  while (b < nlines) {
+    w = lwin[b];
+    if (w && isbr(b) && lcond[b] < 0 && llab[b] >= 0) {
+      h = labat(llab[b]);
+      ok = h >= 0 && h < b && lwin[h] == w;
+      nl = 0; c = -1; e = -1; n = -1;
+      if (ok) {
+        c = nx(h);
+        while (ok && c < b && nl < 4) {       // the loads, then the cmp
+          if (lkind[c] != L_INS || bra_ins(c)) { ok = 0; break; }
+          opinfo(c);
+          if (opkind != 0) { ok = 0; break; }
+          if (mnis("cmp")) break;
+          if (nl == 3 || !oppw || !(mnis("mov") || mnis("movw") || mnis("movt") || mnis("ldr") || mnis("ldrb"))) { ok = 0; break; }
+          if (mnis("movt")) ok = 0;           // (movt is never a pure write: kept out)
+          lead[nl] = c; nl = nl + 1;
+          c = nx(c);
+        }
+        if (ok && (c >= b || !preins(c, "cmp\t"))) ok = 0;
+      }
+      if (ok) {
+        e = nx(c);
+        if (e >= b || !isbr(e) || lcond[e] < 0 || llab[e] < 0) ok = 0;
+      }
+      if (ok) {
+        n = nx(e);                            // the body's first line: the new label's seat
+        if (n >= b || lwin[n] != w || lkind[n] == L_DIR || lkind[n] == L_DAT || lkind[n] == L_UNK) ok = 0;
+      }
+      if (ok) {                               // the exit label sits right after the jump back
+        x = nx(b); ok = 0;
+        while (x < nlines && lwin[x] == w && lkind[x] == L_LAB) {
+          if (llab[x] == llab[e]) { ok = 1; break; }
+          x = nx(x);
+        }
+      }
+      if (ok) {
+        est = 64 + clen(c) + clen(n);
+        k = 0; while (k < nl) { est = est + clen(lead[k]); k = k + 1; }
+        if (!space(est)) ok = 0;
+      }
+      if (ok) {
+        if (newlab[h] < 0) {                  // one new label a head, however many jumps back
+          newlab[h] = nextlab; nextlab = nextlab + 1;
+          t = lpool + ltext[n];
+          k = lkind[n];
+          ltext[n] = lppos;                   // (not pset: the line keeps its kind)
+          ap("kL"); apnum(newlab[h]); ap(":\n"); ap(t); endl();
+          lkind[n] = k;
+        }
+        k = lppos;
+        i = 0;
+        while (i < nl) { ap(lpool + ltext[lead[i]]); i = i + 1; }
+        ap(lpool + ltext[c]);
+        ap("\tb");
+        lpool[lppos] = ccchr(lcond[e] ^ 1, 0); lppos = lppos + 1;
+        lpool[lppos] = ccchr(lcond[e] ^ 1, 1); lppos = lppos + 1;
+        ap(".w\tkL"); apnum(newlab[h]); ap("\n"); endl();
+        ltext[b] = k;
+        lkind[b] = L_UNK;                     // spliced text: no later reader may parse it
+#ifdef KOPT_TRACE
+        fprintf(stderr, "KOPTFIRE 30 %d\n", b);
+#endif
+      }
+    }
+    b = b + 1;
+  }
+  return 0;
+}
 char *opt_pass(char *text, int len) {
   char *out; char *t; int i; int n;
   if (len <= 0) { optolen = 0; return text; }
@@ -3336,6 +3867,7 @@ char *opt_pass(char *text, int len) {
                                // promote-then-trimframe order)
   trim_frames();               // stage B, after the rounds converge (cc's
                                // stmt.c:390: trimframe rides after peep())
+  pxd = 1;                     // from here on the full liveness walk (xdead)
   if (rule_face(15) && rule_face(16)) peep();
                                // the harvest sweep (cc runs it at flush):
                                // reattr/promote/trim rewrote and deleted
@@ -3356,6 +3888,10 @@ char *opt_pass(char *text, int len) {
                                // is a SIZE-set id (in_speed_set untouched:
                                // it names only 13-16), so plain can never
                                // fire it.
+  if (optO) { ptidy = 1; peep(); }
+  if (optO && optSpeed) turn_loops();
+                               // phase 30: the loop turn, on the final text
+                               // phase 30: the tidy sweep, last of all
   n = 0; i = 0;
   while (i < nlines) {
     if (lkind[i] != L_DEL) { t = lpool + ltext[i]; while (*t) { n = n + 1; t = t + 1; } }

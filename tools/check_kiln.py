@@ -420,6 +420,10 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('a folded blt.w branch')
     if any(l.startswith('\tbgt.w\t') for l in lines):
         have.add('a folded bgt.w branch')
+    if any(l.startswith('\tbge.w\t') for l in lines):
+        have.add('a folded bge.w branch')
+    if any(l.startswith('\tble.w\t') for l in lines):
+        have.add('a folded ble.w branch')
     if any(l.startswith('\taddw\tr0, r9, #') for l in lines):
         have.add('a surviving addw r0, r9 address anchor')
     # stage B (Task 4): the frame-trim shapes, keyed on the exact prologue lines
@@ -604,13 +608,19 @@ OPT_SHAPES = {
 # the shapes the -O answer must carry (the folds' receipts), checked against
 # the kiln -O -S bytes of the named opt case
 FOLD_SHAPES = {
-    'pushfold': ['a push-fold mov r1, r0', 'an [r7, #off] direct frame access'],
+    # kiln-30 (the tidy sweep): the copy rule reads through the push-fold's
+    # mov r1, r0, so that line is gone from the -O face; the direct frame
+    # access is the receipt that stays.
+    'pushfold': ['an [r7, #off] direct frame access'],
     'ldfold': ['an [r9, #N] direct pool access', 'a promoted read: mov rD, rP'],
     'astore': ['an [r7, #off] direct frame access', 'an [r9, #N] direct pool access'],
     'tor9': ['an [r9, #N] direct pool access',
              'a surviving addw r0, r9 address anchor'],
-    'itefold': ['a folded blt.w branch', 'a folded bgt.w branch',
-                'a surviving ite line'],
+    # kiln-30 (the tidy sweep): the walk that follows every path sees each
+    # bool die on both sides, so all four tests fold and no ite line is
+    # left. The branches jump to the else side, so they spell the inverted
+    # conditions: bge.w for `<`, ble.w for `>`.
+    'itefold': ['a folded bge.w branch', 'a folded ble.w branch'],
     # stage B (Task 4): the -O answers. shrink: scale's frame 8 shrinks to
     # sub sp,#8 while main (frame 0, DROP disabled) keeps its trio. bigframe:
     # wide's 528-byte frame stays a trio, main shrinks. bufpark: tag's park
@@ -620,8 +630,9 @@ FOLD_SHAPES = {
     # 'trim decline'). Task 5 recognition restores the answer: scale's frame
     # 8 shrinks again, now THROUGH the grown list (promtrim pins both
     # answers); the trio shape survives on main, whose DROP stays disabled.
+    # kiln-30 (rule 29): scale's one slot rides a channel, nothing reaches
+    # below r7 any more, and the tidy sweep drops the sub sp,#8 itself.
     'shrink': ['a grown save list: channel registers in the push',
-               'a compact sub sp,#N frame reservation',
                'a surviving movw/movt/sub.w frame trio'],
     'dropframe': ['a surviving movw/movt/sub.w frame trio'],
     # kiln-29 (promote by span): the slot bigframe stored right after its
@@ -654,9 +665,9 @@ FOLD_SHAPES = {
                    # Task 5 harvest: tohi folded this case's promoted writes
                    # into their producers (movw r4, #0 / adds r4, r4, r5).
                    'a harvest-folded channel write: an instruction destination spelling a channel register'],
+    # kiln-30: the copy rule folds every promoted read into its reader
     'promselect': ['a five-register grown save list',
                    'a grown return: the pop lists its push\'s channels',
-                   'a promoted read: mov rD, rP',
                    'a harvest-folded channel write: an instruction destination spelling a channel register'],
     'promparam': ['a grown save list: channel registers in the push',
                   'a promote entry load after the frame setup',

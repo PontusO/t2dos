@@ -65,15 +65,13 @@ kL0:
 	adds	r1, r0, r1
 	addw	r2, r9, #4
 	str	r1, [r2]
-	movw	r0, #9
-	mov	r4, r0
+	movw	r4, #9
 kL2:
 	movw	r0, #1
 	cmp	r0, #0
 	beq.w	kL3
-	movw	r0, #48
-	mov	r1, r0
-	adds	r0, r1, r4
+kL5:
+	adds	r0, r4, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -87,19 +85,13 @@ kL2:
 	mov	sp, r4
 	pop	{r4}
 	add	sp, #4
-	mov	r1, r4
-	movw	r0, #1
-	subs	r4, r1, r0
-	mov	r1, r4
-	movw	r0, #0
-	cmp	r1, r0
-	ite	lt
-	movlt	r0, #1
-	movge	r0, #0
-	cmp	r0, #0
-	bne.w	kL3
+	subs	r4, r4, #1
+	cmp	r4, #0
+	blt.w	kL3
 kL4:
-	b.w	kL2
+	movw	r0, #1
+	cmp	r0, #0
+	bne.w	kL5
 kL3:
 	movw	r0, #0
 	push	{r0}

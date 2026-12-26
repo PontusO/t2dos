@@ -6,12 +6,9 @@
 bump:
 	push	{r4, r10, r7, lr}
 	mov	r7, sp
-	sub	sp, #8
 	ldr	r4, [r7, #16]
-	ldr	r0, [r7, #16]
-	mov	r1, r0
-	movw	r0, #2
-	adds	r10, r1, r0
+	ldr	r1, [r7, #16]
+	adds	r10, r1, #2
 	mov	r0, r10
 	push	{r0}
 	bl	digits
@@ -19,19 +16,16 @@ bump:
 kL1:
 	cmp	r4, r10
 	bge.w	kL2
-	mov	r1, r4
-	movw	r0, #1
-	adds	r4, r1, r0
-	ldr	r0, [r7, #16]
-	mov	r1, r0
-	movw	r0, #1
-	adds	r0, r1, r0
+kL5:
+	adds	r4, r4, #1
+	ldr	r1, [r7, #16]
+	adds	r0, r1, #1
 	addw	r1, r7, #16
 	str	r0, [r1]
-	b.w	kL1
+	cmp	r4, r10
+	blt.w	kL5
 kL2:
-	adds	r0, r4, r10
-	mov	r1, r0
+	adds	r1, r4, r10
 	ldr	r0, [r7, #16]
 	adds	r0, r1, r0
 kL0:

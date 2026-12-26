@@ -1,0 +1,91 @@
+## expect: 733 112 60 258 32 19 0 1\n
+# phase 30: the tidy sweep and the loop turn. Each function leans on one of
+# the late rules, and the answers are the same on the plain, -O and -Os
+# builds:
+#   both     two && tests in a loop head body: the 0/1 bools fold to branches
+#   table    an index pushed across a second bounds check (the spare register)
+#   nested   a turned loop inside a turned loop, constants in the compares
+#   early    a loop with a break and a continue: jumps back to one head
+#   leaf     every local in a register: the frame goes
+#   count    a loop that never runs, and one that runs once
+fn both(int n) -> int {
+  let i = 0;
+  let s = 0;
+  while (i < n) {
+    if (i > 2 && i < 9) { s = s + i; }
+    if (i > 5 || i == 1) { s = s + 100; }
+    i = i + 1;
+  }
+  return s;
+}
+
+fn table() -> int {
+  let s = 0;
+  region r {
+    let a = [int; 8] in r;
+    let b = [byte; 8] in r;
+    let i = 0;
+    while (i < 8) {
+      a[i] = 7 - i;
+      b[i] = i * 3;
+      i = i + 1;
+    }
+    i = 0;
+    while (i < 8) {
+      s = s + b[a[i]] + a[b[i] % 8];
+      i = i + 1;
+    }
+  }
+  return s;
+}
+
+fn nested() -> int {
+  let s = 0;
+  let i = 0;
+  while (i < 5) {
+    let j = 0;
+    while (j < 4) {
+      s = s + i * j;
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return s;
+}
+
+fn early(int n) -> int {
+  let i = 0;
+  let s = 0;
+  while (i < n) {
+    i = i + 1;
+    if (i == 3) { continue; }
+    if (i > 7) { break; }
+    s = s + i;
+  }
+  return s * 10 + i;
+}
+
+fn leaf(int a, int b) -> int {
+  let x = a * 3;
+  let y = b + x;
+  return y - a;
+}
+
+fn count(int n) -> int {
+  let c = 0;
+  let i = 0;
+  while (i < n) { c = c + 1; i = i + 1; }
+  return c;
+}
+
+fn main() -> int {
+  put_int(both(12)); putchar(32);
+  put_int(table()); putchar(32);
+  put_int(nested()); putchar(32);
+  put_int(early(20)); putchar(32);
+  put_int(early(2)); putchar(32);
+  put_int(leaf(5, 9)); putchar(32);
+  put_int(count(0)); putchar(32);
+  put_int(count(1)); putchar(10);
+  exit(0);
+}

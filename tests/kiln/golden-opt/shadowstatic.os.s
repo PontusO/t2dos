@@ -8,7 +8,6 @@ f:
 	sub	sp, #8
 	movw	r0, #3
 	str	r0, [r7, #-4]
-	ldr	r0, [r7, #-4]
 kL0:
 	mov	sp, r7
 	pop	{r7, pc}
@@ -82,9 +81,7 @@ kL1:
 	addw	r1, r9, #8
 	str	r0, [r1]
 	ldr	r0, [r9, #8]
-	mov	r1, r0
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r0, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}
@@ -99,9 +96,7 @@ kL1:
 	pop	{r4}
 	add	sp, #4
 	bl	f
-	mov	r1, r0
-	movw	r0, #48
-	adds	r0, r1, r0
+	adds	r0, r0, #48
 	push	{r0}
 	mov	r2, sp
 	push	{r4}

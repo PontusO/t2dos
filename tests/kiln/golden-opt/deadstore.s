@@ -83,13 +83,11 @@ kL1:
 	add	sp, #4
 	movw	r0, #7
 	str	r0, [r7, #-4]
-	movw	r0, #0
-	mov	r4, r0
+	movw	r4, #0
 kL3:
-	mov	r1, r4
-	movw	r0, #3
-	cmp	r1, r0
+	cmp	r4, #3
 	bge.w	kL4
+kL5:
 	ldr	r0, [r7, #-4]
 	push	{r0}
 	mov	r0, r4
@@ -99,11 +97,9 @@ kL3:
 	pop	{r1}
 	adds	r0, r1, r0
 	str	r0, [r7, #-4]
-	mov	r1, r4
-	movw	r0, #1
-	adds	r0, r1, r0
-	mov	r4, r0
-	b.w	kL3
+	adds	r4, r4, #1
+	cmp	r4, #3
+	blt.w	kL5
 kL4:
 	ldr	r0, [r7, #-4]
 	push	{r0}
