@@ -1,0 +1,10 @@
+## error: contline.kiln:4: continue outside loop
+## exit: 1
+fn main() -> int {
+  continue;
+  return 0;
+}
+# Law 7 (phase 28, review 7), the continue's own pin: the error must name the
+# continue's OWN line - this one sits on line 4 - not the line of the token
+# after its semicolon, which nnew(NCont) would have stamped after expect(TSemi)
+# had already read ahead. The sibling of letline.kiln and breakline.kiln.

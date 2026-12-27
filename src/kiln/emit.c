@@ -326,7 +326,8 @@ int notyet(struct Node *nd) {
 // gone before anyone can read it. The same refusal family as the >= 32 lengths
 // and >= 64 regions tables. Every subw r7 site that takes a Sym or region
 // offset checks here first; edie counts the error, so the statement and fn
-// loops stop and main leaves no corpse (law 9's path).
+// loops stop and main leaves no corpse (law 9's path). A parameter has the
+// same reach on the way up, so var_addr checks its addw itself.
 int slot_ok(int off) {
   if (4 * (off + 1) > 4095) return edie("kiln: too many locals in one function\n");
   return 0;
@@ -336,12 +337,19 @@ int slot_ok(int off) {
 // The caller pushed the arguments left to right, so the last parameter is the
 // shallowest: 8 + 4*(nparams-1-off), counting r7's own saved r7 and lr)
 int var_addr(int rd, struct Sym *s) {
-  int extra;
+  int extra, imm;
   if (s->isstatic) return r9_addr(rd, s->off);                       // .Ldata slot
   extra = 0;                       // a -> Point fn took one hidden word more: the
   if (s->isparam && ecurf          // destination; phase 9: so does a -> buf fn,
       && (ecurf->ret == RETStruct || ecurf->ret == RETBuf)) extra = 4;
-  if (s->isparam) return ol2("\taddw\tr%d, r7, #%d\n", rd, 8 + extra + 4 * (sym_count(ecurf->params) - 1 - s->off));
+  // Law 8 again, on the way up: addw reaches 4095 and no further either, so a
+  // function with ~1023 params puts its first one out of reach. Name the limit
+  // instead of emitting a line that dies inside as (the slot_ok family above).
+  if (s->isparam) {
+    imm = 8 + extra + 4 * (sym_count(ecurf->params) - 1 - s->off);
+    if (imm > 4095) return edie("kiln: too many parameters in one function\n");
+    return ol2("\taddw\tr%d, r7, #%d\n", rd, imm);
+  }
   if (slot_ok(s->off)) return 1;   // law 8: the frame's far edge
   return ol2("\tsubw\tr%d, r7, #%d\n", rd, 4 * (s->off + 1));
 }
