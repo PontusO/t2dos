@@ -1,11 +1,12 @@
-# opt case (phase 21): the tiny leg of the -O identity: `kiln -O -S` bytes ==
-# `kiln -S` bytes on a program whose whole output stays under one 4 KB
-# writer flush (check_kiln.py --opt-asm pins that too). The many-flush side of
-# the capture path is the app corpus, every one of whose 20-40 KB assemblies
-# the same leg byte-compares. Nothing here matches a Task 3 rule: this is the
-# case that says -O answers plain bytes when no rule fires.
+# opt case (phase 21): the tiny leg of the -O capture path: a program whose
+# whole output stays under one 4 KB writer flush. The many-flush side is the
+# apps, every one of whose 20-40 KB assemblies is byte-compared with its
+# golden. Until phase 33 this case said "-O answers the plain bytes when no
+# rule fires"; since then every program has a kernel call for the shared
+# kLsys helper to take, so no such program exists and the case pins its
+# blessed -O bytes like the rest.
 fn main() -> int {
   putchar(65);
   exit(0);
 }
-## opt: plain
+## opt: bless

@@ -3,19 +3,19 @@ REFUSE
 ; the whole -O face byte-identical to the rule-off face, no stamp.
 kL31:
 	cmp	r4, #16
-	bge.w	kL32
+	bge	kL32
 kL41:
 	adds	r4, r4, #1
 	cmp	r5, #3
-	bgt.w	kL31
+	bgt	kL31
 kL33:
 	mov	r0, r4
 	cmp	r0, #16
-	bhs.w	kL35
+	bhs	kL35
 kL34:
 	ldr	r1, [r7, #-8]
 	ldrb	r0, [r0, r1]
 	adds	r5, r5, r0
 	cmp	r4, #16
-	blt.w	kL41
+	blt	kL41
 kL32:

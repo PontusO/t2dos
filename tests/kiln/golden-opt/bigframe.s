@@ -8,329 +8,329 @@ wide:
 	movw	r1, #528
 	movt	r1, #0
 	sub.w	sp, sp, r1
-	movw	r0, #1
+	movs	r0, #1
 	str	r0, [r7, #-4]
-	movw	r0, #2
+	movs	r0, #2
 	str	r0, [r7, #-8]
-	movw	r0, #3
+	movs	r0, #3
 	str	r0, [r7, #-12]
-	movw	r0, #4
+	movs	r0, #4
 	str	r0, [r7, #-16]
-	movw	r0, #5
+	movs	r0, #5
 	str	r0, [r7, #-20]
-	movw	r0, #6
+	movs	r0, #6
 	str	r0, [r7, #-24]
-	movw	r0, #7
+	movs	r0, #7
 	str	r0, [r7, #-28]
-	movw	r0, #8
+	movs	r0, #8
 	str	r0, [r7, #-32]
-	movw	r0, #9
+	movs	r0, #9
 	str	r0, [r7, #-36]
-	movw	r0, #10
+	movs	r0, #10
 	str	r0, [r7, #-40]
-	movw	r0, #11
+	movs	r0, #11
 	str	r0, [r7, #-44]
-	movw	r0, #12
+	movs	r0, #12
 	str	r0, [r7, #-48]
-	movw	r0, #13
+	movs	r0, #13
 	str	r0, [r7, #-52]
-	movw	r0, #14
+	movs	r0, #14
 	str	r0, [r7, #-56]
-	movw	r0, #15
+	movs	r0, #15
 	str	r0, [r7, #-60]
-	movw	r0, #16
+	movs	r0, #16
 	str	r0, [r7, #-64]
-	movw	r0, #17
+	movs	r0, #17
 	str	r0, [r7, #-68]
-	movw	r0, #18
+	movs	r0, #18
 	str	r0, [r7, #-72]
-	movw	r0, #19
+	movs	r0, #19
 	str	r0, [r7, #-76]
-	movw	r0, #20
+	movs	r0, #20
 	str	r0, [r7, #-80]
-	movw	r0, #21
+	movs	r0, #21
 	str	r0, [r7, #-84]
-	movw	r0, #22
+	movs	r0, #22
 	str	r0, [r7, #-88]
-	movw	r0, #23
+	movs	r0, #23
 	str	r0, [r7, #-92]
-	movw	r0, #24
+	movs	r0, #24
 	str	r0, [r7, #-96]
-	movw	r0, #25
+	movs	r0, #25
 	str	r0, [r7, #-100]
-	movw	r0, #26
+	movs	r0, #26
 	str	r0, [r7, #-104]
-	movw	r0, #27
+	movs	r0, #27
 	str	r0, [r7, #-108]
-	movw	r0, #28
+	movs	r0, #28
 	str	r0, [r7, #-112]
-	movw	r0, #29
+	movs	r0, #29
 	str	r0, [r7, #-116]
-	movw	r0, #30
+	movs	r0, #30
 	str	r0, [r7, #-120]
-	movw	r0, #31
+	movs	r0, #31
 	str	r0, [r7, #-124]
-	movw	r0, #32
+	movs	r0, #32
 	str	r0, [r7, #-128]
-	movw	r0, #33
+	movs	r0, #33
 	str	r0, [r7, #-132]
-	movw	r0, #34
+	movs	r0, #34
 	str	r0, [r7, #-136]
-	movw	r0, #35
+	movs	r0, #35
 	str	r0, [r7, #-140]
-	movw	r0, #36
+	movs	r0, #36
 	str	r0, [r7, #-144]
-	movw	r0, #37
+	movs	r0, #37
 	str	r0, [r7, #-148]
-	movw	r0, #38
+	movs	r0, #38
 	str	r0, [r7, #-152]
-	movw	r0, #39
+	movs	r0, #39
 	str	r0, [r7, #-156]
-	movw	r0, #40
+	movs	r0, #40
 	str	r0, [r7, #-160]
-	movw	r0, #41
+	movs	r0, #41
 	str	r0, [r7, #-164]
-	movw	r0, #42
+	movs	r0, #42
 	str	r0, [r7, #-168]
-	movw	r0, #43
+	movs	r0, #43
 	str	r0, [r7, #-172]
-	movw	r0, #44
+	movs	r0, #44
 	str	r0, [r7, #-176]
-	movw	r0, #45
+	movs	r0, #45
 	str	r0, [r7, #-180]
-	movw	r0, #46
+	movs	r0, #46
 	str	r0, [r7, #-184]
-	movw	r0, #47
+	movs	r0, #47
 	str	r0, [r7, #-188]
-	movw	r0, #48
+	movs	r0, #48
 	str	r0, [r7, #-192]
-	movw	r0, #49
+	movs	r0, #49
 	str	r0, [r7, #-196]
-	movw	r0, #50
+	movs	r0, #50
 	str	r0, [r7, #-200]
-	movw	r0, #51
+	movs	r0, #51
 	str	r0, [r7, #-204]
-	movw	r0, #52
+	movs	r0, #52
 	str	r0, [r7, #-208]
-	movw	r0, #53
+	movs	r0, #53
 	str	r0, [r7, #-212]
-	movw	r0, #54
+	movs	r0, #54
 	str	r0, [r7, #-216]
-	movw	r0, #55
+	movs	r0, #55
 	str	r0, [r7, #-220]
-	movw	r0, #56
+	movs	r0, #56
 	str	r0, [r7, #-224]
-	movw	r0, #57
+	movs	r0, #57
 	str	r0, [r7, #-228]
-	movw	r0, #58
+	movs	r0, #58
 	str	r0, [r7, #-232]
 	movw	r11, #59
 	movw	r10, #60
-	movw	r6, #61
-	movw	r5, #62
-	movw	r4, #63
-	movw	r0, #64
+	movs	r6, #61
+	movs	r5, #62
+	movs	r4, #63
+	movs	r0, #64
 	subw	r1, r7, #256
 	str	r0, [r1]
-	movw	r0, #65
+	movs	r0, #65
 	subw	r1, r7, #260
 	str	r0, [r1]
-	movw	r0, #66
+	movs	r0, #66
 	subw	r1, r7, #264
 	str	r0, [r1]
-	movw	r0, #67
+	movs	r0, #67
 	subw	r1, r7, #268
 	str	r0, [r1]
-	movw	r0, #68
+	movs	r0, #68
 	subw	r1, r7, #272
 	str	r0, [r1]
-	movw	r0, #69
+	movs	r0, #69
 	subw	r1, r7, #276
 	str	r0, [r1]
-	movw	r0, #70
+	movs	r0, #70
 	subw	r1, r7, #280
 	str	r0, [r1]
-	movw	r0, #71
+	movs	r0, #71
 	subw	r1, r7, #284
 	str	r0, [r1]
-	movw	r0, #72
+	movs	r0, #72
 	subw	r1, r7, #288
 	str	r0, [r1]
-	movw	r0, #73
+	movs	r0, #73
 	subw	r1, r7, #292
 	str	r0, [r1]
-	movw	r0, #74
+	movs	r0, #74
 	subw	r1, r7, #296
 	str	r0, [r1]
-	movw	r0, #75
+	movs	r0, #75
 	subw	r1, r7, #300
 	str	r0, [r1]
-	movw	r0, #76
+	movs	r0, #76
 	subw	r1, r7, #304
 	str	r0, [r1]
-	movw	r0, #77
+	movs	r0, #77
 	subw	r1, r7, #308
 	str	r0, [r1]
-	movw	r0, #78
+	movs	r0, #78
 	subw	r1, r7, #312
 	str	r0, [r1]
-	movw	r0, #79
+	movs	r0, #79
 	subw	r1, r7, #316
 	str	r0, [r1]
-	movw	r0, #80
+	movs	r0, #80
 	subw	r1, r7, #320
 	str	r0, [r1]
-	movw	r0, #81
+	movs	r0, #81
 	subw	r1, r7, #324
 	str	r0, [r1]
-	movw	r0, #82
+	movs	r0, #82
 	subw	r1, r7, #328
 	str	r0, [r1]
-	movw	r0, #83
+	movs	r0, #83
 	subw	r1, r7, #332
 	str	r0, [r1]
-	movw	r0, #84
+	movs	r0, #84
 	subw	r1, r7, #336
 	str	r0, [r1]
-	movw	r0, #85
+	movs	r0, #85
 	subw	r1, r7, #340
 	str	r0, [r1]
-	movw	r0, #86
+	movs	r0, #86
 	subw	r1, r7, #344
 	str	r0, [r1]
-	movw	r0, #87
+	movs	r0, #87
 	subw	r1, r7, #348
 	str	r0, [r1]
-	movw	r0, #88
+	movs	r0, #88
 	subw	r1, r7, #352
 	str	r0, [r1]
-	movw	r0, #89
+	movs	r0, #89
 	subw	r1, r7, #356
 	str	r0, [r1]
-	movw	r0, #90
+	movs	r0, #90
 	subw	r1, r7, #360
 	str	r0, [r1]
-	movw	r0, #91
+	movs	r0, #91
 	subw	r1, r7, #364
 	str	r0, [r1]
-	movw	r0, #92
+	movs	r0, #92
 	subw	r1, r7, #368
 	str	r0, [r1]
-	movw	r0, #93
+	movs	r0, #93
 	subw	r1, r7, #372
 	str	r0, [r1]
-	movw	r0, #94
+	movs	r0, #94
 	subw	r1, r7, #376
 	str	r0, [r1]
-	movw	r0, #95
+	movs	r0, #95
 	subw	r1, r7, #380
 	str	r0, [r1]
-	movw	r0, #96
+	movs	r0, #96
 	subw	r1, r7, #384
 	str	r0, [r1]
-	movw	r0, #97
+	movs	r0, #97
 	subw	r1, r7, #388
 	str	r0, [r1]
-	movw	r0, #98
+	movs	r0, #98
 	subw	r1, r7, #392
 	str	r0, [r1]
-	movw	r0, #99
+	movs	r0, #99
 	subw	r1, r7, #396
 	str	r0, [r1]
-	movw	r0, #100
+	movs	r0, #100
 	subw	r1, r7, #400
 	str	r0, [r1]
-	movw	r0, #101
+	movs	r0, #101
 	subw	r1, r7, #404
 	str	r0, [r1]
-	movw	r0, #102
+	movs	r0, #102
 	subw	r1, r7, #408
 	str	r0, [r1]
-	movw	r0, #103
+	movs	r0, #103
 	subw	r1, r7, #412
 	str	r0, [r1]
-	movw	r0, #104
+	movs	r0, #104
 	subw	r1, r7, #416
 	str	r0, [r1]
-	movw	r0, #105
+	movs	r0, #105
 	subw	r1, r7, #420
 	str	r0, [r1]
-	movw	r0, #106
+	movs	r0, #106
 	subw	r1, r7, #424
 	str	r0, [r1]
-	movw	r0, #107
+	movs	r0, #107
 	subw	r1, r7, #428
 	str	r0, [r1]
-	movw	r0, #108
+	movs	r0, #108
 	subw	r1, r7, #432
 	str	r0, [r1]
-	movw	r0, #109
+	movs	r0, #109
 	subw	r1, r7, #436
 	str	r0, [r1]
-	movw	r0, #110
+	movs	r0, #110
 	subw	r1, r7, #440
 	str	r0, [r1]
-	movw	r0, #111
+	movs	r0, #111
 	subw	r1, r7, #444
 	str	r0, [r1]
-	movw	r0, #112
+	movs	r0, #112
 	subw	r1, r7, #448
 	str	r0, [r1]
-	movw	r0, #113
+	movs	r0, #113
 	subw	r1, r7, #452
 	str	r0, [r1]
-	movw	r0, #114
+	movs	r0, #114
 	subw	r1, r7, #456
 	str	r0, [r1]
-	movw	r0, #115
+	movs	r0, #115
 	subw	r1, r7, #460
 	str	r0, [r1]
-	movw	r0, #116
+	movs	r0, #116
 	subw	r1, r7, #464
 	str	r0, [r1]
-	movw	r0, #117
+	movs	r0, #117
 	subw	r1, r7, #468
 	str	r0, [r1]
-	movw	r0, #118
+	movs	r0, #118
 	subw	r1, r7, #472
 	str	r0, [r1]
-	movw	r0, #119
+	movs	r0, #119
 	subw	r1, r7, #476
 	str	r0, [r1]
-	movw	r0, #120
+	movs	r0, #120
 	subw	r1, r7, #480
 	str	r0, [r1]
-	movw	r0, #121
+	movs	r0, #121
 	subw	r1, r7, #484
 	str	r0, [r1]
-	movw	r0, #122
+	movs	r0, #122
 	subw	r1, r7, #488
 	str	r0, [r1]
-	movw	r0, #123
+	movs	r0, #123
 	subw	r1, r7, #492
 	str	r0, [r1]
-	movw	r0, #124
+	movs	r0, #124
 	subw	r1, r7, #496
 	str	r0, [r1]
-	movw	r0, #125
+	movs	r0, #125
 	subw	r1, r7, #500
 	str	r0, [r1]
-	movw	r0, #126
+	movs	r0, #126
 	subw	r1, r7, #504
 	str	r0, [r1]
-	movw	r0, #127
+	movs	r0, #127
 	subw	r1, r7, #508
 	str	r0, [r1]
-	movw	r0, #128
+	movs	r0, #128
 	subw	r1, r7, #512
 	str	r0, [r1]
-	movw	r0, #129
+	movs	r0, #129
 	subw	r1, r7, #516
 	str	r0, [r1]
-	movw	r0, #130
+	movs	r0, #130
 	subw	r1, r7, #520
 	str	r0, [r1]
-	movw	r0, #0
+	movs	r0, #0
 	subw	r1, r7, #524
 	str	r0, [r1]
 	subw	r0, r7, #524
@@ -1189,99 +1189,71 @@ main:
 	movt	r0, #16
 	push	{r0}
 	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
 	movs	r1, #1
 	movs	r0, #64
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
+	bl	kLsys
 	add	sp, #4
 	adds	r0, r0, #7
 	bic.w	r0, r0, #7
 	cmp	r0, #0
-	bne.w	kL1
-	movw	r0, #2
+	bne	kL1
+	movs	r0, #2
 	push	{r0}
 	addw	r0, r9, #8
 	push	{r0}
-	movw	r0, #20
+	movs	r0, #20
 	push	{r0}
 	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
 	movs	r1, #3
 	movs	r0, #35
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
+	bl	kLsys
 	add	sp, #12
-	movw	r0, #1
+	movs	r0, #1
 	push	{r0}
 	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
 	movs	r1, #1
 	movs	r0, #0
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
+	bl	kLsys
 	add	sp, #4
 kL1:
-	addw	r1, r9, #0
-	str	r0, [r1]
+	str	r0, [r9, #0]
 	movw	r1, #0
 	movt	r1, #16
 	adds	r1, r0, r1
-	addw	r2, r9, #4
-	str	r1, [r2]
+	str	r1, [r9, #4]
 	bl	wide
 	mov	r4, r0
-	movw	r3, #48
+	movs	r3, #48
 	mov	r1, r4
-	movw	r0, #10
+	movs	r0, #10
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
 	adds	r0, r3, r0
 	push	{r0}
 	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
 	movs	r1, #1
 	movs	r0, #16
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
+	bl	kLsys
 	add	sp, #4
-	movw	r0, #0
+	movs	r0, #0
 	push	{r0}
 	mov	r2, sp
-	push	{r4}
-	mov	r4, sp
-	mov	r3, sp
-	bic.w	r3, r3, #7
-	mov	sp, r3
 	movs	r1, #1
 	movs	r0, #0
-	blx	r8
-	mov	sp, r4
-	pop	{r4}
+	bl	kLsys
 	add	sp, #4
 kL2:
 	mov	sp, r7
 	pop	{r4, r7, pc}
+kLsys:
+	push	{r4, lr}
+	mov	r4, sp
+	mov	r3, sp
+	bic.w	r3, r3, #7
+	mov	sp, r3
+	blx	r8
+	mov	sp, r4
+	pop	{r4, pc}
 	.data
 .Ldata:
 	.byte	0, 0, 0, 0, 0, 0, 0, 0

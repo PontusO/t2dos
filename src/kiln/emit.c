@@ -137,8 +137,10 @@ int prom_trace_on(void) {
 // -> Point / -> buf return's hidden destination word) - var_addr's own math.
 // A slot with no line means esc == 1: optk refuses it by default. Task 2 adds
 // the third flag letter: c = rule-19 cursor slot (an ordinary candidate plus
-// the law 10 admission, see emit_prom's locals walk). Speed face
-// only (optSpeed): plain and -Os answer as if none of this existed. With
+// the law 10 admission, see emit_prom's locals walk). Both -O faces
+// since phase 33 (promote shrinks the code, so -Os takes it too; the c letter
+// still shows up under -O only, rule 19 stays speed-only): plain answers as
+// if none of this existed. With
 // KOPT_TRACE=1 the same walk prints the full slot census - every parameter and
 // local, both esc faces - to STDERR, never into the assembly.
 int emit_prom(struct Fn *f) {
@@ -3470,7 +3472,7 @@ int emit_fn(struct Fn *f) {
     oput("\tpush\t{r0}\n");
     sys_call(0, 1);
   }
-  if (optO && optSpeed) emit_prom(f);  // phase 23: splice this window's @prom
+  if (optO) emit_prom(f);            // phase 23: splice this window's @prom
   return 0;                           // channel into the capture (and trace the
 }                                     // slots when KOPT_TRACE=1)
 

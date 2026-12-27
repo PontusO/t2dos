@@ -213,6 +213,14 @@ built with `cc -O` from this phase on (code 377538 to 241700 B) and restates
 to 337377 B, sha256 `dc066293a9250841...`, selfhost-checked. Details in
 `docs/NOTES-phase30.md`.
 
+Phase 33 (size: promote on both `-O` faces, rule 31 direct `[r9, #N]` access,
+rule 32 one shared `kLsys` kernel-call helper per file, rule 33 `movs` for
+small constants, rule 34 branches without `.w`): linked code of the 17 apps
+`-O` 97624 to 79188 B, `-Os` 101918 to 78054 B, so `-Os` is the smaller mode
+again. Board twin total for `kiln -O` 42873 to 41147 ms, 0.91x `cc -O`; twin
+code 19338 to 14860 B. `root/bin/kiln.bin` restates to 341693 B, sha256
+`6cdbc2aecbb71c4d...`, selfhost-checked. Details in `docs/NOTES-phase33.md`.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 
