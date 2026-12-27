@@ -170,8 +170,7 @@ fn f(
   int a996, int a997, int a998, int a999, int a1000, int a1001,
   int a1002, int a1003, int a1004, int a1005, int a1006, int a1007,
   int a1008, int a1009, int a1010, int a1011, int a1012, int a1013,
-  int a1014, int a1015, int a1016, int a1017, int a1018, int a1019,
-  int a1020, int a1021, int a1022
+  int a1014, int a1015, int a1016, int a1017
 ) -> int {
   return a0;
 }
@@ -347,11 +346,12 @@ fn main() -> int {
     996, 997, 998, 999, 1000, 1001,
     1002, 1003, 1004, 1005, 1006, 1007,
     1008, 1009, 1010, 1011, 1012, 1013,
-    1014, 1015, 1016, 1017, 1018, 1019,
-    1020, 1021, 1022
+    1014, 1015, 1016, 1017
   );
 }
 # Law 8's sibling on the parameter side (phase 28 review leftover): the caller
-# pushed 1023 args, so the first one sits at 8 + 4*1022 = 4096 above r7 - one
-# past what addw reaches. kiln must name the limit itself, not die inside as
-# on a temp file it already deleted. 1022 params (4092) still compiles.
+# pushed 1018 args, so the first one sits at 8 + 4*1017 = 4076 above r7. addw
+# and ldr reach 4095, but under -O promote can save up to five registers in
+# the prologue and each one moves the params 4 bytes further out (4076 + 20 =
+# 4096). kiln must name the limit itself, in every mode, not die inside as on
+# a temp file it already deleted. 1017 params (4072) still compiles.

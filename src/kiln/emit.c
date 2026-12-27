@@ -343,11 +343,15 @@ int var_addr(int rd, struct Sym *s) {
   if (s->isparam && ecurf          // destination; phase 9: so does a -> buf fn,
       && (ecurf->ret == RETStruct || ecurf->ret == RETBuf)) extra = 4;
   // Law 8 again, on the way up: addw reaches 4095 and no further either, so a
-  // function with ~1023 params puts its first one out of reach. Name the limit
+  // function with ~1018 params puts its first one out of reach. Name the limit
   // instead of emitting a line that dies inside as (the slot_ok family above).
+  // The 20 is room for promote (optk.c): each of its five pool registers that
+  // a function saves in the prologue moves the params 4 bytes further from r7,
+  // after this check has run. Held back in every mode, so a program compiles
+  // or refuses the same way plain, -O and -Os.
   if (s->isparam) {
     imm = 8 + extra + 4 * (sym_count(ecurf->params) - 1 - s->off);
-    if (imm > 4095) return edie("kiln: too many parameters in one function\n");
+    if (imm + 20 > 4095) return edie("kiln: too many parameters in one function\n");
     return ol2("\taddw\tr%d, r7, #%d\n", rd, imm);
   }
   if (slot_ok(s->off)) return 1;   // law 8: the frame's far edge
