@@ -49,6 +49,9 @@ on the one parameter-address site there is - `isparam` appears four times in
 
 ### The boundary, checked by hand
 
+(The numbers in this section are the first cut of the guard. The follow-up
+at the end of this file moved the limit from 1022 to 1017 params.)
+
 No fixture for the fits side: `err_farslots.kiln`, the locals twin, set the
 precedent of an error case only, and a 1022-param case would be another 16 KB.
 Four points, plus the `extra = 4` arm:
@@ -153,6 +156,36 @@ though the change is a refusal path no accepted program reaches: `kiln.bin`
 grew, so the fixed point had to be re-proved. The board's `cc -O` rebuilt it
 from source in 204.8 s to 337461 B, byte-IDENTICAL to the PC build. The other
 six tools are untouched by this pass and came back identical as expected.
+
+## Follow-up: the limit under `-O` (branch `kiln-32`)
+
+The first cut of the guard held for plain and `-Os` only. Under `-O` a
+function with 1020 to 1022 params still died inside `as` with "offset out of
+range". Cause: promote (`optk.c`) saves each pool register it uses in the
+prologue (`push {r4, r7, lr}` and up), and every saved register moves the
+params 4 bytes further from `r7`. That happens after `var_addr` has run, so
+the guard could not see it. With three registers saved, 1020 params put the
+first one at `[r7, #4096]`.
+
+Fix: the guard holds back room for all five pool registers (r4, r5, r6, r10,
+r11) and refuses when `imm + 20 > 4095`, in every mode. The limit is now
+1017 params (1016 for a `-> Point` or `-> buf` fn), and a program compiles
+or refuses the same way plain, `-O` and `-Os`. The other way, promote backing
+off when an offset would pass 4095, is more code for a case nobody will hit.
+
+Checked by building and running, plain, `-O` and `-Os`:
+
+| params | plain | `-O` | `-Os` |
+|---|---|---|---|
+| 8, 500, 1015, 1016 | runs right | runs right | runs right |
+| 1017 | runs right | runs right, all five pool registers saved, first param at `[r7, #4092]` | runs right |
+| 1018 | refuses | refuses | refuses |
+
+`err_manyparams.kiln` moved from 1023 to 1018 params, the first count that
+refuses. PC: `make check`, `check_kiln --pc` 513, `--opt-asm`, `--bump27` 14,
+`--asan` 6, `check_edit --pc` 14 pass; goldens unmoved. Board:
+`check_toolchain --selfhost` rebuilds all seven tools identically; `kiln.bin`
+is 337465 B, sha256 `b2f5f7e2e097f002...`, rebuilt on the board in 210.5 s.
 
 ## Not done
 
