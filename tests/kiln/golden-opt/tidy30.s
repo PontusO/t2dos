@@ -371,21 +371,18 @@ kL42:
 	cmp	r4, #8
 	bge	kL43
 kL76:
-	mov	r0, r4
-	cmp	r0, #8
-	bhs	kL45
+	cmp	r4, #8
+	bhs	kLr0
 kL44:
-	mov	r1, r0
 	movs	r2, #7
 	subs	r0, r2, r4
 	ldr	r2, [r7, #-12]
-	lsl	r1, r1, #2
+	lsl	r1, r4, #2
 	str	r0, [r2, r1]
-	mov	r0, r4
-	cmp	r0, #8
-	bhs	kL45
+	cmp	r4, #8
+	bhs	kLr0
 kL46:
-	mov	r1, r0
+	mov	r1, r4
 	mov	r2, r4
 	movs	r0, #3
 	muls	r0, r2
@@ -400,12 +397,11 @@ kL47:
 	cmp	r4, #8
 	bge	kL48
 kL77:
-	mov	r0, r4
-	cmp	r0, #8
-	bhs	kL45
+	cmp	r4, #8
+	bhs	kLr0
 kL49:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
+	lsl	r0, r4, #2
 	ldr	r0, [r0, r1]
 	cmp	r0, #8
 	bhs	kL45
@@ -413,12 +409,11 @@ kL50:
 	ldr	r1, [r7, #-16]
 	ldrb	r0, [r0, r1]
 	adds	r3, r5, r0
-	mov	r0, r4
-	cmp	r0, #8
-	bhs	kL45
+	cmp	r4, #8
+	bhs	kLr0
 kL51:
 	ldr	r1, [r7, #-16]
-	ldrb	r1, [r0, r1]
+	ldrb	r1, [r4, r1]
 	movs	r0, #8
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
@@ -481,6 +476,9 @@ kL36:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r4
+	b	kL45
 	.global	nested
 nested:
 	push	{r4, r5, r6, r7, lr}
@@ -619,11 +617,10 @@ kL67:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
+	str	r0, [r9, #16]
 	movs	r0, #12
 	push	{r0}
 	bl	both

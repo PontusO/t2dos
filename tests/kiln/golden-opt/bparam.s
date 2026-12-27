@@ -13,15 +13,14 @@ kL1:
 	cmp	r4, r0
 	bge	kL2
 kL37:
-	mov	r0, r4
 	addw	r1, r7, #16
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL4
+	cmp	r4, r2
+	bhs	kLr0
 kL3:
 	ldr	r3, [r1, #8]
-	ldrb	r1, [r0, r3]
+	ldrb	r1, [r4, r3]
 	cmp	r1, #32
 	blt	kL5
 	adds	r5, r5, #1
@@ -58,6 +57,9 @@ kL4:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r4
+	b	kL4
 	.global	shout
 shout:
 	push	{r7, lr}

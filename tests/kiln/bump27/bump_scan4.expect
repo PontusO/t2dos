@@ -21,9 +21,8 @@ kL35:
 	cmp	r4, #8
 	bge	kL36
 kL43:
-	mov	r0, r4
-	cmp	r0, #8
-	bhs	kL32
+	cmp	r4, #8
+	bhs	kLr0
 kL37:
 	ldr	r0, [r5]
 	adds	r6, r6, r0

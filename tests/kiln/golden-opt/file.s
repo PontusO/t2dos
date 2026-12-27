@@ -748,10 +748,9 @@ kL65:
 	cmp	r4, r10
 	bge	kL66
 kL107:
-	mov	r0, r4
 	movw	r1, #512
-	cmp	r0, r1
-	bhs	kL68
+	cmp	r4, r1
+	bhs	kLr0
 kL67:
 	ldrb	r6, [r5]
 	cmp	r6, #97
@@ -760,10 +759,9 @@ kL69:
 	cmp	r6, #122
 kL70:
 	bgt	kL71
-	mov	r0, r4
 	movw	r1, #512
-	cmp	r0, r1
-	bhs	kL68
+	cmp	r4, r1
+	bhs	kLr0
 kL72:
 	subs	r0, r6, #32
 	strb	r0, [r5]
@@ -1117,6 +1115,9 @@ kL3:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r4
+	b	kL68
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp

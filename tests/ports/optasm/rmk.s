@@ -24,25 +24,23 @@ kL2:
 	cmp	r4, r0
 	bge	kL3
 kL125:
-	mov	r0, r4
 	addw	r1, r7, #16
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL5
+	cmp	r4, r2
+	bhs	kLr0
 kL4:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	push	{r0}
-	mov	r0, r4
 	addw	r1, r7, #12
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL5
+	cmp	r4, r2
+	bhs	kLr0
 kL6:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	pop	{r1}
 	cmp	r1, r0
 	beq	kL7
@@ -81,6 +79,9 @@ kL5:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r4
+	b	kL5
 	.global	cpys
 cpys:
 	push	{r4, r7, lr}
@@ -137,15 +138,14 @@ kL12:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL13:
-	mov	r0, r4
 	addw	r1, r7, #12
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL17
+	cmp	r4, r2
+	bhs	kLr1
 kL16:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	addw	r1, r7, #16
 	ldr	r1, [r1]
 	ldr	r2, [r1]
@@ -200,6 +200,9 @@ kL15:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr1:
+	mov	r0, r4
+	b	kL17
 	.global	joinf
 joinf:
 	push	{r4, r5, r10, r7, lr}
@@ -325,15 +328,14 @@ kL23:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL24:
-	mov	r0, r5
 	addw	r1, r7, #24
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL28
+	cmp	r5, r2
+	bhs	kLr2
 kL27:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r5, r3]
 	addw	r1, r7, #28
 	ldr	r1, [r1]
 	ldr	r2, [r1]
@@ -458,15 +460,14 @@ kL40:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL41:
-	mov	r0, r5
 	addw	r1, r7, #20
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL28
+	cmp	r5, r2
+	bhs	kLr2
 kL43:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r5, r3]
 	addw	r1, r7, #28
 	ldr	r1, [r1]
 	ldr	r2, [r1]
@@ -570,6 +571,9 @@ kL26:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr2:
+	mov	r0, r5
+	b	kL28
 	.global	rm1
 rm1:
 	push	{r4, r10, r11, r7, lr}
@@ -1296,11 +1300,10 @@ kL99:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
+	str	r0, [r9, #16]
 	movw	r0, #0
 	movt	r0, #2
 	addw	r1, r9, #8
@@ -1359,12 +1362,11 @@ kL144:
 	bl	argz
 	add	sp, #8
 	movs	r0, #0
-	addw	r1, r9, #8
-	ldr	r2, [r1]
+	ldr	r2, [r9, #8]
 	cmp	r0, r2
 	bhs	kL112
 kL111:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #16]
 	ldrb	r1, [r0, r3]
 	cmp	r1, #45
 	bne	kL113
@@ -1384,12 +1386,11 @@ kL114:
 	cmp	r2, r0
 	bge	kL115
 	ldr	r0, [r7, #-28]
-	addw	r1, r9, #8
-	ldr	r2, [r1]
+	ldr	r2, [r9, #8]
 	cmp	r0, r2
 	bhs	kL112
 kL116:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #16]
 	ldrb	r1, [r0, r3]
 	cmp	r1, #114
 	bne	kL117
@@ -1397,12 +1398,11 @@ kL116:
 	b	kL118
 kL117:
 	ldr	r0, [r7, #-28]
-	addw	r1, r9, #8
-	ldr	r2, [r1]
+	ldr	r2, [r9, #8]
 	cmp	r0, r2
 	bhs	kL112
 kL119:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #16]
 	ldrb	r1, [r0, r3]
 	cmp	r1, #102
 	bne	kL120

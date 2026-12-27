@@ -44,12 +44,11 @@ kL2:
 	str	r3, [r2, #4]
 kL3:
 	movs	r0, #120
-	addw	r1, r9, #8
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #8]
+	ldr	r3, [r9, #16]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #8]
 	addw	r1, r9, #8
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
@@ -89,12 +88,11 @@ kL7:
 	str	r3, [r2, #4]
 kL8:
 	movs	r0, #121
-	addw	r1, r9, #8
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #8]
+	ldr	r3, [r9, #16]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #8]
 	movs	r0, #0
 kL0:
 	mov	sp, r7
@@ -208,11 +206,10 @@ kL13:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
+	str	r0, [r9, #16]
 	bl	one
 	bl	one
 	addw	r0, r9, #8

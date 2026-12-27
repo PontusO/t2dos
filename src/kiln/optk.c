@@ -1289,9 +1289,15 @@ int peep_tohi(int a) {
 //       at the first branch)
 //   29  sub sp, #N after mov r7, sp       the frame goes when promote left no
 //       slot in use (stage B only drops a frame the emitter sized 0)
+//   31  addw rX, r9, #N ; LD/ST rY, [rX]  one direct [r9, #N] access (phase 33)
+//   35  the same for an address read up to four times (phase 34, -O only)
+// (36, the relay, is rule 22 run once more by relay_pass after the size pass.)
 int ptidy;                    // 1 in the late sweep: the arms below may fire
 int t18_movimm(int i, char *mn, int *pr, int *pv);
 int tidy_r9(int a);
+int tidy_r9m(int a);
+int relay_on; int nrelay;      // phase 34 (rule 36, see relay_pass)
+int relay_get(int lab, int rs, int rd, int w);
 int sptext(int i);
 int *t18_epi;                 // stage E's table: w: window w's LAST epilogue-pop line (-1 none)
 int movreg(int i, int *bd, int *ad);
@@ -1358,16 +1364,20 @@ int tidy_imm(int a) {
 }
 int tidy_copy(int a) {
   int rd; int rs; int j; int w; int cnt; int steps; int done; int stop; int k;
-  int rl[8]; int sk[8]; char to[4];
+  int rl[8]; int sk[8]; char to[4]; int rb[4]; int rid[4]; int nrb;
   if (!movreg(a, &rd, &rs)) return 0;
   if (rd > 3 || !tidy_low(rs) || rd == rs) return 0;
   w = lwin[a]; if (!w) return 0;
-  j = nx(a); cnt = 0; steps = 0; done = 0; stop = -1;
+  j = nx(a); cnt = 0; steps = 0; done = 0; stop = -1; nrb = 0;
   while (1) {
     if (j >= nlines || lwin[j] != w) return 0;
     if (isbr(j) && lcond[j] >= 0) {           // a conditional branch (a bounds check, mostly):
       k = labat(llab[j]);                     // walk on when the copy is not read over there
-      if (k < 0 || lwin[k] != w || !xdead(rd, k)) { stop = j; break; }
+      if (k < 0 || lwin[k] != w) { stop = j; break; }
+      if (!xdead(rd, k)) {                    // read over there (a trap prints the index):
+        if (!relay_on || nrb == 4) { stop = j; break; }   // rule 36 sends it through a relay
+        rb[nrb] = j; nrb = nrb + 1;
+      }
       j = nx(j);
       continue;
     }
@@ -1387,7 +1397,22 @@ int tidy_copy(int a) {
     j = nx(j);
   }
   if (!done && !xdead(rd, stop)) return 0;
-  if (!space(64 * (cnt + 1))) return 0;
+  if (!space(64 * (cnt + nrb + 1))) return 0;
+  k = 0;
+  while (k < nrb) {                           // all relays first: none, then no rewrite at all
+    rid[k] = relay_get(llab[rb[k]], rs, rd, w);
+    if (rid[k] < 0) return 0;
+    k = k + 1;
+  }
+  k = 0;
+  while (k < nrb) {
+    j = rb[k];                                // "bCC.w kLr<n>": a named label, so no kL
+    pset(j); ap("\tb");                        // number moves and the walks see "unknown"
+    lpool[lppos] = ccchr(lcond[j], 0); lppos = lppos + 1; lpool[lppos] = ccchr(lcond[j], 1); lppos = lppos + 1;
+    ap(".w\tkLr"); apnum(rid[k]); ap("\n"); endl();
+    llab[j] = -1;
+    k = k + 1;
+  }
   hp_regname(rs, to);
   k = 0;
   while (k < cnt) { renreg(rl[k], rd, to, sk[k]); k = k + 1; }
@@ -1642,7 +1667,7 @@ int peep() {
           if (!hit && preins(i, "adds\tr")) { kfire = 27; hit = tidy_idx(i); }
           if (!hit && isins(i, "push\t{r0}")) { kfire = 28; hit = tidy_push(i); }
           if (!hit && isins(i, "mov\tr7, sp")) { kfire = 29; hit = tidy_frame(i); }
-          if (!hit && preins(i, "addw\tr")) { kfire = 31; hit = tidy_r9(i); }
+          if (!hit && preins(i, "addw\tr")) { kfire = 31; hit = tidy_r9(i); if (!hit && optSpeed) { kfire = 35; hit = tidy_r9m(i); } }
         }
         if (!hit && isins(i, "push\t{r0}")) { kfire = 2; hit = rule_face(2) && peep_push(i); }
         if (!hit && preins(i, "ite\t")) { kfire = 5; hit = rule_face(5) && peep_ite(i); }
@@ -3818,6 +3843,165 @@ int tidy_r9(int a) {
   pdel(a);
   return 1;
 }
+// ------------------------------------------------------------------ phase 34
+// Rule 35: rule 31 for an address read more than once. "addw rX, r9, #N" then
+// up to four loads or stores through [rX] or [rX, #K] (a buf's length and
+// data words, mostly) become direct [r9, #N+K] accesses. The walk passes
+// bounds checks whose trap does not read rX and labels nobody lands on, and
+// ends where rX is written again or is dead.
+// Speed face only: one instruction less, but the wide [r9, #N] forms make it
+// no smaller with two accesses and bigger with three.
+int r9m_acc(int b, int rx, int *pk, int *psz, int *prd) {
+  char *t; int n; int m; int k; int ld; char nm[4];
+  ld = 0;
+  if (preins(b, "ldr\t")) { *psz = 4; ld = 1; }
+  else if (preins(b, "str\t")) *psz = 4;
+  else if (preins(b, "ldrb\t")) { *psz = 1; ld = 1; }
+  else if (preins(b, "strb\t")) *psz = 1;
+  else return 0;
+  t = lpool + ltext[b] + 1;
+  m = 0; while (t[m] != '\t') m = m + 1;
+  t = t + m + 1;
+  n = 0; while (idchar(t[n])) n = n + 1;
+  *prd = regword(t, n);
+  if (*prd < 0 || *prd > 12) return 0;
+  t = t + n;
+  hp_regname(rx, nm);
+  if (!ispre(t, ", [") || !ispre(t + 3, nm)) return 0;
+  n = 0; while (nm[n]) n = n + 1;
+  t = t + 3 + n; k = 0;
+  if (ispre(t, ", #")) {
+    t = t + 3; n = 0;
+    while (t[n] >= '0' && t[n] <= '9') { k = k * 10 + (t[n] - '0'); n = n + 1; if (n > 4) return 0; }
+    if (!n) return 0;
+    t = t + n;
+  }
+  if (strcmp(t, "]\n")) return 0;
+  if (!ld && *prd == rx) return 0;
+  *pk = k;
+  return 1 + ld;                               // 1 a store, 2 a load
+}
+int tidy_r9m(int a) {
+  int j; int w; int off; int n; int rx; int cnt; int steps; int done; int stop; int k; int sz; int rd; int v; int m;
+  int al[4]; int ao[4]; char *t;
+  w = lwin[a]; if (!w) return 0;
+  t = lpool + ltext[a] + 6;                    // past "\taddw\t"
+  n = 0; while (idchar(t[n])) n = n + 1;
+  rx = regword(t, n);
+  if (rx < 0 || (rx > 3 && rx != 12)) return 0;
+  t = t + n;
+  if (!ispre(t, ", r9, #")) return 0;
+  t = t + 7; off = 0; n = 0;
+  while (t[n] >= '0' && t[n] <= '9') { off = off * 10 + (t[n] - '0'); n = n + 1; if (n > 5) return 0; }
+  if (!n || t[n] != '\n') return 0;
+  j = nx(a); cnt = 0; steps = 0; done = 0; stop = -1;
+  while (1) {
+    if (j >= nlines || lwin[j] != w) return 0;
+    if (isbr(j) && lcond[j] >= 0) {
+      k = labat(llab[j]);
+      if (k < 0 || lwin[k] != w || !xdead(rx, k)) return 0;
+      j = nx(j);
+      continue;
+    }
+    if (lkind[j] == L_LAB && lab_unref(j)) { j = nx(j); continue; }
+    if (lkind[j] != L_INS || bra_ins(j)) { stop = j; break; }
+    v = r9m_acc(j, rx, &k, &sz, &rd);
+    if (v) {
+      k = off + k;
+      if (sz == 1) { if (k > 255) return 0; }
+      else { if (k > 4092 || k % 4) return 0; }
+      if (cnt == 4) return 0;
+      al[cnt] = j; ao[cnt] = k; cnt = cnt + 1;
+      if (v == 2 && rd == rx) { done = 1; break; }
+    }
+    else {
+      opinfo(j);
+      if (opkind != 0) { stop = j; break; }
+      if (opmask & (1 << rx)) return 0;        // read some other way: the address is needed
+      if (oprd == rx) { done = 1; break; }
+    }
+    steps = steps + 1;
+    if (steps > 12) { stop = nx(j); break; }
+    j = nx(j);
+  }
+  if (cnt < 2) return 0;                       // one access is rule 31's
+  if (!done && !xdead(rx, stop)) return 0;
+  if (!space(80 * cnt)) return 0;
+  k = 0;
+  while (k < cnt) {
+    j = al[k];
+    t = lpool + ltext[j];
+    n = 0; while (t[n] != '[') n = n + 1;      // keep "\tmn\trd, "
+    pset(j);
+    m = 0;
+    while (m < n) { lpool[lppos] = t[m]; lppos = lppos + 1; m = m + 1; }
+    ap("[r9, #"); apnum(ao[k]); ap("]\n"); endl();
+    k = k + 1;
+  }
+  pdel(a);
+  return 1;
+}
+// Rule 36, speed face: the copy in front of a bounds check. "mov r0, r5 ;
+// cmp r0, #6 ; bhs trap ; ... r0 ..." keeps its copy under rule 22 because
+// the trap block prints the failing index from r0. Here the check branches to
+// a relay instead, "kLrN: mov r0, r5 ; b trap", set down after the function's
+// last line, and the hot path reads r5 direct. One relay serves every check
+// of the function with the same trap and the same pair of registers. It
+// costs a few bytes a relay, so -Os leaves it alone. It runs after the size
+// pass: a relayed branch names a label with no line of its own (llab -1),
+// which the walks answer "unknown" for, so nothing after it but the loop turn
+// reads branches, and that one refuses a label it cannot find.
+int rl_lab[160]; int rl_rs[160]; int rl_rd[160]; int rl_win[160];
+int relay_get(int lab, int rs, int rd, int w) {
+  int i;
+  i = 0;
+  while (i < nrelay) {
+    if (rl_lab[i] == lab && rl_rs[i] == rs && rl_rd[i] == rd && rl_win[i] == w) return i;
+    i = i + 1;
+  }
+  if (nrelay == 160 || !space(2048 + 64 * (nrelay + 1))) return -1;
+  rl_lab[i] = lab; rl_rs[i] = rs; rl_rd[i] = rd; rl_win[i] = w;
+  nrelay = nrelay + 1;
+  return i;
+}
+int relay_pass() {
+  int i; int e; int k; int w; int old; int n; char nm[4];
+  nrelay = 0; relay_on = 1;
+  i = 0;
+  while (i < nlines) {
+    if (lkind[i] == L_INS && lwin[i] && preins(i, "mov\tr")) {
+#ifdef KOPT_TRACE
+      if (tidy_copy(i)) fprintf(stderr, "KOPTFIRE 36 %d\n", i);
+#else
+      tidy_copy(i);
+#endif
+    }
+    i = i + 1;
+  }
+  relay_on = 0;
+  k = 0;
+  while (k < nrelay) {                         // relays come in window order: one splice a window
+    w = rl_win[k];
+    e = 0;
+    while (e < nlines && lwin[e] != w) e = e + 1;
+    e = e + 1;                                 // past the .global line that opens the window:
+    while (e < nlines && (lkind[e] == L_DEL || (lwin[e] == w && lkind[e] != L_DIR && lkind[e] != L_DAT))) e = e + 1;
+    n = 0;                                     // the next function's head or the .data line
+    if (e >= nlines) { e = nlines - 1; while (lkind[e] == L_DEL) e = e - 1; n = 1; }
+    old = ltext[e];
+    ltext[e] = lppos;                          // the line keeps its kind: text in front only
+    if (n) ap(lpool + old);                    // (no line follows: behind the last one)
+    while (k < nrelay && rl_win[k] == w) {
+      ap("kLr"); apnum(k); ap(":\n\tmov\t");
+      hp_regname(rl_rd[k], nm); ap(nm); ap(", "); hp_regname(rl_rs[k], nm); ap(nm);
+      ap("\n\tb.w\tkL"); apnum(rl_lab[k]); ap("\n");
+      k = k + 1;
+    }
+    if (!n) ap(lpool + old);
+    endl();
+  }
+  return nrelay;
+}
 // The last size pass, after the tidy sweep and before the loop turn. Two
 // rewrites, both faces:
 //   32  the kernel call's stack dance moves into one shared helper. Every
@@ -4040,7 +4224,7 @@ char *opt_pass(char *text, int len) {
                                // it names only 13-16), so plain can never
                                // fire it.
   if (optO) { ptidy = 1; peep(); fin_pass(); }
-  if (optO && optSpeed) turn_loops();
+  if (optO && optSpeed) { relay_pass(); turn_loops(); }
                                // phase 30: the loop turn, on the final text
                                // phase 30: the tidy sweep, last of all
   n = 0; i = 0;

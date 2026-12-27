@@ -50,11 +50,10 @@ kL0:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
+	str	r0, [r9, #16]
 	movw	r0, #0
 	movt	r0, #2
 	addw	r1, r9, #8
@@ -420,12 +419,11 @@ kL64:
 	movs	r0, #16
 	bl	kLsys
 	add	sp, #4
-	mov	r0, r5
-	cmp	r0, #16
-	bhs	kL19
+	cmp	r5, #16
+	bhs	kLr0
 kL47:
 	ldr	r1, [r7, #-12]
-	ldrb	r1, [r0, r1]
+	ldrb	r1, [r5, r1]
 	movs	r0, #16
 	sdiv	r0, r1, r0
 	cmp	r0, #16
@@ -439,12 +437,11 @@ kL48:
 	movs	r0, #16
 	bl	kLsys
 	add	sp, #4
-	mov	r0, r5
-	cmp	r0, #16
-	bhs	kL19
+	cmp	r5, #16
+	bhs	kLr0
 kL49:
 	ldr	r1, [r7, #-12]
-	ldrb	r1, [r0, r1]
+	ldrb	r1, [r5, r1]
 	movs	r0, #16
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1
@@ -506,12 +503,11 @@ kL52:
 	cmp	r5, r10
 	bge	kL53
 kL65:
-	mov	r0, r5
-	cmp	r0, #16
-	bhs	kL19
+	cmp	r5, #16
+	bhs	kLr0
 kL54:
 	ldr	r1, [r7, #-12]
-	ldrb	r4, [r0, r1]
+	ldrb	r4, [r5, r1]
 	cmp	r4, #32
 	blt	kL57
 kL55:
@@ -671,6 +667,9 @@ kL7:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r5
+	b	kL19
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp
