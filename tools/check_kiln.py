@@ -355,7 +355,7 @@ OPTCASES = os.path.join(CASES, 'optcases')
 KL_DEF = re.compile(r'^kL\d+:$')
 # a function's return pop: {r7, pc}, or the list promote grew ({r4, r7, pc})
 EPI_POP = re.compile(r'^\tpop\t\{(r\d+, )*r7(, r\d+)*, pc\}$')
-KL_BR = re.compile(r'^\tb\w*\.w\t(kL\d+)$')
+KL_BR = re.compile(r'^\tb\w*?(?:\.w)?\t(kL\d+)$')   # phase 33: the -O faces spell branches without .w
 
 
 def opt_shape_problems(name, text, leg='plain'):
@@ -416,13 +416,13 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('a handoff kept: mov r1, r0 ahead of a store through [r1]')
     if any(l.startswith('\tite\t') for l in lines):
         have.add('a surviving ite line')
-    if any(l.startswith('\tblt.w\t') for l in lines):
+    if any(l.startswith(('\tblt.w\t', '\tblt\t')) for l in lines):   # (-O: no .w since phase 33)
         have.add('a folded blt.w branch')
-    if any(l.startswith('\tbgt.w\t') for l in lines):
+    if any(l.startswith(('\tbgt.w\t', '\tbgt\t')) for l in lines):   # (-O: no .w since phase 33)
         have.add('a folded bgt.w branch')
-    if any(l.startswith('\tbge.w\t') for l in lines):
+    if any(l.startswith(('\tbge.w\t', '\tbge\t')) for l in lines):   # (-O: no .w since phase 33)
         have.add('a folded bge.w branch')
-    if any(l.startswith('\tble.w\t') for l in lines):
+    if any(l.startswith(('\tble.w\t', '\tble\t')) for l in lines):   # (-O: no .w since phase 33)
         have.add('a folded ble.w branch')
     if any(l.startswith('\taddw\tr0, r9, #') for l in lines):
         have.add('a surviving addw r0, r9 address anchor')
@@ -543,7 +543,7 @@ def opt_shape_problems(name, text, leg='plain'):
         if KL_DEF.match(l) and wnum[i] in epipos and i > epipos[wnum[i]]:
             traps.setdefault(wnum[i], set()).add(l[:-1])
     if any(lines[i].startswith('\tcmp\t') and (m := KL_BR.match(lines[i + 1]))
-           and not lines[i + 1].startswith('\tb.w\t') and wnum[i] == wnum[i + 1]
+           and not lines[i + 1].startswith(('\tb.w\t', '\tb\t')) and wnum[i] == wnum[i + 1]
            and m.group(1) in traps.get(wnum[i], ())
            for i in range(len(lines) - 1)):
         have.add('a trap check pair: a cmp right before its conditional branch'
@@ -868,9 +868,11 @@ def opt_prom_fixtures(fails, tmp):
     if b'@' in open(out, 'rb').read():
         fails.append('prom fixtures: the traced kiln -O .s carries an @ byte')
     r = opt_compile(['-Os', '-S'], out, rel, env=env)
-    if any(PROM_TRACE.match(l) for l in r.stderr.split('\n')):
-        fails.append('prom fixtures: kiln -Os traced the @prom flags (the '
-                     'channel rides the speed set only)')
+    if not any(PROM_TRACE.match(l) for l in r.stderr.split('\n')):   # phase 33: -Os promotes too
+        fails.append('prom fixtures: KOPT_TRACE=1 kiln -Os printed no @prom '
+                     'flags (the channel rides both optimized faces)')
+    if b'@' in open(out, 'rb').read():
+        fails.append('prom fixtures: the traced kiln -Os .s carries an @ byte')
     r = opt_compile(['-O', '-S'], out, rel)
     if any(PROM_TRACE.match(l) for l in r.stderr.split('\n')):
         fails.append('prom fixtures: an env-less kiln -O traced the @prom flags')

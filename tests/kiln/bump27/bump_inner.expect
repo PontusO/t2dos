@@ -10,33 +10,33 @@ FIRE
 ; Data is distinct non-zero on purpose: the face parities at runtime
 ; see real values.
 	mov	r1, r0
-	movw	r0, #4
+	movs	r0, #4
 	ldr	r2, [r7, #-8]
 	strb	r0, [r2, r1]
 kL34:
 	cmp	r11, #2
-	bge.w	kL35
+	bge	kL35
 kL45:
-	movw	r4, #0
+	movs	r4, #0
 	ldr	r1, [r7, #-8]
 	adds	r5, r4, r1
 kL36:
 	cmp	r4, r10
-	bge.w	kL37
+	bge	kL37
 kL44:
 	mov	r0, r4
 	cmp	r0, #16
-	bhs.w	kL32
+	bhs	kL32
 kL38:
 	ldrb	r0, [r5]
 	adds	r6, r6, r0
 	adds	r4, r4, #1
 	adds	r5, r5, #1
 	cmp	r4, r10
-	blt.w	kL44
+	blt	kL44
 kL37:
 	adds	r11, r11, #1
 	cmp	r11, #2
-	blt.w	kL45
+	blt	kL45
 kL35:
 # KOPTFIRE 19 main txt stride 1 step 1

@@ -18,14 +18,15 @@ kL36:
 	movw	r0, #65535
 	movt	r0, #32767
 	cmp	r4, r0
-	bge.w	kL37
+	bge	kL37
 	mov	r0, r4
 	cmp	r0, #4
-	bhs.w	kL32
+	bhs	kL32
 kL38:
 	ldr	r0, [r5]
 	adds	r6, r6, r0
 	adds	r4, r4, #4
 	adds	r5, r5, #16
-	b.w	kL36
+	b	kL36
+kL37:
 # KOPTFIRE 19 main a stride 4 step 4

@@ -1291,6 +1291,7 @@ int peep_tohi(int a) {
 //       slot in use (stage B only drops a frame the emitter sized 0)
 int ptidy;                    // 1 in the late sweep: the arms below may fire
 int t18_movimm(int i, char *mn, int *pr, int *pv);
+int tidy_r9(int a);
 int sptext(int i);
 int *t18_epi;                 // stage E's table: w: window w's LAST epilogue-pop line (-1 none)
 int movreg(int i, int *bd, int *ad);
@@ -1590,11 +1591,13 @@ int tidy_stld(int a) {
 // sweep's kfire id. Its arm does ask rule_face(17), so the id reaches here,
 // and 0 is the answer that keeps it in the size set: it fires on both faces.
 int in_speed_set(int id) {
-  if (id == 13 || id == 14) return 1;   // the speed set: reattr and promote
-  if (id == 15 || id == 16) return 1;   // plus the harvest folds (Task 5):
-                                // they ride channels, so -Os can never fire
-                                // them - and the harvest sweep itself gates
-                                // on rule_face(15) in opt_pass
+  // Phase 33: the speed set is EMPTY again. Reattr and promote (13, 14) and
+  // the harvest folds (15, 16) were speed-only from phase 23 on, but measured
+  // they shrink the code (the 17 apps at -Os: 499849 -> 483824 B with them),
+  // so the size face runs them too and emit.c writes the @prom channel on
+  // both faces. What still separates -O from -Os is rule 19 (emit.c's b27
+  // cursors) and the loop turn (30), both gated on optSpeed where they run.
+  if (id < 0) return 1;
   return 0;                            // (id: the rule's kfire number)
 }
 // the gate seam: 1 when the rule with this id may fire on the face compiled.
@@ -1639,6 +1642,7 @@ int peep() {
           if (!hit && preins(i, "adds\tr")) { kfire = 27; hit = tidy_idx(i); }
           if (!hit && isins(i, "push\t{r0}")) { kfire = 28; hit = tidy_push(i); }
           if (!hit && isins(i, "mov\tr7, sp")) { kfire = 29; hit = tidy_frame(i); }
+          if (!hit && preins(i, "addw\tr")) { kfire = 31; hit = tidy_r9(i); }
         }
         if (!hit && isins(i, "push\t{r0}")) { kfire = 2; hit = rule_face(2) && peep_push(i); }
         if (!hit && preins(i, "ite\t")) { kfire = 5; hit = rule_face(5) && peep_ite(i); }
@@ -3765,6 +3769,153 @@ int promote_pass() {
 // (the round-trip law), and once rules fire it is the capture with exactly
 // the folds' deletions, rewrites and branch retargets applied - every other
 // byte as emit.c wrote it.
+// ------------------------------------------------------------------ phase 33
+// Rule 31: tor9 for every scratch register. "addw rX, r9, #N" then a load or
+// store through [rX] becomes the direct [r9, #N] access when rX is the loaded
+// register itself or is dead after. tor9 (rule 8) only knows r0 and asks
+// dead(), which stops at the first label; this one runs in the tidy sweep.
+int tidy_r9(int a) {
+  int b; int off; int sz; char *t; int n; int m; int rd; int rx; int ld; char nm[4];
+  if (!lwin[a] || !space(80)) return 0;
+  t = lpool + ltext[a] + 6;                    // past "\taddw\t"
+  n = 0; while (idchar(t[n])) n = n + 1;
+  rx = regword(t, n);
+  if (rx < 0 || (rx > 3 && rx != 12)) return 0;
+  t = t + n;
+  if (!ispre(t, ", r9, #")) return 0;
+  t = t + 7; off = 0; n = 0;
+  while (t[n] >= '0' && t[n] <= '9') { off = off * 10 + (t[n] - '0'); n = n + 1; if (n > 5) return 0; }
+  if (!n || t[n] != '\n') return 0;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a] || lkind[b] != L_INS) return 0;
+  ld = 0;
+  if (preins(b, "ldr\t")) { sz = 4; ld = 1; }
+  else if (preins(b, "str\t")) sz = 4;
+  else if (preins(b, "ldrb\t")) { sz = 1; ld = 1; }
+  else if (preins(b, "strb\t")) sz = 1;
+  else return 0;
+  t = lpool + ltext[b] + 1;
+  m = 0; while (t[m] != '\t') m = m + 1;
+  t = t + m + 1;
+  n = 0; while (idchar(t[n])) n = n + 1;
+  rd = regword(t, n);
+  if (rd < 0 || rd > 12) return 0;
+  t = t + n;
+  hp_regname(rx, nm);
+  if (!ispre(t, ", [") || !ispre(t + 3, nm)) return 0;
+  n = 0; while (nm[n]) n = n + 1;
+  if (strcmp(t + 3 + n, "]\n")) return 0;
+  if (!ld && rd == rx) return 0;               // str rX, [rX] stores the address itself
+  if (sz == 1) { if (off > 255) return 0; }
+  else { if (off > 4092 || off % 4) return 0; }
+  if (!(ld && rd == rx) && !xdead(rx, nx(b))) return 0;
+  t = lpool + ltext[b];
+  n = 0; while (t[n] != '[') n = n + 1;        // keep "\tmn\trd, "
+  pset(b);
+  m = 0;
+  while (m < n) { lpool[lppos] = t[m]; lppos = lppos + 1; m = m + 1; }
+  ap("[r9, #"); apnum(off); ap("]\n"); endl();
+  pdel(a);
+  return 1;
+}
+// The last size pass, after the tidy sweep and before the loop turn. Two
+// rewrites, both faces:
+//   32  the kernel call's stack dance moves into one shared helper. Every
+//       syscall site carries "push {r4} ; mov r4, sp ; mov r3, sp ;
+//       bic.w r3, r3, #7 ; mov sp, r3" before its blx r8 and "mov sp, r4 ;
+//       pop {r4}" after (emit.c's sys_call). The site keeps its argument
+//       lines and calls kLsys, which does the same dance around the blx r8.
+//       16 bytes off a site, 18 for the helper, once a file. The helper is
+//       spliced in front of the .data line (fin_sys = 1 asks opt_pass's
+//       caller-side splice below). r3 was scratch at the site already; lr is
+//       free because every kiln function saved it in its prologue.
+//   33  "movw rX, #n" with rX low, n <= 255 and the flags dead after becomes
+//       the two-byte "movs rX, #n".
+// The line kinds stay as they were: nothing reads these lines again but the
+// loop turn, which copies whole texts.
+int fin_sys;
+int fin_eq(int i, char *s) {
+  if (i >= nlines || lkind[i] == L_DEL) return 0;
+  return !strcmp(lpool + ltext[i], s);
+}
+int fin_stub(int a) {
+  int b; int c; int d; int e; int j; int k; int x; int y;
+  if (!fin_eq(a, "\tpush\t{r4}\n")) return 0;
+  b = nx(a); c = nx(b); d = nx(c); e = nx(d);
+  if (!fin_eq(b, "\tmov\tr4, sp\n") || !fin_eq(c, "\tmov\tr3, sp\n")) return 0;
+  if (!fin_eq(d, "\tbic.w\tr3, r3, #7\n") || !fin_eq(e, "\tmov\tsp, r3\n")) return 0;
+  j = nx(e); k = 0;
+  while (j < nlines && k < 4 && lkind[j] == L_INS && !fin_eq(j, "\tblx\tr8\n")) { j = nx(j); k = k + 1; }
+  if (!fin_eq(j, "\tblx\tr8\n")) return 0;
+  x = nx(j); y = nx(x);
+  if (!fin_eq(x, "\tmov\tsp, r4\n") || !fin_eq(y, "\tpop\t{r4}\n")) return 0;
+  if (!space(600)) return 0;
+  k = lkind[j];
+  pset(j); ap("\tbl\tkLsys\n"); endl();
+  lkind[j] = k;
+  pdel(a); pdel(b); pdel(c); pdel(d); pdel(e); pdel(x); pdel(y);
+  fin_sys = 1;
+  return 1;
+}
+int fin_movs(int a) {
+  int r; int v; int b; int r2; int v2; int p;
+  if (lkind[a] != L_INS || !lwin[a] || !space(600)) return 0;
+  if (!t18_movimm(a, "movw", &r, &v) || r > 7 || v < 0 || v > 255) return 0;
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a]) return 0;
+  if (t18_movimm(b, "movt", &r2, &v2)) return 0;
+  p = a - 1; while (p >= 0 && lkind[p] == L_DEL) p = p - 1;
+  if (p >= 0 && lkind[p] != L_LAB && ispre(lpool + ltext[p], "\tit")) return 0;   // inside an IT block
+  if (!fdead(b, 0)) return 0;
+  pset(a); ap("\tmovs\tr"); apnum(r); ap(", #"); apnum(v); ap("\n"); endl();
+  return 1;
+}
+// 34: every "bCC.w kLn" loses its ".w". The assembler picks the two-byte
+// branch where the target is in reach and grows the ones that are not (as.c,
+// like GNU as), so the choice is its to make. Done on the finished text: the
+// loop turn splices lines no line table knows.
+int fin_narrow(char *o, int n) {
+  int i; int k; int j;
+  i = 0; k = 0;
+  while (i < n) {
+    if (o[i] == '\t' && o[i + 1] == 'b' && (i == 0 || o[i - 1] == '\n')) {
+      j = i + 1;
+      while (j < n && o[j] != '\t' && o[j] != '\n' && o[j] != '.') j = j + 1;
+      if (j + 4 < n && o[j] == '.' && o[j + 1] == 'w' && o[j + 2] == '\t' && o[j + 3] == 'k' && o[j + 4] == 'L') {
+        while (i < j) { o[k] = o[i]; k = k + 1; i = i + 1; }
+        i = i + 2;
+      }
+    }
+    o[k] = o[i]; k = k + 1; i = i + 1;
+  }
+  return k;
+}
+int fin_pass() {
+  int i; char *t; char *stub;
+  fin_sys = 0;
+  i = 0;
+  while (i < nlines) {
+    if (lkind[i] != L_DEL) {
+      if (!fin_stub(i)) fin_movs(i);
+#ifdef KOPT_TRACE
+      else fprintf(stderr, "KOPTFIRE 32 %d\n", i);
+#endif
+    }
+    i = i + 1;
+  }
+  if (!fin_sys) return 0;
+  stub = "kLsys:\n\tpush\t{r4, lr}\n\tmov\tr4, sp\n\tmov\tr3, sp\n\tbic.w\tr3, r3, #7\n\tmov\tsp, r3\n\tblx\tr8\n\tmov\tsp, r4\n\tpop\t{r4, pc}\n";
+  i = 0;                                       // in front of the .data line: the end of the code
+  while (i < nlines && !fin_eq(i, "\t.data\n")) i = i + 1;
+  if (i >= nlines) { i = nlines - 1; while (i > 0 && lkind[i] == L_DEL) i = i - 1; }
+  t = lpool + ltext[i];                        // (room: fin_stub and fin_movs leave 512 bytes)
+  ltext[i] = lppos;
+  if (!strcmp(t, "\t.data\n")) { ap(stub); ap(t); }
+  else { ap(t); ap(stub); }
+  endl();
+  return 0;
+}
+
 // ------------------------------------------------------------------ loop turn (phase 30)
 // A while loop comes out of the emitter as
 //     kLh:  [loads]  cmp a, b ; bCC.w kLx ;  body... ;  b.w kLh ;  kLx:
@@ -3800,7 +3951,7 @@ int turn_loops() {
           opinfo(c);
           if (opkind != 0) { ok = 0; break; }
           if (mnis("cmp")) break;
-          if (nl == 3 || !oppw || !(mnis("mov") || mnis("movw") || mnis("movt") || mnis("ldr") || mnis("ldrb"))) { ok = 0; break; }
+          if (nl == 3 || !oppw || !(mnis("mov") || mnis("movw") || mnis("movs") || mnis("movt") || mnis("ldr") || mnis("ldrb"))) { ok = 0; break; }
           if (mnis("movt")) ok = 0;           // (movt is never a pure write: kept out)
           lead[nl] = c; nl = nl + 1;
           c = nx(c);
@@ -3888,7 +4039,7 @@ char *opt_pass(char *text, int len) {
                                // is a SIZE-set id (in_speed_set untouched:
                                // it names only 13-16), so plain can never
                                // fire it.
-  if (optO) { ptidy = 1; peep(); }
+  if (optO) { ptidy = 1; peep(); fin_pass(); }
   if (optO && optSpeed) turn_loops();
                                // phase 30: the loop turn, on the final text
                                // phase 30: the tidy sweep, last of all
@@ -3906,6 +4057,7 @@ char *opt_pass(char *text, int len) {
     }
     i = i + 1;
   }
+  if (optO) n = fin_narrow(out, n);
   optolen = n;
   return out;
 }
