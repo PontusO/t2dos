@@ -1,0 +1,34 @@
+## exit: 1
+## expect: 45 294\nkiln: index out of bounds: 6 (length 6)\n
+# phase 34: rules 35 and 36 under -O. The first loop reads a buf by a
+# register index (the buf's length and data words fold to [r9, #N], the copy
+# in front of the bounds check goes); the second runs a register index off
+# the end of a six-slot array, so the trap is reached through a relay and
+# must still print the failing index.
+buf fb;
+
+fn main() -> int {
+  region s {
+    let t = [int; 6] in s;
+    let m = 0;
+    let h = 0;
+    append_int(&mut fb, 123456789);
+    while (m < len fb) {
+      h = h + (fb[m] - 48);
+      m = m + 1;
+    }
+    put_int(h);
+    putchar(32);
+    let k = 0;
+    let sum = 0;
+    while (k < 9) {
+      if (k == 6) { put_int(sum * 7 - 21); putchar(10); }
+      t[k] = k * 3;
+      sum = sum + t[k];
+      k = k + 1;
+    }
+    put_int(sum);
+    putchar(10);
+  }
+  exit(0);
+}

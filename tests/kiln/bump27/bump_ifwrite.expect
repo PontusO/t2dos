@@ -5,12 +5,11 @@ kL31:
 	cmp	r4, #16
 	bge	kL32
 kL41:
-	mov	r0, r4
-	cmp	r0, #16
-	bhs	kL34
+	cmp	r4, #16
+	bhs	kLr0
 kL33:
 	ldr	r1, [r7, #-8]
-	ldrb	r0, [r0, r1]
+	ldrb	r0, [r4, r1]
 	adds	r5, r5, r0
 	cmp	r4, #99
 	bge	kL31

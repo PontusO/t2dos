@@ -349,12 +349,11 @@ kL33:
 kL36:
 	ldr	r3, [r1, #8]
 	ldrb	r0, [r0, r3]
-	addw	r1, r9, #8
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #8]
+	ldr	r3, [r9, #16]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #8]
 	adds	r4, r4, #1
 	cmp	r4, r5
 	blt	kL559
@@ -580,15 +579,14 @@ kL49:
 kL561:
 	ldr	r0, [r7, #16]
 	push	{r0}
-	mov	r0, r4
 	addw	r1, r7, #12
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL52
+	cmp	r4, r2
+	bhs	kLr0
 kL51:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	push	{r0}
 	bl	outc
 	add	sp, #8
@@ -625,6 +623,9 @@ kL52:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r4
+	b	kL52
 	.global	outn
 outn:
 	push	{r7, lr}
@@ -771,15 +772,14 @@ kL60:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL61:
-	mov	r0, r4
 	addw	r1, r7, #12
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL65
+	cmp	r4, r2
+	bhs	kLr1
 kL64:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	addw	r1, r7, #16
 	ldr	r1, [r1]
 	ldr	r2, [r1]
@@ -840,6 +840,9 @@ kL63:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr1:
+	mov	r0, r4
+	b	kL65
 	.global	msgstr
 msgstr:
 	push	{r7, lr}
@@ -904,20 +907,17 @@ kL71:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL72:
-	mov	r0, r4
-	addw	r1, r9, #1132
-	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL76
+	ldr	r2, [r9, #1132]
+	cmp	r4, r2
+	bhs	kLr2
 kL75:
-	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
-	addw	r1, r9, #2168
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #1140]
+	ldrb	r0, [r4, r3]
+	ldr	r2, [r9, #2168]
+	ldr	r3, [r9, #2176]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #2168]
 	adds	r4, r4, #1
 	ldr	r0, [r9, #1108]
 	cmp	r4, r0
@@ -970,6 +970,9 @@ kL74:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr2:
+	mov	r0, r4
+	b	kL76
 	.global	tlen
 tlen:
 	push	{r7, lr}
@@ -988,15 +991,14 @@ at:
 	ldr	r0, [r9, #1044]
 	cmp	r4, r0
 	bge	kL79
-	mov	r0, r4
 	addw	r1, r7, #16
 	ldr	r1, [r1]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL81
+	cmp	r4, r2
+	bhs	kLr3
 kL80:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	b	kL78
 kL79:
 	ldr	r0, [r9, #1048]
@@ -1037,6 +1039,9 @@ kL81:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr3:
+	mov	r0, r4
+	b	kL81
 	.global	gap_to
 gap_to:
 	push	{r4, r7, lr}
@@ -1776,12 +1781,11 @@ kL146:
 	str	r3, [r2, #4]
 kL147:
 	movs	r0, #32
-	addw	r1, r9, #3204
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #3204]
+	ldr	r3, [r9, #3212]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #3204]
 	movs	r4, #0
 kL150:
 	ldr	r0, [r9, #1108]
@@ -1826,20 +1830,17 @@ kL153:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL154:
-	mov	r0, r4
-	addw	r1, r9, #1132
-	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL157
+	ldr	r2, [r9, #1132]
+	cmp	r4, r2
+	bhs	kLr4
 kL156:
-	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
-	addw	r1, r9, #3204
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #1140]
+	ldrb	r0, [r4, r3]
+	ldr	r2, [r9, #3204]
+	ldr	r3, [r9, #3212]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #3204]
 	adds	r4, r4, #1
 	ldr	r0, [r9, #1108]
 	cmp	r4, r0
@@ -1975,20 +1976,17 @@ kL165:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL166:
-	mov	r0, r4
-	addw	r1, r9, #2168
-	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL157
+	ldr	r2, [r9, #2168]
+	cmp	r4, r2
+	bhs	kLr4
 kL168:
-	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
-	addw	r1, r9, #3204
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #2176]
+	ldrb	r0, [r4, r3]
+	ldr	r2, [r9, #3204]
+	ldr	r3, [r9, #3212]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #3204]
 	ldr	r1, [r7, #-8]
 	adds	r0, r1, #1
 	str	r0, [r7, #-8]
@@ -2043,14 +2041,12 @@ kL172:
 	bge	kL174
 	ldr	r0, [r7, #12]
 	push	{r0}
-	mov	r0, r4
-	addw	r1, r9, #3204
-	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL157
+	ldr	r2, [r9, #3204]
+	cmp	r4, r2
+	bhs	kLr4
 kL175:
-	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldr	r3, [r9, #3212]
+	ldrb	r0, [r4, r3]
 	push	{r0}
 	bl	outc
 	add	sp, #8
@@ -2126,6 +2122,9 @@ kL149:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr4:
+	mov	r0, r4
+	b	kL157
 	.global	draw
 draw:
 	push	{r4, r5, r6, r7, r10, r11, lr}
@@ -3160,26 +3159,23 @@ isbas:
 kL278:
 	ldr	r1, [r9, #1108]
 	subs	r5, r1, #4
-	mov	r0, r5
-	addw	r1, r9, #1132
-	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL280
+	ldr	r2, [r9, #1132]
+	cmp	r5, r2
+	bhs	kLr5
 kL279:
-	ldr	r3, [r1, #8]
-	ldrb	r1, [r0, r3]
+	ldr	r3, [r9, #1140]
+	ldrb	r1, [r5, r3]
 	cmp	r1, #46
 	beq	kL281
 	movs	r0, #0
 	b	kL277
 kL281:
 	adds	r0, r5, #1
-	addw	r1, r9, #1132
-	ldr	r2, [r1]
+	ldr	r2, [r9, #1132]
 	cmp	r0, r2
 	bhs	kL280
 kL282:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #1140]
 	ldrb	r4, [r0, r3]
 	cmp	r4, #98
 	beq	kL285
@@ -3191,12 +3187,11 @@ kL284:
 	b	kL277
 kL285:
 	adds	r0, r5, #2
-	addw	r1, r9, #1132
-	ldr	r2, [r1]
+	ldr	r2, [r9, #1132]
 	cmp	r0, r2
 	bhs	kL280
 kL286:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #1140]
 	ldrb	r4, [r0, r3]
 	cmp	r4, #97
 	beq	kL289
@@ -3208,12 +3203,11 @@ kL288:
 	b	kL277
 kL289:
 	adds	r0, r5, #3
-	addw	r1, r9, #1132
-	ldr	r2, [r1]
+	ldr	r2, [r9, #1132]
 	cmp	r0, r2
 	bhs	kL280
 kL290:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #1140]
 	ldrb	r4, [r0, r3]
 	cmp	r4, #115
 	beq	kL293
@@ -3251,6 +3245,9 @@ kL280:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr5:
+	mov	r0, r5
+	b	kL280
 	.global	runbas
 runbas:
 	push	{r4, r7, lr}
@@ -3942,15 +3939,14 @@ kL340:
 kL588:
 	ldr	r0, [r7, #12]
 	push	{r0}
-	mov	r0, r4
 	movw	r1, #5276
 	adds	r1, r9, r1
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL343
+	cmp	r4, r2
+	bhs	kLr6
 kL342:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	push	{r0}
 	bl	ins
 	add	sp, #8
@@ -3986,6 +3982,9 @@ kL343:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr6:
+	mov	r0, r4
+	b	kL343
 	.global	promptk
 promptk:
 	push	{r4, r5, r7, lr}
@@ -4045,15 +4044,14 @@ kL347:
 kL589:
 	ldr	r0, [r7, #20]
 	push	{r0}
-	mov	r0, r4
 	movw	r1, #6312
 	adds	r1, r9, r1
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL350
+	cmp	r4, r2
+	bhs	kLr7
 kL349:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	push	{r0}
 	bl	outc
 	add	sp, #8
@@ -4295,6 +4293,9 @@ kL377:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr7:
+	mov	r0, r4
+	b	kL350
 	.global	findfrom
 findfrom:
 	push	{r4, r5, r7, lr}
@@ -4329,15 +4330,14 @@ kL592:
 	bl	at
 	add	sp, #8
 	push	{r0}
-	mov	r0, r4
 	movw	r1, #6312
 	adds	r1, r9, r1
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL387
+	cmp	r4, r2
+	bhs	kLr8
 kL386:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r4, r3]
 	pop	{r1}
 	cmp	r1, r0
 	bne	kL385
@@ -4384,6 +4384,9 @@ kL387:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr8:
+	mov	r0, r4
+	b	kL387
 	.global	findk
 findk:
 	push	{r4, r5, r7, lr}
@@ -4499,21 +4502,19 @@ kL397:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL398:
-	mov	r0, r4
 	movw	r1, #6312
 	adds	r1, r9, r1
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL402
+	cmp	r4, r2
+	bhs	kLr9
 kL401:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
-	addw	r1, r9, #2168
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldrb	r0, [r4, r3]
+	ldr	r2, [r9, #2168]
+	ldr	r3, [r9, #2176]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #2168]
 	adds	r4, r4, #1
 	ldr	r0, [r9, #1128]
 	cmp	r4, r0
@@ -4577,6 +4578,9 @@ kL400:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr9:
+	mov	r0, r4
+	b	kL402
 	.global	newline
 newline:
 	push	{r4, r5, r7, lr}
@@ -4704,15 +4708,14 @@ kL418:
 kL596:
 	ldr	r0, [r7, #16]
 	push	{r0}
-	mov	r0, r5
 	movw	r1, #7348
 	adds	r1, r9, r1
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL421
+	cmp	r5, r2
+	bhs	kLr10
 kL420:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
+	ldrb	r0, [r5, r3]
 	push	{r0}
 	bl	ins
 	add	sp, #8
@@ -4767,6 +4770,9 @@ kL415:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr10:
+	mov	r0, r5
+	b	kL421
 	.global	dispatch
 dispatch:
 	push	{r4, r5, r7, lr}
@@ -5352,26 +5358,22 @@ kL488:
 	movt	r1, #16
 	movw	r2, #9868
 	str	r1, [r9, r2]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
-	addw	r1, r9, #1132
+	str	r0, [r9, #16]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #1136]
 	addw	r0, r9, #1144
-	str	r0, [r1, #8]
-	addw	r1, r9, #2168
+	str	r0, [r9, #1140]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #2172]
 	addw	r0, r9, #2180
-	str	r0, [r1, #8]
-	addw	r1, r9, #3204
+	str	r0, [r9, #2176]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #3208]
 	addw	r0, r9, #3216
-	str	r0, [r1, #8]
+	str	r0, [r9, #3212]
 	movw	r1, #4240
 	adds	r1, r9, r1
 	movw	r0, #1024
@@ -5522,12 +5524,11 @@ kL500:
 	str	r3, [r2, #4]
 kL501:
 	movs	r0, #0
-	addw	r1, r9, #1132
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #1132]
+	ldr	r3, [r9, #1140]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #1132]
 	movs	r0, #0
 	str	r0, [r9, #1104]
 	addw	r0, r9, #2168
@@ -5993,13 +5994,12 @@ kL545:
 	bhs	kL548
 kL547:
 	mov	r2, r0
-	mov	r0, r4
 	movw	r1, #512
-	cmp	r0, r1
-	bhs	kL550
+	cmp	r4, r1
+	bhs	kLr11
 kL549:
 	ldr	r1, [r7, #-32]
-	ldrb	r0, [r0, r1]
+	ldrb	r0, [r4, r1]
 	mov	r1, r2
 	ldr	r2, [r7, #-16]
 	ldr	r3, [r2, #8]
@@ -6306,6 +6306,9 @@ kL503:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr11:
+	mov	r0, r4
+	b	kL550
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp

@@ -1412,16 +1412,14 @@ kL109:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
-	addw	r1, r9, #1044
+	str	r0, [r9, #16]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #1048]
 	addw	r0, r9, #1056
-	str	r0, [r1, #8]
+	str	r0, [r9, #1052]
 	movw	r0, #0
 	movt	r0, #2
 	addw	r1, r9, #1044
@@ -1506,12 +1504,11 @@ kL119:
 	str	r3, [r2, #4]
 kL120:
 	movs	r0, #46
-	addw	r1, r9, #1044
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #1044]
+	ldr	r3, [r9, #1052]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #1044]
 	addw	r1, r9, #1044
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
@@ -1551,12 +1548,11 @@ kL123:
 	str	r3, [r2, #4]
 kL124:
 	movs	r0, #0
-	addw	r1, r9, #1044
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #1044]
+	ldr	r3, [r9, #1052]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #1044]
 	addw	r0, r9, #1044
 	push	{r0}
 	bl	list

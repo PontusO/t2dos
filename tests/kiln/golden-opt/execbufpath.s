@@ -319,16 +319,14 @@ kL25:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
-	addw	r1, r9, #1044
+	str	r0, [r9, #16]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #1048]
 	addw	r0, r9, #1056
-	str	r0, [r1, #8]
+	str	r0, [r9, #1052]
 	ldr	r0, [r9, #0]
 	str	r0, [r7, #-4]
 	ldr	r0, [r9, #0]
@@ -420,20 +418,18 @@ kL36:
 	lsl	r3, r3, #1
 	str	r3, [r2, #4]
 kL37:
-	mov	r0, r4
 	ldr	r1, [r7, #-8]
 	ldr	r2, [r1]
-	cmp	r0, r2
-	bhs	kL40
+	cmp	r4, r2
+	bhs	kLr0
 kL39:
 	ldr	r3, [r1, #8]
-	ldrb	r0, [r0, r3]
-	addw	r1, r9, #1044
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldrb	r0, [r4, r3]
+	ldr	r2, [r9, #1044]
+	ldr	r3, [r9, #1052]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #1044]
 	adds	r4, r4, #1
 	ldr	r0, [r7, #-8]
 	ldr	r0, [r0]
@@ -479,12 +475,11 @@ kL42:
 	str	r3, [r2, #4]
 kL43:
 	movs	r0, #0
-	addw	r1, r9, #1044
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #1044]
+	ldr	r3, [r9, #1052]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #1044]
 	addw	r0, r9, #2205
 	str	r0, [r9, #2216]
 	addw	r0, r9, #2210
@@ -565,6 +560,9 @@ kL28:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r4
+	b	kL40
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp

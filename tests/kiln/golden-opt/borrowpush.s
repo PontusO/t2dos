@@ -191,10 +191,9 @@ kL17:
 	cmp	r4, r0
 	bge	kL18
 kL28:
-	mov	r0, r4
 	movw	r1, #40000
-	cmp	r0, r1
-	bhs	kL20
+	cmp	r4, r1
+	bhs	kLr0
 kL19:
 	movs	r0, #90
 	strb	r0, [r5]
@@ -308,6 +307,9 @@ kL11:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
+kLr0:
+	mov	r0, r4
+	b	kL20
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp

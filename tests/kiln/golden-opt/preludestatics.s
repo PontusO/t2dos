@@ -93,11 +93,10 @@ kL3:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #16
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #20]
 	addw	r0, r9, #28
-	str	r0, [r1, #8]
+	str	r0, [r9, #24]
 	movs	r0, #4
 	addw	r1, r9, #8
 	str	r0, [r1, #0]

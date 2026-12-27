@@ -324,26 +324,22 @@ kL25:
 	movt	r1, #16
 	adds	r1, r0, r1
 	str	r1, [r9, #4]
-	addw	r1, r9, #8
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #12]
 	addw	r0, r9, #20
-	str	r0, [r1, #8]
-	addw	r1, r9, #1044
+	str	r0, [r9, #16]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #1048]
 	addw	r0, r9, #1056
-	str	r0, [r1, #8]
-	addw	r1, r9, #2080
+	str	r0, [r9, #1052]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #2084]
 	addw	r0, r9, #2092
-	str	r0, [r1, #8]
-	addw	r1, r9, #3116
+	str	r0, [r9, #2088]
 	movw	r0, #1024
-	str	r0, [r1, #4]
+	str	r0, [r9, #3120]
 	addw	r0, r9, #3128
-	str	r0, [r1, #8]
+	str	r0, [r9, #3124]
 	movw	r1, #4152
 	adds	r1, r9, r1
 	movw	r0, #1024
@@ -397,12 +393,11 @@ kL28:
 	str	r3, [r2, #4]
 kL29:
 	movs	r0, #65
-	addw	r1, r9, #1044
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #1044]
+	ldr	r3, [r9, #1052]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #1044]
 	addw	r1, r9, #2080
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
@@ -442,12 +437,11 @@ kL33:
 	str	r3, [r2, #4]
 kL34:
 	movs	r0, #66
-	addw	r1, r9, #2080
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #2080]
+	ldr	r3, [r9, #2088]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #2080]
 	addw	r1, r9, #3116
 	ldr	r2, [r1]
 	ldr	r3, [r1, #4]
@@ -487,12 +481,11 @@ kL37:
 	str	r3, [r2, #4]
 kL38:
 	movs	r0, #67
-	addw	r1, r9, #3116
-	ldr	r2, [r1]
-	ldr	r3, [r1, #8]
+	ldr	r2, [r9, #3116]
+	ldr	r3, [r9, #3124]
 	strb	r0, [r3, r2]
 	add	r2, #1
-	str	r2, [r1]
+	str	r2, [r9, #3116]
 	movw	r1, #4152
 	adds	r1, r9, r1
 	ldr	r2, [r1]
@@ -588,12 +581,11 @@ kL46:
 	add	r2, #1
 	str	r2, [r1]
 	movs	r0, #0
-	addw	r1, r9, #1044
-	ldr	r2, [r1]
+	ldr	r2, [r9, #1044]
 	cmp	r0, r2
 	bhs	kL49
 kL48:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #1052]
 	ldrb	r0, [r0, r3]
 	push	{r0}
 	bl	put_int
@@ -606,12 +598,11 @@ kL48:
 	bl	kLsys
 	add	sp, #4
 	movs	r0, #0
-	addw	r1, r9, #2080
-	ldr	r2, [r1]
+	ldr	r2, [r9, #2080]
 	cmp	r0, r2
 	bhs	kL49
 kL50:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #2088]
 	ldrb	r0, [r0, r3]
 	push	{r0}
 	bl	put_int
@@ -624,12 +615,11 @@ kL50:
 	bl	kLsys
 	add	sp, #4
 	movs	r0, #0
-	addw	r1, r9, #3116
-	ldr	r2, [r1]
+	ldr	r2, [r9, #3116]
 	cmp	r0, r2
 	bhs	kL49
 kL51:
-	ldr	r3, [r1, #8]
+	ldr	r3, [r9, #3124]
 	ldrb	r0, [r0, r3]
 	push	{r0}
 	bl	put_int
