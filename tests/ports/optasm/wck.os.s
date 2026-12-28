@@ -228,19 +228,19 @@ kL16:
 	movs	r0, #0
 kL19:
 	cmp	r0, r3
-	blo	kL20
+	bhs	kL20
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL21
+	add	r0, #1
+	b	kL19
+kL20:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL21
 	add	r0, #1
 	mov	r2, r3
 	b	kL25
-kL20:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL21
-	add	r0, #1
-	b	kL19
 kL21:
 	mov	r1, r0
 	addw	r3, r9, #8

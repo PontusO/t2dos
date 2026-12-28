@@ -410,12 +410,9 @@ kL44:
 	movs	r0, #16
 	bl	kLsys
 	add	sp, #4
-	mov	r0, r5
-	cmp	r0, #16
-	bhs	kL19
 kL47:
 	ldr	r1, [r7, #-12]
-	ldrb	r1, [r0, r1]
+	ldrb	r1, [r5, r1]
 	movs	r0, #16
 	sdiv	r0, r1, r0
 	cmp	r0, #16
@@ -429,12 +426,9 @@ kL48:
 	movs	r0, #16
 	bl	kLsys
 	add	sp, #4
-	mov	r0, r5
-	cmp	r0, #16
-	bhs	kL19
 kL49:
 	ldr	r1, [r7, #-12]
-	ldrb	r1, [r0, r1]
+	ldrb	r1, [r5, r1]
 	movs	r0, #16
 	sdiv	r2, r1, r0
 	mls	r0, r2, r0, r1

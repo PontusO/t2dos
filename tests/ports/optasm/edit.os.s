@@ -5326,19 +5326,19 @@ kL490:
 	movs	r0, #0
 kL492:
 	cmp	r0, r3
-	blo	kL493
+	bhs	kL493
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL494
+	add	r0, #1
+	b	kL492
+kL493:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL494
 	add	r0, #1
 	mov	r2, r3
 	b	kL498
-kL493:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL494
-	add	r0, #1
-	b	kL492
 kL494:
 	mov	r1, r0
 	addw	r3, r9, #1132

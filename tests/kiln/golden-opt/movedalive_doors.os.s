@@ -172,19 +172,19 @@ kL12:
 	movs	r0, #0
 kL14:
 	cmp	r0, r3
-	blo	kL15
+	bhs	kL15
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL16
+	add	r0, #1
+	b	kL14
+kL15:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL16
 	add	r0, #1
 	mov	r2, r3
 	b	kL11
-kL15:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL16
-	add	r0, #1
-	b	kL14
 kL16:
 	mov	r1, r0
 	ldr	r3, [r7, #-8]

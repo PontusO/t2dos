@@ -371,23 +371,18 @@ kL42:
 	cmp	r4, #8
 	bge	kL43
 kL76:
-	cmp	r4, #8
-	bhs	kLr0
 kL44:
 	movs	r2, #7
 	subs	r0, r2, r4
 	ldr	r2, [r7, #-12]
 	lsl	r1, r4, #2
 	str	r0, [r2, r1]
-	cmp	r4, #8
-	bhs	kLr0
 kL46:
-	mov	r1, r4
 	mov	r2, r4
 	movs	r0, #3
 	muls	r0, r2
 	ldr	r2, [r7, #-16]
-	strb	r0, [r2, r1]
+	strb	r0, [r2, r4]
 	adds	r4, r4, #1
 	cmp	r4, #8
 	blt	kL76
@@ -397,8 +392,6 @@ kL47:
 	cmp	r4, #8
 	bge	kL48
 kL77:
-	cmp	r4, #8
-	bhs	kLr0
 kL49:
 	ldr	r1, [r7, #-12]
 	lsl	r0, r4, #2
@@ -409,8 +402,6 @@ kL50:
 	ldr	r1, [r7, #-16]
 	ldrb	r0, [r0, r1]
 	adds	r3, r5, r0
-	cmp	r4, #8
-	bhs	kLr0
 kL51:
 	ldr	r1, [r7, #-16]
 	ldrb	r1, [r4, r1]
@@ -476,9 +467,6 @@ kL36:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
-kLr0:
-	mov	r0, r4
-	b	kL45
 	.global	nested
 nested:
 	push	{r4, r5, r6, r7, lr}

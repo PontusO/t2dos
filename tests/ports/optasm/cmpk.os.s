@@ -625,19 +625,19 @@ kL56:
 	movs	r0, #0
 kL59:
 	cmp	r0, r3
-	blo	kL60
+	bhs	kL60
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL61
+	add	r0, #1
+	b	kL59
+kL60:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL61
 	add	r0, #1
 	mov	r2, r3
 	b	kL65
-kL60:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL61
-	add	r0, #1
-	b	kL59
 kL61:
 	mov	r1, r0
 	addw	r3, r9, #8

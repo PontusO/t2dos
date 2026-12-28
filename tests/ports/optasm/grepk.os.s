@@ -849,19 +849,19 @@ kL83:
 	movs	r0, #0
 kL86:
 	cmp	r0, r3
-	blo	kL87
+	bhs	kL87
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL88
+	add	r0, #1
+	b	kL86
+kL87:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL88
 	add	r0, #1
 	mov	r2, r3
 	b	kL92
-kL87:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL88
-	add	r0, #1
-	b	kL86
 kL88:
 	mov	r1, r0
 	addw	r3, r9, #1044
@@ -1022,19 +1022,19 @@ kL111:
 	movs	r0, #0
 kL115:
 	cmp	r0, r3
-	blo	kL116
+	bhs	kL116
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL117
+	add	r0, #1
+	b	kL115
+kL116:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL117
 	add	r0, #1
 	mov	r2, r3
 	b	kL92
-kL116:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL117
-	add	r0, #1
-	b	kL115
 kL117:
 	mov	r1, r0
 	addw	r3, r9, #2080

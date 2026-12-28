@@ -339,19 +339,19 @@ kL25:
 	movs	r0, #0
 kL28:
 	cmp	r0, r3
-	blo	kL29
+	bhs	kL29
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL30
+	add	r0, #1
+	b	kL28
+kL29:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL30
 	add	r0, #1
 	mov	r2, r3
 	b	kL34
-kL29:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL30
-	add	r0, #1
-	b	kL28
 kL30:
 	mov	r1, r0
 	addw	r3, r9, #1044

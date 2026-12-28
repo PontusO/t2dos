@@ -2536,20 +2536,20 @@ int emit_arg(struct Node *c) {
     oput("\tldr\tr3, [r0, #4]\n");       // r3 = the live cap
     imm(0, 0);
     ol1("kL%d:\n", lscan);
-    oput("\tcmp\tr0, r3\n");
-    ol1("\tblo.w\tkL%d\n", latcap);
+    oput("\tcmp\tr0, r3\n");            // phase 35: the scan below the cap falls
+    ol1("\tbhs.w\tkL%d\n", latcap);     // through and the at-cap block comes after
+    oput("\tldrb\tr12, [r2, r0]\n");    // the jump back, so the scan is a loop the
+    oput("\tcmp\tr12, #0\n");           // loop turn (rule 30) can take: one taken
+    ol1("\tbeq.w\tkL%d\n", lcopy);      // branch a byte, not two
+    oput("\tadd\tr0, #1\n");
+    ol1("\tb.w\tkL%d\n", lscan);
+    ol1("kL%d:\n", latcap);
     oput("\tldrb\tr12, [r2, r0]\n");
     oput("\tcmp\tr12, #0\n");
     ol1("\tbeq.w\tkL%d\n", lcopy);
     oput("\tadd\tr0, #1\n");
     oput("\tmov\tr2, r3\n");
     ol1("\tb.w\tkL%d\n", get_dyfit());
-    ol1("kL%d:\n", latcap);
-    oput("\tldrb\tr12, [r2, r0]\n");
-    oput("\tcmp\tr12, #0\n");
-    ol1("\tbeq.w\tkL%d\n", lcopy);
-    oput("\tadd\tr0, #1\n");
-    ol1("\tb.w\tkL%d\n", lscan);
     ol1("kL%d:\n", lcopy);
     oput("\tmov\tr1, r0\n");
     var_base(3, b->sym);
