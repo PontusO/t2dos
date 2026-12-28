@@ -89,7 +89,7 @@ index in the body and must still trap at the right index), `--opt-asm`,
 against `-O` on all cases (242 agree). 52 app, twin and test files at `-O`
 and `-Os` assemble to the same bytes with `build/host/as` and GNU as.
 
-Moved with it: all `-O` goldens and the 14 rule 19 fixtures.
+Moved with it: all `-O` goldens. The 14 rule 19 fixtures needed no change.
 
 ## Still open
 
