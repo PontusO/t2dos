@@ -1,0 +1,42 @@
+## exit: 1
+## expect: 45 15 9\nkiln: index out of bounds: 7 (length 6)\n
+# phase 35: rule 37 under -O and -Os. The first loop counts a register from
+# 0 to 6 over a six-slot array: its bounds checks can never trap and go. The
+# second is a loop inside an if arm, the shape whose exit the thread rule
+# moved (the loop turn takes it now). The third writes its index inside the
+# body, so its check must stay and must trap at 7.
+fn main() -> int {
+  region s {
+    let t = [int; 6] in s;
+    let k = 0;
+    let sum = 0;
+    while (k < 6) {
+      t[k] = k * 3;
+      sum = sum + t[k];
+      k = k + 1;
+    }
+    put_int(sum);
+    putchar(32);
+    let a = 0;
+    if (sum > 10) {
+      let j = 0;
+      while (j < 6) {
+        if (t[j] > 6) { a = a + j; }
+        j = j + 1;
+      }
+    }
+    else { a = 1; }
+    put_int(a + 3);
+    putchar(32);
+    let m = 0;
+    let c = 0;
+    while (m < 6) {
+      if (m == 2) { put_int(c + t[m]); putchar(10); m = m + 5; }
+      c = c + t[m];
+      m = m + 1;
+    }
+    put_int(c);
+    putchar(10);
+  }
+  exit(0);
+}

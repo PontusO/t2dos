@@ -261,19 +261,19 @@ kL34:
 	movs	r0, #0
 kL37:
 	cmp	r0, r3
-	blo	kL38
+	bhs	kL38
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL39
+	add	r0, #1
+	b	kL37
+kL38:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL39
 	add	r0, #1
 	mov	r2, r3
 	b	kL43
-kL38:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL39
-	add	r0, #1
-	b	kL37
 kL39:
 	mov	r1, r0
 	addw	r3, r9, #8
@@ -341,19 +341,19 @@ kL50:
 	movs	r0, #0
 kL56:
 	cmp	r0, r3
-	blo	kL57
+	bhs	kL57
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL58
+	add	r0, #1
+	b	kL56
+kL57:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL58
 	add	r0, #1
 	mov	r2, r3
 	b	kL43
-kL57:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL58
-	add	r0, #1
-	b	kL56
 kL58:
 	mov	r1, r0
 	addw	r3, r9, #8

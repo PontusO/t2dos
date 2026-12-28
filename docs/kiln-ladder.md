@@ -228,6 +228,13 @@ more than once): board twin total for `kiln -O` 41147 to 39951 ms, 0.88x
 102 B, `-Os` is unmoved. `root/bin/kiln.bin` restates to 348597 B, sha256
 `15e09eeb0639f239...`, selfhost-checked. Details in `docs/NOTES-phase34.md`.
 
+Phase 35 (argwalk: the `arg()` scan reordered so the loop turn takes it,
+the loop turn accepts an exit the thread rule moved, rule 37 drops bounds
+checks a counting loop makes needless): board argwalk 6418 to 5805 ms,
+1.13x to 1.03x `cc -O`; twin total 39337 ms, 0.87x `cc -O`.
+`root/bin/kiln.bin` restates to 352013 B, sha256 `16079bed70480587...`,
+selfhost-checked. Details in `docs/NOTES-phase35.md`.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 

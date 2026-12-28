@@ -109,19 +109,19 @@ kL8:
 	movs	r0, #0
 kL11:
 	cmp	r0, r3
-	blo	kL12
+	bhs	kL12
+	ldrb	r12, [r2, r0]
+	cmp	r12, #0
+	beq	kL13
+	add	r0, #1
+	b	kL11
+kL12:
 	ldrb	r12, [r2, r0]
 	cmp	r12, #0
 	beq	kL13
 	add	r0, #1
 	mov	r2, r3
 	b	kL17
-kL12:
-	ldrb	r12, [r2, r0]
-	cmp	r12, #0
-	beq	kL13
-	add	r0, #1
-	b	kL11
 kL13:
 	mov	r1, r0
 	addw	r3, r9, #8

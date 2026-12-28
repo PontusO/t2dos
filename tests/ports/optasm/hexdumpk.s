@@ -419,8 +419,6 @@ kL64:
 	movs	r0, #16
 	bl	kLsys
 	add	sp, #4
-	cmp	r5, #16
-	bhs	kLr0
 kL47:
 	ldr	r1, [r7, #-12]
 	ldrb	r1, [r5, r1]
@@ -437,8 +435,6 @@ kL48:
 	movs	r0, #16
 	bl	kLsys
 	add	sp, #4
-	cmp	r5, #16
-	bhs	kLr0
 kL49:
 	ldr	r1, [r7, #-12]
 	ldrb	r1, [r5, r1]

@@ -1291,11 +1291,13 @@ int peep_tohi(int a) {
 //       slot in use (stage B only drops a frame the emitter sized 0)
 //   31  addw rX, r9, #N ; LD/ST rY, [rX]  one direct [r9, #N] access (phase 33)
 //   35  the same for an address read up to four times (phase 34, -O only)
-// (36, the relay, is rule 22 run once more by relay_pass after the size pass.)
+// (36, the relay, is rule 22 run once more by relay_pass after the size pass;
+// 37, the counting loop, is range_pass, run between two tidy sweeps.)
 int ptidy;                    // 1 in the late sweep: the arms below may fire
 int t18_movimm(int i, char *mn, int *pr, int *pv);
 int tidy_r9(int a);
 int tidy_r9m(int a);
+int range_pass();
 int relay_on; int nrelay;      // phase 34 (rule 36, see relay_pass)
 int relay_get(int lab, int rs, int rd, int w);
 int sptext(int i);
@@ -4002,6 +4004,117 @@ int relay_pass() {
   }
   return nrelay;
 }
+// ------------------------------------------------------------------ phase 35
+// Rule 37: the bounds check a counting loop makes needless. The shape:
+//
+//     movs rP, #v            the only way in (v >= 0)
+//   H:
+//     cmp  rP, #C
+//     bge  out
+//     ...                    nothing here writes rP
+//     adds rP, rP, #1
+//     b    H                 the only branch to H
+//
+// Inside, rP runs from v up and is below C (signed, and never negative), so
+// "cmp rP, #K ; bhs trap" with K >= C can never trap and both lines go. The
+// same check on a copy ("mov r0, rP ; cmp r0, #K ; bhs trap") goes too; rule
+// 22 then takes the copy in the sweep that follows. Refused when any line
+// of the function cannot be read, when a branch from outside lands inside
+// the loop, or when a line inside names rP with a writeback.
+int rg_cond(int i, int c0, int c1) {
+  return isbr(i) && lcond[i] >= 0 && ccchr(lcond[i], 0) == c0 && ccchr(lcond[i], 1) == c1;
+}
+int range_pass() {
+  int h; int a; int c; int e; int b; int j; int rp; int v; int cc; int r2; int k; int w; int ok;
+  int refs; int t; int x; int y; int inc; int fired; int rq; int rs; char nm[4]; char pat[32]; char *q;
+  fired = 0; h = 0;
+  while (h < nlines) {
+    w = lwin[h];
+    ok = w && lkind[h] == L_LAB && llab[h] >= 0;
+    c = -1; e = -1; b = -1; inc = -1; rp = -1; cc = 0;
+    if (ok) {
+      c = nx(h);
+      ok = c < nlines && lwin[c] == w && t18_movimm(c, "cmp", &rp, &cc) && cc >= 1 && rp >= 4 && tidy_low(rp);
+    }
+    if (ok) { e = nx(c); ok = e < nlines && lwin[e] == w && rg_cond(e, 'g', 'e'); }
+    if (ok) {
+      a = h - 1; while (a >= 0 && lkind[a] == L_DEL) a = a - 1;
+      ok = a >= 0 && lwin[a] == w && (t18_movimm(a, "movs", &r2, &v) || t18_movimm(a, "movw", &r2, &v)) && r2 == rp && v >= 0;
+    }
+    if (ok) {                                 // one branch to H, the jump back; no line the
+      refs = 0; j = 0;                        // pass cannot read anywhere in the function
+      while (j < nlines && lwin[j] != w) j = j + 1;
+      while (ok && j < nlines && lwin[j] == w) {
+        if (lkind[j] == L_UNK) ok = 0;
+        else if (isbr(j) && llab[j] == llab[h]) { refs = refs + 1; b = j; }
+        j = j + 1;
+      }
+      if (refs != 1 || b <= e || lcond[b] >= 0) ok = 0;
+    }
+    if (ok) {
+      inc = b - 1; while (inc > e && lkind[inc] == L_DEL) inc = inc - 1;
+      hp_regname(rp, nm);
+      k = 0; t = 0;                           // (pat is built by hand)
+      while ("adds\t"[t]) { pat[k] = "adds\t"[t]; k = k + 1; t = t + 1; }
+      t = 0; while (nm[t]) { pat[k] = nm[t]; k = k + 1; t = t + 1; }
+      pat[k] = ','; pat[k + 1] = ' '; k = k + 2;
+      t = 0; while (nm[t]) { pat[k] = nm[t]; k = k + 1; t = t + 1; }
+      pat[k] = ','; pat[k + 1] = ' '; pat[k + 2] = '#'; pat[k + 3] = '1'; pat[k + 4] = 0;
+      ok = inc > e && isins(inc, pat);
+    }
+    if (ok) {                                 // no branch from outside lands inside
+      j = 0;
+      while (j < nlines && lwin[j] != w) j = j + 1;
+      while (ok && j < nlines && lwin[j] == w) {
+        if ((j < h || j > b) && isbr(j) && llab[j] >= 0) {
+          t = labat(llab[j]);
+          if (t > h && t <= b) ok = 0;
+        }
+        j = j + 1;
+      }
+    }
+    if (ok) {                                 // nothing inside writes rP
+      j = nx(e);
+      while (ok && j < inc) {
+        if (lkind[j] == L_DIR || lkind[j] == L_DAT) ok = 0;
+        else if (lkind[j] == L_INS && !bra_ins(j)) {
+          opinfo(j);
+          if (opkind != 0 && opkind != 3) ok = 0;
+          if (oprd == rp) ok = 0;
+          if (mnis("pop") || mnis("push")) {
+            q = lpool + ltext[j];
+            while (*q) { if (q[0] == nm[0] && q[1] == nm[1] && (!nm[2] || q[2] == nm[2]) && !idchar(q[2 + (nm[2] != 0)])) ok = 0; q = q + 1; }
+          }
+          q = lpool + ltext[j];
+          while (*q) { if (*q == '!') ok = 0; q = q + 1; }
+        }
+        j = nx(j);
+      }
+    }
+    if (ok) {
+      x = nx(e);
+      while (x < inc) {
+        y = nx(x);
+        if (lkind[x] == L_INS && t18_movimm(x, "cmp", &rq, &k) && k >= cc && y < inc && rg_cond(y, 'h', 's')) {
+          t = rq == rp;
+          if (!t && rq <= 3) {                // the check reads a copy made on the line before
+            j = x - 1; while (j > e && lkind[j] == L_DEL) j = j - 1;
+            t = j > e && movreg(j, &r2, &rs) && r2 == rq && rs == rp;
+          }
+          if (t && fdead(nx(y), 0)) {
+            pdel(x); pdel(y); fired = fired + 1;
+#ifdef KOPT_TRACE
+            fprintf(stderr, "KOPTFIRE 37 %d\n", x);
+#endif
+          }
+        }
+        x = y;
+      }
+    }
+    h = h + 1;
+  }
+  return fired;
+}
 // The last size pass, after the tidy sweep and before the loop turn. Two
 // rewrites, both faces:
 //   32  the kernel call's stack dance moves into one shared helper. Every
@@ -4155,8 +4268,10 @@ int turn_loops() {
         while (x < nlines && lwin[x] == w && lkind[x] == L_LAB) {
           if (llab[x] == llab[e]) { ok = 1; break; }
           x = nx(x);
-        }
-      }
+        }                                     // phase 35: or a jump to it does. The
+        if (!ok && x < nlines && lwin[x] == w && isbr(x) && lcond[x] < 0 && llab[x] == llab[e]) ok = 1;
+      }                                       // thread rule sent the head's exit past
+                                              // a "L: b M" (a loop closing an if arm)
       if (ok) {
         est = 64 + clen(c) + clen(n);
         k = 0; while (k < nl) { est = est + clen(lead[k]); k = k + 1; }
@@ -4223,7 +4338,11 @@ char *opt_pass(char *text, int len) {
                                // is a SIZE-set id (in_speed_set untouched:
                                // it names only 13-16), so plain can never
                                // fire it.
-  if (optO) { ptidy = 1; peep(); fin_pass(); }
+  if (optO) {
+    ptidy = 1; peep();
+    if (range_pass()) peep();   // phase 35: rule 37, then the sweep once more
+    fin_pass();
+  }
   if (optO && optSpeed) { relay_pass(); turn_loops(); }
                                // phase 30: the loop turn, on the final text
                                // phase 30: the tidy sweep, last of all
