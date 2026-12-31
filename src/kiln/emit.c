@@ -1633,6 +1633,17 @@ int len38_direct_buf(struct Sym *s) {
   return s && s->kind == KBuf && !s->isparam;
 }
 
+// A borrow-return binding is a borrow row even when a branch boundary has
+// removed it from the straight-line prefix. Walk the whole function AST so
+// emission never has to trust the checker's final row state.
+int len38_borrow_bound(struct Node *nd, struct Sym *s) {
+  if (!nd) return 0;
+  if ((nd->kind == NLet || nd->kind == NAssign) && nd->sym == s
+      && nd->a && borrow_call(nd->a)) return 1;
+  return len38_borrow_bound(nd->a, s) || len38_borrow_bound(nd->b, s)
+      || len38_borrow_bound(nd->c, s);
+}
+
 // Only side-effect-free scalar arithmetic is allowed in the prefix.  In
 // particular an index, call, borrow, or compound place cannot hide there.
 int len38_pure(struct Node *e) {
@@ -1750,7 +1761,8 @@ int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
       mi = i;
     }
   }
-  if (li < 0 || mi < 0 || li == mi || !len38_direct_buf(fb)) return 0;
+  if (li < 0 || mi < 0 || li == mi || !len38_direct_buf(fb)
+      || len38_borrow_bound(f->body, fb)) return 0;
   // Every prefix event is on the same straight-line path.  Before L's
   // initializer only a direct push of fb with a pure value may change its
   // length; after it, only direct scalar-local writes are allowed (apart
