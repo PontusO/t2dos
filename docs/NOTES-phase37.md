@@ -78,11 +78,17 @@ leaves the argwalk assembly unchanged, so it makes no timing-improvement claim.
   cases, 140 BASIC cases, 14 editor cases, and 456 optimized-port cases pass.
 - `check_toolchain.py --selfhost` passes: all seven tools, including kiln,
   rebuild byte-identically on the board.
-- No separate board leg has been run. Argwalk's before/after `-O` assembly is
-  byte-identical and both output digests are `check 758925`.
+- Board: `range41` exited `4` and `range42` trapped with
+  `kiln: index out of bounds: 1 (length 0)` and exited `1` on plain, `-O`, and
+  `-Os` (six runs).
+- `bench_kiln.py --board --only argwalk` passed with equal digests across all
+  four builds. One run: cc 15264 ms, cc -O 5734 ms, kiln 16099 ms, kiln -O
+  5865 ms. This is one run, not a stable benchmark claim.
+- Argwalk's before/after `-O` assembly is byte-identical and both output
+  digests are `check 758925`.
 
 ## Close-out
 
-Merged and pushed to `main` as `ab3382e` on 2026-12-31. The remaining general
-runtime-bound work is deferred to a new phase. No separate board leg was run;
-the seven-tool self-host check passed.
+Merged and pushed to `main` as `ab3382e` on 2026-12-31. The focused board leg
+and the seven-tool self-host check passed. The remaining general runtime-bound
+work is deferred to a new phase.
