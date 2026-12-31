@@ -96,8 +96,9 @@ must happen; everything after them is the program:
                        `## opt:` names the contract: `plain` pins that both
                        optimized faces answer the plain bytes (a no-fire or
                        poison pin: rules must refuse it), `bless` compares each
-                       face against tests/kiln/golden-opt/NAME.s like a golden.
-                       Every opt case's plain .s is also checked to still
+                       face against tests/kiln/golden-opt/NAME.s like a golden,
+                       and `bless-plain` also requires NAME.plain.s to equal the
+                       plain bytes. Every opt case's plain .s is also checked to still
                        carry the line shapes its header names: a case whose source
                        stopped exercising its shape pins nothing, so that fails.
                        (4) the phase 23 channel fixtures - no emitted .s on any
@@ -111,7 +112,9 @@ must happen; everything after them is the program:
                        Exit status 0 when every leg passed.
   check_kiln.py --bless-optasm    write the -O goldens: every app's `kiln -O -S` to
                        tests/ports/optasm/NAME.s, every goldened case's and every
-                       `## opt: bless` opt case's to tests/kiln/golden-opt/NAME.s.
+                       `## opt: bless` or `bless-plain` opt case's to
+                       tests/kiln/golden-opt/NAME.s. `bless-plain` also writes
+                       NAME.plain.s from `kiln -S`.
                        Where an app's or opt case's -Os bytes differ from its -O
                        ones the -Os face gets the NAME.os.s sibling pin (and a
                        sibling whose faces have agreed again is removed).
@@ -774,7 +777,8 @@ def sync_os_pin(gold, outos):
 
 def opt_bless_main():
     """write every -O golden (docstring): apps to tests/ports/optasm, goldened
-    cases and `## opt: bless` opt cases to tests/kiln/golden-opt"""
+    cases and `## opt: bless` or `bless-plain` opt cases to tests/kiln/golden-opt;
+    `bless-plain` also writes NAME.plain.s from the plain assembly"""
     if not os.path.exists(os.path.join(ROOT, KILN)):
         print('no %s binary, run `make`' % KILN)
         return 1
