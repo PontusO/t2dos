@@ -1,0 +1,22 @@
+# opt case: phase 38 refusal on a Buf field. The loop has the same shape
+# as range43 but indexes p.b instead of a direct Buf name. This is an
+# optimization refusal, not a source error: all three faces must build
+# and match their separate pre-change baseline goldens. Existing generic
+# -O/-Os transforms may make the faces differ from plain.
+struct P { buf b; }
+
+fn main() -> int {
+  region s {
+    let b = "AB" in s;
+    let p = P { b } in s;
+    let L = len p.b;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      total = total + p.b[m];
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## opt: bless-plain

@@ -1,0 +1,29 @@
+# opt case: phase 38 refusal when a call can change the buffer length.
+# wipe() clears fb after each fb[m] read, so the saved L and the guard's
+# live length differ on the second trip. The guard must stay and the
+# runtime trap must remain observable. The pre-change plain, -O, and -Os
+# assembly is pinned by separate baseline goldens; the fixture does not
+# claim whole-file face equality under the generic optimizer passes.
+buf fb;
+
+fn wipe() {
+  clear fb;
+}
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    let L = len fb;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      total = total + fb[m];
+      wipe();
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## exit: 1
+## opt: bless-plain
