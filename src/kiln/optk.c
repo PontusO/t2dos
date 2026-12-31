@@ -1350,6 +1350,7 @@ int t18_movimm(int i, char *mn, int *pr, int *pv);
 int tidy_r9(int a);
 int tidy_r9m(int a);
 int range_pass();
+int range_word_pass();
 int relay_get(int lab, int rs, int rd, int w);
 int sptext(int i);
 int *t18_epi;                 // stage E's table: w: window w's LAST epilogue-pop line (-1 none)
@@ -4554,6 +4555,155 @@ int pool_load(int i, int *rd, int *off) {
   *rd = d; *off = v;
   return 1;
 }
+// Rule 37's runtime-bound form, speed face only. This is deliberately a
+// smaller proof than a general register-bound extension. The head must be
+//
+//   ldr rB, [r9, #N]       (with at most two pure setup lines after it)
+//   movs rP, #v            v >= 0
+// H: cmp rP, rB ; bge out
+//   ... ldr rQ, [r9, #N] ; cmp rP, rQ ; bhs trap ...
+//   adds rP, rP, #1 ; b H
+//
+// loop_shape supplies the CFG proof and loop_body_safe refuses stores, calls,
+// push/pop, writeback and unknown lines throughout the loop. The setup walk
+// also refuses a label or branch between the bound load and the head. No
+// instruction in the body may write rP or rB, so the head and guard compare
+// the same immutable word. The counter starts nonnegative and only adds one;
+// the signed head test therefore makes the unsigned guard false whenever it
+// is reached. Only the compare and branch go; the load stays until the normal
+// dead-code sweep. Plain and -Os never call this pass.
+// A post-index load writes its base even without a '!'. The accepted rule
+// needs r9 to stay the base of every load, so refuse writeback spellings here
+// as well as in loop_body_safe's '!' check.
+int range_word_writeback(int i) {
+  char *t; int k;
+  t = lpool + ltext[i];
+  while (*t) {
+    if (*t == '!') return 1;
+    if (*t == ']') {
+      k = 1;
+      while (t[k] == ' ' || t[k] == '\t') k = k + 1;
+      if (t[k] == ',') return 1;
+    }
+    t = t + 1;
+  }
+  return 0;
+}
+// Also refuse an r9 write in the plain instructions immediately before the
+// matched load. A barrier ends the walk: everything before it is before both
+// loads, so it cannot make their addresses differ.
+int range_word_prior_base_safe(int load, int w) {
+  int i;
+  i = t18_ps(load);
+  while (i >= 0 && lwin[i] == w && lkind[i] == L_INS && !bra_ins(i)) {
+    opinfo(i);
+    if (opkind != 0) return 1;
+    if (oprd == 9 || range_word_writeback(i)) return 0;
+    i = t18_ps(i);
+  }
+  return 1;
+}
+int range_word_setup(int h, int rp, int rb, int *init) {
+  int i; int n; int r; int v;
+  i = h; n = 0;
+  while (n < 2) {
+    i = t18_ps(i);
+    if (i < 0 || lwin[i] != lwin[h] || lkind[i] != L_INS || bra_ins(i)) return 0;
+    if (t18_movimm(i, "movs", &r, &v) || t18_movimm(i, "movw", &r, &v)) {
+      if (r != rp || v < 0) return 0;
+      *init = i;
+      return 1;
+    }
+    opinfo(i);
+    if (opkind != 0 || !(mnis("ldr") || mnis("ldrb") || mnis("mov")
+        || mnis("movs") || mnis("movw"))) return 0;
+    if (oprd == 9 || oprd == rp || oprd == rb
+        || (opmask & ((1 << rp) | (1 << rb))) || range_word_writeback(i)) return 0;
+    n = n + 1;
+  }
+  return 0;
+}
+int range_word_inc(int inc, int rp) {
+  char nm[4]; char pat[32]; int k; int t;
+  hp_regname(rp, nm);
+  k = 0; t = 0;
+  while ("adds\t"[t]) { pat[k] = "adds\t"[t]; k = k + 1; t = t + 1; }
+  t = 0; while (nm[t]) { pat[k] = nm[t]; k = k + 1; t = t + 1; }
+  pat[k] = ','; pat[k + 1] = ' '; k = k + 2;
+  t = 0; while (nm[t]) { pat[k] = nm[t]; k = k + 1; t = t + 1; }
+  pat[k] = ','; pat[k + 1] = ' '; pat[k + 2] = '#'; pat[k + 3] = '1'; pat[k + 4] = 0;
+  return isins(inc, pat);
+}
+int range_word_regs(int body, int inc, int rp, int rb) {
+  int j;
+  j = body;
+  while (j < inc) {
+    if (lkind[j] == L_INS && !bra_ins(j)) {
+      opinfo(j);
+      if (opkind != 0 || oprd == 9 || oprd == rp || oprd == rb
+          || range_word_writeback(j)) return 0;
+    }
+    j = nx(j);
+  }
+  return 1;
+}
+int range_word_pass() {
+  int b; int h; int body; int x; int w; int c; int e; int init; int load;
+  int inc; int rp; int rb; int rq; int rd; int r2; int off; int loff;
+  int imm; int fired; int ok; int j; int g; int good; int copy; int cd; int cs;
+  fired = 0; b = 0;
+  while (b < nlines) {
+    if (loop_shape(b, &h, &body, &x)) {
+      w = lwin[h]; c = nx(h); e = nx(c);
+      ok = c < nlines && lwin[c] == w && t18_cmpgr(c, &rp, &rb, &imm) == 2
+          && rg_cond(e, 'g', 'e') && rp >= 4 && tidy_low(rp)
+          && rb >= 0 && rb <= 12 && rb != rp && rb != 9;
+      if (ok && !range_word_setup(h, rp, rb, &init)) ok = 0;
+      if (ok) {
+        load = t18_ps(init);
+        ok = load >= 0 && lwin[load] == w && pool_load(load, &r2, &off)
+            && r2 == rb && r2 != 9 && range_word_prior_base_safe(load, w);
+      }
+      if (ok) {
+        inc = b - 1; while (inc > e && lkind[inc] == L_DEL) inc = inc - 1;
+        ok = inc > e && range_word_inc(inc, rp) && loop_body_safe(h, b)
+            && range_word_regs(body, inc, rp, rb);
+      }
+      if (ok) {
+        j = body;
+        while (j < inc) {
+          g = nx(j);
+          if (g >= inc) break;
+          if (lkind[j] == L_INS && t18_cmpgr(j, &r2, &rq, &imm) == 2
+              && rg_cond(g, 'h', 's')) {
+            load = t18_ps(j);
+            good = load >= body && load < j && lwin[load] == w
+                && pool_load(load, &rd, &loff) && rd == rq && loff == off
+                && rd != 9 && rq != rp && rq != rb;
+            if (good && r2 != rp) {
+              good = r2 >= 0 && r2 <= 3 && r2 != rb && rd != r2;
+              if (good) {
+                copy = t18_ps(load);
+                good = copy >= body && copy < load && lwin[copy] == w
+                    && movreg(copy, &cd, &cs) && cd == r2 && cs == rp;
+              }
+            }
+            if (good && fdead(nx(g), 0)) {
+              pdel(j); pdel(g); fired = fired + 1;
+#ifdef KOPT_TRACE
+              fprintf(stderr, "KOPTFIRE 37 %d\n", j);
+#endif
+            }
+          }
+          j = g;
+        }
+      }
+    }
+    b = b + 1;
+  }
+  return fired;
+}
+
 int append_reg(int r) {
   ap("r");
   if (r >= 10) { lpool[lppos] = '1'; lppos = lppos + 1; apnum(r - 10); }
@@ -4893,6 +5043,7 @@ char *opt_pass(char *text, int len) {
   if (optO) {
     ptidy = 1; peep();
     if (range_pass()) peep();   // phase 35: rule 37, then the sweep once more
+    if (optSpeed && range_word_pass()) peep(); // same-word runtime bound, -O only
     fin_pass();
   }
   if (optO && optSpeed) relay_pass();

@@ -744,9 +744,10 @@ def opt_compile(extra_args, out, src_rel, env=None):
 
 
 def opt_contract(path):
-    """the opt case's `## opt:` header: 'plain' (-O must answer the plain bytes)
-    or 'bless' (-O has a blessed golden in golden-opt). No header is a bug: an
-    opt case must say which contract it pins."""
+    """the opt case's `## opt:` header: 'plain' (-O must answer the plain bytes),
+    'bless' (-O has a blessed golden in golden-opt), or 'bless-plain' (also pin
+    the plain bytes). No header is a bug: an opt case must say which contract
+    it pins."""
     for line in open(path, 'r', encoding='utf-8').read().split('\n'):
         m = re.match(r'^##\s*opt\s*:\s*(\S+)', line)
         if m:
@@ -826,7 +827,8 @@ def opt_bless_main():
             n += 1
         for src in sorted(glob.glob(os.path.join(OPTCASES, '*.kiln'))):
             name = os.path.splitext(os.path.basename(src))[0]
-            if opt_contract(src) != 'bless':
+            contract = opt_contract(src)
+            if contract not in ('bless', 'bless-plain'):
                 continue                 # a `plain` case has no -O golden by design
             rel = os.path.relpath(src, ROOT)
             out = os.path.join(tmp, name + '.optcase.opt.s')
@@ -841,6 +843,15 @@ def opt_bless_main():
                 print('  FAIL opt case %s: kiln -Os -S exit %d: %s'
                       % (name, r.returncode, r.stderr.strip()))
                 return 1
+            if contract == 'bless-plain':
+                outplain = os.path.join(tmp, name + '.optcase.plain.s')
+                r = opt_compile(['-S'], outplain, rel)
+                if r.returncode != 0:
+                    print('  FAIL opt case %s: kiln -S exit %d: %s'
+                          % (name, r.returncode, r.stderr.strip()))
+                    return 1
+                plain_gold = os.path.join(GOLDEN_OPT, name + '.plain.s')
+                open(plain_gold, 'wb').write(open(outplain, 'rb').read())
             open(os.path.join(GOLDEN_OPT, name + '.s'), 'wb').write(open(out, 'rb').read())
             extra = sync_os_pin(os.path.join(GOLDEN_OPT, name + '.s'), outos)
             print('  blessed %s%s' % (os.path.relpath(os.path.join(GOLDEN_OPT, name + '.s'), ROOT), extra))
@@ -1294,8 +1305,8 @@ def opt_asm_main():
             rel = os.path.relpath(src, ROOT)
             name = os.path.splitext(os.path.basename(src))[0]
             contract = opt_contract(src)
-            if contract not in ('plain', 'bless'):
-                fails.append('opt case %s: no ## opt: plain|bless contract header' % name)
+            if contract not in ('plain', 'bless', 'bless-plain'):
+                fails.append('opt case %s: no ## opt: plain|bless|bless-plain contract header' % name)
                 continue
             a = os.path.join(tmp, name + '.optcase.plain.s')
             b = os.path.join(tmp, name + '.optcase.opt.s')
@@ -1349,6 +1360,16 @@ def opt_asm_main():
                                  'refuse)' % name)
                     continue
             else:
+                if contract == 'bless-plain':
+                    pgold = os.path.join(GOLDEN_OPT, name + '.plain.s')
+                    if not os.path.exists(pgold):
+                        fails.append('opt case %s: no plain golden %s (run --bless-optasm)'
+                                     % (name, os.path.relpath(pgold, ROOT)))
+                        continue
+                    if plain != open(pgold, 'rb').read():
+                        fails.append('opt case %s: kiln -S differs from %s'
+                                     % (name, os.path.relpath(pgold, ROOT)))
+                        continue
                 ogold = os.path.join(GOLDEN_OPT, name + '.s')
                 if not os.path.exists(ogold):
                     fails.append('opt case %s: no blessed -O golden %s (run --bless-optasm)'

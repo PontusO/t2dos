@@ -16,11 +16,16 @@ starts from that merged state.
   clean.
 - No optimizer code has changed.
 
-## Current hypothesis
+## Implemented rule
 
-Rule 37 still recognizes constant limits only. Argwalk has a runtime length
-(`L = len fb`) and a `while (m < L)` loop, so that check is a candidate for a
-conservative proof rather than a general alias-analysis project.
+`range_word_pass` is a separate `-O` speed-face pass before relay creation. It
+accepts only a simple `loop_shape` loop with the same direct `[r9, #N]` word
+load at the head and guard, a memory-quiet body, a nonnegative counter that
+only adds one, and no write to the counter or bound. It also refuses `r9`
+destinations and `!`/post-index writebacks in the setup and body, so the base
+register cannot change between the two loads. It removes the guard's compare
+and branch when the flags are dead; the normal sweeps remove the dead load and
+unused relay. Plain and `-Os` do not call the pass.
 
 ## Ruled out for the first pass
 
@@ -39,12 +44,44 @@ conservative proof rather than a general alias-analysis project.
 - A safe runtime-bound extension needs the same bound value at the head and
   guard, proof that it is invariant, and the existing CFG, counter, and
   flag-dead proofs. The narrow hoist pass cannot supply that proof for `-Os`.
-- No rule 37 code changed. This shape needs an emitter/metadata contract or a
-  separate immutable-length proof before an implementation plan is written.
+- The original `range_pass` was unchanged during the probe. The separate
+  same-word pass below is the implemented extension; general register bounds
+  still need an emitter/metadata contract or a separate immutable-length proof.
+
+## Loop-shape probe
+
+Command:
+
+    build/host/kiln -O -S -o /dev/stdout tests/kbench/argwalk.kiln |
+      grep -nE 'kL(80|82|97|101|116|131|133):|\[r9, #(1044|1052)\]|cmp[[:space:]]+r(4|10), r6'
+
+The `-O` emission has the head bound loaded from `[r9, #1044]` into `r6`;
+the `fb[m]` guard reloads that same word into `r2` and compares it with the
+counter. The data word `[r9, #1052]` is already above the loop head. The
+`-Os` face keeps the guard's length load in the loop and uses an `addw`/`ldr`
+form, so any new rule must handle each face deliberately.
+
+This is a candidate for a focused same-word, memory-quiet proof, not a reason
+to accept arbitrary register compares. The implementation uses that proof and
+leaves the argwalk assembly unchanged, so it makes no timing-improvement claim.
+
+## Fixtures and validation
+
+- `range41.kiln` is the positive same-word case: it exits `4` on plain, `-O`,
+  and `-Os`. Its `-O` golden loses the guard, dead load, and unused relay; its
+  `bless-plain` contract also pins the plain assembly.
+- `range42.kiln` clears the length in the loop. The guard stays, all three
+  faces trap with `kiln: index out of bounds: 1 (length 0)`, and its
+  `bless-plain` contract pins the plain assembly too.
+- `make`, `make check`, `check_ref.py`, the 516 kiln cases, 17 apps/202
+  goldens/28 opt cases, 14 bump fixtures, 6 sanitizer fixtures, 12 library
+  cases, 140 BASIC cases, 14 editor cases, and 456 optimized-port cases pass.
+- `check_toolchain.py --selfhost` passes: all seven tools, including kiln,
+  rebuild byte-identically on the board.
+- No separate board leg has been run. Argwalk's before/after `-O` assembly is
+  byte-identical and both output digests are `check 758925`.
 
 ## Next step
 
-Collect the rule 37 and loop-shape probe results, then write an implementation
-plan only for a shape that can be proved safe. If no safe shape pays, close this
-as a no-go with the measurements. The handover merge-state fix is already in
-this branch.
+The branch is ready for the owner's merge decision. Merge and push need a
+separate owner instruction.
