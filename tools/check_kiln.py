@@ -96,8 +96,9 @@ must happen; everything after them is the program:
                        `## opt:` names the contract: `plain` pins that both
                        optimized faces answer the plain bytes (a no-fire or
                        poison pin: rules must refuse it), `bless` compares each
-                       face against tests/kiln/golden-opt/NAME.s like a golden.
-                       Every opt case's plain .s is also checked to still
+                       face against tests/kiln/golden-opt/NAME.s like a golden,
+                       and `bless-plain` also requires NAME.plain.s to equal the
+                       plain bytes. Every opt case's plain .s is also checked to still
                        carry the line shapes its header names: a case whose source
                        stopped exercising its shape pins nothing, so that fails.
                        (4) the phase 23 channel fixtures - no emitted .s on any
@@ -111,7 +112,9 @@ must happen; everything after them is the program:
                        Exit status 0 when every leg passed.
   check_kiln.py --bless-optasm    write the -O goldens: every app's `kiln -O -S` to
                        tests/ports/optasm/NAME.s, every goldened case's and every
-                       `## opt: bless` opt case's to tests/kiln/golden-opt/NAME.s.
+                       `## opt: bless` or `bless-plain` opt case's to
+                       tests/kiln/golden-opt/NAME.s. `bless-plain` also writes
+                       NAME.plain.s from `kiln -S`.
                        Where an app's or opt case's -Os bytes differ from its -O
                        ones the -Os face gets the NAME.os.s sibling pin (and a
                        sibling whose faces have agreed again is removed).
@@ -744,9 +747,10 @@ def opt_compile(extra_args, out, src_rel, env=None):
 
 
 def opt_contract(path):
-    """the opt case's `## opt:` header: 'plain' (-O must answer the plain bytes)
-    or 'bless' (-O has a blessed golden in golden-opt). No header is a bug: an
-    opt case must say which contract it pins."""
+    """the opt case's `## opt:` header: 'plain' (-O must answer the plain bytes),
+    'bless' (-O has a blessed golden in golden-opt), or 'bless-plain' (also pin
+    the plain bytes). No header is a bug: an opt case must say which contract
+    it pins."""
     for line in open(path, 'r', encoding='utf-8').read().split('\n'):
         m = re.match(r'^##\s*opt\s*:\s*(\S+)', line)
         if m:
@@ -773,7 +777,8 @@ def sync_os_pin(gold, outos):
 
 def opt_bless_main():
     """write every -O golden (docstring): apps to tests/ports/optasm, goldened
-    cases and `## opt: bless` opt cases to tests/kiln/golden-opt"""
+    cases and `## opt: bless` or `bless-plain` opt cases to tests/kiln/golden-opt;
+    `bless-plain` also writes NAME.plain.s from the plain assembly"""
     if not os.path.exists(os.path.join(ROOT, KILN)):
         print('no %s binary, run `make`' % KILN)
         return 1
@@ -826,7 +831,8 @@ def opt_bless_main():
             n += 1
         for src in sorted(glob.glob(os.path.join(OPTCASES, '*.kiln'))):
             name = os.path.splitext(os.path.basename(src))[0]
-            if opt_contract(src) != 'bless':
+            contract = opt_contract(src)
+            if contract not in ('bless', 'bless-plain'):
                 continue                 # a `plain` case has no -O golden by design
             rel = os.path.relpath(src, ROOT)
             out = os.path.join(tmp, name + '.optcase.opt.s')
@@ -841,6 +847,15 @@ def opt_bless_main():
                 print('  FAIL opt case %s: kiln -Os -S exit %d: %s'
                       % (name, r.returncode, r.stderr.strip()))
                 return 1
+            if contract == 'bless-plain':
+                outplain = os.path.join(tmp, name + '.optcase.plain.s')
+                r = opt_compile(['-S'], outplain, rel)
+                if r.returncode != 0:
+                    print('  FAIL opt case %s: kiln -S exit %d: %s'
+                          % (name, r.returncode, r.stderr.strip()))
+                    return 1
+                plain_gold = os.path.join(GOLDEN_OPT, name + '.plain.s')
+                open(plain_gold, 'wb').write(open(outplain, 'rb').read())
             open(os.path.join(GOLDEN_OPT, name + '.s'), 'wb').write(open(out, 'rb').read())
             extra = sync_os_pin(os.path.join(GOLDEN_OPT, name + '.s'), outos)
             print('  blessed %s%s' % (os.path.relpath(os.path.join(GOLDEN_OPT, name + '.s'), ROOT), extra))
@@ -1294,8 +1309,8 @@ def opt_asm_main():
             rel = os.path.relpath(src, ROOT)
             name = os.path.splitext(os.path.basename(src))[0]
             contract = opt_contract(src)
-            if contract not in ('plain', 'bless'):
-                fails.append('opt case %s: no ## opt: plain|bless contract header' % name)
+            if contract not in ('plain', 'bless', 'bless-plain'):
+                fails.append('opt case %s: no ## opt: plain|bless|bless-plain contract header' % name)
                 continue
             a = os.path.join(tmp, name + '.optcase.plain.s')
             b = os.path.join(tmp, name + '.optcase.opt.s')
@@ -1349,6 +1364,16 @@ def opt_asm_main():
                                  'refuse)' % name)
                     continue
             else:
+                if contract == 'bless-plain':
+                    pgold = os.path.join(GOLDEN_OPT, name + '.plain.s')
+                    if not os.path.exists(pgold):
+                        fails.append('opt case %s: no plain golden %s (run --bless-optasm)'
+                                     % (name, os.path.relpath(pgold, ROOT)))
+                        continue
+                    if plain != open(pgold, 'rb').read():
+                        fails.append('opt case %s: kiln -S differs from %s'
+                                     % (name, os.path.relpath(pgold, ROOT)))
+                        continue
                 ogold = os.path.join(GOLDEN_OPT, name + '.s')
                 if not os.path.exists(ogold):
                     fails.append('opt case %s: no blessed -O golden %s (run --bless-optasm)'

@@ -1,0 +1,24 @@
+# opt case: refusal when the loop can change the buffer length. clear fb
+# makes the guard's reload different from the head's saved L on the next
+# trip. The guard must stay, and the runtime trap must remain observable. The
+# plain golden pins the unchanged bytes.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    let L = len fb;
+    let m = 0;
+    while (m < L) {
+      if (fb[m] != 0) { break; }
+      clear fb;
+      m = m + 1;
+    }
+    exit(m);
+  }
+}
+## exit: 1
+## opt: bless-plain

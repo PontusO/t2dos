@@ -1,0 +1,23 @@
+# opt case: rule 37's runtime-bound form on -O only. L and the fb[m]
+# guard load the same direct length word. The loop has no store or call,
+# so the head bound and the guard bound stay equal. Plain and -Os keep
+# the guard; the -O golden pins its removal and the plain golden pins its bytes.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    let L = len fb;
+    let m = 0;
+    while (m < L) {
+      if (fb[m] != 0) { break; }
+      m = m + 1;
+    }
+    exit(m);
+  }
+}
+## exit: 4
+## opt: bless-plain
