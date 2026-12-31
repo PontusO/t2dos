@@ -6,6 +6,16 @@ Price the remaining loop-invariant work and the runtime-bound case before
 changing the optimizer. The loop-hoist pass landed at `a1a25ec`; this phase
 starts from that merged state.
 
+## Baseline (2026-12-31)
+
+- `make`, `make host`, and `make check` pass.
+- `check_kiln.py --pc`: 516 cases; `--opt-asm`: 17 apps, 202 goldens, 26 opt
+  cases; `--bump27`: 14; `--asan`: 6.
+- `check_ref.py`: 38 identical, 0 different.
+- `check_libs.py --pc`: 12 cases; `check_basic.py --pc`: 140 cases with ASan
+  clean.
+- No optimizer code has changed.
+
 ## Current hypothesis
 
 Rule 37 still recognizes constant limits only. Argwalk has a runtime length
