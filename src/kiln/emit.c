@@ -1614,6 +1614,7 @@ int len38n;
 int len38act;
 struct Node *len38pre[LEN38PREMAX];
 int len38pren;
+int len38prebase;
 int len38prefix_bad;
 struct Sym *len38cb;
 struct Sym *len38cL;
@@ -1719,7 +1720,7 @@ struct Node *len38_final_latch(struct Node *cells, struct Sym *m) {
   return 0;
 }
 
-int len38_cand(struct Fn *f, struct Node *loop) {
+int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
   int i;
   int li;
   int mi;
@@ -1727,7 +1728,7 @@ int len38_cand(struct Fn *f, struct Node *loop) {
   struct Sym *L;
   struct Sym *m;
   struct Sym *fb;
-  if (len38n >= LEN38MAX || !loop || !loop->a
+  if (!eligible || len38n >= LEN38MAX || !loop || !loop->a
       || loop->a->kind != NBin || loop->a->val != TLt
       || !loop->a->a || loop->a->a->kind != NVar || !loop->a->a->sym
       || !loop->a->b || loop->a->b->kind != NVar || !loop->a->b->sym)
@@ -1736,7 +1737,7 @@ int len38_cand(struct Fn *f, struct Node *loop) {
   L = loop->a->b->sym;
   if (!len38_direct_scalar(m) || !len38_direct_scalar(L)) return 0;
   li = -1; mi = -1; fb = 0;
-  for (i = 0; i < len38pren; i = i + 1) {
+  for (i = len38prebase; i < len38pren; i = i + 1) {
     st = len38pre[i];
     if (st->kind == NLet && st->sym == L && !st->b
         && st->a && st->a->kind == NLen && st->a->a
@@ -1755,7 +1756,7 @@ int len38_cand(struct Fn *f, struct Node *loop) {
   // length; after it, only direct scalar-local writes are allowed (apart
   // from the two required initializers).  Calls, borrows, indexes, clears,
   // and all other operations refuse the candidate.
-  for (i = 0; i < len38pren; i = i + 1) {
+  for (i = len38prebase; i < len38pren; i = i + 1) {
     st = len38pre[i];
     if (i == li || i == mi) continue;
     if (st->kind == NPush || st->kind == NClear) {
@@ -1783,18 +1784,39 @@ int len38_cand(struct Fn *f, struct Node *loop) {
 }
 
 int len38_collect(struct Fn *f, struct Node *cells, int straight);
+int len38_collect_child(struct Fn *f, struct Node *cells, int straight) {
+  int oldn;
+  int oldbase;
+  int oldbad;
+  oldn = len38pren;
+  oldbase = len38prebase;
+  oldbad = len38prefix_bad;
+  // Child events append after the parent's entries.  Restoring the count
+  // keeps the parent's proof prefix intact when the walk returns.
+  len38prebase = len38pren;
+  len38_collect(f, cells, straight);
+  len38pren = oldn;
+  len38prebase = oldbase;
+  len38prefix_bad = oldbad;
+  return 0;
+}
 int len38_collect_stmt(struct Fn *f, struct Node *st, int straight) {
   if (!st) return 0;
   if (st->kind == NWhile) {
-    if (straight && !len38prefix_bad) len38_cand(f, st);
-    if (straight) len38prefix_bad = 1;
-    len38_collect(f, st->b, 0);
+    // Discovery and proof are separate: every loop reaches the candidate
+    // function, while a branch context or an overflowing prefix refuses it.
+    len38_cand(f, st, straight && !len38prefix_bad);
+    len38_collect_child(f, st->b, straight);
+    // A loop ends this proof segment.  A later loop can use fresh
+    // initializers after it, but cannot reuse one from before it.
+    len38prebase = len38pren;
     return 0;
   }
   if (st->kind == NIf) {
-    if (straight) len38prefix_bad = 1;
-    len38_collect(f, st->b, 0);
-    len38_collect(f, st->c, 0);
+    // Branched contexts are discovery-only.  The loop bodies are still walked.
+    len38_collect_child(f, st->b, 0);
+    len38_collect_child(f, st->c, 0);
+    len38prebase = len38pren;
     return 0;
   }
   if (st->kind == NRegion || st->kind == NBlock) {
@@ -1817,7 +1839,8 @@ int len38_collect(struct Fn *f, struct Node *cells, int straight) {
 }
 
 int len38_scan(struct Fn *f) {
-  len38n = 0; len38act = -1; len38pren = 0; len38prefix_bad = 0;
+  len38n = 0; len38act = -1; len38pren = 0; len38prebase = 0;
+  len38prefix_bad = 0;
   len38_collect(f, f->body, 1);
   return len38n;
 }
