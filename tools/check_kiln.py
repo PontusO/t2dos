@@ -426,6 +426,16 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('a folded ble.w branch')
     if any(l.startswith('\taddw\tr0, r9, #') for l in lines):
         have.add('a surviving addw r0, r9 address anchor')
+    # The narrow loop pass leaves two invariant loads immediately before the
+    # preheader label, and the loop comparison reads their fresh registers.
+    for i in range(len(lines) - 2):
+        m1 = re.match(r'^\tldr\tr(\d+), \[r9, #8\]$', lines[i])
+        m2 = re.match(r'^\tldr\tr(\d+), \[r9, #12\]$', lines[i + 1])
+        if m1 and m2 and KL_DEF.match(lines[i + 2]):
+            a, b = m1.group(1), m2.group(1)
+            if any(l in ('\tcmp\tr%s, r%s' % (a, b), '\tcmp\tr%s, r%s' % (b, a))
+                   for l in lines):
+                have.add('a hoisted invariant load pair')
     # stage B (Task 4): the frame-trim shapes, keyed on the exact prologue lines
     if any(l.startswith('\tsub\tsp, #') for l in lines):
         have.add('a compact sub sp,#N frame reservation')
@@ -556,9 +566,13 @@ def opt_shape_problems(name, text, leg='plain'):
         have.add('a trap tail run: a trap tail standing directly below'
                  ' another tail\'s body')
     promised = OPT_SHAPES.get(name, []) if leg == 'plain' else FOLD_SHAPES.get(name, [])
-    return ['missing %s in the %s .s (the source no longer exercises the shape)'
-            % (w, 'plain' if leg == 'plain' else 'optimized')
-            for w in promised if w not in have]
+    problems = ['missing %s in the %s .s (the source no longer exercises the shape)'
+                % (w, 'plain' if leg == 'plain' else 'optimized')
+                for w in promised if w not in have]
+    refused = REFUSE_SHAPES.get(name, []) if leg == 'opt' else []
+    problems += ['forbidden %s in the optimized .s' % w
+                 for w in refused if w in have]
+    return problems
 
 
 # the shapes each opt case's header promises (keep in sync with its comments)
@@ -608,6 +622,7 @@ OPT_SHAPES = {
 # the shapes the -O answer must carry (the folds' receipts), checked against
 # the kiln -O -S bytes of the named opt case
 FOLD_SHAPES = {
+    'loop39': ['a hoisted invariant load pair'],
     # kiln-30 (the tidy sweep): the copy rule reads through the push-fold's
     # mov r1, r0, so that line is gone from the -O face; the direct frame
     # access is the receipt that stays.
@@ -707,6 +722,11 @@ FOLD_SHAPES = {
                  'a trap tail after a pop {r7, pc}',
                  'a trap tail run: a trap tail standing directly below'
                  ' another tail\'s body'],
+}
+
+# shapes which must not appear on the optimized face
+REFUSE_SHAPES = {
+    'loop40': ['a hoisted invariant load pair'],
 }
 
 

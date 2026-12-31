@@ -1,0 +1,20 @@
+# opt case: the narrow loop pass hoists two invariant global loads out of an
+# innermost, store-free loop on -O only. G and H are read again on every trip;
+# the comparison must use the two fresh registers after the hoist. The plain
+# and -Os faces keep the original loads. A store in the body is a refusal, not
+# an invitation to alias analysis.
+int G;
+int H;
+
+fn main() -> int {
+  G = 1;
+  H = 1;
+  let i = 0;
+  while (i < 4) {
+    if (G != H) { break; }
+    i = i + 1;
+  }
+  exit(i);
+}
+## exit: 4
+## opt: bless

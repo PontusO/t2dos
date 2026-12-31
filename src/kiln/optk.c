@@ -112,7 +112,7 @@ enum { L_INS = 1, L_LAB, L_DIR, L_DAT, L_BAR, L_BR, L_UNK, L_DEL };
 //
 // A rule treats L_DIR, L_DAT, L_BAR and L_UNK as hard barriers and stops at
 // an lwin change; that is the law section above made concrete.
-int *lkind; int *ltext; int *llab; int *lcond; int *lwin; int nlines;
+int *lkind; int *ltext; int *llab; int *lcond; int *lwin; int nlines; int lcap;
 int *wmain;                 // wmain[w]: window w's function is named main (stage B:
                             // main's entry glue makes its frame trim conservative)
 char *lpool; int lppos; int lpcap;   // lpcap: the pool's byte capacity
@@ -285,11 +285,12 @@ int build_lines(char *text, int len) {
   n = 0; i = 0;
   while (i < len) { if (text[i] == '\n') n = n + 1; i = i + 1; }
   if (text[len - 1] != '\n') n = n + 1;    // a last line without its newline
-  lkind = (int *)malloc((n + 2) * 4);      // nothing frees: kiln is short lived
-  ltext = (int *)malloc((n + 2) * 4);
-  llab = (int *)malloc((n + 2) * 4);
-  lcond = (int *)malloc((n + 2) * 4);
-  lwin = (int *)malloc((n + 2) * 4);
+  lcap = n + 66;                         // room for the late loop pass's inserts
+  lkind = (int *)malloc(lcap * 4);         // nothing frees: kiln is short lived
+  ltext = (int *)malloc(lcap * 4);
+  llab = (int *)malloc(lcap * 4);
+  lcond = (int *)malloc(lcap * 4);
+  lwin = (int *)malloc(lcap * 4);
   wmain = (int *)malloc((n + 2) * 4);
   proms = (struct PromFlag *)malloc((n + 2) * sizeof(struct PromFlag));
   promwin = (int *)malloc((n + 2) * 4);   // channel lines are a subset of the
@@ -458,6 +459,26 @@ int oprd; int opmask; int opkind; int opn;   // opinfo(): register written (-1 n
 char opmn[64];               // opinfo(): the mnemonic, copied
 
 int nx(int i) { i = i + 1; while (i < nlines && lkind[i] == L_DEL) i = i + 1; return i; }
+// Make count empty slots at at, shifting the line tables. The late loop pass
+// inserts before a preheader label; labline is rebuilt by the caller.
+int line_insert(int at, int count) {
+  int i; int j;
+  if (at < 0 || at > nlines || count < 1 || nlines + count >= lcap) return 0;
+  i = nlines - 1;
+  while (i >= at) {
+    lkind[i + count] = lkind[i]; ltext[i + count] = ltext[i];
+    llab[i + count] = llab[i]; lcond[i + count] = lcond[i]; lwin[i + count] = lwin[i];
+    i = i - 1;
+  }
+  j = 0;
+  while (j < count) {
+    lkind[at + j] = L_INS; ltext[at + j] = 0; llab[at + j] = -1;
+    lcond[at + j] = -1; lwin[at + j] = -1;
+    j = j + 1;
+  }
+  nlines = nlines + count;
+  return 1;
+}
 int isins(int i, char *s) {   // line i is "\t" s "\n" (cc's strcmp against the line)
   char *t; int n;
   if (i >= nlines || lkind[i] != L_INS) return 0;
@@ -506,6 +527,16 @@ int labat(int l) {
   t = labline[l];
   if (t < 0 || t >= nlines || lkind[t] != L_LAB || llab[t] != l) return -1;
   return t;
+}
+int lab_rebuild() {
+  int i;
+  i = 0; while (i < maxlab + 2) { labline[i] = -1; i = i + 1; }
+  i = 0;
+  while (i < nlines) {
+    if (lkind[i] == L_LAB && llab[i] >= 0) labline[llab[i]] = i;
+    i = i + 1;
+  }
+  return 0;
 }
 int regword(char *t, int n) {               // t[0..n) as a register number, -1 if it is not one
   if (n == 2 && t[0] == 'r' && t[1] >= '0' && t[1] <= '9') return t[1] - '0';
@@ -670,7 +701,7 @@ int fdead(int i, int depth) {
 // answer "alive" there (a callee may or may not keep them: the safe side).
 // The sweeps that run after promote use it (pxd, see kdead()); the first
 // sweep keeps dead(), so the text reattr, promote and trim read is unchanged.
-int *xvis; int *xstk; int xstamp; int pxd;
+int *xvis; int *xstk; int xstamp; int pxd; int xcap;
 int relay_on; int nrelay;      // phase 34 (rule 36, see relay_pass)
 int rl_lab[160]; int rl_rs[160]; int rl_rd[160]; int rl_win[160];
 int relay_of(int i) {          // the relay a "bCC.w kLrN" line names, -1 if it is none
@@ -689,12 +720,13 @@ int xdead(int reg, int i) {
   if (i >= nlines) return 0;
   w = lwin[i];
   if (!w || reg < 0 || reg > 12) return 0;
-  if (!xvis) {
-    xvis = (int *)malloc((nlines + 4) * 4);
-    xstk = (int *)malloc((nlines + 4) * 4);
-    if (!xvis || !xstk) { xvis = 0; return 0; }
+  if (!xvis || !xstk || xcap < nlines + 4) {
+    xcap = nlines + 64;
+    xvis = (int *)malloc(xcap * 4);
+    xstk = (int *)malloc(xcap * 4);
+    if (!xvis || !xstk) { xvis = 0; xcap = 0; return 0; }
     j = 0;
-    while (j < nlines + 4) { xvis[j] = 0; j = j + 1; }
+    while (j < xcap) { xvis[j] = 0; j = j + 1; }
     xstamp = 0;
   }
   xstamp = xstamp + 1;
@@ -4297,6 +4329,442 @@ int fin_pass() {
   return 0;
 }
 
+// ---------------------------------------------------------- narrow loop hoist
+// The late pass moves direct [r9, #N] word loads out of a simple innermost
+// loop. It is deliberately not cc's licm law: loads need a memory gate, and
+// this pass refuses every loop it cannot prove. The walk below follows both
+// sides of a branch. A bad line only matters when it can reach the next head
+// without passing the preheader; a path through the preheader executes the
+// hoisted loads again. Unknown lines fail closed on the memory walk.
+#define HOIST_RW 128
+int *lpseen; int *lpstack; int domcap; int lpquery; int lpsp;
+// One CFG state per line and phase: 0 the candidate has not run, 1 its value
+// is live in the destination, 2 the candidate ran but another write killed it.
+int lp_edge(int i, int phase, int w) {
+  int state;
+  if (i < 0 || i >= nlines || lwin[i] != w) return 0;
+  state = i * 3 + phase;
+  if (lpseen[state] == lpquery) return 0;
+  if (lpsp >= domcap * 3) return 1;
+  lpseen[state] = lpquery;
+  lpstack[lpsp] = state;
+  lpsp = lpsp + 1;
+  return 0;
+}
+// Resolve the branch's ACTUAL target, not a stale llab left by an earlier
+// rewrite. -2 is a relay exit, -1 an unreadable target, otherwise a line.
+int hoist_branch_target(int i) {
+  char *t; char *s; int n; int j; int e; int k; int r;
+  if (i < 0 || i >= nlines || !isbr(i)) return -1;
+  r = relay_of(i);
+  if (r >= 0) return -2;
+  t = lpool + ltext[i]; s = t + 1;
+  while (*s && *s != '\t') s = s + 1;
+  if (*s != '\t') return -1;
+  s = s + 1;
+  while (*s == ' ' || *s == '\t') s = s + 1;
+  n = 0; while (s[n] && s[n] != '\n' && s[n] != ' ' && s[n] != '\t') n = n + 1;
+  if (n < 1) return -1;
+  // A kLr target is valid only through relay_of above.
+  if (n >= 3 && s[0] == 'k' && s[1] == 'L' && s[2] == 'r') return -1;
+  if (n >= 3 && s[0] == 'k' && s[1] == 'L') {
+    r = kldig(s, n);
+    if (r >= 0) return labat(r);
+  }
+  j = 0;
+  while (j < nlines) {
+    if (lkind[j] == L_LAB) {
+      t = lpool + ltext[j]; e = 0;
+      while (t[e] && t[e] != '\n' && t[e] != '\t' && t[e] != ' ') e = e + 1;
+      if (e > 0 && t[e - 1] == ':' && e - 1 == n) {
+        k = 0; while (k < n && t[k] == s[k]) k = k + 1;
+        if (k == n) return j;
+      }
+    }
+    j = j + 1;
+  }
+  return -1;
+}
+// The CFG target of a branch, including a relay's trap. -1 means unknown.
+int hoist_cfg_target(int i) {
+  int j;
+  j = relay_of(i);
+  if (j >= 0) return labat(rl_lab[j]);
+  return hoist_branch_target(i);
+}
+// The old destination must be dead at every exit which can bypass the load.
+// Otherwise the hoisted write would replace a value a later instruction reads.
+// Relay branches name their trap through relay metadata, not a line label.
+int hoist_exit_safe(int d, int h, int b) {
+  int i; int w; int j; int t;
+  w = lwin[h]; i = h;
+  while (i <= b && i < nlines) {
+    if (lwin[i] != w) return 0;
+    if (isbr(i)) {
+      t = hoist_branch_target(i);
+      if (t == -2) {
+        j = relay_of(i);
+        if (j < 0 || d == rl_rs[j]) return 0;
+        t = labat(rl_lab[j]);
+      }
+      if (t >= h && t <= b) { i = nx(i); continue; }
+      if (t < 0 || lwin[t] != w || !xdead(d, t)) return 0;
+    }
+    i = nx(i);
+  }
+  return i > b;
+}
+// The whole loop is memory-quiet and r9 stays the base of every hoisted load.
+int loop_body_safe(int h, int b) {
+  int i; int w; int k; char *t;
+  w = lwin[h]; i = h;
+  while (i <= b && i < nlines) {
+    if (lwin[i] != w) return 0;
+    k = lkind[i];
+    if (k == L_LAB) {
+      if (llab[i] < 0) return 0;
+    }
+    else if (k == L_BR || (k == L_INS && bra_ins(i))) {
+    }
+    else if (k == L_INS) {
+      t = lpool + ltext[i];
+      while (*t) { if (*t == '!') return 0; t = t + 1; }
+      opinfo(i);
+      if (opkind != 0) return 0;
+      if (mnis("str") || mnis("strb") || mnis("strh")
+          || mnis("push") || mnis("pop")) return 0;
+      if (oprd == 9) return 0;
+    }
+    else return 0;
+    i = nx(i);
+  }
+  return i > b;
+}
+// A fresh register must not be mentioned anywhere in the loop. This is
+// stronger than a single-linear-scan liveness check and covers both branches.
+int loop_reg_free(int h, int b, int reg) {
+  int i; int w; int bit;
+  w = lwin[h]; bit = 1 << reg; i = h;
+  while (i <= b && i < nlines) {
+    if (lwin[i] != w) return 0;
+    if (lkind[i] == L_INS && !bra_ins(i)) {
+      opinfo(i);
+      if (opkind == 4 || (opmask & bit) || oprd == reg) return 0;
+    }
+    i = nx(i);
+  }
+  return i > b;
+}
+int hoist_reader(int i, int bit, int *rwline, int *rwmask, int *nrw) {
+  int k;
+  k = 0; while (k < *nrw && rwline[k] != i) k = k + 1;
+  if (k == *nrw) {
+    if (*nrw >= HOIST_RW) return 0;
+    rwline[k] = i; rwmask[k] = 0; *nrw = k + 1;
+  }
+  rwmask[k] = rwmask[k] | bit;
+  return 1;
+}
+int hoist_reader_restore(int *rwmask, int *saved, int n) {
+  int k;
+  k = 0; while (k < n) { rwmask[k] = saved[k]; k = k + 1; }
+  return 0;
+}
+// Prove that load dominates every read which still needs its value, and that
+// every path back to b has run it. Readers are unioned into rwline/rwmask so
+// two candidates can share an instruction without being rewritten twice.
+int hoist_dominance(int load, int d, int h, int b, int bit,
+                    int *rwline, int *rwmask, int *nrw) {
+  int w; int i; int j; int k; int t; int phase; int state; int nr0; int ok;
+  if (load < h || load > b || h < 0 || b >= nlines) return 0;
+  if (!lpseen || !lpstack || domcap < nlines + 4) {
+    domcap = nlines + 64;
+    lpseen = (int *)malloc(domcap * 3 * 4);
+    lpstack = (int *)malloc(domcap * 3 * 4);
+    if (!lpseen || !lpstack) { domcap = 0; return 0; }
+    j = 0; while (j < domcap * 3) { lpseen[j] = 0; j = j + 1; }
+    lpquery = 0;
+  }
+  lpquery = lpquery + 1;
+  if (lpquery <= 0) {
+    j = 0; while (j < domcap * 3) { lpseen[j] = 0; j = j + 1; }
+    lpquery = 1;
+  }
+  w = lwin[h]; nr0 = *nrw; ok = 1; lpsp = 0;
+  if (lp_edge(h, 0, w)) return 0;
+  while (lpsp > 0 && ok) {
+    lpsp = lpsp - 1; state = lpstack[lpsp]; i = state / 3; phase = state % 3;
+    if (i == b) { if (phase == 0) ok = 0; continue; }
+    if (i < h || i > b) continue;
+    if (i == load) phase = 1;
+    k = lkind[i];
+    if (k == L_DEL || k == L_LAB) {
+      j = nx(i);
+      if (j > b || lwin[j] != w || lp_edge(j, phase, w)) ok = 0;
+      continue;
+    }
+    if (k == L_BR || (k == L_INS && bra_ins(i))) {
+      t = hoist_cfg_target(i);
+      if (t == -1) ok = 0;
+      else if (t >= h && t <= b) {
+        if (lwin[t] != w || lp_edge(t, phase, w)) ok = 0;
+      }
+      if (ok && lcond[i] >= 0) {
+        j = nx(i);
+        if (j > b || lwin[j] != w || lp_edge(j, phase, w)) ok = 0;
+      }
+      continue;
+    }
+    if (k != L_INS) { ok = 0; continue; }
+    opinfo(i);
+    if (opkind != 0) { ok = 0; continue; }
+    if (opmask & (1 << d)) {
+      if (phase == 0 || (phase == 1 && oprd == d)) ok = 0;
+      else if (phase == 1 && !hoist_reader(i, bit, rwline, rwmask, nrw)) ok = 0;
+    }
+    if (ok && i != load && oprd == d && phase == 1) phase = 2;
+    j = nx(i);
+    if (ok && (j > b || lwin[j] != w || lp_edge(j, phase, w))) ok = 0;
+  }
+  if (!ok) { *nrw = nr0; return 0; }
+  return 1;
+}
+
+// line i is exactly "\tldr\trD, [r9, #N]\n"; answer its destination and offset.
+int pool_load(int i, int *rd, int *off) {
+  char *t; int d; int v;
+  if (i < 0 || i >= nlines || lkind[i] != L_INS || lcond[i] == -2) return 0;
+  t = lpool + ltext[i];
+  if (!ispre(t, "\tldr\tr")) return 0;
+  t = t + 6;
+  if (*t < '0' || *t > '9') return 0;
+  d = *t - '0'; t = t + 1;
+  if (*t >= '0' && *t <= '9') { d = d * 10 + *t - '0'; t = t + 1; }
+  if (d > 12 || !ispre(t, ", [r9, #")) return 0;
+  t = t + 8; v = 0;
+  if (*t < '0' || *t > '9') return 0;
+  while (*t >= '0' && *t <= '9') {
+    v = v * 10 + *t - '0';
+    if (v > 4095) return 0;
+    t = t + 1;
+  }
+  if (*t != ']') return 0;
+  t = t + 1;
+  if (*t != '\n' && *t != 0) return 0;
+  *rd = d; *off = v;
+  return 1;
+}
+int append_reg(int r) {
+  ap("r");
+  if (r >= 10) { lpool[lppos] = '1'; lppos = lppos + 1; apnum(r - 10); }
+  else apnum(r);
+  return 0;
+}
+int make_hoist(int i, int nr, int *off) {
+  int d; int v;
+  if (!pool_load(i, &d, &v) || !space(64)) return 0;
+  *off = lppos;
+  ap("\tldr\t"); append_reg(nr); ap(", [r9, #"); apnum(v); ap("]\n"); endl();
+  return 1;
+}
+// Rewrite the selected live readers in one pass. A line shared by two
+// candidates gets both register substitutions, never two whole-line rewrites.
+int rewrite_hoist_regs(int i, int *old, int *nr, int count, int mask) {
+  char *t; char *w; int r; int k;
+  if (!space(clen(i) + 16 * count + 8)) return 0;
+  t = lpool + ltext[i]; pset(i);
+  while (*t) {
+    if (*t == '#') {
+      while (*t && *t != ',' && *t != ']') {
+        lpool[lppos] = *t; lppos = lppos + 1; t = t + 1;
+      }
+    }
+    else if ((*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z')) {
+      w = t;
+      while (idchar(*t)) t = t + 1;
+      r = regword(w, t - w); k = 0;
+      while (k < count && !(old[k] == r && (mask & (1 << k)))) k = k + 1;
+      if (k < count) append_reg(nr[k]);
+      else { while (w < t) { lpool[lppos] = *w; lppos = lppos + 1; w = w + 1; } }
+    }
+    else { lpool[lppos] = *t; lppos = lppos + 1; t = t + 1; }
+  }
+  endl();
+  return 1;
+}
+
+// Recognise the pre-turn loop: an unconditional back edge to h, a head
+// compare which branches to x, and x immediately after that back edge. The
+// insert goes before h; turn_loops then gives the body its own label and moves
+// the back edge there, so the hoisted loads run once, not once per trip.
+int loop_shape(int b, int *pp, int *hh, int *xx) {
+  int h; int w; int i; int c; int e; int n; int x; int t; int nl;
+  if (!isbr(b) || lcond[b] >= 0) return 0;
+  h = hoist_branch_target(b);
+  if (h < 0 || h >= b || !lwin[b] || lwin[h] != lwin[b]) return 0;
+  w = lwin[b];
+  c = nx(h); nl = 0;
+  while (c < b && nl < 4) {
+    if (lkind[c] != L_INS || bra_ins(c)) return 0;
+    opinfo(c);
+    if (opkind != 0) return 0;
+    if (mnis("cmp")) break;
+    if (nl == 3 || !oppw || !(mnis("mov") || mnis("movw") || mnis("movs")
+        || mnis("movt") || mnis("ldr") || mnis("ldrb")) || mnis("movt")) return 0;
+    nl = nl + 1; c = nx(c);
+  }
+  // Keep the pass on loops whose head test is already in registers or an
+  // immediate. A head load is a different loop-turn shape; leaving it alone
+  // also keeps the existing app goldens frozen while this pass is introduced.
+  if (nl != 0 || c >= b || !preins(c, "cmp\t")) return 0;
+  e = nx(c);
+  if (e >= b || !isbr(e) || lcond[e] < 0) return 0;
+  x = hoist_branch_target(e);
+  if (x <= b || x >= nlines || lwin[x] != w || lkind[x] != L_LAB || llab[x] < 0
+      || nx(b) != x) return 0;
+  n = nx(e);
+  if (n >= b || lwin[n] != w) return 0;
+  i = h;
+  while (i <= b && i < nlines) {
+    if (lwin[i] != w) return 0;
+    if (lkind[i] == L_LAB && llab[i] < 0) return 0;
+    i = nx(i);
+  }
+  // A forward branch inside the body is fine; an outside entry, a branch to
+  // the head, or any other backward edge is not. Unknown targets anywhere in
+  // the window fail. Relay branches use the same scan through their target.
+  i = 0;
+  while (i < nlines) {
+    if (lwin[i] == w && isbr(i)) {
+      t = hoist_cfg_target(i);
+      // A relay also moves a register at its trap. Do not model that write
+      // in the CFG walk: refuse a relay edge into the region.
+      if (relay_of(i) >= 0 && t >= h && t <= b) return 0;
+      if (t >= h && t <= b) {
+        if (i < h || (t == h && i != b) || (t < i && i != b) || lwin[t] != w) return 0;
+      }
+      else if (t < 0) return 0;
+    }
+    i = i + 1;
+  }
+  *pp = h; *hh = n; *xx = x;
+  return 1;
+}
+
+int hoist_loop(int b) {
+  int h; int body; int x; int w; int i; int k; int d; int v; int nr;
+  int count; int oldmask; int newmask; int usedold; int candreg;
+  int rwline[HOIST_RW]; int rwmask[HOIST_RW]; int rwtext[HOIST_RW]; int rwkind[HOIST_RW];
+  int rwsave[HOIST_RW];
+  int nrw; int nr0; int found;
+  int loadline[2]; int loadtext[2]; int loadkind[2]; int hoff[2];
+  int oldreg[2]; int newreg[2];
+  int pool_mark; int old_pchg; int ok;
+  int regs[5];
+  if (!loop_shape(b, &h, &body, &x)) return 0;
+  if (!loop_body_safe(h, b) || nlines + 2 >= lcap) return 0;
+  w = lwin[h];
+  oldmask = 0; i = body;
+  while (i < b) {
+    if (pool_load(i, &d, &v)) oldmask = oldmask | (1 << d);
+    i = nx(i);
+  }
+  // Caller-saved scratch only. A callee-saved register needs a save/restore
+  // proof around every exit, which this narrow pass deliberately does not make.
+  regs[0] = 12; regs[1] = 3; regs[2] = 2; regs[3] = 1; regs[4] = 0;
+  count = 0; newmask = 0; usedold = 0; nrw = 0; i = body;
+  while (i < b && count < 2) {
+    if (!pool_load(i, &d, &v) || d == 7 || d == 9 || (usedold & (1 << d))) {
+      i = nx(i); continue;
+    }
+    if (!hoist_exit_safe(d, h, b)) { i = nx(i); continue; }
+    nr0 = nrw;
+    k = 0; while (k < nr0) { rwsave[k] = rwmask[k]; k = k + 1; }
+    if (!hoist_dominance(i, d, h, b, 1 << count, rwline, rwmask, &nrw)) {
+      hoist_reader_restore(rwmask, rwsave, nr0);
+      i = nx(i); continue;
+    }
+    found = 0; k = 0;
+    while (k < nrw) {
+      if (rwmask[k] & (1 << count)) { found = 1; break; }
+      k = k + 1;
+    }
+    if (!found) {
+      hoist_reader_restore(rwmask, rwsave, nr0);
+      nrw = nr0; i = nx(i); continue;
+    }
+    nr = -1; k = 0;
+    while (k < 5) {
+      candreg = regs[k];
+      if (candreg != d && !(oldmask & (1 << candreg)) && !(newmask & (1 << candreg))
+          && xdead(candreg, h) && loop_reg_free(h, b, candreg)) { nr = candreg; break; }
+      k = k + 1;
+    }
+    if (nr < 0) {
+      hoist_reader_restore(rwmask, rwsave, nr0);
+      nrw = nr0; i = nx(i); continue;
+    }
+    loadline[count] = i; oldreg[count] = d; newreg[count] = nr;
+    newmask = newmask | (1 << nr); usedold = usedold | (1 << d);
+    count = count + 1; i = nx(i);
+  }
+  if (!count) return 0;
+
+  // Save every original line before the first rewrite. Any failure restores
+  // the complete loop, rather than leaving a half-hoisted body behind.
+  pool_mark = lppos; old_pchg = pchg; ok = 1;
+  k = 0;
+  while (k < count) {
+    loadtext[k] = ltext[loadline[k]]; loadkind[k] = lkind[loadline[k]]; k = k + 1;
+  }
+  k = 0;
+  while (k < nrw) {
+    rwtext[k] = ltext[rwline[k]]; rwkind[k] = lkind[rwline[k]]; k = k + 1;
+  }
+  k = 0;
+  while (k < count && ok) {
+    if (!make_hoist(loadline[k], newreg[k], &hoff[k])) ok = 0;
+    k = k + 1;
+  }
+  k = 0;
+  while (k < nrw && ok) {
+    if (!rewrite_hoist_regs(rwline[k], oldreg, newreg, count, rwmask[k])) ok = 0;
+    k = k + 1;
+  }
+  if (ok) {
+    k = 0; while (k < count) { pdel(loadline[k]); k = k + 1; }
+  }
+  if (!ok || !line_insert(h, count)) {
+    k = 0;
+    while (k < nrw) {
+      ltext[rwline[k]] = rwtext[k]; lkind[rwline[k]] = rwkind[k]; k = k + 1;
+    }
+    k = 0;
+    while (k < count) {
+      ltext[loadline[k]] = loadtext[k]; lkind[loadline[k]] = loadkind[k]; k = k + 1;
+    }
+    lppos = pool_mark; pchg = old_pchg;
+    return 0;
+  }
+  k = 0;
+  while (k < count) {
+    lkind[h + k] = L_INS; ltext[h + k] = hoff[k]; llab[h + k] = -1;
+    lcond[h + k] = -2; lwin[h + k] = w; k = k + 1;
+  }
+  lab_rebuild();
+  return count;
+}
+int hoist_loops() {
+  int b; int n;
+  b = 0;
+  while (b < nlines) {
+    n = hoist_loop(b);
+    if (n) b = b + n;                 // the back edge moved above its old slot
+    b = b + 1;
+  }
+  return 0;
+}
+
 // ------------------------------------------------------------------ loop turn (phase 30)
 // A while loop comes out of the emitter as
 //     kLh:  [loads]  cmp a, b ; bCC.w kLx ;  body... ;  b.w kLh ;  kLx:
@@ -4432,6 +4900,8 @@ char *opt_pass(char *text, int len) {
     i = 0;                     // index copies away
     while (i < nlines) { if (lkind[i] != L_DEL) fin_shift(i); i = i + 1; }
   }
+  if (optO && optSpeed) hoist_loops();
+                               // narrow invariant-load hoist, speed face only
   if (optO && optSpeed) turn_loops();
                                // phase 30: the loop turn, on the final text
                                // phase 30: the tidy sweep, last of all

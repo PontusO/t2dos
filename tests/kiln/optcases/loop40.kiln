@@ -1,0 +1,19 @@
+# opt case: a store in the loop body refuses the narrow load hoist. G and H
+# have the same invariant-load shape as loop39, but G is written on every trip.
+# The -O face may turn the loop, but it must not hoist the two pool loads.
+int G;
+int H;
+
+fn main() -> int {
+  G = 1;
+  H = 1;
+  let i = 0;
+  while (i < 4) {
+    if (G != H) { break; }
+    G = G + 1;
+    i = i + 1;
+  }
+  exit(i);
+}
+## exit: 1
+## opt: bless
