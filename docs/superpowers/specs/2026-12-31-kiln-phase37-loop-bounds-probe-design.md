@@ -43,7 +43,9 @@ worth changing before any optimizer code moves.
 ## Constraints
 
 - Fail closed: an unreadable line, unknown branch target, possible write to
-  the bound, or uncertain CFG leaves the loop alone.
+  the bound, or uncertain CFG leaves the loop alone. A register-register
+  compare is not enough: the head and guard must prove the same value, and the
+  value must be invariant for the whole loop.
 - Plain output stays byte-identical. Any optimized-face change needs its own
   fixtures and golden review.
 - Existing app and case goldens stay frozen unless a new fixture proves a
