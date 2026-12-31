@@ -81,7 +81,8 @@ leaves the argwalk assembly unchanged, so it makes no timing-improvement claim.
 - No separate board leg has been run. Argwalk's before/after `-O` assembly is
   byte-identical and both output digests are `check 758925`.
 
-## Next step
+## Close-out
 
-The branch is ready for the owner's merge decision. Merge and push need a
-separate owner instruction.
+Merged and pushed to `main` as `ab3382e` on 2026-12-31. The remaining general
+runtime-bound work is deferred to a new phase. No separate board leg was run;
+the seven-tool self-host check passed.
