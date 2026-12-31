@@ -115,8 +115,15 @@ copy in front of a relayed check went, now that `xdead` reads relays).
 
 Also done at the start of this round: the full `check_ports.py --board
 --opt` on the phase 35 build, 178 of 178 (the one-off `grep/dot-case` copy
-failure of phase 35 did not come back). `check_edit.py --board` was not
-run: it needs telnet and the board was not on WiFi.
+failure of phase 35 did not come back). `check_edit.py --board` was not run
+then: it needs telnet and the board was not on WiFi.
+
+Run after the merge, 2026-12-31, once the board was rebooted back onto
+FarmNet (192.168.1.150): `ok: 16 case(s)`, zero fails, and not one case
+needed the harness's retry-before-a-divergence. That matters more than usual
+on this round: every case stages its data through `board.py` `put`, so this is
+the first real exercise of the split-answer fix in (5), which the round itself
+had hit twice.
 
 ## Still open
 
