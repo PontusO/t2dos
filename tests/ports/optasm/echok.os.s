@@ -102,8 +102,7 @@ kL8:
 	cmp	r4, r1
 	bhs	kL10
 	ldr	r1, [r9, #1176]
-	lsl	r0, r4, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r4, lsl #2]
 	addw	r0, r9, #8
 	ldr	r3, [r0, #4]
 	movs	r0, #0

@@ -9,8 +9,8 @@ RUN
 ; a cursor-guarded rule would have read a[0] here. The runtime pairing is in
 ; trap_wrap.run: identical stdout bytes and exit on the plain and the -O
 ; face (the trap line names the wrapping index 1073741824 and length 4).
-	lsl	r1, r1, #2
-	str	r0, [r2, r1]
+	ldr	r2, [r7, #-8]
+	str	r0, [r2, r1, lsl #2]
 	ldr	r1, [r7, #-8]
 	lsl	r0, r4, #2
 	adds	r5, r0, r1

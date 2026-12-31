@@ -235,6 +235,13 @@ checks a counting loop makes needless): board argwalk 6418 to 5805 ms,
 `root/bin/kiln.bin` restates to 352013 B, sha256 `16079bed70480587...`,
 selfhost-checked. Details in `docs/NOTES-phase35.md`.
 
+Phase 36 (the shifted index: `as` and `objdump` learn `[rn, rm, lsl #n]`,
+rule 38 folds an index shift into the load or store; and a wrong-code fix
+in rule 19, which stepped the pointer of an index like `t[7 - k]` the wrong
+way): apps 58 B smaller at `-O`, board twin total 39349 ms, level with
+phase 35, 0.87x `cc -O`. `root/bin/kiln.bin` restates to 355317 B, sha256
+`48430023bd5f49c2...`, selfhost-checked. Details in `docs/NOTES-phase36.md`.
+
 Rule firings, KOPT_TRACE over 224 sources (17 apps + 199 cases + 8
 optcases), after the `ccchr(9)` fix (NOTES Task 3 fix round):
 

@@ -338,9 +338,10 @@ int dec_ldst(int h1, int h2) {
     }
     return 0;
   }
-  if (h2 & 0xFF0) return 0;                             // register offset, no shift
+  if (h2 & 0xFC0) return 0;                             // register offset, lsl #0..3
   m32(nm, 0, 1);
-  sprintf(ops, "%s, [%s, %s]", rname(rt), rname(rn), rname(h2 & 15));
+  if (h2 & 0x30) sprintf(ops, "%s, [%s, %s, lsl #%d]", rname(rt), rname(rn), rname(h2 & 15), (h2 >> 4) & 3);
+  else sprintf(ops, "%s, [%s, %s]", rname(rt), rname(rn), rname(h2 & 15));
   return 1;
 }
 

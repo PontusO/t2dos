@@ -61,7 +61,7 @@ int setf; int cond; int wid; int init; int w16;
 int itleft; int itpos; int itcond[4];
 enum { O_REG = 1, O_IMM, O_MEM, O_LIST, O_EXPR };
 // opart: 1 for #:lower16:, 2 for #:upper16:
-int okind[6]; int oreg[6]; int oidx[6]; int ohas[6]; int oneg[6]; int opart[6]; int osym[6]; int osym2[6]; int oval[6]; char *otext[6]; int nops;
+int okind[6]; int oreg[6]; int oidx[6]; int ohas[6]; int oneg[6]; int oshift[6]; int opart[6]; int osym[6]; int osym2[6]; int oval[6]; char *otext[6]; int nops;
 
 int fail(char *msg) { printf("%s:%d: error: %s\n", srcname, line, msg); exit(1); return 0; }
 int failname(char *fmt, char *name, int len) {
@@ -356,7 +356,7 @@ int constval() {
 int parseop(int i) {
   char *q; int n; int r; int r2; int k;
   skipws();
-  otext[i] = p; oidx[i] = -1; ohas[i] = 0; oneg[i] = 0; oval[i] = 0; osym[i] = -1; osym2[i] = -1; oreg[i] = -1; opart[i] = 0;
+  otext[i] = p; oidx[i] = -1; oshift[i] = 0; ohas[i] = 0; oneg[i] = 0; oval[i] = 0; osym[i] = -1; osym2[i] = -1; oreg[i] = -1; opart[i] = 0;
   if (*p == '#') {
     p++; skipws();
     if (*p == ':') {                   // #:lower16:x or #:upper16:x
@@ -386,6 +386,16 @@ int parseop(int i) {
         q = p; n = scanident(); r = regnum(q, n);
         if (r < 0) fail("register expected");
         oidx[i] = r;
+        skipws();
+        if (*p == ',') {                                // [rn, rm, lsl #0..3]
+          p++; skipws(); q = p; n = scanident();
+          if (n != 3 || memcmp(q, "lsl", 3) != 0) fail("lsl expected");
+          skipws();
+          if (*p != '#') fail("shift amount expected");
+          p++; skipws(); expr();
+          if (es1 >= 0 || es2 >= 0 || ec < 0 || ec > 3) fail("shift out of range");
+          oshift[i] = ec | 4;                           // 4: a shift was written (lsl #0 stays wide, as GNU as)
+        }
       }
       skipws();
     }
@@ -821,9 +831,9 @@ int do_mem(int id) {
   else if (k != 4) badreg(rt);
   if (oidx[1] >= 0) {
     rm = badreg(oidx[1]);
-    if (wid != 4 && lo(rt) && lo(rn) && lo(rm)) return emit16(0x5000 | k << 9 | rm << 6 | rn << 3 | rt);
+    if (wid != 4 && !oshift[1] && lo(rt) && lo(rn) && lo(rm)) return emit16(0x5000 | k << 9 | rm << 6 | rn << 3 | rt);
     notnarrow();
-    return emit32((tb - 0x80) | rn, rt << 12 | rm);
+    return emit32((tb - 0x80) | rn, rt << 12 | (oshift[1] & 3) << 4 | rm);
   }
   v = 0;
   if (ohas[1]) v = opconst(1);

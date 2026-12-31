@@ -96,7 +96,8 @@ class Board:
             self._write(data[i:i + 512])
             time.sleep(0.01)
         out = self._read(5.0, 0.5).decode('latin-1')
-        if ok.decode() not in out and ok not in got:
+        # the answer can come split over the two reads ("o" then "k, 0 bytes"): look at both together
+        if ok.decode() not in got.decode('latin-1') + out:
             raise BoardError('put %s failed: %r' % (remote, out[-200:]))
 
     def run(self, cmd, wait=3.0):

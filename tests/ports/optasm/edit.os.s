@@ -5319,8 +5319,7 @@ kL490:
 	bhs	kL491
 	movw	r1, #9860
 	ldr	r1, [r9, r1]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1132
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -5443,8 +5442,7 @@ kL506:
 	bhs	kL509
 kL508:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	beq	kL510
 	movw	r1, #9728
@@ -5499,8 +5497,7 @@ kL510:
 	bhs	kL509
 kL512:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	str	r0, [r9, #1104]
 	b	kL513
 kL507:

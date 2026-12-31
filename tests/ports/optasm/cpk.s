@@ -265,8 +265,7 @@ kL24:
 	bhs	kL27
 kL26:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 kL25:
 	beq	kL28

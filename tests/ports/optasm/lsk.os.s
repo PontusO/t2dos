@@ -850,24 +850,21 @@ kL63:
 	movs	r0, #1
 kL65:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 kL64:
 	bne	kL67
 	movs	r0, #2
 kL68:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	bl	stamp
 	add	sp, #4
 	movs	r0, #0
 kL69:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	ldr	r0, [r7, #20]
 	push	{r0}

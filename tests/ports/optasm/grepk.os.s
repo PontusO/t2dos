@@ -842,8 +842,7 @@ kL83:
 	bhs	kL85
 	movw	r1, #4524
 	ldr	r1, [r9, r1]
-	lsl	r0, r4, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r4, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -1015,8 +1014,7 @@ kL111:
 	bhs	kL114
 	movw	r1, #4524
 	ldr	r1, [r9, r1]
-	lsl	r0, r4, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r4, lsl #2]
 	addw	r0, r9, #2080
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -1155,8 +1153,7 @@ kL129:
 	bhs	kL132
 kL131:
 	ldr	r1, [r7, #-56]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	beq	kL133
 	movw	r1, #4448

@@ -671,6 +671,19 @@ int fdead(int i, int depth) {
 // The sweeps that run after promote use it (pxd, see kdead()); the first
 // sweep keeps dead(), so the text reattr, promote and trim read is unchanged.
 int *xvis; int *xstk; int xstamp; int pxd;
+int relay_on; int nrelay;      // phase 34 (rule 36, see relay_pass)
+int rl_lab[160]; int rl_rs[160]; int rl_rd[160]; int rl_win[160];
+int relay_of(int i) {          // the relay a "bCC.w kLrN" line names, -1 if it is none
+  char *t; int n;
+  if (llab[i] >= 0) return -1;
+  t = lpool + ltext[i];
+  while (*t && *t != 'k') t = t + 1;
+  if (t[0] != 'k' || t[1] != 'L' || t[2] != 'r' || t[3] < '0' || t[3] > '9') return -1;
+  t = t + 3; n = 0;
+  while (*t >= '0' && *t <= '9') { n = n * 10 + *t - '0'; t = t + 1; }
+  if (*t != '\n' || n >= nrelay || rl_win[n] != lwin[i]) return -1;
+  return n;
+}
 int xdead(int reg, int i) {
   int w; int sp; int k; int t; int j; int a; int c; int bit;
   if (i >= nlines) return 0;
@@ -697,7 +710,13 @@ int xdead(int reg, int i) {
       if (k == L_INS && bra_ins(i)) k = L_BR;
       if (k == L_LAB || k == L_DEL) i = i + 1;
       else if (k == L_BR) {
-        t = labat(llab[i]);
+        j = relay_of(i);                       // a relay: "mov rd, rs ; b trap"
+        if (j >= 0 && lcond[i] >= 0) {
+          if (reg == rl_rs[j]) return 0;
+          if (reg == rl_rd[j]) { i = i + 1; continue; }
+          t = labat(rl_lab[j]);
+        }
+        else t = labat(llab[i]);
         if (t < 0 || lwin[t] != w) return 0;
         if (lcond[i] < 0) i = t;
         else { xstk[sp] = t; sp = sp + 1; i = i + 1; }
@@ -1292,13 +1311,13 @@ int peep_tohi(int a) {
 //   31  addw rX, r9, #N ; LD/ST rY, [rX]  one direct [r9, #N] access (phase 33)
 //   35  the same for an address read up to four times (phase 34, -O only)
 // (36, the relay, is rule 22 run once more by relay_pass after the size pass;
-// 37, the counting loop, is range_pass, run between two tidy sweeps.)
+// 37, the counting loop, is range_pass, run between two tidy sweeps; 38, the
+// shifted index, is fin_shift, run after the relay.)
 int ptidy;                    // 1 in the late sweep: the arms below may fire
 int t18_movimm(int i, char *mn, int *pr, int *pv);
 int tidy_r9(int a);
 int tidy_r9m(int a);
 int range_pass();
-int relay_on; int nrelay;      // phase 34 (rule 36, see relay_pass)
 int relay_get(int lab, int rs, int rd, int w);
 int sptext(int i);
 int *t18_epi;                 // stage E's table: w: window w's LAST epilogue-pop line (-1 none)
@@ -3950,10 +3969,10 @@ int tidy_r9m(int a) {
 // last line, and the hot path reads r5 direct. One relay serves every check
 // of the function with the same trap and the same pair of registers. It
 // costs a few bytes a relay, so -Os leaves it alone. It runs after the size
-// pass: a relayed branch names a label with no line of its own (llab -1),
-// which the walks answer "unknown" for, so nothing after it but the loop turn
-// reads branches, and that one refuses a label it cannot find.
-int rl_lab[160]; int rl_rs[160]; int rl_rd[160]; int rl_win[160];
+// pass: a relayed branch names a label with no line of its own (llab -1).
+// xdead follows it through relay_of (the relay reads rs, writes rd, then goes
+// to the trap); the older walks answer "unknown", and the loop turn refuses a
+// label it cannot find.
 int relay_get(int lab, int rs, int rd, int w) {
   int i;
   i = 0;
@@ -4167,6 +4186,71 @@ int fin_movs(int a) {
   pset(a); ap("\tmovs\tr"); apnum(r); ap(", #"); apnum(v); ap("\n"); endl();
   return 1;
 }
+// 38: the shifted index. "lsl rA, rB, #S" (S 1 to 3) right in front of a
+// load or store through "[rA, rC]" or "[rC, rA]" folds into the access:
+//     lsl r0, r4, #2 ; ldr r2, [r0, r1]   ->   ldr r2, [r1, r4, lsl #2]
+// when rA is not read again (a load into rA itself ends it anyway). One
+// instruction less, never more bytes. It runs after every other rule but the
+// loop turn (opt_pass): the rules before it match "[rX, rY]" by its exact
+// text, and the relay (rule 36) first has to take the index copies away.
+char *fsp;
+int fs_reg() {                          // the register at fsp, -1 if none; steps over it
+  int n; int r;
+  n = 0;
+  while ((fsp[n] >= 'a' && fsp[n] <= 'z') || (fsp[n] >= '0' && fsp[n] <= '9')) n = n + 1;
+  r = regword(fsp, n);
+  if (r >= 0) fsp = fsp + n;
+  return r;
+}
+int fs_lit(char *s) {                   // steps over s if it is next
+  int n;
+  n = 0;
+  while (s[n]) { if (fsp[n] != s[n]) return 0; n = n + 1; }
+  fsp = fsp + n;
+  return 1;
+}
+int fin_shift(int a) {
+  int ra; int rb; int sh; int b; int rt; int rx; int ry; int rc; int ld; int p; char mn[8]; int n;
+  if (lkind[a] != L_INS || !lwin[a] || !space(600)) return 0;
+  fsp = lpool + ltext[a];
+  if (!fs_lit("\tlsl\t")) return 0;
+  ra = fs_reg(); if (ra < 0 || !fs_lit(", ")) return 0;
+  rb = fs_reg(); if (rb < 0 || !fs_lit(", #")) return 0;
+  sh = *fsp - '0';
+  if (sh < 1 || sh > 3 || fsp[1] != '\n' || fsp[2]) return 0;
+  if (ra > 12 || rb > 12) return 0;
+  p = a - 1; while (p >= 0 && lkind[p] == L_DEL) p = p - 1;
+  if (p >= 0 && lkind[p] != L_LAB && ispre(lpool + ltext[p], "\tit")) return 0;   // inside an IT block
+  b = nx(a);
+  if (b >= nlines || lwin[b] != lwin[a] || lkind[b] != L_INS) return 0;
+  fsp = lpool + ltext[b];
+  if (*fsp != '\t') return 0;
+  fsp = fsp + 1;
+  n = 0;
+  while (n < 6 && fsp[n] >= 'a' && fsp[n] <= 'z') { mn[n] = fsp[n]; n = n + 1; }
+  mn[n] = 0;
+  ld = 0;
+  if (!strcmp(mn, "ldr") || !strcmp(mn, "ldrb") || !strcmp(mn, "ldrh")) ld = 1;
+  else if (strcmp(mn, "str") && strcmp(mn, "strb") && strcmp(mn, "strh")) return 0;
+  fsp = fsp + n;
+  if (!fs_lit("\t")) return 0;
+  rt = fs_reg(); if (rt < 0 || rt > 12 || !fs_lit(", [")) return 0;
+  rx = fs_reg(); if (rx < 0 || !fs_lit(", ")) return 0;
+  ry = fs_reg(); if (ry < 0 || !fs_lit("]\n") || *fsp) return 0;
+  if (rx == ra && ry != ra) rc = ry;
+  else if (ry == ra && rx != ra) rc = rx;
+  else return 0;
+  if (rc > 12) return 0;
+  if (!ld && rt == ra) return 0;
+  if (!(ld && rt == ra) && !xdead(ra, nx(b))) return 0;
+  pset(b); ap("\t"); ap(mn); ap("\tr"); apnum(rt); ap(", [r"); apnum(rc); ap(", r"); apnum(rb);
+  ap(", lsl #"); apnum(sh); ap("]\n"); endl();
+  pdel(a);
+#ifdef KOPT_TRACE
+  fprintf(stderr, "KOPTFIRE 38 %d\n", a);
+#endif
+  return 1;
+}
 // 34: every "bCC.w kLn" loses its ".w". The assembler picks the two-byte
 // branch where the target is in reach and grows the ones that are not (as.c,
 // like GNU as), so the choice is its to make. Done on the finished text: the
@@ -4343,7 +4427,12 @@ char *opt_pass(char *text, int len) {
     if (range_pass()) peep();   // phase 35: rule 37, then the sweep once more
     fin_pass();
   }
-  if (optO && optSpeed) { relay_pass(); turn_loops(); }
+  if (optO && optSpeed) relay_pass();
+  if (optO) {                  // phase 36: rule 38, after the relay took the
+    i = 0;                     // index copies away
+    while (i < nlines) { if (lkind[i] != L_DEL) fin_shift(i); i = i + 1; }
+  }
+  if (optO && optSpeed) turn_loops();
                                // phase 30: the loop turn, on the final text
                                // phase 30: the tidy sweep, last of all
   n = 0; i = 0;

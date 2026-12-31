@@ -26,9 +26,8 @@ kL47:
 kL39:
 	ldrb	r0, [r10]
 	adds	r5, r5, r0
-	mov	r0, r4
-	cmp	r0, #8
-	bhs	kL35
+	cmp	r4, #8
+	bhs	kLr0
 kL40:
 	strb	r5, [r6]
 	adds	r4, r4, #1

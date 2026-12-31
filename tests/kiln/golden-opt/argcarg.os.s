@@ -385,8 +385,7 @@ kL28:
 	cmp	r0, r1
 	bhs	kL30
 	ldr	r1, [r9, #2196]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -433,8 +432,7 @@ kL36:
 	cmp	r0, r1
 	bhs	kL38
 	ldr	r1, [r9, #2196]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -487,8 +485,7 @@ kL44:
 	cmp	r0, r1
 	bhs	kL45
 	ldr	r1, [r9, #2196]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -539,8 +536,7 @@ kL51:
 	cmp	r0, r1
 	bhs	kL52
 	ldr	r1, [r9, #2196]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0

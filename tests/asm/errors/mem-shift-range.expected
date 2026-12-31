@@ -1,0 +1,1 @@
+tests/asm/errors/mem-shift-range.s:3: error: shift out of range

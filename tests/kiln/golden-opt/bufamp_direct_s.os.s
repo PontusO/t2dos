@@ -520,8 +520,7 @@ kL51:
 	bhs	kL53
 kL52:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	bl	put_int
 	add	sp, #4

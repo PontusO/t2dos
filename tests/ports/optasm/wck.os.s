@@ -221,8 +221,7 @@ kL16:
 	cmp	r4, r1
 	bhs	kL18
 	ldr	r1, [r9, #1396]
-	lsl	r0, r4, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r4, lsl #2]
 	addw	r0, r9, #8
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -469,8 +468,7 @@ kL53:
 	bhs	kL56
 kL55:
 	ldr	r1, [r7, #-44]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 kL54:
 	bne	kL57
@@ -479,8 +477,7 @@ kL54:
 	bhs	kL56
 kL58:
 	ldr	r1, [r7, #-44]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	adds	r11, r11, r0
 kL57:
 	adds	r10, r10, #1
@@ -585,8 +582,7 @@ kL68:
 	bhs	kL56
 kL70:
 	ldr	r1, [r7, #-44]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 kL69:
 	beq	kL71
