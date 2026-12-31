@@ -1,0 +1,26 @@
+# opt case: phase 38 refusal for a bound borrow alias. The `if` starts a
+# new proof segment, but c still names the buffer returned by glob(). The
+# guard must remain on every face; the pre-change pins catch accidental
+# guard elision even when the alias binding is outside that segment.
+buf SB;
+
+fn glob() -> &buf { return &SB; }
+
+fn main() -> int {
+  region s {
+    push SB, 65;
+    push SB, 66;
+    let c = glob();
+    if (c[0] == 65) { putchar(10); }
+    let L = len c;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      total = total + c[m];
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## exit: 133
+## opt: bless-plain
