@@ -29,6 +29,19 @@ conservative proof rather than a general alias-analysis project.
   shape.
 - Board runs before the PC checks and a measured reason to run them.
 
+## Rule 37 probe
+
+- `range_pass` accepts only an immediate head compare and an immediate guard
+  compare (`src/kiln/optk.c:4078-4163`).
+- Argwalk's `L = len fb` and the `fb[m]` guard are separate runtime values.
+  The body scan checks counter writes, not whether the buffer length can
+  change. Simply accepting `cmp rP,rB` would therefore be unsafe.
+- A safe runtime-bound extension needs the same bound value at the head and
+  guard, proof that it is invariant, and the existing CFG, counter, and
+  flag-dead proofs. The narrow hoist pass cannot supply that proof for `-Os`.
+- No rule 37 code changed. This shape needs an emitter/metadata contract or a
+  separate immutable-length proof before an implementation plan is written.
+
 ## Next step
 
 Collect the rule 37 and loop-shape probe results, then write an implementation
