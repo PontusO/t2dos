@@ -43,11 +43,12 @@ LEN38 main 15 bound=L source=fb counter=m init=ok between=0/0/0 writes=fb,m call
 
 How to read a row: `between=<writes>/<calls>/<borrows>` covers the path from
 the bound/counter initializers to the loop, with the required counter
-initializer left out. `writes` lists the names written between and in the
-loop body. `calls`, `borrows`, `aliases`, and `nested` count between and in
-the loop body (nested is body only). `guards` counts body indexes of the exact
-form `fb[counter]` with direct base and counter symbols. `cfg=ok` means all
-checks passed.
+initializer left out. `writes` is the union of the between-path and loop-body
+write sets. `between` excludes the required counter initializer; it is not the
+same set as `writes`. `calls`, `borrows`, `aliases`, and `nested` count between
+and in the loop body (nested is body only). `guards` counts body indexes of the
+exact form `fb[counter]` with direct base and counter symbols. `cfg=ok` means
+all checks passed.
 
 ## Per-loop decisions
 
@@ -70,3 +71,132 @@ checks passed.
 
 The probe found safe candidates, so the gate passes. No optimizer, golden, or
 runtime behavior was changed in this task.
+
+## Implementation and review clarifications
+
+Task 3 added the narrow emitter proof in `src/kiln/emit.c` at `94f158b`, with
+the discovery fix at `c6c6f02`. It accepts only a straight-line shape with a
+dominating saved `len fb`, a zero counter initializer, a matching loop head,
+one final unit latch, and only the proved guard reads. Calls, branches,
+conditional breaks, borrows, aliases, nested loops, length changes, and
+non-matching indexes are refused. Task 4 changed no compiler code.
+
+The Task 1 argwalk candidates at lines 43 and 56 contain conditional `break`
+statements. Task 3's straight-line rule did not accept them. Argwalk's `-O`
+assembly stayed byte-identical, so no argwalk candidate or golden exception
+was accepted. The new `range43` fixture pins the accepted phase-38 shape;
+`range41` remains a positive runtime pin, `range42`, `range44`, and `range45`
+remain refusal or trap pins, and `range46` is compile-only.
+
+The probe wording above now makes the two write sets explicit: `writes` is the
+union of between-path and body writes, while `between` excludes the required
+counter initializer.
+
+## PC validation (2027-01-01)
+
+Commands run from the repository root:
+
+```sh
+make
+make ref
+python3 tools/check_ref.py
+make check
+python3 tools/check_kiln.py --pc
+python3 tools/check_kiln.py --opt-asm
+python3 tools/check_kiln.py --bump27
+python3 tools/check_kiln.py --asan
+python3 tools/check_libs.py --pc
+python3 tools/check_basic.py --pc
+python3 tools/check_edit.py --pc
+python3 tools/check_ports.py --pc --opt
+```
+
+Results:
+
+- `make` and `make ref` exited 0. `check_ref` reported 38 identical, 4
+  excluded for init code, 12 excluded for newer builtins, 1 excluded for
+  static syntax, and 0 different.
+- `make check` passed. Its final editor leg reported `ok: 14 case(s)` with the
+  two documented board-only skips.
+- `check_kiln.py --pc`: `ok: 516 case(s)`.
+- `check_kiln.py --opt-asm`: `ok: 17 app(s), 202 golden(s), 32 opt case(s)`;
+  app assembly size `616585 -> 434634` bytes, `-181951` (`-29.5%`).
+- `check_kiln.py --bump27`: `ok: 14 bump27 fixture(s)`.
+- `check_kiln.py --asan`: `PASS asan: 6 fixture(s)`, with no sanitizer report
+  and every exit pin held.
+- `check_libs.py --pc`: `ok: 12 case(s)`.
+- `check_basic.py --pc`: `ok: 140 cases`; ASan reported no leaks or memory
+  errors.
+- `check_edit.py --pc`: `ok: 14 case(s)`; `bigfile` and `nawsresize` remain
+  board-only skips.
+- `check_ports.py --pc --opt` exited 1 with `ok: 448 case(s), 8 fail, 0
+  signal death(s), 0 timeout(s)`. These are the known baseline failures only:
+  `ls/dir-dates`, `ls/dir-mixed`, `ls/longname-1100`, and `ls/root-listing`,
+  each on the plain and `-O` faces. The diffs are directory listing order on
+  this mount, as recorded in `docs/NOTES-phase24.md` and
+  `docs/NOTES-phase30.md`; no new port failure appeared.
+
+## Argwalk check before timing
+
+The saved pre-change compiler was `/tmp/opencode/t3/kiln-base`; the new
+compiler was `build/host/kiln`. These commands produced the comparison:
+
+```sh
+/tmp/opencode/t3/kiln-base -O -S -o /tmp/opencode/task4/argwalk-base.s tests/kbench/argwalk.kiln
+build/host/kiln -O -S -o /tmp/opencode/task4/argwalk-new.s tests/kbench/argwalk.kiln
+cmp /tmp/opencode/task4/argwalk-base.s /tmp/opencode/task4/argwalk-new.s
+sha256sum /tmp/opencode/task4/argwalk-base.s /tmp/opencode/task4/argwalk-new.s
+```
+
+`cmp` exited 0. Both assembly files had SHA256
+`1277004cc4aa1cdf92c313eef937c8a300605df8c5fb5648936c74ed619b6f1f`.
+The saved compiler needs the repo tools for a full binary build, so the runtime
+builds used:
+
+```sh
+T2_TOOLS="$PWD/build/host" /tmp/opencode/t3/kiln-base -O -o root/tmp/task4/argwalk-base.bin tests/kbench/argwalk.kiln
+T2_TOOLS="$PWD/build/host" build/host/kiln -O -o root/tmp/task4/argwalk-new.bin tests/kbench/argwalk.kiln
+qemu-arm ./host_linux -r root /tmp/task4/argwalk-base.bin -l 42runner notes.txt -warn -z 7 input.raw -nohex 987654 -q --fast-mode -verbose
+qemu-arm ./host_linux -r root /tmp/task4/argwalk-new.bin -l 42runner notes.txt -warn -z 7 input.raw -nohex 987654 -q --fast-mode -verbose
+```
+
+Both runs printed `check 758925`. Their one-run PC times were 225 ms and 227 ms;
+these are observations, not a timing claim. No speed improvement is claimed.
+
+## Board and self-host validation (2027-01-01)
+
+The serial preflight was:
+
+```sh
+python3 tools/board.py run 'echo hi' 5
+```
+
+It returned `hi`; the port was free. After another `make` (up to date), the
+focused board driver was:
+
+```sh
+python3 /tmp/opencode/task4/board_ranges.py
+```
+
+The driver built range41 through range46 on plain, `-O`, and `-Os`, put each
+binary under its own `/tmp/kiln38-task4-PID` directory, and ran range41 through
+range45 one at a time. All 18 builds exited 0. All 15 runs held their pins:
+range41 exited 4, range42 and range44 exited 1 with
+`kiln: index out of bounds: 1 (length 0)`, range43 and range45 exited 2, and
+range46 remained compile-only. The full log is
+`/tmp/opencode/task4/board-ranges.log`.
+
+Then:
+
+```sh
+python3 tools/bench_kiln.py --board --only argwalk
+python3 tools/check_toolchain.py --selfhost
+```
+
+The argwalk board bench passed with equal digests across all four builds. Its
+one-run observations were cc 15899 ms, cc `-O` 5682 ms, kiln 16134 ms, and
+kiln `-O` 5699 ms. These are not stable benchmark claims.
+
+Self-host ended with `ok: selfhost`. All seven tools rebuilt byte-identically:
+cc 230296 bytes, as 82356, ld 23777, ar 14603, nm 9453, objdump 41710, and
+kiln 377365. Board-built `test4` through `test12` and `test15` all passed.
