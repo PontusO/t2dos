@@ -167,8 +167,7 @@ kL14:
 	cmp	r0, r1
 	bhs	kL15
 	ldr	r1, [r9, #128]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	ldr	r0, [r7, #-12]
 	ldr	r3, [r0, #4]
 	movs	r0, #0

@@ -1,0 +1,29 @@
+## exit: 1
+## expect: 140 28 21\nkiln: index out of bounds: 9 (length 8)\n
+# phase 36: rule 38 under -O and -Os. Loads and stores into an int array use
+# the shifted index form [base, index, lsl #2]. The sums pin the values read
+# and written through it; the last read is out of bounds and must still trap
+# with the right index.
+fn main() -> int {
+  region s {
+    let t = [int; 8] in s;
+    let n = 8;
+    let i = 0;
+    while (i < n) { t[i] = i * i; i = i + 1; }
+    let sum = 0;
+    i = 0;
+    while (i < n) { sum = sum + t[i]; i = i + 1; }
+    put_int(sum);
+    putchar(32);
+    let k = 7;
+    let a = 0;
+    while (k >= 0) { a = a + k; t[k] = t[7 - k] + 1; k = k - 1; }
+    put_int(a);
+    putchar(32);
+    put_int(t[4] + t[3]);
+    putchar(10);
+    let z = n + 1;
+    put_int(t[z]);
+  }
+  return 0;
+}

@@ -31,8 +31,7 @@ kL4:
 	movs	r0, #1
 kL5:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r4, [r0, r1]
+	ldr	r4, [r1, r0, lsl #2]
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	str	r1, [r9, #0]
@@ -113,8 +112,7 @@ kL11:
 	bhs	kL13
 kL12:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r4, [r0, r1]
+	ldr	r4, [r1, r0, lsl #2]
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	str	r1, [r9, #0]
@@ -194,15 +192,13 @@ kL18:
 	movs	r0, #2
 kL19:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r5, [r0, r1]
+	ldr	r5, [r1, r0, lsl #2]
 	movs	r0, #3
 	cmp	r0, #3
 	bhs	kL20
 kL21:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r4, [r0, r1]
+	ldr	r4, [r1, r0, lsl #2]
 	subw	r1, r7, #12
 	ldr	r1, [r1]
 	str	r1, [r9, #0]
@@ -281,15 +277,13 @@ kL26:
 	movs	r0, #1
 kL27:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	ldr	r0, [r7, #12]
 	cmp	r0, #4
 	bhs	kL28
 kL29:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	adds	r4, r2, r0
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -369,13 +363,11 @@ kL34:
 	movs	r0, #1
 kL35:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	movs	r0, #2
 kL37:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	adds	r4, r2, r0
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -476,13 +468,11 @@ kL45:
 	bhs	kL47
 kL46:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r4, [r0, r1]
+	ldr	r4, [r1, r0, lsl #2]
 	movs	r0, #1
 kL48:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	adds	r4, r4, r0
 	subw	r1, r7, #8
 	ldr	r1, [r1]
@@ -584,15 +574,13 @@ kL54:
 	movs	r0, #1
 kL55:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r4, [r0, r1]
+	ldr	r4, [r1, r0, lsl #2]
 	movs	r0, #0
 kL57:
 	mov	r1, r0
 	adds	r0, r4, #7
 	ldr	r2, [r7, #-12]
-	lsl	r1, r1, #2
-	str	r0, [r2, r1]
+	str	r0, [r2, r1, lsl #2]
 	subw	r1, r7, #8
 	ldr	r1, [r1]
 	str	r1, [r9, #0]

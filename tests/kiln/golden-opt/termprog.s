@@ -644,7 +644,7 @@ kL62:
 	ldrb	r1, [r5]
 	cmp	r1, #122
 kL59:
-	bgt	kLr1
+	bgt	kL63
 	cmp	r4, #64
 	bhs	kLr0
 kL64:
@@ -810,9 +810,6 @@ kL34:
 kLr0:
 	mov	r0, r4
 	b	kL61
-kLr1:
-	mov	r0, r4
-	b	kL63
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp

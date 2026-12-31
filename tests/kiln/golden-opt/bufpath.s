@@ -338,8 +338,7 @@ kL25:
 	cmp	r0, r1
 	bhs	kL27
 	ldr	r1, [r9, #2196]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -480,8 +479,7 @@ kL45:
 	bhs	kL47
 kL46:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	bl	put_int
 	add	sp, #4
@@ -497,8 +495,7 @@ kL46:
 	bhs	kL47
 kL48:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	bl	put_int
 	add	sp, #4

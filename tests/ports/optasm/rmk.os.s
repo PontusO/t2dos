@@ -708,8 +708,7 @@ kL65:
 	movs	r0, #1
 kL67:
 	ldr	r1, [r7, #-24]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	bne	kL69
 	ldr	r0, [r7, #28]

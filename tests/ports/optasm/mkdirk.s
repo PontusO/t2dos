@@ -227,11 +227,11 @@ kL31:
 	ldr	r3, [r9, #1052]
 	ldrb	r1, [r4, r3]
 	cmp	r1, #47
-	bne	kLr2
+	bne	kL33
 kL29:
 	cmp	r4, #0
 kL30:
-	ble	kLr2
+	ble	kL33
 kL27:
 	adds	r0, r4, #1
 	ldr	r2, [r9, #1044]
@@ -275,8 +275,7 @@ kL36:
 	movs	r0, #1
 kL38:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	ite	eq
 	moveq	r0, #1
@@ -364,14 +363,13 @@ kL43:
 	b	kL0
 kL41:
 kL40:
-	mov	r0, r4
 	ldr	r2, [r9, #1044]
-	cmp	r0, r2
-	bhs	kL10
+	cmp	r4, r2
+	bhs	kLr1
 kL47:
 	addw	r2, r9, #1044
 	ldr	r3, [r2, #8]
-	strb	r10, [r3, r0]
+	strb	r10, [r3, r4]
 kL33:
 	adds	r4, r4, #1
 	b	kL24
@@ -394,8 +392,7 @@ kL48:
 	movs	r0, #1
 kL50:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	ite	eq
 	moveq	r0, #1
@@ -553,9 +550,6 @@ kLr0:
 kLr1:
 	mov	r0, r4
 	b	kL10
-kLr2:
-	mov	r0, r4
-	b	kL33
 	.global	main
 main:
 	ldr	r1, [sp, #4]

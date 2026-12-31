@@ -12,8 +12,7 @@ FIRE
 	mov	r1, r0
 	movs	r0, #13
 	ldr	r2, [r7, #-8]
-	lsl	r1, r1, #2
-	str	r0, [r2, r1]
+	str	r0, [r2, r1, lsl #2]
 	ldr	r1, [r7, #-8]
 	lsl	r0, r4, #2
 	adds	r5, r0, r1

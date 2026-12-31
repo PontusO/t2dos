@@ -349,8 +349,7 @@ kL25:
 	cmp	r0, r1
 	bhs	kL27
 	ldr	r1, [r9, #2284]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0

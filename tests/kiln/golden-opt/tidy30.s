@@ -375,8 +375,7 @@ kL44:
 	movs	r2, #7
 	subs	r0, r2, r4
 	ldr	r2, [r7, #-12]
-	lsl	r1, r4, #2
-	str	r0, [r2, r1]
+	str	r0, [r2, r4, lsl #2]
 kL46:
 	mov	r2, r4
 	movs	r0, #3
@@ -394,8 +393,7 @@ kL47:
 kL77:
 kL49:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r4, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r4, lsl #2]
 	cmp	r0, #8
 	bhs	kL45
 kL50:
@@ -412,8 +410,7 @@ kL51:
 	bhs	kL45
 kL52:
 	ldr	r1, [r7, #-12]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	adds	r5, r3, r0
 	adds	r4, r4, #1
 	cmp	r4, #8

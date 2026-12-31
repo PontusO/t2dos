@@ -359,8 +359,7 @@ kL30:
 	cmp	r0, r1
 	bhs	kL31
 	ldr	r1, [r9, #2196]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -407,8 +406,7 @@ kL37:
 	cmp	r0, r1
 	bhs	kL39
 	ldr	r1, [r9, #2196]
-	lsl	r0, r0, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r0, lsl #2]
 	addw	r0, r9, #1044
 	ldr	r3, [r0, #4]
 	movs	r0, #0

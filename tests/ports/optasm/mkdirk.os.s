@@ -278,8 +278,7 @@ kL36:
 	movs	r0, #1
 kL38:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	ite	eq
 	moveq	r0, #1
@@ -394,8 +393,7 @@ kL48:
 	movs	r0, #1
 kL50:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	ite	eq
 	moveq	r0, #1

@@ -1221,7 +1221,8 @@ int b27_leaf_ok(struct Sym *s) {
 }
 
 // an index tree against the loop's index i: 0 loop-invariant, 1 a sum that is
-// linear in i with coefficient 1, -1 refused. i exactly once, never under a *.
+// linear in i with coefficient 1, -1 refused. i exactly once, never under a *
+// and never on the right of a minus.
 int b27_cls(struct Node *t, struct Sym *i) {
   int a; int b;
   if (!t) return -1;
@@ -1237,7 +1238,8 @@ int b27_cls(struct Node *t, struct Sym *i) {
     b = b27_cls(t->b, i);
     if (a < 0 || b < 0) return -1;
     if (t->val == TMul) return (a || b) ? -1 : 0;
-    if (t->val == TPlus || t->val == TMinus) return (a && b) ? -1 : a + b;
+    if (t->val == TPlus) return (a && b) ? -1 : a + b;
+    if (t->val == TMinus) return b ? -1 : a;    // c - i runs against i: refused
     return -1;
   }
   return -1;

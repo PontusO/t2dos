@@ -411,8 +411,7 @@ kL30:
 	bhs	kL32
 kL31:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	bl	put_int
 	add	sp, #4
@@ -428,8 +427,7 @@ kL31:
 	bhs	kL32
 kL33:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	bl	put_int
 	add	sp, #4
@@ -464,8 +462,7 @@ kL33:
 	bhs	kL32
 kL34:
 	ldr	r1, [r7, #-8]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	push	{r0}
 	bl	put_int
 	add	sp, #4

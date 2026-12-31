@@ -1,0 +1,1 @@
+tests/asm/errors/mem-shift-kind.s:3: error: lsl expected

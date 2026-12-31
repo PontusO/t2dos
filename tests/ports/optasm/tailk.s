@@ -265,8 +265,7 @@ kL134:
 	cmp	r4, r1
 	bhs	kL36
 	ldr	r1, [r9, #2428]
-	lsl	r0, r4, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r4, lsl #2]
 	addw	r0, r9, #8
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -347,8 +346,7 @@ kL50:
 	cmp	r4, r1
 	bhs	kL55
 	ldr	r1, [r9, #2428]
-	lsl	r0, r4, #2
-	ldr	r2, [r0, r1]
+	ldr	r2, [r1, r4, lsl #2]
 	addw	r0, r9, #8
 	ldr	r3, [r0, #4]
 	movs	r0, #0
@@ -591,8 +589,7 @@ kL83:
 	bhs	kL86
 kL85:
 	ldr	r1, [r7, #-36]
-	lsl	r0, r0, #2
-	ldr	r1, [r0, r1]
+	ldr	r1, [r1, r0, lsl #2]
 	cmp	r1, #0
 	beq	kL87
 	addw	r1, r9, #2352

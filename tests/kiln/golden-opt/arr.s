@@ -190,16 +190,14 @@ kL23:
 	mov	r1, r0
 	movs	r0, #7
 	ldr	r2, [r7, #-16]
-	lsl	r1, r1, #2
-	str	r0, [r2, r1]
+	str	r0, [r2, r1, lsl #2]
 	movs	r2, #48
 	movs	r0, #1
 	cmp	r0, #4
 	bhs	kL24
 kL25:
 	ldr	r1, [r7, #-16]
-	lsl	r0, r0, #2
-	ldr	r0, [r0, r1]
+	ldr	r0, [r1, r0, lsl #2]
 	adds	r0, r2, r0
 	push	{r0}
 	mov	r2, sp
