@@ -1605,6 +1605,11 @@ int b27_find(struct Node *loop) {
 #define LEN38MAX 8
 #define LEN38MAXG 16
 #define LEN38PREMAX 64
+#define LEN38DISCMAX 64       // phase 39: discovered loops per function; the
+                              // walk skips discovery past it (a missed
+                              // candidate is a refusal, never a misfire)
+#define LEN38FORKMAX 8        // phase 39: the open if-chain depth an event
+                              // records; past it prefix_bad is a hard stop
 struct Node *len38loop[LEN38MAX];
 struct Sym *len38base[LEN38MAX];
 struct Sym *len38counter[LEN38MAX];
@@ -1612,11 +1617,30 @@ struct Node *len38guards[LEN38MAX * LEN38MAXG];
 int len38ng[LEN38MAX];
 int len38n;
 int len38act;
-struct Node *len38pre[LEN38PREMAX];
+// Phase 39: the two-phase scan.  Phase 1 walks the whole function once in
+// order and records every statement and every if/while condition as an
+// event (len38pre[] plus the attribution arrays below); phase 2 proves each
+// discovered loop against the window law over the completed walk.  The old
+// prebase/depth segment mechanics are gone: the window restarts at every L
+// init, found per candidate, not by walk resets.
+struct Node *len38pre[LEN38PREMAX];   // the events, walk order
 int len38pren;
-int len38prebase;
 int len38prefix_bad;
-int len38depth;
+int len38evcond[LEN38PREMAX];         // 1: the event is a condition node
+struct Node *len38evloop[LEN38PREMAX];// the innermost loop enclosing the event
+int len38evfn[LEN38PREMAX];           // the event's fork-chain length
+struct Node *len38evfork[LEN38PREMAX * LEN38FORKMAX]; // chain: the fork nodes
+int len38evfarm[LEN38PREMAX * LEN38FORKMAX];          // chain: 1 then, 2 else
+struct Node *len38curfork[LEN38FORKMAX]; // the walk's open fork chain
+int len38curfarm[LEN38FORKMAX];
+int len38curn;
+struct Node *len38curloop;
+struct Node *len38disc[LEN38DISCMAX];     // discovered while loops, walk order
+int len38dischead[LEN38DISCMAX];          // the loop's head-condition event index
+int len38discbody[LEN38DISCMAX];          // exclusive end of the loop's body span
+struct Node *len38discpar[LEN38DISCMAX];  // the loop's parent loop (0: top level)
+int len38discn;
+struct Sym *len38wfb;                     // the window check's found base buf
 struct Sym *len38cb;
 struct Sym *len38cL;
 struct Sym *len38cm;
@@ -1762,14 +1786,260 @@ struct Node *len38_final_latch(struct Node *cells, struct Sym *m) {
   return 0;
 }
 
-int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
+// ---------------------------------------------------------------- phase 39
+// The window law (the spec's W1-W5) proved over the completed phase-1 walk.
+// The forward slice runs from the last `let L = len fb` (li) up to the
+// candidate's head in walk order; events before li are exempt - the window
+// restarts at every L init.  On-path events go through the quiet whitelist;
+// arm events the path does not take are absorbed per W5 or walked; and when
+// li lies outside every loop enclosing the candidate, the W4 catch-all
+// walks everything up to the end of the outermost enclosing loop's body:
+// the re-entry paths do not re-pass li.  The window walk records no guards -
+// guard recording stays in len38_expr/len38_body_stmt.
+
+int len38_discfind(struct Node *loop) {
   int i;
+  i = 0;
+  while (i < len38discn) { if (len38disc[i] == loop) return i; i = i + 1; }
+  return -1;
+}
+
+// An event sits on the candidate's path when its fork-arm chain is a prefix
+// of the head's chain: the event is either an ancestor of the head or inside
+// the same arms the head's path takes.
+int len38_ev_onpath(int i, int hd) {
+  int ni;
+  int nc;
+  int j;
+  ni = len38evfn[i];
+  nc = len38evfn[hd];
+  if (ni > nc) return 0;
+  j = 0;
+  while (j < ni) {
+    if (len38evfork[i * LEN38FORKMAX + j] != len38evfork[hd * LEN38FORKMAX + j])
+      return 0;
+    if (len38evfarm[i * LEN38FORKMAX + j] != len38evfarm[hd * LEN38FORKMAX + j])
+      return 0;
+    j = j + 1;
+  }
+  return 1;
+}
+
+// The fork whose arm parts from the candidate's path: the first differing
+// chain entry, or the entry past the head's chain when the event sits inside
+// a fork the path never enters.  0 only for an on-path event.
+struct Node *len38_ev_divfork(int i, int hd) {
+  int ni;
+  int nc;
+  int j;
+  ni = len38evfn[i];
+  nc = len38evfn[hd];
+  j = 0;
+  while (j < ni && j < nc) {
+    if (len38evfork[i * LEN38FORKMAX + j] != len38evfork[hd * LEN38FORKMAX + j]
+        || len38evfarm[i * LEN38FORKMAX + j] != len38evfarm[hd * LEN38FORKMAX + j])
+      return len38evfork[i * LEN38FORKMAX + j];
+    j = j + 1;
+  }
+  if (ni > nc) return len38evfork[i * LEN38FORKMAX + nc];
+  return 0;
+}
+
+// W5 absorption: an arm the candidate's path does not take is exempt when
+// some loop enclosing the fork has the window's L init inside its body -
+// then every exit from the arm reaches the head only through that loop's
+// back edge, the body top, and the init again.  Not absorbed: the arm's
+// events must pass the quiet whitelist.
+int len38_fork_condidx(struct Node *fork) {
+  int i;
+  i = 0;
+  while (i < len38pren) {
+    if (len38evcond[i] == 1 && len38pre[i] == fork->a) return i;
+    i = i + 1;
+  }
+  return -1;
+}
+
+int len38_absorbed(struct Node *fork, int li) {
+  struct Node *lp;
+  int i;
+  int k;
+  i = len38_fork_condidx(fork);
+  if (i < 0) return 0;
+  lp = len38evloop[i];
+  while (lp) {
+    k = len38_discfind(lp);
+    if (k < 0) break;                   // an undiscovered parent: refuse
+    if (li > len38dischead[k] && li < len38discbody[k]) return 1;
+    lp = len38discpar[k];
+  }
+  return 0;
+}
+
+// The quiet whitelist (W3): the window walk's own small grammar, wider than
+// the body grammar on purpose - a store value's operators cannot change a
+// length.  A read walks into its index; an index store into a direct
+// non-param buf/array changes contents but not the length word.  Calls,
+// borrows, push, clear and every other store to L or m refuse.  The
+// post-index-writeback danger (a post-index load writes its base) is
+// covered: no writeback spelling is on the list.
+int len38_win_expr(struct Node *e) {
+  struct Sym *s;
+  if (!e) return 0;
+  if (e->kind == NInt) return 1;
+  if (e->kind == NVar) return e->sym && len38_direct_scalar(e->sym);
+  if (e->kind == NIndex) {
+    // a read: the base is a direct non-param buf or array name (the spec's
+    // read-rule kinds: KBuf, KArrByte, KArrInt), the index walks recursively
+    if (!e->a || e->a->kind != NVar || !e->a->sym) return 0;
+    s = e->a->sym;
+    if (s->isparam) return 0;
+    if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt) return 0;
+    return len38_win_expr(e->b);
+  }
+  if (e->kind == NBin) {
+    if (e->val != TEq && e->val != TNe && e->val != TLt && e->val != TGt
+        && e->val != TLe && e->val != TGe && e->val != TAnd && e->val != TOr
+        && e->val != TPlus && e->val != TMinus && e->val != TMul
+        && e->val != TDiv && e->val != TPercent)
+      return 0;
+    return len38_win_expr(e->a) && len38_win_expr(e->b);
+  }
+  return 0;
+}
+
+// minode is the candidate's counter init `let m = 0`: the one store to m the
+// window accepts (the re-entry paths re-run it).  Every other store to L or
+// m refuses.
+int len38_win_stmt(struct Node *st, struct Sym *L, struct Sym *m,
+                   struct Node *minode) {
+  struct Node *t;
+  struct Sym *s;
+  if (!st) return 0;
+  if (st->kind != NAssign && st->kind != NLet) return 0;
+  if (st == minode) return len38_win_expr(st->a);
+  if (st->b) {
+    if (st->kind != NAssign) return 0;  // an index store: the target node in b
+    t = st->b;
+    if (t->kind != NIndex) return 0;    // a field store refuses
+    if (!t->a || t->a->kind != NVar || !t->a->sym) return 0;
+    s = t->a->sym;
+    if (s->isparam) return 0;
+    if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt) return 0;
+    if (!len38_win_expr(t->b)) return 0;
+    return len38_win_expr(st->a);
+  }
+  if (!st->sym) return 0;
+  if (st->sym == L || st->sym == m) return 0;
+  if (!len38_direct_scalar(st->sym)) return 0;
+  return len38_win_expr(st->a);
+}
+
+int len38_ev_quiet(int i, struct Sym *L, struct Sym *m, struct Node *minode) {
+  if (len38evcond[i]) return len38_win_expr(len38pre[i]);
+  return len38_win_stmt(len38pre[i], L, m, minode);
+}
+
+// f is kept for the interface shape (Tasks 3-5 hook the window walk and the
+// grammars it calls); the check itself runs over the completed walk.
+int len38_window_ok(struct Fn *f, struct Node *loop) {
+  int i;
+  int k;
+  int hd;
   int li;
   int mi;
+  int kc;
+  int lk;
+  int inloop;
   struct Node *st;
-  struct Sym *L;
+  struct Node *fork;
+  struct Node *minode;
+  struct Node *lp;
   struct Sym *m;
+  struct Sym *L;
   struct Sym *fb;
+  m = loop->a->a->sym;
+  L = loop->a->b->sym;
+  kc = len38_discfind(loop);
+  if (kc < 0) return 0;
+  hd = len38dischead[kc];
+  // W1: the last `let L = len fb` before the head; fb a direct non-param buf
+  li = -1;
+  fb = 0;
+  i = 0;
+  while (i < hd) {
+    st = len38pre[i];
+    if (st->kind == NLet && st->sym == L && !st->b
+        && st->a && st->a->kind == NLen && st->a->a
+        && st->a->a->kind == NVar && st->a->a->sym
+        && len38_direct_buf(st->a->a->sym)) {
+      li = i;
+      fb = st->a->a->sym;
+    }
+    i = i + 1;
+  }
+  if (li < 0) return 0;
+  len38wfb = fb;
+  // W2: exactly one `let m = 0` in the forward slice
+  mi = -1;
+  i = li + 1;
+  while (i < hd) {
+    if (len38_counter_init(len38pre[i], m)) {
+      if (mi >= 0) return 0;
+      mi = i;
+    }
+    i = i + 1;
+  }
+  if (mi < 0) return 0;
+  minode = len38pre[mi];
+  // W3 over the forward slice: on-path events through the quiet whitelist;
+  // arm events the path does not take absorbed per W5 or walked
+  i = li + 1;
+  while (i < hd) {
+    if (len38_ev_onpath(i, hd)) {
+      if (!len38_ev_quiet(i, L, m, minode)) return 0;
+    }
+    else {
+      fork = len38_ev_divfork(i, hd);
+      if (!fork || !len38_absorbed(fork, li)) {
+        if (!len38_ev_quiet(i, L, m, minode)) return 0;
+      }
+    }
+    i = i + 1;
+  }
+  // W4: the init outside every loop enclosing the candidate - the re-entry
+  // paths do not re-pass it, so every event up to the end of the outermost
+  // enclosing loop's body must be quiet too.  The candidate's own span rides
+  // behind the head gate and the body grammar.
+  lp = len38evloop[hd];
+  lk = -1;
+  inloop = 0;
+  while (lp) {
+    k = len38_discfind(lp);
+    if (k < 0) break;
+    lk = k;
+    if (li > len38dischead[k] && li < len38discbody[k]) inloop = 1;
+    lp = len38discpar[k];
+  }
+  if (lk >= 0 && !inloop) {
+    i = li + 1;
+    while (i < len38discbody[lk]) {
+      if (i < hd || i >= len38discbody[kc]) {
+        if (!len38_ev_quiet(i, L, m, minode)) return 0;
+      }
+      i = i + 1;
+    }
+  }
+  return 1;
+}
+
+// Phase 2's per-loop gate: the head shape and the direct scalars stay the
+// first test; the window law replaces the old prefix scan; the whole-function
+// alias scan and the body/latch/guard proof are untouched.
+int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
+  int i;
+  struct Sym *m;
+  struct Sym *L;
   if (!eligible || len38n >= LEN38MAX || !loop || !loop->a
       || loop->a->kind != NBin || loop->a->val != TLt
       || !loop->a->a || loop->a->a->kind != NVar || !loop->a->a->sym
@@ -1778,46 +2048,16 @@ int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
   m = loop->a->a->sym;
   L = loop->a->b->sym;
   if (!len38_direct_scalar(m) || !len38_direct_scalar(L)) return 0;
-  li = -1; mi = -1; fb = 0;
-  for (i = len38prebase; i < len38pren; i = i + 1) {
-    st = len38pre[i];
-    if (st->kind == NLet && st->sym == L && !st->b
-        && st->a && st->a->kind == NLen && st->a->a
-        && st->a->a->kind == NVar && st->a->a->sym) {
-      if (li >= 0) return 0;
-      li = i; fb = st->a->a->sym;
-    }
-    if (len38_counter_init(st, m)) {
-      if (mi >= 0) return 0;
-      mi = i;
-    }
-  }
-  if (li < 0 || mi < 0 || li == mi || !len38_direct_buf(fb)
-      || len38_alias_risk(f)) return 0;
-  // Every prefix event is on the same straight-line path.  Before L's
-  // initializer only a direct push of fb with a pure value may change its
-  // length; after it, only direct scalar-local writes are allowed (apart
-  // from the two required initializers).  Calls, borrows, indexes, clears,
-  // and all other operations refuse the candidate.
-  for (i = len38prebase; i < len38pren; i = i + 1) {
-    st = len38pre[i];
-    if (i == li || i == mi) continue;
-    if (st->kind == NPush || st->kind == NClear) {
-      if (i < li && st->sym == fb && !st->a && len38_pure(st->b)) continue;
-      return 0;
-    }
-    if ((st->kind != NLet && st->kind != NAssign) || !st->sym || st->b
-        || !len38_direct_scalar(st->sym) || !len38_pure(st->a)) return 0;
-    if (st->sym == L || st->sym == m || st->sym == fb) return 0;
-  }
-  len38cb = fb; len38cL = L; len38cm = m; len38cbad = 0;
+  if (!len38_window_ok(f, loop)) return 0;
+  if (len38_alias_risk(f)) return 0;
+  len38cb = len38wfb; len38cL = L; len38cm = m; len38cbad = 0;
   len38tmpn = 0; len38clatch_seen = 0;
   len38clatch = len38_final_latch(loop->b, m);
   if (!len38clatch) return 0;
   len38_body_list(loop->b);
   if (len38cbad || len38clatch_seen != 1 || len38tmpn == 0) return 0;
   len38loop[len38n] = loop;
-  len38base[len38n] = fb;
+  len38base[len38n] = len38wfb;
   len38counter[len38n] = m;
   len38ng[len38n] = len38tmpn;
   for (i = 0; i < len38tmpn; i = i + 1)
@@ -1826,68 +2066,116 @@ int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
   return 1;
 }
 
-int len38_collect(struct Fn *f, struct Node *cells, int straight);
-int len38_collect_child(struct Fn *f, struct Node *cells, int straight) {
-  int oldn;
-  int oldbase;
-  int oldbad;
-  oldn = len38pren;
-  oldbase = len38prebase;
-  oldbad = len38prefix_bad;
-  // Child events append after the parent's entries.  Restoring the count
-  // keeps the parent's proof prefix intact when the walk returns.
-  len38prebase = len38pren;
-  len38_collect(f, cells, straight);
-  len38pren = oldn;
-  len38prebase = oldbase;
-  len38prefix_bad = oldbad;
-  return 0;
-}
-int len38_collect_stmt(struct Fn *f, struct Node *st, int straight) {
-  if (!st) return 0;
-  if (st->kind == NWhile) {
-    // Discovery and proof are separate: every loop reaches the candidate
-    // function, while a branch context, an overflowing prefix, or a loop
-    // ancestor refuses it. Child walks still discover nested loops.
-    len38_cand(f, st, straight && !len38prefix_bad && !len38depth);
-    len38depth = len38depth + 1;
-    len38_collect_child(f, st->b, straight);
-    len38depth = len38depth - 1;
-    // A loop ends this proof segment.  A later loop can use fresh
-    // initializers after it, but cannot reuse one from before it.
-    len38prebase = len38pren;
-    return 0;
+// Phase 39, phase 1: one ordered walk of the whole function.  Every statement
+// and every while/if condition becomes an event; loops are discovered with
+// their head index, body span and parent loop.  No eligibility test runs here
+// and nothing is refused mid-walk: phase 2 proves each discovered loop against
+// the completed event list.  Events keep arriving past a loop's end - the
+// window restarts at every L init, found per candidate - so the old
+// prebase/depth segment resets are gone.
+
+int len38_evadd(struct Node *nd, int cond) {
+  int j;
+  // Both caps are hard stops: prefix_bad is sticky, so an overflowing walk
+  // refuses every candidate instead of proving over a truncated list.
+  if (len38pren >= LEN38PREMAX) { len38prefix_bad = 1; return 0; }
+  if (len38curn >= LEN38FORKMAX) { len38prefix_bad = 1; return 0; }
+  len38pre[len38pren] = nd;
+  len38evcond[len38pren] = cond;
+  len38evloop[len38pren] = len38curloop;
+  len38evfn[len38pren] = len38curn;
+  j = 0;
+  while (j < len38curn) {
+    len38evfork[len38pren * LEN38FORKMAX + j] = len38curfork[j];
+    len38evfarm[len38pren * LEN38FORKMAX + j] = len38curfarm[j];
+    j = j + 1;
   }
-  if (st->kind == NIf) {
-    // Branched contexts are discovery-only.  The loop bodies are still walked.
-    len38_collect_child(f, st->b, 0);
-    len38_collect_child(f, st->c, 0);
-    len38prebase = len38pren;
-    return 0;
-  }
-  if (st->kind == NRegion || st->kind == NBlock) {
-    len38_collect(f, st->a, straight);
-    return 0;
-  }
-  if (straight && !len38prefix_bad) {
-    if (len38pren >= LEN38PREMAX) len38prefix_bad = 1;
-    else { len38pre[len38pren] = st; len38pren = len38pren + 1; }
-  }
-  return 0;
+  len38pren = len38pren + 1;
+  return 1;
 }
 
-int len38_collect(struct Fn *f, struct Node *cells, int straight) {
+int len38_collect_stmt(struct Fn *f, struct Node *st);
+int len38_collect(struct Fn *f, struct Node *cells);
+
+int len38_collect_child(struct Fn *f, struct Node *cells) {
   while (cells) {
-    len38_collect_stmt(f, cells->a, straight);
+    len38_collect_stmt(f, cells->a);
     cells = cells->b;
   }
   return 0;
 }
 
+int len38_collect_stmt(struct Fn *f, struct Node *st) {
+  struct Node *oldloop;
+  int i;
+  int k;
+  if (!st) return 0;
+  if (st->kind == NWhile) {
+    // Discover the loop, then walk its body with curloop pointing at it: the
+    // head condition event lands at dischead[k], the body span ends at
+    // discbody[k].  Past the discovery cap the loop is skipped whole.  That
+    // is safe because discn only grows: no candidate can be discovered after
+    // the cap, and every candidate discovered before it has its whole slice
+    // (li .. head) at earlier event indices - the skipped body's events could
+    // only belong to no slice.  A miss is a refusal, never a misfire.
+    k = len38discn;
+    if (k >= LEN38DISCMAX) return 0;
+    // Claim the slot before the body walk: nested loops discovered inside
+    // the body must land in later slots, not overwrite this one.
+    len38discn = k + 1;
+    len38disc[k] = st;
+    len38discpar[k] = len38curloop;
+    len38dischead[k] = len38pren;
+    oldloop = len38curloop;
+    len38curloop = st;
+    len38_evadd(st->a, 1);
+    len38_collect_child(f, st->b);
+    len38discbody[k] = len38pren;
+    len38curloop = oldloop;
+    return 0;
+  }
+  if (st->kind == NIf) {
+    // The condition is an event on every path.  The arms record their events
+    // with the open fork chain, so phase 2 can tell an on-path event from an
+    // arm the candidate's path never takes (the W5 absorption test).
+    len38_evadd(st->a, 1);
+    if (len38curn >= LEN38FORKMAX) { len38prefix_bad = 1; return 0; }
+    i = len38curn;
+    len38curfork[i] = st;
+    len38curfarm[i] = 1;
+    len38curn = i + 1;
+    len38_collect_child(f, st->b);
+    len38curfarm[i] = 2;
+    len38_collect_child(f, st->c);
+    len38curn = i;
+    return 0;
+  }
+  if (st->kind == NRegion || st->kind == NBlock) {
+    len38_collect(f, st->a);
+    return 0;
+  }
+  len38_evadd(st, 0);
+  return 0;
+}
+
+int len38_collect(struct Fn *f, struct Node *cells) {
+  return len38_collect_child(f, cells);
+}
+
+// Phase 2: the walk is complete; now prove every discovered loop against the
+// window law.  Discovery order is walk order, and a sticky prefix_bad refuses
+// everything once the walk overflowed.
 int len38_scan(struct Fn *f) {
-  len38n = 0; len38act = -1; len38pren = 0; len38prebase = 0;
-  len38prefix_bad = 0; len38depth = 0;
-  len38_collect(f, f->body, 1);
+  int i;
+  len38n = 0; len38act = -1; len38pren = 0;
+  len38prefix_bad = 0; len38discn = 0;
+  len38curn = 0; len38curloop = 0;
+  len38_collect(f, f->body);
+  i = 0;
+  while (i < len38discn) {
+    len38_cand(f, len38disc[i], !len38prefix_bad);
+    i = i + 1;
+  }
   return len38n;
 }
 

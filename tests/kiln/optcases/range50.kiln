@@ -1,7 +1,10 @@
-# opt case: phase 38 refusal for a nested loop. The outer body is refused for
-# containing another loop, but the inner body has fresh L/m initializers and a
-# straight shape. The plan refuses nested candidates too; the inner guard must
-# remain on every face.
+# opt case: phase 39 nested positive pin. The outer loop stays refused at the
+# head shape (a literal bound, not a counter), but the inner loop has fresh
+# L/m initializers inside the outer body and a straight shape: the window
+# law restarts at its L init, and li lies inside the outer body, so every
+# re-entry path re-passes it (W4 vacuous, the body grammar carries the inner
+# proof). The inner guard elides on -O; plain and -Os keep it. The -O golden
+# pins the saved-length reuse, the plain golden pins the unchanged bytes.
 buf fb;
 
 fn main() -> int {

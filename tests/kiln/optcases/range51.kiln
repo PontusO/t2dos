@@ -1,0 +1,36 @@
+# opt case: phase 39 negative - a sibling arm with a path back to the
+# candidate head that skips L's re-init. The candidate sits in the else
+# arm; the then arm clears fb. L's init is outside the outer loop, so no
+# path from the then arm's join back to the candidate head re-passes
+# let L = len fb, the arm is not absorbed, and its clear fb is a
+# length-changing event on a multi-trip path: the window law refuses and
+# the guard must stay on every face. bless-plain, not plain: since phase 33
+# every program with a kernel call has a shared kLsys helper, so -O and plain
+# bytes can never be equal (see tiny.kiln); bless-plain pins all three faces.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    let L = len fb;
+    let outer = 0;
+    let total = 0;
+    while (outer < 3) {
+      if (outer == 1) {
+        clear fb;
+      }
+      else {
+        let m = 0;
+        while (m < L) {
+          total = total + fb[m];
+          m = m + 1;
+        }
+      }
+      outer = outer + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 1
+## opt: bless-plain

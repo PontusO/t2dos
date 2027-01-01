@@ -148,16 +148,10 @@ kL13:
 	cmp	r4, r6
 	bge	kL14
 kL19:
-	mov	r0, r5
-	push	{r0}
-	ldr	r2, [r9, #8]
-	cmp	r4, r2
-	bhs	kLr0
-kL15:
-	ldr	r3, [r9, #16]
+	addw	r1, r9, #8
+	ldr	r3, [r1, #8]
 	ldrb	r0, [r4, r3]
-	pop	{r1}
-	adds	r5, r1, r0
+	adds	r5, r5, r0
 	adds	r4, r4, #1
 	cmp	r4, r6
 	blt	kL19
@@ -220,9 +214,6 @@ kL6:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
-kLr0:
-	mov	r0, r4
-	b	kL16
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp

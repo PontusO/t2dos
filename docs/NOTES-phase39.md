@@ -189,3 +189,137 @@ them:
 - The suite counts above were taken on the committed code before any probe
   edit; nothing in this task changed code, so they hold for Tasks 2+ only
   if those tasks keep them.
+
+---
+
+# Phase 39 notes — two-phase window collection (Task 2)
+
+Date: 2027-01-01. Branch: kiln-39, on top of 6a9aed1. `len38_scan` in
+src/kiln/emit.c is now two phases: phase 1 walks the whole function once in
+order and records every statement and every if/while condition as an event
+(len38pre[] plus attribution arrays: enclosing loop, fork chain, condition
+flag); phase 2 proves each discovered loop with `len38_window_ok` (the
+window law W1-W5) over the completed walk, then runs the unchanged
+head-shape/direct-scalar/alias/latch/body/guard checks. The old
+prebase/depth segment mechanics are gone: the window restarts at every
+`let L = len fb` found per candidate, not by walk resets.
+
+## What landed
+
+- Phase-1 walk (`len38_evadd`/`len38_collect_stmt`): events carry the
+  innermost enclosing loop (`len38evloop`), the open fork chain
+  (`len38evfork`/`len38evfarm`, cap LEN38FORKMAX=8) and a condition flag.
+  Loops are discovered with head index, body span and parent loop
+  (`len38disc*`, cap LEN38DISCMAX=64). The discovery slot must be claimed
+  (len38discn incremented) BEFORE the body walk or nested loops overwrite
+  it — the first build had this wrong and discovered nothing (discn=0).
+- Overflow behavior: event-prefix and fork-chain overflow set the sticky
+  `len38prefix_bad`, which refuses every candidate (a truncated walk can
+  hide a length-changing event; proving over it would be a misfire).
+  Discovery-cap overflow skips the loop whole — safe because discn only
+  grows: no candidate can be discovered after the cap, and every candidate
+  before it has its whole slice at earlier event indices.
+- `len38_window_ok`: W1 (last `let L = len fb` before the head, fb a direct
+  non-param buf), W2 (exactly one `let m = 0` in the forward slice), W3
+  (on-path events through the quiet whitelist `len38_win_expr`/
+  `len38_win_stmt`; on-path = the event's fork chain is a prefix of the
+  head's), W5 (an off-path arm event is absorbed iff some loop enclosing
+  the fork has li inside its body span, else it must be quiet too), W4
+  (when li lies outside every loop enclosing the candidate, everything up
+  to the end of the outermost enclosing loop's body must be quiet, minus
+  the candidate's own span). The read-kind check is spelled inline (base
+  NVar sym, !isparam, kind KBuf/KArrByte/KArrInt) — `len38_direct_read`
+  is Task 5's and is not referenced.
+- Untouched, as the brief requires: `len38_expr`, `len38_body_stmt`, guard
+  recording (len38tmpg/len38tmpn/len38guards), `len38_pure` (now has no
+  caller but stays per the brief), `len38_latch`, `len38_counter_init`
+  (now called from W2), `len38_final_latch`, the elision site
+  (emit.c len38_guard arm), `len38_find`, `len38_guard`, `emit_loop`.
+  External contract unchanged: len38_scan fills len38loop/base/counter/
+  guards/ng and returns the count.
+- LEN38PREMAX stays 64: the brief raises it to 128 only if Task 1 Step 4
+  says a window needs it, and Task 1 measured 3-event windows ("not a need
+  for argwalk"). See the argwalk finding below.
+
+## Golden movements and attribution
+
+`--bless-optasm` moved exactly: `M golden-opt/range50.s` plus new
+`golden-opt/range51.{s,plain.s,os.s}`. range50.os.s did NOT move — len38
+only runs under -O (optO && optSpeed), so the -Os face is byte-identical.
+
+range50's -O delta, attributed line by line (inner loop):
+1. Guard sequence gone: `mov r0, r5 / push {r0} / ldr r2, [r9, #8] /
+   cmp r4, r2 / bhs kLr0` and the post-guard label `kL15:` — the window
+   law accepted the inner loop, so the fb[m] read took the len38_guard
+   emit arm, which skips the bounds branch (the `mov/push` pair was the
+   guarded spelling's spill; `pop {r1} / adds r5, r1, r0` became
+   `adds r5, r5, r0`).
+2. Index load re-spelled `ldr r3, [r9, #16]` -> `addw r1, r9, #8 /
+   ldr r3, [r1, #8]` — identical to range43's elided golden, the
+   established phase-38 elision spelling.
+3. Relay tail `kLr0: mov r0, r4 / b kL16` gone — optk's rule-36 relay
+   pass had no bounds branch left to relay.
+4. `kL16:` (the dyntrap tail) remains but is unreferenced — same as
+   range43's elided golden (its `kL14:` tail is defined with zero
+   references). Label numbers kL16+ are stable; kL15's number was
+   consumed by the elision but not emitted.
+The outer loop stays refused at the head shape (literal bound 2), its
+`kL13` zero-trip check and the `let L = len fb` load unchanged.
+
+range51: all three faces keep the bounds guards (5 branch guards each;
+-O face has the live `bhs kLr0` relay branch) — the refusal pin holds.
+
+## Gate-stack verdicts after Task 2 (debug-traced, then traces removed)
+
+| pin | verdict | gate |
+|---|---|---|
+| range41/42 | refused | window passes (W4 vacuous), body-bad (cbad=1, ng=0) — unchanged |
+| range43 | ACCEPTED | the positive pin, unchanged |
+| range44/47/48/49 | refused | window passes, alias-risk — unchanged |
+| range45 | refused | window passes, no latch — unchanged |
+| range46 | refused | W1 (no `let L = len fb`) — unchanged |
+| range50 outer | refused | head-shape (literal bound) — unchanged |
+| range50 inner | ACCEPTED (the flip) | window passes with inloop=1 (W4 vacuous), alias ok, body ok |
+| range51 inner | refused | W3/W5: the then arm's `clear fb` is off-path and not absorbed (li=2 sits outside the outer body span), and NClear is not quiet — the pin's point |
+| prelude fns (edit/grepk/rmk scans) | refused | head-shape or W1 — no prelude loop elides |
+| edit (3 loops) / rmk (4 loops) | refused | W1 (no len fb init) |
+| argwalk main (5 loops) | refused | prefix_bad — see below |
+
+## The argwalk prefix finding (Task 3-5 heads-up)
+
+Phase 1 records every statement and condition unconditionally, so argwalk's
+main fills the 64-event prefix (pren=64, prefix_bad=1) before its walk
+ends. All five loops are then refused with eligible=0, before the window
+ever runs. That is a safe refusal and keeps argwalk byte-identical (the
+Task 2 requirement), but it means Tasks 3-5 cannot prove argwalk's hot
+loops until LEN38PREMAX grows (Task 1's "raise to 128" headroom note) or
+recording gets cheaper. The hot loops' own windows are still 3 events
+each; the overflow is whole-function noise, not window pressure.
+
+## Suite results after Task 2
+
+- `make`: exit 0, both faces; root/bin/kiln.bin rebuilt by the committed
+  cc (bootstrap subset proof).
+- `python3 tools/check_kiln.py --pc`: `ok: 516 case(s)` — unchanged.
+- `python3 tools/check_kiln.py --opt-asm`: `ok: 17 app(s), 202 golden(s),
+  37 opt case(s)` — 37 = baseline 36 + range51; app .s size unchanged
+  (616585 -> 434634).
+- `python3 tools/bench_kiln.py --pc --only argwalk`: honesty gate ok
+  (`ok: 1 twins, digests equal across all builds`), sizes unchanged
+  (kiln 5262 B, kiln -O 2672 B); a direct qemu run of the -O build
+  printed `check 758925`. (The brief's `grep -c 'check 758925'` = 5 reads
+  as Task 1 did: the harness prints check lines only on divergence, so
+  the gate line plus the direct run are the evidence.)
+
+## range51 contract deviation (decided, documented)
+
+The brief gave range51 `## opt: plain`. That contract is dead since phase
+33: tiny.kiln's header states "every program has a kernel call for the
+shared kLsys helper to take, so no such program exists" — range51 calls
+exit(), so -O and plain bytes can never be equal, and the harness failed
+range51 on the `plain` contract even before any phase-39 code change.
+Decision: range51 carries `## opt: bless-plain` like range41-50, and its
+goldens (range51.s, range51.plain.s, range51.os.s — the three faces
+differ) are blessed. The fixture header records the reason so nobody
+"fixes" it back. The refusal itself is pinned exactly as the brief wants:
+the window law refuses the inner loop and the guard stays on every face.
