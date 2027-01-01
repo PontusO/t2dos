@@ -1,0 +1,23 @@
+# opt case: phase 38 refusal when the counter step is not one. The latch
+# is m = m + 2, so the saved-length reuse must refuse the whole loop.
+# The pre-change plain, -O, and -Os assembly is pinned by separate baseline
+# goldens; the fixture does not claim whole-file face equality under the
+# generic optimizer passes.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    let L = len fb;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      total = total + fb[m];
+      m = m + 2;
+    }
+    exit(m + total);
+  }
+}
+## exit: 2
+## opt: bless-plain

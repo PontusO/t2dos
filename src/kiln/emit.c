@@ -1593,6 +1593,325 @@ int b27_find(struct Node *loop) {
   return -1;
 }
 
+// Phase 38: a saved len fb is equal to the guard's live length only for the
+// straight-line shape proved here.  This is deliberately not a general alias
+// or LICM pass.  The accepted body has no conditional branch, call, borrow,
+// nested loop, return, or non-matching index.  Its final unit latch and the
+// loop-head compare set flags before the next conditional branch, which is
+// the emitter-side flag-dead proof for removing the guard's compare/branch.
+// The accepted scalar stores and direct-Buf arm have no ! or post-index
+// writeback; every operation that could emit one is refused.  The same
+// straight-line proof gives the CFG and single-counter-write checks.
+#define LEN38MAX 8
+#define LEN38MAXG 16
+#define LEN38PREMAX 64
+struct Node *len38loop[LEN38MAX];
+struct Sym *len38base[LEN38MAX];
+struct Sym *len38counter[LEN38MAX];
+struct Node *len38guards[LEN38MAX * LEN38MAXG];
+int len38ng[LEN38MAX];
+int len38n;
+int len38act;
+struct Node *len38pre[LEN38PREMAX];
+int len38pren;
+int len38prebase;
+int len38prefix_bad;
+int len38depth;
+struct Sym *len38cb;
+struct Sym *len38cL;
+struct Sym *len38cm;
+struct Node *len38clatch;
+struct Node *len38tmpg[LEN38MAXG];
+int len38tmpn;
+int len38clatch_seen;
+int len38cbad;
+
+int len38_direct_scalar(struct Sym *s) {
+  return s && s->kind == KScalar && !s->isparam && !s->isstatic;
+}
+
+int len38_direct_buf(struct Sym *s) {
+  return s && s->kind == KBuf && !s->isparam;
+}
+
+// A branch boundary can hide a borrow or a call with unproven effects.  Every
+// user call is refused: a bare owner can be lent to a callee's & parameter.
+// Builtins are allowed only for scalar contracts; pool and reserve also touch
+// allocation state and are always refused.
+int len38_call_risk(struct Node *nd) {
+  int i;
+  int c;
+  if (!nd || nd->kind != NCall) return 0;
+  if (builtin_num(nd->s) < 0) return 1;
+  if (builtin_num(nd->s) == 202 || builtin_num(nd->s) == 203) return 1;
+  i = 0;
+  c = builtin_contract(nd->s, i);
+  while (c) {
+    if (c == 'S' || c == 'B' || c == 'M') return 1;
+    i = i + 1;
+    c = builtin_contract(nd->s, i);
+  }
+  return 0;
+}
+
+// Refuse every borrow form whose target cannot be proved unrelated without
+// general alias analysis, and include borrowed parameters as aliases from the
+// caller.
+int len38_alias_form(struct Node *nd) {
+  if (!nd) return 0;
+  if (nd->kind == NBorrow) return 1;
+  if (nd->kind == NCall && len38_call_risk(nd)) return 1;
+  return len38_alias_form(nd->a) || len38_alias_form(nd->b)
+      || len38_alias_form(nd->c);
+}
+
+int len38_alias_risk(struct Fn *f) {
+  struct Sym *p;
+  p = f->params;
+  while (p) {
+    if (p->isparam && (p->kind == KBuf || p->kind == KStructB)) return 1;
+    p = p->next;
+  }
+  return len38_alias_form(f->body);
+}
+
+// Only side-effect-free scalar arithmetic is allowed in the prefix.  In
+// particular an index, call, borrow, or compound place cannot hide there.
+int len38_pure(struct Node *e) {
+  if (!e) return 0;
+  if (e->kind == NInt) return 1;
+  if (e->kind == NVar) return e->sym && e->sym->kind == KScalar;
+  if (e->kind == NBin && e->val == TPlus)
+    return len38_pure(e->a) && len38_pure(e->b);
+  return 0;
+}
+
+int len38_latch(struct Node *st, struct Sym *m) {
+  return st && st->kind == NAssign && st->sym == m && !st->b
+      && st->a && st->a->kind == NBin && st->a->val == TPlus
+      && st->a->a && st->a->a->kind == NVar && st->a->a->sym == m
+      && st->a->b && st->a->b->kind == NInt && st->a->b->val == 1;
+}
+
+int len38_counter_init(struct Node *st, struct Sym *m) {
+  return st && st->kind == NLet && st->sym == m && !st->b
+      && st->a && st->a->kind == NInt && st->a->val == 0;
+}
+
+// The body expression grammar is just scalar arithmetic and the one accepted
+// fb[m] read.  Recording the node, rather than matching a spelling later,
+// keeps len38_guard tied to the proof that admitted it.
+int len38_expr(struct Node *e) {
+  if (!e) { len38cbad = 1; return 0; }
+  if (e->kind == NInt) return 0;
+  if (e->kind == NVar) {
+    if (!e->sym || e->sym->kind != KScalar) len38cbad = 1;
+    return 0;
+  }
+  if (e->kind == NIndex) {
+    if (e->a && e->a->kind == NVar && e->a->sym == len38cb
+        && e->b && e->b->kind == NVar && e->b->sym == len38cm
+        && len38_direct_buf(len38cb)) {
+      if (len38clatch_seen || len38tmpn >= LEN38MAXG) len38cbad = 1;
+      else { len38tmpg[len38tmpn] = e; len38tmpn = len38tmpn + 1; }
+    }
+    else len38cbad = 1;
+    return 0;
+  }
+  if (e->kind == NBin && e->val == TPlus) {
+    len38_expr(e->a);
+    len38_expr(e->b);
+    return 0;
+  }
+  len38cbad = 1;
+  return 0;
+}
+
+int len38_body_stmt(struct Node *st) {
+  if (!st) return 0;
+  if (st->kind != NAssign && st->kind != NLet) { len38cbad = 1; return 0; }
+  if (!st->sym || st->b) { len38cbad = 1; return 0; }
+  if (st == len38clatch) {
+    if (len38clatch_seen || !len38_latch(st, len38cm)) len38cbad = 1;
+    len38clatch_seen = len38clatch_seen + 1;
+    len38_expr(st->a);
+    return 0;
+  }
+  if (st->sym == len38cm || st->sym == len38cL || st->sym == len38cb
+      || !len38_direct_scalar(st->sym)) { len38cbad = 1; return 0; }
+  len38_expr(st->a);
+  return 0;
+}
+
+int len38_body_list(struct Node *cells) {
+  while (cells) {
+    len38_body_stmt(cells->a);
+    cells = cells->b;
+  }
+  return 0;
+}
+
+struct Node *len38_final_latch(struct Node *cells, struct Sym *m) {
+  struct Node *last;
+  last = 0;
+  while (cells) {
+    if (cells->a) last = cells->a;
+    cells = cells->b;
+  }
+  if (last && len38_latch(last, m)) return last;
+  return 0;
+}
+
+int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
+  int i;
+  int li;
+  int mi;
+  struct Node *st;
+  struct Sym *L;
+  struct Sym *m;
+  struct Sym *fb;
+  if (!eligible || len38n >= LEN38MAX || !loop || !loop->a
+      || loop->a->kind != NBin || loop->a->val != TLt
+      || !loop->a->a || loop->a->a->kind != NVar || !loop->a->a->sym
+      || !loop->a->b || loop->a->b->kind != NVar || !loop->a->b->sym)
+    return 0;
+  m = loop->a->a->sym;
+  L = loop->a->b->sym;
+  if (!len38_direct_scalar(m) || !len38_direct_scalar(L)) return 0;
+  li = -1; mi = -1; fb = 0;
+  for (i = len38prebase; i < len38pren; i = i + 1) {
+    st = len38pre[i];
+    if (st->kind == NLet && st->sym == L && !st->b
+        && st->a && st->a->kind == NLen && st->a->a
+        && st->a->a->kind == NVar && st->a->a->sym) {
+      if (li >= 0) return 0;
+      li = i; fb = st->a->a->sym;
+    }
+    if (len38_counter_init(st, m)) {
+      if (mi >= 0) return 0;
+      mi = i;
+    }
+  }
+  if (li < 0 || mi < 0 || li == mi || !len38_direct_buf(fb)
+      || len38_alias_risk(f)) return 0;
+  // Every prefix event is on the same straight-line path.  Before L's
+  // initializer only a direct push of fb with a pure value may change its
+  // length; after it, only direct scalar-local writes are allowed (apart
+  // from the two required initializers).  Calls, borrows, indexes, clears,
+  // and all other operations refuse the candidate.
+  for (i = len38prebase; i < len38pren; i = i + 1) {
+    st = len38pre[i];
+    if (i == li || i == mi) continue;
+    if (st->kind == NPush || st->kind == NClear) {
+      if (i < li && st->sym == fb && !st->a && len38_pure(st->b)) continue;
+      return 0;
+    }
+    if ((st->kind != NLet && st->kind != NAssign) || !st->sym || st->b
+        || !len38_direct_scalar(st->sym) || !len38_pure(st->a)) return 0;
+    if (st->sym == L || st->sym == m || st->sym == fb) return 0;
+  }
+  len38cb = fb; len38cL = L; len38cm = m; len38cbad = 0;
+  len38tmpn = 0; len38clatch_seen = 0;
+  len38clatch = len38_final_latch(loop->b, m);
+  if (!len38clatch) return 0;
+  len38_body_list(loop->b);
+  if (len38cbad || len38clatch_seen != 1 || len38tmpn == 0) return 0;
+  len38loop[len38n] = loop;
+  len38base[len38n] = fb;
+  len38counter[len38n] = m;
+  len38ng[len38n] = len38tmpn;
+  for (i = 0; i < len38tmpn; i = i + 1)
+    len38guards[len38n * LEN38MAXG + i] = len38tmpg[i];
+  len38n = len38n + 1;
+  return 1;
+}
+
+int len38_collect(struct Fn *f, struct Node *cells, int straight);
+int len38_collect_child(struct Fn *f, struct Node *cells, int straight) {
+  int oldn;
+  int oldbase;
+  int oldbad;
+  oldn = len38pren;
+  oldbase = len38prebase;
+  oldbad = len38prefix_bad;
+  // Child events append after the parent's entries.  Restoring the count
+  // keeps the parent's proof prefix intact when the walk returns.
+  len38prebase = len38pren;
+  len38_collect(f, cells, straight);
+  len38pren = oldn;
+  len38prebase = oldbase;
+  len38prefix_bad = oldbad;
+  return 0;
+}
+int len38_collect_stmt(struct Fn *f, struct Node *st, int straight) {
+  if (!st) return 0;
+  if (st->kind == NWhile) {
+    // Discovery and proof are separate: every loop reaches the candidate
+    // function, while a branch context, an overflowing prefix, or a loop
+    // ancestor refuses it. Child walks still discover nested loops.
+    len38_cand(f, st, straight && !len38prefix_bad && !len38depth);
+    len38depth = len38depth + 1;
+    len38_collect_child(f, st->b, straight);
+    len38depth = len38depth - 1;
+    // A loop ends this proof segment.  A later loop can use fresh
+    // initializers after it, but cannot reuse one from before it.
+    len38prebase = len38pren;
+    return 0;
+  }
+  if (st->kind == NIf) {
+    // Branched contexts are discovery-only.  The loop bodies are still walked.
+    len38_collect_child(f, st->b, 0);
+    len38_collect_child(f, st->c, 0);
+    len38prebase = len38pren;
+    return 0;
+  }
+  if (st->kind == NRegion || st->kind == NBlock) {
+    len38_collect(f, st->a, straight);
+    return 0;
+  }
+  if (straight && !len38prefix_bad) {
+    if (len38pren >= LEN38PREMAX) len38prefix_bad = 1;
+    else { len38pre[len38pren] = st; len38pren = len38pren + 1; }
+  }
+  return 0;
+}
+
+int len38_collect(struct Fn *f, struct Node *cells, int straight) {
+  while (cells) {
+    len38_collect_stmt(f, cells->a, straight);
+    cells = cells->b;
+  }
+  return 0;
+}
+
+int len38_scan(struct Fn *f) {
+  len38n = 0; len38act = -1; len38pren = 0; len38prebase = 0;
+  len38prefix_bad = 0; len38depth = 0;
+  len38_collect(f, f->body, 1);
+  return len38n;
+}
+
+int len38_find(struct Node *loop) {
+  int j;
+  j = 0;
+  while (j < len38n) { if (len38loop[j] == loop) return j; j = j + 1; }
+  return -1;
+}
+
+int len38_guard(struct Node *e) {
+  int c;
+  int i;
+  if (len38act < 0 || !e || e->kind != NIndex || !e->a
+      || e->a->kind != NVar || !e->a->sym || !e->b
+      || e->b->kind != NVar || !e->b->sym) return 0;
+  c = len38act;
+  if (!len38_direct_buf(len38base[c]) || e->a->sym != len38base[c]
+      || e->b->sym != len38counter[c]) return 0;
+  for (i = 0; i < len38ng[c]; i = i + 1)
+    if (len38guards[c * LEN38MAXG + i] == e) return 1;
+  return 0;
+}
+
 // a[i] = v: index first (its trap wants r0), the value after, the store last.
 // From Task 3 the target may be an element of a struct array: it takes a WHOLE
 // value (a[i] = P {..}), the two-phase whole-place copy emit_pstore runs.
@@ -2200,6 +2519,15 @@ int emit_expr(struct Node *e) {
     if (ebs && (ebs->kind == KBuf || ebs->kind == KBufOwn)) {   // a buf index: bounds against
       emit_expr(e->b);                                // the header's len, runtime
       var_base(1, ebs);
+      if (optO && optSpeed && ebs->kind == KBuf && len38_guard(e)) {  // phase 38
+        lok = labn;                                   // keep label numbering stable
+        labn = labn + 1;
+        off = get_dyntrap();                          // stable number; optk drops the tail
+        oput("\tldr\tr3, [r1, #8]\n");               // index and data load stay
+        oput("\tadds\tr0, r0, r3\n");
+        oput("\tldrb\tr0, [r0]\n");
+        return 0;
+      }
       oput("\tldr\tr2, [r1]\n");
       oput("\tcmp\tr0, r2\n");
       lok = labn;
@@ -3252,11 +3580,14 @@ int emit_if(struct Node *nd) {
 }
 
 int emit_loop(struct Node *nd) {
-  int top; int end; int ob; int oc; int oj; int osv;
+  int top; int end; int ob; int oc; int oj; int osv; int ol;
   osv = b27act;
+  ol = len38act;
   oj = b27_find(nd);                    // rule 19: -1 unless b27_scan recorded
   if (oj >= 0) b27_stamp(oj);           // this very loop under the speed face
   b27act = oj;                          // (init lines ride before the header
+  len38act = -1;
+  if (optO && optSpeed) len38act = len38_find(nd);  // phase 38 proven guards
   top = labn;                           // label: with no continue in the body,
   end = labn + 1;                       // falling in is the loop's only entry)
   labn = labn + 2;
@@ -3268,7 +3599,7 @@ int emit_loop(struct Node *nd) {
   oc = loop_cont;
   loop_brk = end;
   loop_cont = top;
-  if (looprn >= 32) return edie("kiln: too many nested loops\n");
+  if (looprn >= 32) { len38act = ol; return edie("kiln: too many nested loops\n"); }
   loopregn[looprn] = regn;                    // a jump out unwinds regions to here
   looprn = looprn + 1;
   emit_stmts(nd->b);
@@ -3276,6 +3607,7 @@ int emit_loop(struct Node *nd) {
   loop_brk = ob;
   loop_cont = oc;
   b27act = osv;                               // the latch's cursor bumps are in
+  len38act = ol;                              // restore the enclosing loop
   ol1("\tb.w\tkL%d\n", top);                  // the body: close the loop's scope
   ol1("kL%d:\n", end);
   return 0;
@@ -3361,11 +3693,14 @@ int emit_fn(struct Fn *f) {
   dyfitlab = -1;
   b27n = 0;
   b27act = -1;
+  len38n = 0;
+  len38act = -1;
   if (optO && optSpeed) b27_scan(f);    // phase 27 rule 19: record this fn's
                                         // firing loops and append their cursor
                                         // slots BEFORE the prologue bakes the
                                         // frame (law 4: plain and -Os never
                                         // scan, so they stay byte-identical)
+  if (optO && optSpeed) len38_scan(f);  // phase 38: saved-length guard proof
   ols("\t.global\t%s\n", f->name);                     // ld's entry is the one named main
   ols("%s:\n", f->name);
   fnlaboff = 0;
