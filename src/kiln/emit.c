@@ -1805,10 +1805,11 @@ struct Node *len38_final_latch(struct Node *cells, struct Sym *m) {
 // refuse.  On-path events go through the quiet whitelist; arm events the
 // path does not take are absorbed per W5 (len38_absorbed) or walked; and
 // when li lies outside the candidate's INNERMOST enclosing loop, the W4
-// catch-all walks everything up to the end of that loop's body: its back
-// edge re-enters below li, so the re-entry path does not re-pass it.  The
-// window walk records no guards - guard recording stays in
-// len38_expr/len38_body_stmt.
+// catch-all walks everything up to the end of the OUTERMOST enclosing
+// loop's body with the same per-event treatment: re-entry can happen at
+// any ancestor's back edge, and only the outermost range covers every
+// ancestor's body.  The window walk records no guards - guard recording
+// stays in len38_expr/len38_body_stmt.
 
 int len38_discfind(struct Node *loop) {
   int i;
@@ -2058,38 +2059,60 @@ int len38_window_ok(struct Fn *f, struct Node *loop) {
     }
     i = i + 1;
   }
-  // W4 (fixed per the law): the skip tests only the candidate's INNERMOST
-  // enclosing loop.  li inside its body span means every path back to the
-  // head re-enters that body top past li - block scoping keeps li on the
-  // way to the head, and the W1 on-path test keeps li on the trunk - and
-  // the window resets on re-entry.  An ancestor containing li does not
-  // qualify: the innermost loop's back edge re-enters below li, so a
-  // length-changing event after the candidate inside that body (range61's
-  // clear fb) would never be re-judged once an ancestor made the skip
-  // vacuous.  When li lies outside the innermost span, every event from li
-  // to the end of that loop's body must be quiet: its back edge re-enters
-  // without re-passing li.  Ancestors' tails above the innermost body need
-  // no walk: a path reaching the head from them re-enters through the
-  // innermost loop's head, and only the trips that reach the head matter -
-  // those re-pass li on the trunk.  The candidate's own span rides behind
-  // the head gate and the body grammar.
+  // W4 (re-review round 2): the inloop SKIP tests only the candidate's
+  // INNERMOST enclosing loop.  li inside its body span means every path
+  // back to the head re-enters that body top past li - block scoping keeps
+  // li on the way to the head, and the W1 on-path test keeps li on the
+  // trunk - and the window resets on re-entry.  An ancestor containing li
+  // does not qualify for the skip: the innermost loop's back edge re-enters
+  // below li, so a length-changing event after the candidate inside that
+  // body (range61's clear fb) would never be re-judged once an ancestor
+  // made the skip vacuous.  But the skip's RANGE is the OUTERMOST enclosing
+  // loop's body end: re-entry can happen at ANY ancestor's back edge, and a
+  // re-entry at an ancestor Lm's back edge descends from Lm's head to the
+  // candidate without re-passing li (li above Lm's body top, or in a
+  // sibling branch), so any hazard in Lm's body between the candidate and
+  // Lm's latch runs with stale L (range62/63's middle-ancestor clear fb).
+  // Only the outermost range covers every ancestor's body.  The range is
+  // judged with W3's per-event treatment - on-path events must be quiet,
+  // off-path events absorbed or quiet - not plain-quiet: argwalk's loop 43
+  // would otherwise over-refuse, its else-arm break at :58 sitting inside
+  // the outermost range but off-path and absorbed (if38).  The candidate's
+  // own span rides behind the head gate and the body grammar.
   // The candidate's innermost enclosing loop is its discovery parent:
   // len38evloop[hd] would be the candidate itself (the head-condition
   // event is recorded with curloop pointing at the loop being
   // discovered).
   lp = len38discpar[kc];
-  lk = -1;
+  k = -1;
   inloop = 0;
   if (lp) {
-    lk = len38_discfind(lp);
-    if (lk < 0) return 0;      // an undiscovered enclosing loop: refuse
-    if (li > len38dischead[lk] && li < len38discbody[lk]) inloop = 1;
+    k = len38_discfind(lp);
+    if (k < 0) return 0;      // an undiscovered enclosing loop: refuse
+    if (li > len38dischead[k] && li < len38discbody[k]) inloop = 1;
+  }
+  // the W4 range: the outermost enclosing loop's body end
+  lk = -1;
+  lp = len38discpar[kc];
+  while (lp) {
+    k = len38_discfind(lp);
+    if (k < 0) return 0;      // an undiscovered enclosing loop: refuse
+    lk = k;
+    lp = len38discpar[k];
   }
   if (lk >= 0 && !inloop) {
     i = li + 1;
     while (i < len38discbody[lk]) {
       if (i < hd || i >= len38discbody[kc]) {
-        if (!len38_ev_quiet(i, L, m, minode)) return 0;
+        if (len38_ev_onpath(i, hd)) {
+          if (!len38_ev_quiet(i, L, m, minode)) return 0;
+        }
+        else {
+          fork = len38_ev_divfork(i, hd);
+          if (!fork || !len38_absorbed(fork, li, hd)) {
+            if (!len38_ev_quiet(i, L, m, minode)) return 0;
+          }
+        }
       }
       i = i + 1;
     }

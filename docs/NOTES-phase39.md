@@ -234,11 +234,17 @@ prebase/depth segment mechanics are gone: the window restarts at every
   walk order, and li is dominated by the body top of the fork's innermost
   enclosing loop — li inside that loop's span, in no open arm, with no
   loop head between that loop's head and the fork's condition; else it
-  must be quiet too), W4 (fix round 1: the skip tests only the candidate's
-  INNERMOST enclosing loop — when li lies outside that loop's body span,
-  everything up to the end of its body must be quiet, minus the
-  candidate's own span; an ancestor containing li does not make the skip
-  vacuous, because the innermost back edge re-enters below li). The
+  must be quiet too), W4 (fix round 2: the skip tests only the candidate's
+  INNERMOST enclosing loop — li inside that loop's body span means the
+  window re-captures on re-entry, so W4 is not needed; an ancestor
+  containing li does not make the skip vacuous, because the innermost
+  back edge re-enters below li. When li lies outside the innermost span,
+  W4 walks [li+1, the OUTERMOST enclosing loop's body end) minus the
+  candidate's own span with W3's per-event treatment — on-path events must
+  be quiet, off-path events absorbed or quiet: re-entry can happen at any
+  ancestor's back edge and only the outermost range covers every ancestor's
+  body; plain-quiet over that range would over-refuse argwalk's loop 43,
+  whose else-arm break is off-path but absorbed). The
   read-kind check is spelled inline (base
   NVar sym, !isparam, kind KBuf/KArrByte/KArrInt) — `len38_direct_read`
   is Task 5's and is not referenced.
@@ -383,10 +389,13 @@ inner loop after the candidate) was accepted, then the inner back edge
 re-entered with L stale. The fixed test uses only the candidate's
 innermost enclosing loop - its discovery parent (`len38discpar[kc]`;
 `len38evloop[hd]` would be the candidate itself, the head event is
-recorded with curloop pointing at the loop being discovered) - and the
-W4 range ends at that loop's body end. Ancestors' tails above it need no
-walk: a path reaching the head from them re-enters through the innermost
-head, and only trips that reach the head matter.
+recorded with curloop pointing at the loop being discovered).
+(Round 2 correction: round 1 also shrank the W4 RANGE to the innermost
+body end and claimed ancestors' tails needed no walk - that claim was
+FALSE. Re-entry can happen at ANY ancestor's back edge, which skips li;
+the range is restored to the OUTERMOST body end and judged with W3's
+on-path/absorbed treatment. See "Fix round 2 (re-review)" below and
+range62/range63.)
 
 **Finding 3 (Important) - discovery-cap overflow proved over missing
 events.** The skip-safety argument covered only the forward slice; W4's
@@ -409,8 +418,90 @@ range50's inner flip HOLDS (inloop=1, li inside the innermost = the
 outer loop), range51 still refuses at the same W3/W5 gate (li outside
 the outer body span fails the new predicate's (c) too), and argwalk's
 gate stack is unchanged: 43 window-ACCEPTED with inloop=0 (li :37 is not
-inside L40 - W4 applies and passes, every event to the end of L40's body
-is quiet) -> alias-risk; 56 window-ACCEPTED with inloop=1 (li inside
-L35) -> alias-risk. argwalk stays byte-identical on both faces, digest
-758925. Goldens: only range59/60/61's nine new files; nothing else
-moved. `--pc` 516; `--opt-asm` 40 opt cases, zero FAIL.
+inside L40; round 2: W4 walks to the end of the OUTERMOST body, L33, and
+passes under W3's on-path/absorbed treatment - the else-arm break is
+off-path but absorbed by if38) -> alias-risk; 56 window-ACCEPTED with
+inloop=1 (li inside L35) -> alias-risk. argwalk stays byte-identical on
+both faces, digest 758925. Goldens: only range59/60/61's nine new files;
+nothing else moved. `--pc` 516; `--opt-asm` 40 opt cases, zero FAIL.
+
+## Fix round 2 (re-review): the W4 range must cover every ancestor
+
+The scoped re-review of afda6b8 found Finding 1 (W5 absorption), the
+discovery-cap Important, and the W1 on-path addition all addressed/sound,
+but Finding 2 (W4) not addressed in substance, and the round-1 fix
+introduced a NEW Critical regression.
+
+**The regression (S1, new Critical).** Round 1 did the right thing for the
+inloop test - it tests only the candidate's innermost enclosing loop (via
+`len38discpar[kc]`), and range61 pins that. But it ALSO shrank the W4
+RANGE from the outermost body end to the innermost body end (`lk` became
+the discovery parent). Re-entry can happen at ANY enclosing loop's back
+edge, so the range must cover every ancestor's body. Probe S1 (li before
+EVERY enclosing loop; `clear fb` in the MIDDLE ancestor's body after the
+innermost loop; 3 nested loops): the base REFUSED it (inloop=0 -> W4 ran
+to the OUTERMOST body end -> the hazard judged -> NClear -> refuse); the
+round-1 head ACCEPTED it (the range ended at the innermost body end, the
+hazard fell past it, guard elided). Runtime: the middle ancestor's second
+trip re-runs the head with L stale - the exact misfire class range51/59/60/61
+pin.
+
+**The false claim (S2, pre-existing acceptance).** Probe S2 (li on the
+OUTERMOST body trunk; same middle-ancestor hazard): the base accepted it
+too (any-ancestor inloop=1 skipped W4), so it is pre-existing - but the
+round-1 comment claimed "ancestors' tails above the innermost body need no
+walk ... those re-pass li on the trunk", which is FALSE: the middle
+ancestor's back edge re-enters below li and the path to the head skips li,
+so L is stale there.
+
+**The fix (controller-verified sound against every pin).**
+1. Keep the innermost-only inloop test (round 1's correct part).
+2. Restore the W4 range to the OUTERMOST enclosing loop's body end (walk
+   `len38discpar` up to the last discovered ancestor, as the base did).
+3. Judge that range with W3's per-event treatment - on-path events must be
+   quiet, off-path events absorbed or quiet - over [li+1,
+   discbody[outermost]) minus the candidate's own span. This is
+   load-bearing: PLAIN-quiet over the outermost range would over-refuse
+   argwalk's loop 43, because the else-arm `break` at argwalk.kiln:58
+   falls inside the range. With the absorbed treatment, loop 43's else arm
+   is off-path and ABSORBED (if38 satisfies the absorption predicate for
+   hd43: if38 in the head's chain, li strictly before it, li dominated by
+   L35's body top), so it is exempt and loop 43 stays window-ACCEPTED.
+   Loop 56 stays accepted via inloop=1 (li :37 inside L35, its innermost
+   enclosing loop).
+
+Why the range must be outermost: a re-entry at an ancestor Lm's back edge
+descends from Lm's head to the candidate; if li is not re-passed on that
+descent (li above Lm's body top, or in a sibling branch), any hazard in
+Lm's body between the candidate and Lm's latch runs with stale L. Only the
+outermost range covers every ancestor's body. Both probes' hazard is a
+straight-line `clear fb` in a middle ancestor - off-path, NOT absorbed (no
+fork arm), NOT quiet (NClear) -> refuse.
+
+**Fixtures.** range62.kiln (from probe S1) and range63.kiln (from probe
+S2), both `## opt: bless-plain` + nominal `## exit: 1`. Over-admission
+demonstrated on the afda6b8 build: both `cand: ACCEPTED`, 0 `bhs` on the
+-O face (elided) vs plain's 3. Post-fix both REFUSE at W4 (on-path
+`clear fb`, lk=0 = outermost), -O face carries 1 `bhs` (guard restored).
+
+**Gate state, traced before and after (then traces removed, grep
+LEN39DBG = 0):**
+- range62 (S1): ACCEPTED (lk=2 innermost) -> REFUSED W4 onpath i=17 (lk=0).
+- range63 (S2): ACCEPTED (lk=2 innermost) -> REFUSED W4 onpath i=17 (lk=0).
+- range50 inner flip HOLDS: ACCEPTED (inloop=1), golden unmoved.
+- range51 REFUSED W3/W5 offpath i=7 (same gate), golden unmoved.
+- range59 REFUSED W3/W5 offpath i=8 (same gate), golden unmoved.
+- range60 REFUSED W1 li off-path (same gate), golden unmoved.
+- range61 REFUSED W4 onpath i=13 (now judged in the outermost range; was
+  `W4 i=13 lk=1` innermost in round 1), golden unmoved.
+- argwalk gate stack unchanged: 35 refuses at window; 43 window-ACCEPTED
+  (inloop=0, lk=0 outermost, W4 passes with the absorbed else arm) ->
+  alias-risk; 56 window-ACCEPTED (inloop=1) -> alias-risk. argwalk
+  byte-identical both faces, digest 758925.
+
+**Commands / results:** `make` exit 0 (kiln.bin 392333 B, +220);
+`--bless-optasm` wrote only range62/63's six goldens, zero movement
+elsewhere (261 = 259 + 2); `--opt-asm` `ok: 17 app(s), 202 golden(s), 42
+opt case(s)` zero FAIL; `--pc` `ok: 516 case(s)`; bench honesty gate ok
+(`ok: 1 twins, digests equal across all builds`), sizes 5262/2672 B;
+direct qemu `check 758925`.

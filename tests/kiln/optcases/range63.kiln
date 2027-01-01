@@ -1,0 +1,45 @@
+# opt case: phase 39 negative - the W4 inloop skip must not go vacuous
+# for an ancestor that merely contains li. li sits on the OUTERMOST body
+# trunk; clear fb falls in the MIDDLE ancestor's body after the innermost
+# loop; three nested loops. The candidate's innermost enclosing loop does
+# not contain li, so the skip does not fire and W4 walks: the range runs
+# to the OUTERMOST body end, where the straight-line clear fb is on-path
+# and not quiet -> refuse. The old any-ancestor test set inloop=1 from
+# the outer trunk and skipped W4, accepting this; the skip must test only
+# the innermost enclosing loop, and the range must still cover every
+# ancestor's body. bless-plain, not plain: since phase 33 every program
+# with a kernel call has a shared kLsys helper, so -O and plain bytes can
+# never be equal (see tiny.kiln); bless-plain pins all three faces.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    let outer = 0;
+    let b = 0;
+    let q = 0;
+    let total = 0;
+    while (outer < 2) {
+      let L = len fb;
+      while (b < 2) {
+        q = 0;
+        while (q < 2) {
+          let m = 0;
+          while (m < L) {
+            total = total + fb[m];
+            m = m + 1;
+          }
+          q = q + 1;
+        }
+        clear fb;
+        b = b + 1;
+      }
+      outer = outer + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 1
+## opt: bless-plain
