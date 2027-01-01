@@ -1593,15 +1593,25 @@ int b27_find(struct Node *loop) {
   return -1;
 }
 
-// Phase 38: a saved len fb is equal to the guard's live length only for the
-// straight-line shape proved here.  This is deliberately not a general alias
-// or LICM pass.  The accepted body has no conditional branch, call, borrow,
-// nested loop, return, or non-matching index.  Its final unit latch and the
-// loop-head compare set flags before the next conditional branch, which is
-// the emitter-side flag-dead proof for removing the guard's compare/branch.
+// Phase 38/39: a saved len fb equals the guard's live length under the
+// window law (spec 2027-01-01-kiln-phase39-immutable-length-in-context,
+// W1-W5): W1 capture, W2 head/latch shape, W3 quiet window, W4 quiet
+// re-entry, W5 a sibling arm absorbed only when every path from its join
+// re-passes L's init.  The two-phase scan validates it: phase 1 records
+// every statement and condition with its loop and fork chain, phase 2
+// proves each discovered loop over the completed walk; a cap overflow
+// poisons the walk, never proves over a truncated one.  Deliberately not
+// a general alias or LICM pass.  The body may carry break-only if arms
+// (a bare condition, no else, one NBreak); a call, borrow, nested loop,
+// return, or non-matching index still refuses.
+// Flag-dead (W6): the elision drops the bounds-check load+cmp+trap-branch
+// as one contiguous pair, so nothing between its cmp and branch reads
+// its flags; every remaining conditional branch sets its own first:
+// emit_if's `cmp r0, #0` before its branch, the loop head's own cmp, and
+// the comparison operators' cmp/ite (emit_cc, emit_logic, emit_norm01).
 // The accepted scalar stores and direct-Buf arm have no ! or post-index
 // writeback; every operation that could emit one is refused.  The same
-// straight-line proof gives the CFG and single-counter-write checks.
+// proof gives the CFG and single-counter-write checks.
 #define LEN38MAX 8
 #define LEN38MAXG 16
 #define LEN38PREMAX 128      // phase 39 grew this from 64: the two-phase

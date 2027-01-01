@@ -665,7 +665,9 @@ and range55 calls exit(). Decision (controller ruling 1): range55 carries
 (range55.s, range55.plain.s, range55.os.s — the three faces differ) are
 blessed. The fixture header records the reason. The refusal pin is unchanged:
 the blessed goldens pin the refused shape (guards kept) on all three faces —
-confirmed, all three carry the 2 `bhs` guards.
+confirmed: the -O and -Os faces carry the 2 `bhs` guards, the plain face the
+2 `cmp r0, r2 / blo.w / b.w dyntrap` pairs (the emit-site spelling; the
+`bhs.w` on that face are the push-growth heap checks, not len38 guards).
 
 ## range54 elision attribution (before-vs-after -O diff, both guard sites)
 
@@ -725,8 +727,11 @@ never reach the body walk); range45 latch, range46 W1 (unchanged).
 `--bless-optasm` wrote exactly range54's and range55's six new faces
 (range54.{s,os.s,plain.s}, range55.{s,os.s,plain.s}); `git status` shows no
 other golden moved. range54's -O face (range54.s) carries 0 `bhs` (elided);
-its .os.s and .plain.s faces carry 2 (the proof is -O-only). range55's three
-faces each carry 2 `bhs` (refusal pinned).
+its .os.s face carries 2 `bhs` (the proof is -O-only) and its .plain.s face
+carries the 2 `cmp r0, r2 / blo.w / b.w dyntrap` guard pairs (emit-site
+spelling; the 2 `bhs.w` there are the push-growth heap checks, not len38
+guards). range55's refusal is pinned the same way: 2 `bhs` on the -O/-Os
+faces, 2 emit-site guard pairs on the plain face.
 
 ## Suite results
 
@@ -896,3 +901,202 @@ unmoved (their -O faces already carried the elided shape).
 - bench argwalk: honesty gate ok (`ok: 1 twins, digests equal across all
   builds`); sizes 5262 B (kiln) unchanged; direct qemu `check 758925` on
   both the HEAD and the new -O build.
+
+---
+
+# Phase 39 notes — flag-dead re-check, full validation, handover (Task 6)
+
+Date: 2027-01-01. Branch: kiln-39, on top of 0f56c4c. The proof comment at
+the top of the len38 section (emit.c) is rewritten for the in-context shape:
+the window law (W1-W5, cited to the spec), the two-phase scan, the
+absorption rule, and the flag-dead argument covering the real conditional
+arms. No code behavior changed: the commit is the comment plus these two
+docs. Everything below was run at this head.
+
+## The flag-dead attribution pass (Step 2)
+
+The elision removes the bounds-check load+cmp+trap-branch as one contiguous
+pair (the len38_guard arm of the NIndex read, emit.c:2922), so nothing
+between its cmp and branch can read its flags. Every remaining conditional
+branch must set its own flags first. Checked over the five elided -O
+goldens (range50/52/54/56/57): every conditional branch in each whole -O
+file (a superset of the candidate loop's body) is immediately preceded by
+its own cmp, or by an ite whose own cmp precedes it.
+
+| golden | conditional branches | without their own cmp |
+|---|---|---|
+| range50.s | 13 | 0 |
+| range52.s | 11 | 0 |
+| range54.s | 12 | 0 |
+| range56.s | 24 | 0 |
+| range57.s | 17 | 0 |
+
+The live case is range54's break branch: `cmp r0, #0 / bne kL12` (the
+`if (fb[m]) break`), emitted by emit_if's own `cmp r0, #0` (emit.c:3967)
+before its branch. The loop head emits its own cmp (emit_loop, :3996), and
+the comparison operators emit their own cmp/ite (emit_cc :2730,
+emit_logic :2756, emit_norm01 :2719). Spot-check on the refusal pins:
+range51/53/55/58 keep their guards (1-2 `bhs` each on the -O faces).
+Runtime spot check: `check_kiln.py --pc range35` PASS (the trap pin: the
+index-writing loop keeps its check and traps at 7).
+
+## The final gate stack (what refused what, before and after)
+
+Before phase 39 (the Task 1 probe on the committed code): argwalk's hot
+loops 43/56 refused at eligible (nested in if arms and loops, straight=0);
+range47/48/49 refused at alias-risk (the function-wide call scan); range41
+and range42 refused at body-bad.
+
+After phase 39 (Task 5 head, traced in the task sections above):
+
+| candidate | verdict | gate |
+|---|---|---|
+| argwalk 33 | refused | head-shape (literal bound 250000) |
+| argwalk 35 | refused | W1 (bound n from argc, no len fb capture) |
+| argwalk 40 | refused | head-shape (literal bound 6) |
+| argwalk 43 | ADMITTED | window, fn_borrow_risk, body grammar all pass; guard elides |
+| argwalk 56 | ADMITTED | same; guard elides |
+| range41 | ADMITTED | flipped in Task 5 (rule 37 handover); guard elides |
+| range42 | refused | body-bad (NClear cell; NEq condition) |
+| range43 | accepted | the straight acceptance pin |
+| range44 | refused | body grammar (the wipe() NCall cell) |
+| range45 | refused | latch |
+| range46 | refused | W1 |
+| range47/48/49 | accepted | flipped in Task 3 (call before li); guards elide |
+| range50 | outer head-shape / inner accepted | the nested pin |
+| range51 | refused | W3/W5 (the off-path clear fb) |
+| range52 | elided | Task 3 (call before the window) |
+| range53 | refused | quiet whitelist (call in the window) |
+| range54 | elided | Task 4 (break-only if arm) |
+| range55 | refused | body grammar (second statement in the break arm) |
+| range56 | elided | Task 5 (the loop-43 mini shape) |
+| range57 | elided | Task 5 (the loop-56 mini shape) |
+| range58 | refused | wrong-counter index on the proved base |
+| range59/60/61 | refused | W3/W5, W1, W4 (the window-law counterexamples) |
+| range62/63 | refused | W4 (ancestor re-entry; fix round 2) |
+| prelude fns | refused | head-shape or W1 |
+| edit/rmk | refused | W1 |
+
+No loop that phase 38 refused for a soundness reason is admitted: the
+admissions are exactly the shapes the spec targets (nested, branched,
+window-local calls, break arms, the widened grammar), and every refusal pin
+keeps its guard by construction. The probe had no negative result: the GO
+ruling held and Tasks 2-5 all landed.
+
+## The fixtures and what they pin
+
+- range41 (exit 4): the len38 elision pin, flipped from optk rule 37 in
+  Task 5; -O face elides, plain/-Os unchanged.
+- range42 (exit 1): refusal (NClear cell + NEq condition); guards kept.
+- range43 (exit 2): the straight acceptance pin.
+- range44 (exit 1): refusal (user call wipe() in the body).
+- range45 (exit 2): refusal (no final latch).
+- range46 (compile-only): refusal (W1, no `let L = len fb`).
+- range47/48/49 (exit 133): acceptance pins, flipped in Task 3 (a user call
+  before `let L = len fb`, clean window, clean body); -O faces elide.
+- range50 (exit 2): the nested pin; outer loop refuses at head-shape,
+  inner loop accepted.
+- range51 (exit 1): refusal (W3/W5: the off-path `clear fb`).
+- range52 (exit 2): acceptance (a user call before the window); -O elides.
+- range53 (exit 2): refusal (a call in the window, on the path).
+- range54 (exit 1): acceptance (break-only if arm over a proved read);
+  both fb[m] sites elide.
+- range55 (exit 1): refusal (a second statement in the break arm).
+- range56 (exit 72): acceptance (the loop-43 mini shape: TNe + region-array
+  reads); both fb[m] sites elide, tb/toff checks kept.
+- range57 (exit 14): acceptance (the loop-56 mini shape: TOr + comparisons
+  + arithmetic); the fb[j] guard elides.
+- range58 (exit 2): refusal (an index on the proved base with the wrong
+  counter); guards kept on all three faces.
+- range59/60/61 (exit 1): the window-law soundness counterexamples
+  (fix round 1): W5 absorption with the head after the join, li off-path,
+  W4 with li in the outer loop.
+- range62/63 (exit 1): the W4 ancestor re-entry counterexamples (fix round
+  2): a middle-ancestor `clear fb` after the innermost loop.
+- range35 (pre-existing): the runtime trap pin (an index-writing loop keeps
+  its check and traps at 7); re-run PASS at this head.
+
+All new fixtures carry `## opt: bless-plain` (the phase-33 contract: every
+program with a kernel call has the shared kLsys helper, so -O and plain
+bytes can never be equal).
+
+## Golden attributions
+
+Elided -O faces (0 `bhs`, range43's established shape): range41.s,
+range43.s, range47.s, range48.s, range49.s, range50.s, range52.s,
+range54.s, range56.s, range57.s. Refusal faces keep their guards on all
+three faces (range42/44/45/46/51/53/55/58/59/60/61/62/63: the -O/-Os faces
+carry `bhs`, the plain face the `cmp r0, r2 / blo.w / b.w dyntrap` pairs).
+The argwalk -O face moved in Task 5 (loops 43/56 guards + relay tails
+gone); the plain face is byte-identical.
+
+## Timing tables
+
+PC, `bench_kiln.py --pc --only argwalk` (best of 3 runs each):
+
+| build | ms | size B |
+|---|---|---|
+| cc | 634 | 2318 |
+| cc -O | 202 | 1192 |
+| kiln | 690 | 5262 |
+| kiln -O | 212 | 2644 |
+
+Honesty gate ok (`ok: 1 twins, digests equal across all builds`); direct
+qemu run of the -O build prints `check 758925`, time 212, exit 0. The kiln
+-O face CHANGED in Task 5 (the payoff: loops 43/56 elided), so this is
+elided-vs-pre-phase-39, not byte-identity: 212 ms against the 222-223 ms
+band Tasks 1-4 recorded is -10 to -11 ms (-4.5 to -5%), and -1 ms against
+Task 5's first run (213). qemu noise is real (Task 1's spread was +-1 ms),
+so the gain is at the edge of one sigma but consistent in direction with
+the elision (the -O image also shrank 28 B). A neutral result would be
+reported as found; this one is a small win, stated as such.
+
+Board, `bench_kiln.py --board --only argwalk` (one run each):
+
+| build | ms |
+|---|---|
+| cc | 15150 |
+| cc -O | 5720 |
+| kiln | 16152 |
+| kiln -O | 5587 |
+
+Honesty gate ok (`ok: 1 twins, digests equal across all builds (board, one
+run each)`). kiln -O / cc -O is 0.98x: the board is where the elision's
+per-iteration saving shows (the header-length load, the compare, and the
+trap branch gone per guard read), and 5587 ms sits below the phase-38
+board one-run band (5699-5768 ms). One run, not a stable benchmark claim.
+
+## Suite results (Task 6)
+
+- `make`: exit 0, both faces (root/bin/kiln.bin rebuilt by the committed
+  cc; the edited emit.c stays in the bootstrap subset).
+- `make ref`: exit 0. `check_ref.py`: 38 identical, 0 different.
+- `check_kiln.py --pc`: `ok: 516 case(s)`.
+- `check_kiln.py --opt-asm`: `ok: 17 app(s), 202 golden(s), 49 opt case(s)`
+  — zero FAIL (49 = baseline 36 + the 13 phase-39 optcases); app .s size
+  unchanged (616585 -> 434634).
+- `check_edit.py --pc`: `ok: 14 case(s)`.
+- `check_toolchain.py --pc`: `ok: 12 toolchain cases, 7 error cases,
+  symbols, archive, driver`. (`--selfhost` is board-only; the board leg
+  below covers it.)
+- Board leg 1, `bench_kiln.py --board --only argwalk`: table above,
+  digests equal across all four builds.
+- Board leg 2, `check_edit.py --board`: `ok: 16 case(s)`.
+- Board leg 3, `check_toolchain.py --selfhost`: `ok: selfhost` — the board
+  rebuilt cc, as, ld, ar, nm, objdump and kiln byte-identically (kiln2.bin
+  392573 bytes == root/bin/kiln.bin), and the board-built cc2 passed
+  test4..test12 and test15.
+
+## What stayed refused, and why
+
+`continue`, `else` arms, nested `if` in a break arm, calls and borrows on
+the window path, `TPercent`/`TNot`/`TEq`/bitwise/unary in bodies, and
+`KArrStruct`/`KConst` read bases all still refuse: the proof's soundness
+argument (window law + flag-dead + single-counter-write) does not cover
+them, and every such shape keeps its runtime guard. The known gaps the
+controller tracks: rule 37's runtime-bound-form pin lost its dedicated
+fixture when range41 flipped to len38 (its code is untouched; coverage now
+rests on the app corpus); a guard-form read nested inside another read's
+index (tb[fb[m]]) has no fixture; len38_win_stmt's index-store clause keeps
+the inline predicate spelling (the read clause converged in Task 5); and
+range52/53's fixtures lack trailing newlines (cosmetic).
