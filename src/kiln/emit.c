@@ -1613,9 +1613,10 @@ int b27_find(struct Node *loop) {
                               // past 64; their loops refuse at W1/head-shape;
                               // bigframe's wide() at 262 has no loops and
                               // stays prefix_bad, a safe refusal).
-#define LEN38DISCMAX 64       // phase 39: discovered loops per function; the
-                              // walk skips discovery past it (a missed
-                              // candidate is a refusal, never a misfire)
+#define LEN38DISCMAX 64       // phase 39: discovered loops per function; past
+                              // it the walk is poisoned (sticky prefix_bad):
+                              // a miss refuses every candidate, never proves
+                              // over a truncated list
 #define LEN38FORKMAX 8        // phase 39: the open if-chain depth an event
                               // records; past it prefix_bad is a hard stop
 struct Node *len38loop[LEN38MAX];
@@ -1798,12 +1799,16 @@ struct Node *len38_final_latch(struct Node *cells, struct Sym *m) {
 // The window law (the spec's W1-W5) proved over the completed phase-1 walk.
 // The forward slice runs from the last `let L = len fb` (li) up to the
 // candidate's head in walk order; events before li are exempt - the window
-// restarts at every L init.  On-path events go through the quiet whitelist;
-// arm events the path does not take are absorbed per W5 or walked; and when
-// li lies outside every loop enclosing the candidate, the W4 catch-all
-// walks everything up to the end of the outermost enclosing loop's body:
-// the re-entry paths do not re-pass li.  The window walk records no guards -
-// guard recording stays in len38_expr/len38_body_stmt.
+// restarts at every L init.  li must also sit on the head's path: an li
+// inside an arm the head's path parts from is a capture some paths never
+// re-run, and the law's "last execution of L's init" is unclear there -
+// refuse.  On-path events go through the quiet whitelist; arm events the
+// path does not take are absorbed per W5 (len38_absorbed) or walked; and
+// when li lies outside the candidate's INNERMOST enclosing loop, the W4
+// catch-all walks everything up to the end of that loop's body: its back
+// edge re-enters below li, so the re-entry path does not re-pass it.  The
+// window walk records no guards - guard recording stays in
+// len38_expr/len38_body_stmt.
 
 int len38_discfind(struct Node *loop) {
   int i;
@@ -1853,11 +1858,31 @@ struct Node *len38_ev_divfork(int i, int hd) {
   return 0;
 }
 
-// W5 absorption: an arm the candidate's path does not take is exempt when
-// some loop enclosing the fork has the window's L init inside its body -
-// then every exit from the arm reaches the head only through that loop's
-// back edge, the body top, and the init again.  Not absorbed: the arm's
-// events must pass the quiet whitelist.
+// W5 absorption, derived from the law: "an if arm that is not on the
+// candidate's path is safe when every path from its join back to the
+// candidate head re-passes L's init".  E is an event inside an arm of the
+// fork G the candidate's path does not take; the arm is exempt only when
+// every path from E's arm's join back to the head re-passes li.  All of
+// these must hold; any failure sends E to the quiet whitelist (refusal is
+// always safe):
+//   (a) G is in the head's fork chain - the head sits inside one of G's
+//       arms, so taking E's arm skips the head on that pass and the head
+//       is re-reached only around a loop's back edge.  Without it, E's
+//       arm's join reaches the head on the same pass with L stale
+//       (range59's shape).
+//   (b) li is strictly before G's condition in walk order - li is not
+//       inside any arm of G.  A li in a sibling arm walked before the
+//       head's arm fails this: the trip that takes it runs the hazard and
+//       a later trip takes the head's arm with L stale (range60, the
+//       controller's corner).
+//   (c) li is dominated by the body top of G's INNERMOST enclosing loop
+//       Lg: li lies strictly inside Lg's body span, li sits in no open arm
+//       (its fork chain is empty), and no discovered loop's head event
+//       falls between Lg's head and G's condition - then every path from
+//       Lg's body top to the head passes li, and re-entry through Lg's
+//       back edge re-passes it.  An ancestor loop containing li does not
+//       qualify: a back edge of a loop between li and G re-enters below
+//       li (range61 is the W4 twin of this failure).
 int len38_fork_condidx(struct Node *fork) {
   int i;
   i = 0;
@@ -1868,20 +1893,33 @@ int len38_fork_condidx(struct Node *fork) {
   return -1;
 }
 
-int len38_absorbed(struct Node *fork, int li) {
-  struct Node *lp;
-  int i;
+int len38_absorbed(struct Node *fork, int li, int hd) {
+  int fc;
   int k;
-  i = len38_fork_condidx(fork);
-  if (i < 0) return 0;
-  lp = len38evloop[i];
-  while (lp) {
-    k = len38_discfind(lp);
-    if (k < 0) break;                   // an undiscovered parent: refuse
-    if (li > len38dischead[k] && li < len38discbody[k]) return 1;
-    lp = len38discpar[k];
+  int j;
+  struct Node *lp;
+  fc = len38_fork_condidx(fork);
+  if (fc < 0) return 0;
+  if (li >= fc) return 0;                        // (b)
+  j = 0;
+  while (j < len38evfn[hd]) {                    // (a)
+    if (len38evfork[hd * LEN38FORKMAX + j] == fork) break;
+    j = j + 1;
   }
-  return 0;
+  if (j >= len38evfn[hd]) return 0;
+  if (len38evfn[li] != 0) return 0;              // (c) li in no open arm
+  lp = len38evloop[fc];
+  if (!lp) return 0;
+  k = len38_discfind(lp);
+  if (k < 0) return 0;                           // undiscovered loop: refuse
+  if (li <= len38dischead[k] || li >= len38discbody[k]) return 0;
+  j = 0;
+  while (j < len38discn) {                       // (c) no loop head between
+    if (len38dischead[j] > len38dischead[k] && len38dischead[j] < fc)
+      return 0;                                  // Lg's head and the fork's cond
+    j = j + 1;
+  }
+  return 1;
 }
 
 // The quiet whitelist (W3): the window walk's own small grammar, wider than
@@ -1987,6 +2025,11 @@ int len38_window_ok(struct Fn *f, struct Node *loop) {
     i = i + 1;
   }
   if (li < 0) return 0;
+  // W1's window starts at the last li in walk order; when li sits inside
+  // an arm the head's path parts from, some path reaches the head without
+  // ever passing li - the law's "last execution of L's init" is unclear
+  // there, so refuse (the same on-path test W5's predicate makes for li).
+  if (!len38_ev_onpath(li, hd)) return 0;
   len38wfb = fb;
   // W2: exactly one `let m = 0` in the forward slice
   mi = -1;
@@ -2009,25 +2052,38 @@ int len38_window_ok(struct Fn *f, struct Node *loop) {
     }
     else {
       fork = len38_ev_divfork(i, hd);
-      if (!fork || !len38_absorbed(fork, li)) {
+      if (!fork || !len38_absorbed(fork, li, hd)) {
         if (!len38_ev_quiet(i, L, m, minode)) return 0;
       }
     }
     i = i + 1;
   }
-  // W4: the init outside every loop enclosing the candidate - the re-entry
-  // paths do not re-pass it, so every event up to the end of the outermost
-  // enclosing loop's body must be quiet too.  The candidate's own span rides
-  // behind the head gate and the body grammar.
-  lp = len38evloop[hd];
+  // W4 (fixed per the law): the skip tests only the candidate's INNERMOST
+  // enclosing loop.  li inside its body span means every path back to the
+  // head re-enters that body top past li - block scoping keeps li on the
+  // way to the head, and the W1 on-path test keeps li on the trunk - and
+  // the window resets on re-entry.  An ancestor containing li does not
+  // qualify: the innermost loop's back edge re-enters below li, so a
+  // length-changing event after the candidate inside that body (range61's
+  // clear fb) would never be re-judged once an ancestor made the skip
+  // vacuous.  When li lies outside the innermost span, every event from li
+  // to the end of that loop's body must be quiet: its back edge re-enters
+  // without re-passing li.  Ancestors' tails above the innermost body need
+  // no walk: a path reaching the head from them re-enters through the
+  // innermost loop's head, and only the trips that reach the head matter -
+  // those re-pass li on the trunk.  The candidate's own span rides behind
+  // the head gate and the body grammar.
+  // The candidate's innermost enclosing loop is its discovery parent:
+  // len38evloop[hd] would be the candidate itself (the head-condition
+  // event is recorded with curloop pointing at the loop being
+  // discovered).
+  lp = len38discpar[kc];
   lk = -1;
   inloop = 0;
-  while (lp) {
-    k = len38_discfind(lp);
-    if (k < 0) break;
-    lk = k;
-    if (li > len38dischead[k] && li < len38discbody[k]) inloop = 1;
-    lp = len38discpar[k];
+  if (lp) {
+    lk = len38_discfind(lp);
+    if (lk < 0) return 0;      // an undiscovered enclosing loop: refuse
+    if (li > len38dischead[lk] && li < len38discbody[lk]) inloop = 1;
   }
   if (lk >= 0 && !inloop) {
     i = li + 1;
@@ -2121,13 +2177,16 @@ int len38_collect_stmt(struct Fn *f, struct Node *st) {
   if (st->kind == NWhile) {
     // Discover the loop, then walk its body with curloop pointing at it: the
     // head condition event lands at dischead[k], the body span ends at
-    // discbody[k].  Past the discovery cap the loop is skipped whole.  That
-    // is safe because discn only grows: no candidate can be discovered after
-    // the cap, and every candidate discovered before it has its whole slice
-    // (li .. head) at earlier event indices - the skipped body's events could
-    // only belong to no slice.  A miss is a refusal, never a misfire.
+    // discbody[k].  Past the discovery cap the loop is skipped whole - and
+    // the walk is poisoned: prefix_bad is sticky, so every candidate
+    // refuses.  Skipping silently would prove over a truncated list: W4's
+    // range reaches past the head to the enclosing loop's body end, and a
+    // skipped loop's events can fall in an earlier candidate's W4 range,
+    // absent from the list (the old skip-safety argument covered only the
+    // forward slice).  Unreachable in today's corpus (needs 65+ loops in
+    // one function), but overflow refuses, never proves.
     k = len38discn;
-    if (k >= LEN38DISCMAX) return 0;
+    if (k >= LEN38DISCMAX) { len38prefix_bad = 1; return 0; }
     // Claim the slot before the body walk: nested loops discovered inside
     // the body must land in later slots, not overwrite this one.
     len38discn = k + 1;

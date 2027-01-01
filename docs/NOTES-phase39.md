@@ -213,21 +213,33 @@ prebase/depth segment mechanics are gone: the window restarts at every
   (`len38disc*`, cap LEN38DISCMAX=64). The discovery slot must be claimed
   (len38discn incremented) BEFORE the body walk or nested loops overwrite
   it — the first build had this wrong and discovered nothing (discn=0).
-- Overflow behavior: event-prefix and fork-chain overflow set the sticky
-  `len38prefix_bad`, which refuses every candidate (a truncated walk can
-  hide a length-changing event; proving over it would be a misfire).
-  Discovery-cap overflow skips the loop whole — safe because discn only
-  grows: no candidate can be discovered after the cap, and every candidate
-  before it has its whole slice at earlier event indices.
+- Overflow behavior: event-prefix, fork-chain and discovery-cap overflow
+  all set the sticky `len38prefix_bad`, which refuses every candidate (a
+  truncated walk can hide a length-changing event; proving over it would
+  be a misfire). The discovery-cap overflow used to skip the loop whole,
+  on the argument that every earlier candidate's slice sits at earlier
+  event indices — but W4's range reaches past the head to the enclosing
+  loop's body end, and a skipped loop's events can fall in an earlier
+  candidate's W4 range, absent from the list. Overflow refuses, never
+  proves (fix round 1, review finding 3).
 - `len38_window_ok`: W1 (last `let L = len fb` before the head, fb a direct
   non-param buf), W2 (exactly one `let m = 0` in the forward slice), W3
   (on-path events through the quiet whitelist `len38_win_expr`/
   `len38_win_stmt`; on-path = the event's fork chain is a prefix of the
-  head's), W5 (an off-path arm event is absorbed iff some loop enclosing
-  the fork has li inside its body span, else it must be quiet too), W4
-  (when li lies outside every loop enclosing the candidate, everything up
-  to the end of the outermost enclosing loop's body must be quiet, minus
-  the candidate's own span). The read-kind check is spelled inline (base
+  head's; fix round 1 adds: li itself must be on the head's path — an li
+  inside an arm the head's path parts from is a capture some paths never
+  re-run, and the law's "last execution of L's init" is unclear there),
+  W5 (fix round 1: an off-path arm event is absorbed only when the fork
+  is in the head's chain, li is strictly before the fork's condition in
+  walk order, and li is dominated by the body top of the fork's innermost
+  enclosing loop — li inside that loop's span, in no open arm, with no
+  loop head between that loop's head and the fork's condition; else it
+  must be quiet too), W4 (fix round 1: the skip tests only the candidate's
+  INNERMOST enclosing loop — when li lies outside that loop's body span,
+  everything up to the end of its body must be quiet, minus the
+  candidate's own span; an ancestor containing li does not make the skip
+  vacuous, because the innermost back edge re-enters below li). The
+  read-kind check is spelled inline (base
   NVar sym, !isparam, kind KBuf/KArrByte/KArrInt) — `len38_direct_read`
   is Task 5's and is not referenced.
 - Untouched, as the brief requires: `len38_expr`, `len38_body_stmt`, guard
@@ -336,3 +348,69 @@ goldens (range51.s, range51.plain.s, range51.os.s — the three faces
 differ) are blessed. The fixture header records the reason so nobody
 "fixes" it back. The refusal itself is pinned exactly as the brief wants:
 the window law refuses the inner loop and the guard stays on every face.
+
+## Fix round 1 (review): the window law's absorption and inloop tests
+
+The reviewer found two Critical soundness holes and one Important one in
+the 6a9aed1..8c1554b range. All three are fixed; the counterexample
+shapes are pinned as refusal fixtures range59/60/61 (all
+`## opt: bless-plain`, goldens blessed).
+
+**Finding 1 (Critical) - W5 absorption was unsound.** The old rule
+absorbed an off-path event when SOME loop enclosing the fork had li in
+its body span. That drops events the law would judge: when the head is
+not inside the fork's arm chain, the arm's join reaches the head on the
+same pass with L stale (range59: li inside the enclosing loop,
+`clear fb` in the off-path arm, head after the join -> accepted, then a
+silent OOB read on the outer==1 trip). The fixed predicate, derived from
+the law's "every path from its join back to the head re-passes L's
+init": absorb only when (a) the fork is in the head's fork chain (the
+head sits inside one of the fork's arms, so taking the off-path arm
+skips the head on that pass), (b) li is strictly before the fork's
+condition in walk order (li is not inside any arm of the fork - the
+controller's corner, range60: li and the hazard in a sibling arm walked
+before the head's arm), and (c) li is dominated by the body top of the
+fork's INNERMOST enclosing loop: li inside that loop's span, li in no
+open arm, and no loop head between that loop's head and the fork's
+condition (a loop between li and the fork re-enters below li on its back
+edge). Any failure: the event goes to the quiet whitelist.
+
+**Finding 2 (Critical) - W4's inloop skip matched any ancestor.** The old
+test set inloop when li lay inside ANY enclosing loop's span and then
+skipped W4 entirely. An ancestor does not re-pass li on the innermost
+loop's back edge: range61 (li in the outer loop, `clear fb` inside the
+inner loop after the candidate) was accepted, then the inner back edge
+re-entered with L stale. The fixed test uses only the candidate's
+innermost enclosing loop - its discovery parent (`len38discpar[kc]`;
+`len38evloop[hd]` would be the candidate itself, the head event is
+recorded with curloop pointing at the loop being discovered) - and the
+W4 range ends at that loop's body end. Ancestors' tails above it need no
+walk: a path reaching the head from them re-enters through the innermost
+head, and only trips that reach the head matter.
+
+**Finding 3 (Important) - discovery-cap overflow proved over missing
+events.** The skip-safety argument covered only the forward slice; W4's
+range reaches past the head, and a skipped loop's events can fall in an
+earlier candidate's W4 range. Overflow now sets the sticky
+`len38prefix_bad`. Unreachable in today's corpus (needs 65+ loops in one
+function).
+
+**W1 addition.** li must also sit on the head's path (its fork chain a
+prefix of the head's): an li inside an arm the head's path parts from is
+a capture some paths never re-run, and the law's "last execution of L's
+init" is unclear there. Refuse and say so - this is the constraint's
+unclear-shape rule applied at the window's start. range60 is caught here.
+
+Gate state, traced before and after (then traces removed, grep
+LEN39DBG = 0): range59 ACCEPTED -> REFUSED W3/W5 (the arm's `clear fb`,
+fork not in the head's chain); range60 ACCEPTED -> REFUSED W1 (li
+off-path); range61 ACCEPTED -> REFUSED W4 (the inner loop's `clear fb`).
+range50's inner flip HOLDS (inloop=1, li inside the innermost = the
+outer loop), range51 still refuses at the same W3/W5 gate (li outside
+the outer body span fails the new predicate's (c) too), and argwalk's
+gate stack is unchanged: 43 window-ACCEPTED with inloop=0 (li :37 is not
+inside L40 - W4 applies and passes, every event to the end of L40's body
+is quiet) -> alias-risk; 56 window-ACCEPTED with inloop=1 (li inside
+L35) -> alias-risk. argwalk stays byte-identical on both faces, digest
+758925. Goldens: only range59/60/61's nine new files; nothing else
+moved. `--pc` 516; `--opt-asm` 40 opt cases, zero FAIL.

@@ -1,0 +1,39 @@
+# opt case: phase 39 negative - W5 absorption must not fire when the
+# candidate head sits AFTER the fork's join. The off-path arm clears fb,
+# li lies inside the enclosing loop, but the head is in no arm of the
+# fork: the arm's join reaches the head on the same pass with L stale, so
+# the law's "every path from its join back to the head re-passes L's
+# init" fails. Absorption requires the fork in the head's own chain:
+# refuse, and the guard stays on every face. bless-plain, not plain: since
+# phase 33 every program with a kernel call has a shared kLsys helper, so
+# -O and plain bytes can never be equal (see tiny.kiln); bless-plain pins
+# all three faces.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    let outer = 0;
+    let total = 0;
+    while (outer < 3) {
+      let L = len fb;
+      if (outer == 1) {
+        clear fb;
+      }
+      else {
+        total = total + 1;
+      }
+      let m = 0;
+      while (m < L) {
+        total = total + fb[m];
+        m = m + 1;
+      }
+      outer = outer + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 1
+## opt: bless-plain

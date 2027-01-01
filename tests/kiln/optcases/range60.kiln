@@ -1,0 +1,39 @@
+# opt case: phase 39 negative - the W5 absorption corner: li and the
+# hazard sit INSIDE a divergent arm of the same fork, walked before the
+# head's arm. The head-chain test passes (the fork is in the head's
+# chain) and li lies inside the enclosing loop's span, yet the trip that
+# takes the li arm runs clear fb, and a later trip takes the head's arm
+# with L stale - the join-to-head path skipped li's re-init. Absorption
+# requires li strictly before the fork's condition in walk order (and li
+# on the head's path): refuse, and the guard stays on every face.
+# bless-plain, not plain: since phase 33 every program with a kernel call
+# has a shared kLsys helper, so -O and plain bytes can never be equal (see
+# tiny.kiln); bless-plain pins all three faces.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    let outer = 0;
+    let total = 0;
+    while (outer < 3) {
+      if (outer == 1) {
+        let L = len fb;
+        clear fb;
+      }
+      else {
+        let m = 0;
+        while (m < L) {
+          total = total + fb[m];
+          m = m + 1;
+        }
+      }
+      outer = outer + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 1
+## opt: bless-plain

@@ -1,0 +1,39 @@
+# opt case: phase 39 negative - W4's inloop skip must test only the
+# candidate's INNERMOST enclosing loop. li lies inside the outer loop,
+# but the hazard (clear fb) sits inside the inner loop after the
+# candidate: the inner loop's back edge re-enters below li and re-runs
+# the counter init, so a second trip's head reads fb with the pre-clear
+# length. An ancestor containing li does not make W4 vacuous - the skip
+# is sound only when every path back to the head re-passes li, and the
+# innermost back edge does not. Refuse, and the guard stays on every
+# face. bless-plain, not plain: since phase 33 every program with a
+# kernel call has a shared kLsys helper, so -O and plain bytes can never
+# be equal (see tiny.kiln); bless-plain pins all three faces.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    push fb, 0;
+    let outer = 0;
+    let P = 0;
+    let total = 0;
+    while (outer < 3) {
+      let L = len fb;
+      while (P < 2) {
+        let m = 0;
+        while (m < L) {
+          total = total + fb[m];
+          m = m + 1;
+        }
+        clear fb;
+        P = P + 1;
+      }
+      outer = outer + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 1
+## opt: bless-plain
