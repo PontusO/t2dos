@@ -505,3 +505,104 @@ elsewhere (261 = 259 + 2); `--opt-asm` `ok: 17 app(s), 202 golden(s), 42
 opt case(s)` zero FAIL; `--pc` `ok: 516 case(s)`; bench honesty gate ok
 (`ok: 1 twins, digests equal across all builds`), sizes 5262/2672 B;
 direct qemu `check 758925`.
+
+---
+
+# Phase 39 notes — window-local call gate (Task 3)
+
+Date: 2027-01-01. Branch: kiln-39, on top of 52da54f. The function-wide
+alias scan is gone: `len38_cand` now calls `len38_fn_borrow_risk` (the
+KBuf/KStructB param scan plus an NBorrow-only body scan) in place of
+`len38_alias_risk`, and the window walk's quiet whitelist is the sole
+call/borrow gate. Deleted in this commit: `len38_call_risk` (the
+builtin-contract logic — user calls, pool/reserve, S/B/M contracts) and
+`len38_alias_form`'s NCall arm (the function-wide call scan itself);
+`len38_alias_risk` is replaced by `len38_fn_borrow_risk` plus the new
+`len38_borrow_form` (the recursive NBorrow scan). The window walk is
+untouched: `len38_ev_quiet` still refuses every NCall/NBorrow node on
+the path, if/while conditions included.
+
+## The range47/48/49 flip (controller ruling, post-probe)
+
+These three phase-38 refusal pins now ACCEPT: their -O goldens moved
+(range47.s/48.s/49.s — the elided-guard shape; the .plain.s and .os.s
+faces did NOT move, the proof is -O-only). Their headers now record the
+new pin state; `## exit: 133` and `## opt: bless-plain` unchanged.
+
+The plan's Task 3 brief never mentions these fixtures; the dispatch's
+"they stay refused (NBorrow)" bar was a controller pre-analysis, and a
+debug probe proved its mechanism claim wrong before anything was
+deleted:
+
+- The probe (temporary prints on the refuse paths, reverted) shows all
+  four phase-38 alias-risk refusals are the NCall arm with builtin_num
+  -1 — user calls: range44 `wipe` (line 22), range47 `glob` (13),
+  range48 `glob` (13), range49 `say` (12). Zero NBorrow hits, zero
+  param hits in any of the four mains.
+- Language fact: an NBorrow node exists only for explicit `&name` source
+  syntax (kiln.h:59, parse.c's TRef arm). range47/48's `return &SB` /
+  `return &fb` puts the NBorrow inside glob()'s body — a different Fn,
+  and `len38_scan` runs per function. range49's `say(b)` passes a plain
+  NVar (the fixture's own old header said so: "The call has no NBorrow
+  node"). So the staying NBorrow-only scan cannot refuse these three;
+  only the deleted call scan did.
+- The flip is what the spec asks for: "`arg(i, fb)` no longer refuses
+  the whole function; a call inside a window still refuses." range52
+  (the new positive fixture) and 47/48/49 are the same shape — a user
+  call before `let L = len ...`, clean window, clean body. argwalk's
+  `arg(i, fb)` at argwalk.kiln:36 is the same shape before `let L = len
+  fb` at :37: with the function-wide scan, argwalk's hot loops 43/56
+  could never be proved.
+
+Soundness of each flip (call before li; nothing touches the buf after
+li): the call runs before the last `let L = len fb`, so li captures the
+post-call length and no path from li to the guard re-runs the call. A
+call in the candidate body refuses at the body grammar (len38_body_stmt
+admits only NAssign/NLet; len38_expr admits no NCall). A call in an
+enclosing structure is judged by W3/W4's per-event treatment over the
+outermost range. Calls inside the window refuse at the quiet whitelist
+(range53 and the r52c throwaway pin it). The staying NBorrow scan and
+the param scan still refuse borrow lifetimes and caller-side aliases
+function-wide. Runtime: the flipped -O faces exit 133 — the elision is
+behavior-preserving on these shapes.
+
+## New fixtures
+
+- range52 (positive): user call `touch()` before the window; the -O face
+  elides. Attribution (before-vs-after -O diff): the guard sequence and
+  post-guard label gone, the relay tail `kLr0` gone, the index load
+  re-spelled `ldr r3, [r9, #16]` -> `addw r1, r9, #8 / ldr r3, [r1, #8]`
+  — range43's established elided shape. Three new goldens.
+- range53 (negative): `touch()` after `let L = len fb`, on the path —
+  refuses at the quiet whitelist; guards kept on all three faces.
+  Contract deviation (like range51): the brief said `## opt: plain`;
+  that contract is dead since phase 33 (every program with a kernel call
+  has the shared kLsys helper, so -O and plain bytes can never be
+  equal). Carries `## opt: bless-plain`; the refusal pin is unchanged —
+  the blessed goldens pin the refused shape on all three faces.
+- r52c throwaway (not committed): a call in an `if` condition between li
+  and the loop — refuses, pinning that the window walk covers if
+  conditions (the regression the function-wide scan used to cover).
+
+## Gate stack after Task 3
+
+argwalk's hot loops 43/56: window ACCEPTED -> fn_borrow_risk passes ->
+body grammar refuses (the `if (...) { break; }` cells — Task 4's
+target). argwalk byte-identical both faces. Everything else from the
+Task 2 verdict table holds: 41/42 body-bad, 43 accepted, 44 refused
+(body grammar — the wipe() NCall cell), 45 latch, 46 W1, 50 outer
+head-shape / inner accepted, 51/59/60/61/62/63 at their window gates,
+prelude fns head-shape/W1.
+
+## Suite results
+
+- `make`: exit 0, both faces (root/bin/kiln.bin rebuilt by the committed
+  cc — the bootstrap subset proof).
+- `--pc`: `ok: 516 case(s)`.
+- `--opt-asm`: zero FAIL, 44 opt cases (42 + range52/53). Golden
+  movement: range47/48/49's -O faces and range52/53's six new faces,
+  nothing else.
+- bench argwalk: honesty gate ok (`ok: 1 twins, digests equal across all
+  builds`); sizes 5262/2672 B unchanged; a direct qemu run of the -O
+  build prints `check 758925`. (The `grep -c 'check 758925'` reading is
+  0: the harness prints check lines only on divergence.)

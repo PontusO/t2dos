@@ -1,7 +1,6 @@
-# opt case: phase 38 refusal for a bound borrow alias. The `if` starts a
-# new proof segment, but c still names the buffer returned by glob(). The
-# guard must remain on every face; the pre-change pins catch accidental
-# guard elision even when the alias binding is outside that segment.
+# opt case: phase 39 admission (was a phase-38 refusal pin). glob() runs
+# before let L = len c, outside the window, so the -O face elides the
+# guard while plain/-Os keep it; the goldens pin both states.
 buf SB;
 
 fn glob() -> &buf { return &SB; }

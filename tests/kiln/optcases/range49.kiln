@@ -1,7 +1,6 @@
-# opt case: phase 38 refusal for a bare owner passed to a shared borrow
-# parameter. The call has no NBorrow node and borrows no result, but say(&b)
-# still gives the callee an alias of b. The `if` resets the proof segment;
-# the guard must remain on every face.
+# opt case: phase 39 admission (was a phase-38 refusal pin). say(b) runs
+# before let L = len b - no NBorrow node at the call site - so the -O face
+# elides the guard while plain/-Os keep it; the goldens pin both states.
 fn say(&b) -> int { return len b; }
 
 fn main() -> int {

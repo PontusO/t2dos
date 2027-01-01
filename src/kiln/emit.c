@@ -1667,45 +1667,32 @@ int len38_direct_buf(struct Sym *s) {
   return s && s->kind == KBuf && !s->isparam;
 }
 
-// A branch boundary can hide a borrow or a call with unproven effects.  Every
-// user call is refused: a bare owner can be lent to a callee's & parameter.
-// Builtins are allowed only for scalar contracts; pool and reserve also touch
-// allocation state and are always refused.
-int len38_call_risk(struct Node *nd) {
-  int i;
-  int c;
-  if (!nd || nd->kind != NCall) return 0;
-  if (builtin_num(nd->s) < 0) return 1;
-  if (builtin_num(nd->s) == 202 || builtin_num(nd->s) == 203) return 1;
-  i = 0;
-  c = builtin_contract(nd->s, i);
-  while (c) {
-    if (c == 'S' || c == 'B' || c == 'M') return 1;
-    i = i + 1;
-    c = builtin_contract(nd->s, i);
-  }
-  return 0;
-}
-
-// Refuse every borrow form whose target cannot be proved unrelated without
-// general alias analysis, and include borrowed parameters as aliases from the
-// caller.
-int len38_alias_form(struct Node *nd) {
+// Phase 39: the function-wide scan that stays after the window-local call
+// gate took over.  Two parts must remain whole-function: a KBuf/KStructB
+// param is an alias from the caller - the caller can change the buffer's
+// length under any window - and an NBorrow anywhere in the body has a
+// lifetime no local proof can bound.  Calls are no longer scanned here:
+// the window law judges every call the old scan used to catch.  A call on
+// the head's path (li to the head, and the W4 re-entry range) refuses at
+// the quiet whitelist - len38_ev_quiet admits no NCall/NBorrow node,
+// conditions included - and a call the law exempts is one no path from the
+// last L init to the guard re-runs it (before li, or an absorbed arm whose
+// every path back re-passes li), where it cannot stale the saved length.
+int len38_borrow_form(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NBorrow) return 1;
-  if (nd->kind == NCall && len38_call_risk(nd)) return 1;
-  return len38_alias_form(nd->a) || len38_alias_form(nd->b)
-      || len38_alias_form(nd->c);
+  return len38_borrow_form(nd->a) || len38_borrow_form(nd->b)
+      || len38_borrow_form(nd->c);
 }
 
-int len38_alias_risk(struct Fn *f) {
+int len38_fn_borrow_risk(struct Fn *f) {
   struct Sym *p;
   p = f->params;
   while (p) {
     if (p->isparam && (p->kind == KBuf || p->kind == KStructB)) return 1;
     p = p->next;
   }
-  return len38_alias_form(f->body);
+  return len38_borrow_form(f->body);
 }
 
 // Only side-effect-free scalar arithmetic is allowed in the prefix.  In
@@ -2121,8 +2108,10 @@ int len38_window_ok(struct Fn *f, struct Node *loop) {
 }
 
 // Phase 2's per-loop gate: the head shape and the direct scalars stay the
-// first test; the window law replaces the old prefix scan; the whole-function
-// alias scan and the body/latch/guard proof are untouched.
+// first test; the window law replaces the old prefix scan, and its quiet
+// whitelist is the call gate - every NCall/NBorrow on the path refuses
+// there.  What remains whole-function is len38_fn_borrow_risk: borrowed
+// params and NBorrow lifetimes.  The body/latch/guard proof is untouched.
 int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
   int i;
   struct Sym *m;
@@ -2136,7 +2125,7 @@ int len38_cand(struct Fn *f, struct Node *loop, int eligible) {
   L = loop->a->b->sym;
   if (!len38_direct_scalar(m) || !len38_direct_scalar(L)) return 0;
   if (!len38_window_ok(f, loop)) return 0;
-  if (len38_alias_risk(f)) return 0;
+  if (len38_fn_borrow_risk(f)) return 0;
   len38cb = len38wfb; len38cL = L; len38cm = m; len38cbad = 0;
   len38tmpn = 0; len38clatch_seen = 0;
   len38clatch = len38_final_latch(loop->b, m);

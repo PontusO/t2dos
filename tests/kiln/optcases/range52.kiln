@@ -1,0 +1,28 @@
+# opt case: phase 39 positive - a user call before the window. touch() is
+# not a builtin, so the phase-38 function-wide alias scan refused the whole
+# function. The window law exempts it: the call runs before let L = len fb,
+# so it is on no path from the last L init to the guard, and the -O face
+# may elide the guard.
+fn touch(int x) -> int {
+  return x;
+}
+
+buf fb;
+
+fn main() -> int {
+  region s {
+    let z = touch(0);
+    push fb, 0;
+    push fb, 0;
+    let L = len fb;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      total = total + fb[m];
+      m = m + 1;
+    }
+    exit(m + total + z);
+  }
+}
+## exit: 2
+## opt: bless-plain

@@ -77,14 +77,14 @@ kL6:
 kL3:
 	cmp	r1, #0
 	beq	kL4
-kL18:
+kL17:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
 	cmp	r1, #0
-	bne	kL18
+	bne	kL17
 kL4:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
@@ -121,14 +121,14 @@ kL11:
 kL8:
 	cmp	r1, #0
 	beq	kL9
-kL19:
+kL18:
 	ldrb	r2, [r3]
 	strb	r2, [r0]
 	add	r3, #1
 	add	r0, #1
 	sub	r1, #1
 	cmp	r1, #0
-	bne	kL19
+	bne	kL18
 kL9:
 	pop	{r0, r2}
 	str	r0, [r2, #8]
@@ -169,21 +169,14 @@ kL14:
 kL15:
 	cmp	r4, r6
 	bge	kL16
-kL20:
-	mov	r0, r5
-	push	{r0}
+kL19:
 	ldr	r1, [r7, #-8]
-	ldr	r2, [r1]
-	cmp	r4, r2
-	bhs	kLr0
-kL17:
 	ldr	r3, [r1, #8]
 	ldrb	r0, [r4, r3]
-	pop	{r1}
-	adds	r5, r1, r0
+	adds	r5, r5, r0
 	adds	r4, r4, #1
 	cmp	r4, r6
-	blt	kL20
+	blt	kL19
 kL16:
 	adds	r0, r4, r5
 	push	{r0}
@@ -239,9 +232,6 @@ kL7:
 	movs	r0, #0
 	bl	kLsys
 	add	sp, #4
-kLr0:
-	mov	r0, r4
-	b	kL13
 kLsys:
 	push	{r4, lr}
 	mov	r4, sp
