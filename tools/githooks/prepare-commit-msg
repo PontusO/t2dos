@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+# prepare-commit-msg: stamp a Co-Authored-By trailer naming the model that
+# is running the commit. The name is extracted from the runtime, never
+# typed by hand: OPENCODE_SESSION_ID (set in every agent shell) names the
+# session, the OpenCode database holds that session's model, and the
+# provider config holds the model's display name. If any piece is missing
+# - a human commit, no database, no session row - the hook adds nothing
+# and exits 0. Attribution must never break a commit.
+#
+# Install per clone:
+#   ln -s ../../tools/githooks/prepare-commit-msg .git/hooks/prepare-commit-msg
+# Install machine-wide (every repo):
+#   cp tools/githooks/prepare-commit-msg ~/.config/git/hooks/
+#   git config --global core.hooksPath ~/.config/git/hooks
+# The machine-wide copy is a plain copy, not a symlink into this checkout:
+# the hook must keep working on whatever branch is checked out, and even
+# with this repo gone. Re-copy after editing this file.
+import json
+import os
+import sqlite3
+import sys
+
+
+def model_name(sid):
+    """The runtime's record for this session, as a display name."""
+    home = os.path.expanduser('~')
+    data = os.environ.get('XDG_DATA_HOME', os.path.join(home, '.local', 'share'))
+    db = os.path.join(data, 'opencode', 'opencode.db')
+    if not os.path.exists(db):
+        return None
+    con = sqlite3.connect('file:%s?mode=ro' % db, uri=True)
+    try:
+        row = con.execute('select model from session_v2 where id = ?', (sid,)).fetchone()
+    finally:
+        con.close()
+    if not row or not row[0]:
+        return None
+    try:
+        model = json.loads(row[0])
+    except ValueError:
+        return None
+    pid = model.get('providerID') or ''
+    mid = model.get('id') or ''
+    if not pid or not mid:
+        return None
+    name = '%s/%s' % (pid, mid)
+    # the runtime's own provider config carries the display name; follow it
+    # when it is there, and keep the raw provider/model id when it is not
+    cfgdir = os.environ.get('XDG_CONFIG_HOME', os.path.join(home, '.config'))
+    try:
+        with open(os.path.join(cfgdir, 'opencode', 'opencode.json')) as f:
+            conf = json.load(f)
+        name = conf['provider'][pid]['models'][mid]['name'] or name
+    except Exception:
+        pass
+    return name
+
+
+def main():
+    if len(sys.argv) < 2:
+        return
+    msg_path = sys.argv[1]
+    sid = os.environ.get('OPENCODE_SESSION_ID')
+    if not sid:
+        return                      # not an agent session: leave the message alone
+    name = model_name(sid)
+    if not name:
+        return                      # no runtime record: never guess, never fail
+    trailer = 'Co-Authored-By: %s <noreply@local>' % name
+    with open(msg_path) as f:
+        body = f.read()
+    for line in body.splitlines():  # an amend re-runs the hook: do not double-stamp
+        if line.startswith('Co-Authored-By:') and name in line:
+            return
+    if body and not body.endswith('\n'):
+        body += '\n'
+    with open(msg_path, 'w') as f:
+        f.write(body + trailer + '\n')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        pass  # attribution never fails a commit
