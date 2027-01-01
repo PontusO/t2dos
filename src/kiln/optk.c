@@ -4206,15 +4206,33 @@ int fin_stub(int a) {
   fin_sys = 1;
   return 1;
 }
+// The IT-block guard, shared by the fin rules that rewrite a line: an it/ite
+// line governs up to four instructions below it, so walk back over that many
+// live instruction lines (deleted lines do not count) for the block's opener.
+// A label or any other non-instruction line ends the walk - the line sits
+// outside the block then. kiln's blocks carry conditional suffixes, so a plain
+// instruction can only land inside one on output the emitter should not
+// produce; the walk keeps the rules out of it whatever the emitter does.
+int fin_it_guard(int a) {
+  int p; int n;
+  p = a - 1; n = 0;
+  while (p >= 0 && n < 4) {
+    if (lkind[p] == L_DEL) { p = p - 1; continue; }
+    if (lkind[p] != L_INS) break;
+    if (ispre(lpool + ltext[p], "\tit")) return 1;
+    n = n + 1;
+    p = p - 1;
+  }
+  return 0;
+}
 int fin_movs(int a) {
-  int r; int v; int b; int r2; int v2; int p;
+  int r; int v; int b; int r2; int v2;
   if (lkind[a] != L_INS || !lwin[a] || !space(600)) return 0;
   if (!t18_movimm(a, "movw", &r, &v) || r > 7 || v < 0 || v > 255) return 0;
   b = nx(a);
   if (b >= nlines || lwin[b] != lwin[a]) return 0;
   if (t18_movimm(b, "movt", &r2, &v2)) return 0;
-  p = a - 1; while (p >= 0 && lkind[p] == L_DEL) p = p - 1;
-  if (p >= 0 && lkind[p] != L_LAB && ispre(lpool + ltext[p], "\tit")) return 0;   // inside an IT block
+  if (fin_it_guard(a)) return 0;   // inside an IT block
   if (!fdead(b, 0)) return 0;
   pset(a); ap("\tmovs\tr"); apnum(r); ap(", #"); apnum(v); ap("\n"); endl();
   return 1;
@@ -4243,7 +4261,7 @@ int fs_lit(char *s) {                   // steps over s if it is next
   return 1;
 }
 int fin_shift(int a) {
-  int ra; int rb; int sh; int b; int rt; int rx; int ry; int rc; int ld; int p; char mn[8]; int n;
+  int ra; int rb; int sh; int b; int rt; int rx; int ry; int rc; int ld; char mn[8]; int n;
   if (lkind[a] != L_INS || !lwin[a] || !space(600)) return 0;
   fsp = lpool + ltext[a];
   if (!fs_lit("\tlsl\t")) return 0;
@@ -4252,8 +4270,7 @@ int fin_shift(int a) {
   sh = *fsp - '0';
   if (sh < 1 || sh > 3 || fsp[1] != '\n' || fsp[2]) return 0;
   if (ra > 12 || rb > 12) return 0;
-  p = a - 1; while (p >= 0 && lkind[p] == L_DEL) p = p - 1;
-  if (p >= 0 && lkind[p] != L_LAB && ispre(lpool + ltext[p], "\tit")) return 0;   // inside an IT block
+  if (fin_it_guard(a)) return 0;   // inside an IT block
   b = nx(a);
   if (b >= nlines || lwin[b] != lwin[a] || lkind[b] != L_INS) return 0;
   fsp = lpool + ltext[b];
