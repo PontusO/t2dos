@@ -1604,7 +1604,15 @@ int b27_find(struct Node *loop) {
 // straight-line proof gives the CFG and single-counter-write checks.
 #define LEN38MAX 8
 #define LEN38MAXG 16
-#define LEN38PREMAX 64
+#define LEN38PREMAX 128      // phase 39 grew this from 64: the two-phase
+                              // scan records whole-function events (every
+                              // statement and condition), not just the
+                              // straight-line prefix. The cap covers the
+                              // largest target function: argwalk's main
+                              // measures 84 (wck 118 and tailk 79 also grew
+                              // past 64; their loops refuse at W1/head-shape;
+                              // bigframe's wide() at 262 has no loops and
+                              // stays prefix_bad, a safe refusal).
 #define LEN38DISCMAX 64       // phase 39: discovered loops per function; the
                               // walk skips discovery past it (a missed
                               // candidate is a refusal, never a misfire)

@@ -239,7 +239,8 @@ prebase/depth segment mechanics are gone: the window restarts at every
   guards/ng and returns the count.
 - LEN38PREMAX stays 64: the brief raises it to 128 only if Task 1 Step 4
   says a window needs it, and Task 1 measured 3-event windows ("not a need
-  for argwalk"). See the argwalk finding below.
+  for argwalk"). See the argwalk finding below. (Superseded in fix round
+  1: the cap is now 128, sized by measurement — see the resolution note.)
 
 ## Golden movements and attribution
 
@@ -295,6 +296,18 @@ Task 2 requirement), but it means Tasks 3-5 cannot prove argwalk's hot
 loops until LEN38PREMAX grows (Task 1's "raise to 128" headroom note) or
 recording gets cheaper. The hot loops' own windows are still 3 events
 each; the overflow is whole-function noise, not window pressure.
+
+**Resolved in fix round 1 (separate commit on top of 571fc69):**
+LEN38PREMAX is now 128, sized by measurement — argwalk's main measures 84
+events (peak fork depth 3; the maximum anywhere is 5, tailk main, so
+LEN38FORKMAX=8 stands). wck main (118) and tailk main (79) also grew past
+64; their loops refuse at head-shape or W1. bigframe's wide() (262 events)
+has no loops and stays prefix_bad under 128. After the fix the hot loops'
+gate stack is: window ACCEPTED -> alias-risk (Task 3 next, then the Task 4
+body grammar); no loop refuses at prefix_bad. argwalk stays byte-identical
+on both faces, digest 758925, no golden moved. Image cost: root/bin/kiln.bin
+386669 -> 391789 (+5120, the array growth). Full detail in the task-2
+report's "Fix round 1" section.
 
 ## Suite results after Task 2
 
