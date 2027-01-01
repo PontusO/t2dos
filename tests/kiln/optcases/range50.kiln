@@ -1,0 +1,26 @@
+# opt case: phase 38 refusal for a nested loop. The outer body is refused for
+# containing another loop, but the inner body has fresh L/m initializers and a
+# straight shape. The plan refuses nested candidates too; the inner guard must
+# remain on every face.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 0;
+    let outer = 0;
+    while (outer < 2) {
+      let L = len fb;
+      let m = 0;
+      let total = 0;
+      while (m < L) {
+        total = total + fb[m];
+        m = m + 1;
+      }
+      outer = outer + 1;
+    }
+    exit(outer);
+  }
+}
+## exit: 2
+## opt: bless-plain
