@@ -1,0 +1,26 @@
+# opt case: phase 38 refusal for an owner alias. The loop uses fb directly,
+# but c is a borrow-return binding for the same buffer. The `if` starts a new
+# proof segment, so the binding is outside that segment. The guard must remain
+# on every face; these pre-change pins catch accidental guard elision.
+buf fb;
+
+fn glob() -> &buf { return &fb; }
+
+fn main() -> int {
+  region s {
+    push fb, 65;
+    push fb, 66;
+    let c = glob();
+    if (c[0] == 65) { putchar(10); }
+    let L = len fb;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      total = total + fb[m];
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## exit: 133
+## opt: bless-plain

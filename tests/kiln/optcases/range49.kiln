@@ -1,0 +1,24 @@
+# opt case: phase 38 refusal for a bare owner passed to a shared borrow
+# parameter. The call has no NBorrow node and borrows no result, but say(&b)
+# still gives the callee an alias of b. The `if` resets the proof segment;
+# the guard must remain on every face.
+fn say(&b) -> int { return len b; }
+
+fn main() -> int {
+  region r {
+    let b = buf in r;
+    push b, 65;
+    push b, 66;
+    if (1) { say(b); }
+    let L = len b;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      total = total + b[m];
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## exit: 133
+## opt: bless-plain
