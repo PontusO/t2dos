@@ -1616,6 +1616,7 @@ struct Node *len38pre[LEN38PREMAX];
 int len38pren;
 int len38prebase;
 int len38prefix_bad;
+int len38depth;
 struct Sym *len38cb;
 struct Sym *len38cL;
 struct Sym *len38cm;
@@ -1846,9 +1847,12 @@ int len38_collect_stmt(struct Fn *f, struct Node *st, int straight) {
   if (!st) return 0;
   if (st->kind == NWhile) {
     // Discovery and proof are separate: every loop reaches the candidate
-    // function, while a branch context or an overflowing prefix refuses it.
-    len38_cand(f, st, straight && !len38prefix_bad);
+    // function, while a branch context, an overflowing prefix, or a loop
+    // ancestor refuses it. Child walks still discover nested loops.
+    len38_cand(f, st, straight && !len38prefix_bad && !len38depth);
+    len38depth = len38depth + 1;
     len38_collect_child(f, st->b, straight);
+    len38depth = len38depth - 1;
     // A loop ends this proof segment.  A later loop can use fresh
     // initializers after it, but cannot reuse one from before it.
     len38prebase = len38pren;
@@ -1882,7 +1886,7 @@ int len38_collect(struct Fn *f, struct Node *cells, int straight) {
 
 int len38_scan(struct Fn *f) {
   len38n = 0; len38act = -1; len38pren = 0; len38prebase = 0;
-  len38prefix_bad = 0;
+  len38prefix_bad = 0; len38depth = 0;
   len38_collect(f, f->body, 1);
   return len38n;
 }
