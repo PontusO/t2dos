@@ -151,9 +151,10 @@ check when all of these hold:
   latch must still be the last statement (`len38_final_latch` unchanged).
 - **Task 4 — expression grammar.** Add comparisons (`TNe`, `TLt`, `TGt`,
   `TLe`, `TGe`), logical ops (`TAnd`, `TOr`), scalar arithmetic (`TMinus`,
-  `TMul`), and read-only `NIndex` reads on a direct non-param `KBuf`. An
-  index whose base is `fb` but whose index is not the counter refuses; an
-  index on any other direct buf is a read, not a recorded guard.
+  `TMul`), and read-only `NIndex` reads on a direct non-param `KBuf`,
+  `KArrByte`, or `KArrInt` base. An index whose base is
+  `fb` but whose index is not the counter refuses; an index on any other
+  direct buf or array is a read, not a recorded guard.
 - **Task 5 — flag-dead re-check.** Rewrite the 1596-1604 comment block for
   the in-context shape and re-check the W6 argument.
 - Guard recording stays unchanged throughout: `len38_guard` still matches
@@ -187,3 +188,15 @@ check when all of these hold:
 - Negative (allowed, recorded): if Task 0 shows a gate that cannot be
   widened without weakening the capture rule or the guard recording, write
   the finding into `docs/NOTES-phase39.md` and stop. No half-proofs.
+
+## Corrections during planning
+
+- **Read-rule kinds (Task 4).** The first draft said read-only `NIndex`
+  reads allow only a direct non-param `KBuf` base. That is too narrow to
+  reach the goal: argwalk's `tb` and `toff` are region arrays
+  (`let tb = [byte; 64] in s;`), which parse to `KArrByte`/`KArrInt`, not
+  `KBuf` (parse.c:831). Loop 43's guard condition is
+  `fb[m] != tb[toff[k] + m]`, so the read rule must also accept
+  `KArrByte`/`KArrInt` bases or the loop stays unprovable. Reads cannot
+  change a length, so widening the base kinds is safe; the non-param
+  (direct) requirement stays.
