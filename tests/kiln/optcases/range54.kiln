@@ -1,0 +1,23 @@
+# opt case: phase 39 positive - the break-only if arm. The condition is a
+# bare fb[m] read, inside the phase-38 expression grammar, so this pins the
+# body-grammar widening alone: a single-break if arm is the proved shape,
+# the guard is recorded and elided, and the break branch stays.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 5;
+    let L = len fb;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      if (fb[m]) { break; }
+      total = total + fb[m];
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## exit: 1
+## opt: bless-plain

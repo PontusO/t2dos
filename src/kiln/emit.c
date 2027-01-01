@@ -1749,6 +1749,19 @@ int len38_expr(struct Node *e) {
 
 int len38_body_stmt(struct Node *st) {
   if (!st) return 0;
+  // Phase 39: the one conditional shape the body grammar admits - a
+  // break-only if arm: no else (st->c == 0), a then list of exactly one
+  // cell whose a is NBreak (and b == 0), and the condition walked through
+  // the CURRENT len38_expr, so an fb[m] read in it records its guard like
+  // any other.  A second statement in the arm, an else, a nested if and a
+  // continue all stay refused; a break arm is not the latch and records no
+  // guard of its own beyond the condition's reads.
+  if (st->kind == NIf) {
+    if (st->c || !st->b || !st->b->a || st->b->a->kind != NBreak || st->b->b)
+      { len38cbad = 1; return 0; }
+    len38_expr(st->a);
+    return 0;
+  }
   if (st->kind != NAssign && st->kind != NLet) { len38cbad = 1; return 0; }
   if (!st->sym || st->b) { len38cbad = 1; return 0; }
   if (st == len38clatch) {

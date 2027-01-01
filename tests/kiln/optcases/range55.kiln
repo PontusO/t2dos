@@ -1,0 +1,28 @@
+# opt case: phase 39 negative - the break arm holds a second statement.
+# The body grammar accepts a break-only arm; an arm with anything after
+# the break is not the proved shape, so the guard must stay on every face.
+# bless-plain, not plain: since phase 33 every program with a kernel call
+# has a shared kLsys helper, so -O and plain bytes can never be equal (see
+# tiny.kiln); bless-plain pins all three faces.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 0;
+    push fb, 5;
+    let L = len fb;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      if (fb[m]) {
+        break;
+        total = total + 1;
+      }
+      total = total + fb[m];
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## exit: 1
+## opt: bless-plain

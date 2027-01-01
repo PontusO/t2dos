@@ -606,3 +606,136 @@ prelude fns head-shape/W1.
   builds`); sizes 5262/2672 B unchanged; a direct qemu run of the -O
   build prints `check 758925`. (The `grep -c 'check 758925'` reading is
   0: the harness prints check lines only on divergence.)
+
+---
+
+# Phase 39 notes — break-only if arms in the proved body (Task 4)
+
+Date: 2027-01-01. Branch: kiln-39, on top of 4cd6343. `len38_body_stmt`
+(src/kiln/emit.c) now admits exactly one new body shape on top of the
+NAssign/NLet cells: an `NIf` with no else (`st->c == 0`), a then-list of
+exactly one cell whose `a` is `NBreak` (and `b == 0`), and the condition
+walked through the CURRENT `len38_expr`. Nothing else about the body walk
+changed: the capture rule, guard recording (len38tmpg/len38tmpn/len38guards),
+`len38_expr`, the elision site, the latch and `len38_final_latch`, and the
+`len38clatch_seen` logic are all untouched. A break arm is not the latch and
+records no guard of its own beyond the condition's reads; a second statement
+in the arm, an else, a nested if, and a `continue` all still refuse.
+
+## The new body rule
+
+`len38_body_stmt` grew one branch ahead of the NAssign/NLet kind check
+(emit.c, the `if (st->kind == NIf)` arm, ~1752-1764):
+
+```c
+if (st->kind == NIf) {
+  if (st->c || !st->b || !st->b->a || st->b->a->kind != NBreak || st->b->b)
+    { len38cbad = 1; return 0; }
+  len38_expr(st->a);
+  return 0;
+}
+```
+
+`NBreak` carries no children (parse.c's TBreak arm builds a bare NBreak), so
+the if condition is the only expression to walk. The condition runs through
+the existing `len38_expr`, so an `fb[m]` read in it records its guard exactly
+like any other body read — range54's condition is a bare `fb[m]`, accepted by
+today's grammar, which is what keeps this task isolated from the expression
+grammar (Task 5 widens that; this task does not).
+
+## New fixtures
+
+- range54 (positive): `if (fb[m]) { break; }` over a proved `while (m < L)`.
+  The condition is a bare `fb[m]` read, inside the phase-38 grammar, so the
+  body-grammar widening alone is what flips it: the candidate ACCEPTS with
+  tmpn=2 (the condition read and the `total = total + fb[m]` read both record
+  a guard), and the -O face elides both. `## exit: 1`, `## opt: bless-plain`.
+- range55 (negative): the break arm holds a second statement
+  (`break; total = total + 1;`). The arm is not the proved shape, so the
+  candidate refuses (len38cbad) and the guard stays on every face.
+  `## exit: 1`, `## opt: bless-plain`.
+
+### range55 contract deviation (decided, documented)
+
+The brief gave range55 `## opt: plain`. That contract is dead since phase 33
+(same reason as range51/range53, recorded above): every program with a kernel
+call has the shared kLsys helper, so -O and plain bytes can never be equal,
+and range55 calls exit(). Decision (controller ruling 1): range55 carries
+`## opt: bless-plain` like range51/range53, and its goldens
+(range55.s, range55.plain.s, range55.os.s — the three faces differ) are
+blessed. The fixture header records the reason. The refusal pin is unchanged:
+the blessed goldens pin the refused shape (guards kept) on all three faces —
+confirmed, all three carry the 2 `bhs` guards.
+
+## range54 elision attribution (before-vs-after -O diff, both guard sites)
+
+range54 has TWO `fb[m]` sites — the if-condition read and the
+`total = total + fb[m]` read. Both guards record (tmpn=2) and both elide.
+Diffing the -O face before vs after (not a raw `blo` count — post-optk
+spelling writes bounds checks as relays and array stores carry their own
+checks), the fingerprint is range43's established elided shape at both sites:
+
+1. Guard sequence gone at BOTH sites: the `ldr r2, [r9, #8] / cmp r4, r2 /
+   bhs kLr0` bounds branch and the post-guard label are removed; the `blo`
+   count is unchanged because those four `blo`s are the buf's own store-side
+   capacity checks (the `push`/`strb` growth), not the len38 guards. The real
+   signal is the `bhs` relay count: 2 before, 0 after.
+2. Index load re-spelled to range43's elided shape at both sites:
+   `ldr r3, [r9, #16]` -> `addw r1, r9, #8 / ldr r3, [r1, #8]`.
+3. The second site's spill collapses: `mov r0, r5 / push {r0} / ... /
+   pop {r1} / adds r5, r1, r0` becomes `adds r5, r5, r0` (the guard's
+   clobber no longer forces the spill).
+4. Relay tail gone: `kLr0: mov r0, r4 / b kL14` (optk's rule-36 relay) has no
+   bounds branch left to relay and disappears; the `kL14` dyntrap tail remains
+   but is unreferenced — same as range43's elided golden.
+5. The break branch stays: `cmp r0, #0 / bne kL12` (the `if (fb[m]) break`)
+   is still emitted — elision removes the bounds check, nothing else.
+
+Runtime pin: range54 under -O exits 1 (the break fires at m=1: fb=[0,5],
+`fb[1]` truthy) — `qemu-arm ./host_linux -r root /tmp/kiln39/range54.bin`
+printed `exit 1`. The plain face exits 1 too (elision is behavior-preserving).
+
+## Gate stack after Task 4 (debug-traced with temporary LEN39DBG prints, then reverted)
+
+The argwalk hot loops' refusal cause moves, the verdict does not:
+
+- argwalk loop 43 (`while (m < L)`): window ACCEPTED -> fn_borrow_risk passes
+  -> body grammar: the `if (fb[m] != tb[toff[k] + m]) { break; }` arm is now
+  admitted as a SHAPE, but its condition carries NEq + a second index, which
+  the current `len38_expr` refuses -> `cbad=1 tmpn=0`, refused at body-bad.
+  (Cause shifted from "NIf cell" to "if-condition fails len38_expr".)
+- argwalk loop 56 (`while (j < L)`): same — the `if (c < 48 || c > 57)
+  { break; }` arm's shape is admitted, but the condition carries TOr +
+  comparisons the grammar refuses, and the `v = v * 10 + (c - 48)` accumulator
+  carries TMul/TMinus -> `cbad=1 tmpn=1`, refused at body-bad.
+- Neither hot loop elides: argwalk stays BYTE-IDENTICAL on both faces (the -O
+  asm, the plain asm, and the -O binary all `cmp` clean against the pre-change
+  build), digest `check 758925`.
+
+Other pins, all traced and unchanged: range43 ACCEPTED (tmpn=1, no if cell);
+range50-inner ACCEPTED; range52 ELIDED (Task 3 golden unmoved); range47/48/49
+ACCEPTED with -O goldens unmoved (no if cells); range44 refused (the wipe()
+NCall cell, `cbad=1`); range42 refused (condition `fb[m] != 0` carries NEq,
+plus the body NClear); range41 refused (condition `fb[m] != 0` carries NEq);
+range51/53/59/60/61/62/63 refused at their window gates (no cand print — they
+never reach the body walk); range45 latch, range46 W1 (unchanged).
+
+## Golden movements
+
+`--bless-optasm` wrote exactly range54's and range55's six new faces
+(range54.{s,os.s,plain.s}, range55.{s,os.s,plain.s}); `git status` shows no
+other golden moved. range54's -O face (range54.s) carries 0 `bhs` (elided);
+its .os.s and .plain.s faces carry 2 (the proof is -O-only). range55's three
+faces each carry 2 `bhs` (refusal pinned).
+
+## Suite results
+
+- `make`: exit 0, both faces (root/bin/kiln.bin rebuilt by the committed cc —
+  the bootstrap subset proof; the edited emit.c stays inside the subset).
+- `--pc`: `ok: 516 case(s)`.
+- `--opt-asm`: `ok: 17 app(s), 202 golden(s), 46 opt case(s)`, zero FAIL
+  (46 = 44 + range54/55); app .s size unchanged (616585 -> 434634).
+- bench argwalk: honesty gate ok (`ok: 1 twins, digests equal across all
+  builds`); sizes 5262/2672 B unchanged; a direct qemu run of the -O build
+  prints `check 758925`. (The `grep -c 'check 758925'` reading is 0: the
+  harness prints check lines only on divergence — controller ruling 3.)
