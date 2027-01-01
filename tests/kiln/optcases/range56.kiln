@@ -1,0 +1,31 @@
+# opt case: phase 39 positive - the loop-43 mini shape. The break
+# condition compares the guard fb[m] against a region-array read whose
+# index is itself an array read (tb[toff[m]]). The tb/toff reads keep
+# their own bounds checks - only the proved fb[m] guard elides. Region
+# arrays are KArrByte/KArrInt, not KBuf: the read rule's kinds (spec
+# Corrections) are what makes this shape reachable.
+buf fb;
+
+fn main() -> int {
+  region s {
+    let tb = [byte; 4] in s;
+    let toff = [int; 2] in s;
+    tb[0] = 65;
+    tb[1] = 5;
+    toff[0] = 0;
+    toff[1] = 1;
+    push fb, 65;
+    push fb, 5;
+    let L = len fb;
+    let m = 0;
+    let total = 0;
+    while (m < L) {
+      if (fb[m] != tb[toff[m]]) { break; }
+      total = total + fb[m];
+      m = m + 1;
+    }
+    exit(m + total);
+  }
+}
+## exit: 72
+## opt: bless-plain

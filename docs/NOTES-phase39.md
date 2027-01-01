@@ -739,3 +739,160 @@ faces each carry 2 `bhs` (refusal pinned).
   builds`); sizes 5262/2672 B unchanged; a direct qemu run of the -O build
   prints `check 758925`. (The `grep -c 'check 758925'` reading is 0: the
   harness prints check lines only on divergence — controller ruling 3.)
+
+---
+
+# Phase 39 notes — expression grammar widening (Task 5): the payoff
+
+Date: 2027-01-01. Branch: kiln-39, on top of 296fb7e. `len38_expr` now
+admits the phase's target early-exit expressions: TNe/TLt/TGt/TLe/TGe/
+TAnd/TOr/TMinus/TMul on top of TPlus (operands walk it recursively), plus
+read-only NIndex reads on direct bases. New helper `len38_direct_read`
+(non-param KBuf/KArrByte/KArrInt — the read rule's base test) sits beside
+`len38_direct_buf`; the window walk's read clause now answers through it
+(ruling 6 — Task 2's inline check converged, behavior-preserving, every
+pin held). Argwalk's hot loops 43/56 are ADMITTED and their guards elide:
+the phase's payoff. One attributed golden movement beyond the new fixtures:
+range41's -O face (the ruling below).
+
+## The new grammar (len38_expr)
+
+- Operators: TPlus (unchanged) + TNe, TLt, TGt, TLe, TGe, TAnd, TOr,
+  TMinus, TMul. Still refused, exactly the brief's set: TNot (NUn), TEq,
+  TDiv, TPercent, TBitOr/TBitXor/TShl/TShr, unary ops (NUn), every
+  NCall/NBorrow.
+- Read rule: the base must be a bare NVar with `len38_direct_read(base)`.
+  Base == the proved buf (len38cb) and the index exactly the counter
+  (len38cm) → the guard-recording path, byte-for-byte (caps and the
+  len38clatch_seen logic unchanged). Base == the proved buf, any other
+  index → refuse (range58: its bounds cannot reuse the head's saved L).
+  Any other direct base → a read: the index walks recursively through
+  len38_expr, records nothing — the read keeps its own runtime bounds
+  check. KArrStruct/KConst (the colliding kind 11) and param bases stay
+  refused; the elision site's KBuf-only test means region-array reads are
+  never elided anyway.
+- Untouched: the capture rule (len38_body_stmt), guard recording
+  (len38tmpg/len38tmpn/len38guards), the elision site (the len38_guard
+  arm + len38_guard itself), len38_latch/len38_final_latch, the
+  len38clatch_seen logic. The window walk's convergence replaced an
+  inline three-test check with the one helper call; same predicate
+  (s && !isparam && kind in {KBuf, KArrByte, KArrInt}). The index-STORE
+  clause in len38_win_stmt keeps its own inline spelling — the ruling
+  scoped convergence to the read clause.
+
+## The range41 flip (controller ruling: the one attributed exception)
+
+The dispatch's preservation bar listed range41's golden UNMOVED, but the
+brief admits TNe — and range41's only body condition is
+`if (fb[m] != 0) { break; }`, a bare TNe over the guard form. The two
+cannot both hold. A TNe-only probe build (reverted, nothing committed)
+confirmed the flip before implementation: range41.s moved, the full-corpus
+sweep showed it the ONLY existing golden that moved (45/46 opt cases +
+202 app goldens passed), and the flipped -O binary still exits 4.
+Controller ruling: OPTION A — bless the flip; the bar's range41 entry was
+an oversight, predicted by this file's Task 1 section ("range41/range42
+currently pin the refusal; if the grammar widens, those pins change
+meaning and their goldens must be re-examined") — and the early-exit
+shape `if (fb[m] != x) { break; }` is the phase's target, range41 being
+its x = 0 instance. Option B (refuse TNe-with-NInt-operand to hold the
+golden) was ruled backwards: it weakens the proof to hold a golden.
+
+Mechanism — the handover. Before phase 39, range41's -O guard removal was
+optk RULE 37 ("the head bound and the guard bound stay equal"; the Task 1
+table: "range41's -O guard removal is rule 37, not len38"). Now len38
+admits the loop and elides the guard at the emit site. Same semantics,
+different spelling: the hoisted index load `ldr r12, [r9, #16]` goes away,
+the dead `kL21:` label goes away, and the index load re-spells to
+`addw r1, r9, #8 / ldr r3, [r1, #8]` — range43's established elided shape.
+The movement is -O-only (range41.plain.s/.os.s byte-identical; git status
+shows only range41.s). range41 -O still exits 4 (qemu-verified, plain face
+too). The fixture header now records the handover (its rule-37 framing was
+stale); `## exit: 4` and `## opt: bless-plain` unchanged.
+
+Rule 37 STAYS — its code is untouched. But range41 was its
+runtime-bound-form pin, and range41 no longer pins it: rule 37's coverage
+now rests on the app corpus and whatever other shapes hit it, with no
+dedicated pin. Flagged per the ruling; no new fixture was created. If rule
+37's behavior ever needs to change, this is the known gap.
+
+## New fixtures
+
+- range56 (positive — the loop-43 mini shape):
+  `if (fb[m] != tb[toff[m]]) { break; }` — TNe plus a region-array read
+  whose index is itself an array read (tb/toff are KArrByte/KArrInt; the
+  read rule's kinds are what make the shape reachable). Both fb[m] sites
+  (condition + accumulator) record and elide; the tb/toff reads keep their
+  own bounds checks on every face (the -O face carries the toff[m] check
+  as `cmp r4, #2 / bhs kLr0` and the tb check as `cmp r0, #4 / bhs kL10`).
+  Exits 72 on -O and plain.
+- range57 (positive — the loop-56 mini shape): `let c = fb[j]` +
+  `if (c < 48 || c > 57) { break; }` + `v = v * 10 + (c - 48)`. The fb[j]
+  guard elides (-O face: 0 kLr relays, vs 1 at HEAD; plain keeps the
+  emit-site guard); the break compiles to two direct comparisons
+  (`cmp r5, #48 / blt`, `cmp r5, #57 / bgt`); the accumulator uses
+  muls/subs. Exits 14 on -O and plain.
+- range58 (negative): `total = total + fb[k]` — an index on the proved
+  base with the wrong counter. Refuses: the guard stays on all three
+  faces (1 kLr relay before and after), exit 2.
+  Contract deviation (ruling 1, like range51/53/55): the brief said
+  `## opt: plain`; that contract is dead since phase 33 (every program
+  with a kernel call has the shared kLsys helper, so -O and plain bytes
+  can never be equal). Carries `## opt: bless-plain`; the refusal pin is
+  unchanged — the blessed goldens pin the refused shape on all three
+  faces. The fixture header records the reason.
+
+## The argwalk payoff (ruling 4)
+
+Gate stack: loops 43/56 move from window-ACCEPTED (refused at the body
+grammar since Task 3) to ADMITTED — the body grammar was their last gate,
+and the elision below is its direct evidence (len38_guard fires only on
+admitted candidates). Loops 33/40 still refuse at head-shape (literal
+bounds), loop 35 at W1 — unchanged. The prelude fns and the other apps'
+loops are unchanged (sweep: every app golden passes).
+
+-O-face attribution (before-vs-after diff; the whole change is 12 lines):
+
+1. Loop 43's `fb[m]` guard gone: `ldr r2, [r9, #1044] / cmp r4, r2 /
+   bhs kLr0` + the post-guard label `kL103:`; the hoisted index load
+   `ldr r12, [r9, #1052]` is replaced by `addw r1, r9, #1044 / ldr r3,
+   [r1, #8]` — range43's elided spelling.
+2. Loop 56's `let c = fb[j]` guard gone: same shape (`bhs kLr1` + the
+   `kL118:` label; index load re-spelled).
+3. Both optk rule-36 relay tails gone (`kLr0: mov r0, r4 / b kL95`,
+   `kLr1: mov r0, r10 / b kL95`) — no bounds branch left to relay.
+
+Nothing else in the -O face changed. The plain face is byte-identical
+(the proof is -O-only; its len38 guards keep the emit-site
+`cmp / blo.w / b.w dyntrap` spelling — NOT bhs.w, per the ruling's note).
+
+Digest: `check 758925`. Evidence: the bench honesty gate (`ok: 1 twins,
+digests equal across all builds`) plus direct qemu runs of BOTH the HEAD
+and the new -O builds with the bench argv — identical output
+(`check 758925`, exit 0). (A first direct run that exited 1 was the
+implementer's own mistake: argwalk exits 1 when n < 2 and the argv list
+was left out; the bench passes it, a manual run must too.) Sizes: kiln -O
+image 2672 -> 2644 B (-28, the elided guards); root/bin/kiln.bin 392333 ->
+392573 B (+240, the widened grammar, rebuilt by the committed cc). Timing:
+k-O 213 ms this run vs the 222-223 ms band Tasks 1-4 recorded (qemu noise
+is real; Task 6 does the formal comparison).
+
+## Golden movements
+
+`--bless-optasm` wrote exactly: M range41.s + nine new faces
+(range56/57/58 × .s/.os.s/.plain.s). git status shows nothing else. The
+pre-bless sweep flagged exactly range41's -O face plus the three
+missing-golden cases — no unexpected movement anywhere. range42 stays
+refused (its NClear cell still refuses the body walk; golden unmoved),
+range44/45/51/53/55/59/60/61/62/63 unmoved, range43/47/48/49/50-inner/52/54
+unmoved (their -O faces already carried the elided shape).
+
+## Suite results
+
+- `make`: exit 0, both faces (root/bin/kiln.bin rebuilt by the committed
+  cc — the bootstrap subset proof; the edited emit.c stays in the subset).
+- `--pc`: `ok: 516 case(s)`.
+- `--opt-asm`: `ok: 17 app(s), 202 golden(s), 49 opt case(s)` — zero FAIL
+  (49 = 46 + range56/57/58); app .s size unchanged (616585 -> 434634).
+- bench argwalk: honesty gate ok (`ok: 1 twins, digests equal across all
+  builds`); sizes 5262 B (kiln) unchanged; direct qemu `check 758925` on
+  both the HEAD and the new -O build.

@@ -1667,6 +1667,16 @@ int len38_direct_buf(struct Sym *s) {
   return s && s->kind == KBuf && !s->isparam;
 }
 
+// Phase 39: the read rule's base test - the directness len38_direct_buf
+// checks, over the three kinds a read may name: a buf and the two region
+// array kinds (never static, so no isstatic test). KArrStruct/KConst (the
+// colliding kind 11) stay out. One helper, two callers: the window walk's
+// read clause and the body grammar's read rule answer through it.
+int len38_direct_read(struct Sym *s) {
+  return s && !s->isparam
+      && (s->kind == KBuf || s->kind == KArrByte || s->kind == KArrInt);
+}
+
 // Phase 39: the function-wide scan that stays after the window-local call
 // gate took over.  Two parts must remain whole-function: a KBuf/KStructB
 // param is an alias from the caller - the caller can change the buffer's
@@ -1718,8 +1728,13 @@ int len38_counter_init(struct Node *st, struct Sym *m) {
       && st->a && st->a->kind == NInt && st->a->val == 0;
 }
 
-// The body expression grammar is just scalar arithmetic and the one accepted
-// fb[m] read.  Recording the node, rather than matching a spelling later,
+// The body expression grammar: scalar arithmetic over the admitted operator
+// set, plus reads. The one guard-recording read is the proved fb[m]: base
+// len38cb, index exactly the counter len38cm. Any other read on a direct
+// base (a region array, a second buf) walks its index and records nothing -
+// it keeps its own runtime bounds check. An index on the proved base with
+// any other index refuses: its bounds cannot reuse the head's saved L
+// (range58). Recording the node, rather than matching a spelling later,
 // keeps len38_guard tied to the proof that admitted it.
 int len38_expr(struct Node *e) {
   if (!e) { len38cbad = 1; return 0; }
@@ -1729,16 +1744,24 @@ int len38_expr(struct Node *e) {
     return 0;
   }
   if (e->kind == NIndex) {
-    if (e->a && e->a->kind == NVar && e->a->sym == len38cb
-        && e->b && e->b->kind == NVar && e->b->sym == len38cm
-        && len38_direct_buf(len38cb)) {
-      if (len38clatch_seen || len38tmpn >= LEN38MAXG) len38cbad = 1;
-      else { len38tmpg[len38tmpn] = e; len38tmpn = len38tmpn + 1; }
+    if (e->a && e->a->kind == NVar && len38_direct_read(e->a->sym)) {
+      if (e->a->sym == len38cb) {
+        if (e->b && e->b->kind == NVar && e->b->sym == len38cm) {
+          if (len38clatch_seen || len38tmpn >= LEN38MAXG) len38cbad = 1;
+          else { len38tmpg[len38tmpn] = e; len38tmpn = len38tmpn + 1; }
+        }
+        else len38cbad = 1;   // the proved base with a wrong index: range58
+      }
+      else {
+        len38_expr(e->b);     // another direct base: a read, records nothing
+      }
     }
     else len38cbad = 1;
     return 0;
   }
-  if (e->kind == NBin && e->val == TPlus) {
+  if (e->kind == NBin && (e->val == TPlus || e->val == TNe || e->val == TLt
+      || e->val == TGt || e->val == TLe || e->val == TGe || e->val == TAnd
+      || e->val == TOr || e->val == TMinus || e->val == TMul)) {
     len38_expr(e->a);
     len38_expr(e->b);
     return 0;
@@ -1931,17 +1954,14 @@ int len38_absorbed(struct Node *fork, int li, int hd) {
 // post-index-writeback danger (a post-index load writes its base) is
 // covered: no writeback spelling is on the list.
 int len38_win_expr(struct Node *e) {
-  struct Sym *s;
   if (!e) return 0;
   if (e->kind == NInt) return 1;
   if (e->kind == NVar) return e->sym && len38_direct_scalar(e->sym);
   if (e->kind == NIndex) {
-    // a read: the base is a direct non-param buf or array name (the spec's
-    // read-rule kinds: KBuf, KArrByte, KArrInt), the index walks recursively
-    if (!e->a || e->a->kind != NVar || !e->a->sym) return 0;
-    s = e->a->sym;
-    if (s->isparam) return 0;
-    if (s->kind != KBuf && s->kind != KArrByte && s->kind != KArrInt) return 0;
+    // a read: the base is a direct non-param buf or array name - the read
+    // rule's kinds, through the named helper (single source of truth); the
+    // index walks recursively
+    if (!e->a || e->a->kind != NVar || !len38_direct_read(e->a->sym)) return 0;
     return len38_win_expr(e->b);
   }
   if (e->kind == NBin) {

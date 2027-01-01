@@ -226,13 +226,13 @@ kL17:
 	str	r2, [r9, #8]
 	ldr	r5, [r9, #8]
 	movs	r4, #0
-	ldr	r12, [r9, #16]
 kL19:
 	cmp	r4, r5
 	bge	kL20
 kL28:
-kL21:
-	ldrb	r1, [r4, r12]
+	addw	r1, r9, #8
+	ldr	r3, [r1, #8]
+	ldrb	r1, [r4, r3]
 	cmp	r1, #0
 	bne	kL20
 kL23:

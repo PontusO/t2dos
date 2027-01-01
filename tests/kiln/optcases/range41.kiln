@@ -1,7 +1,8 @@
-# opt case: rule 37's runtime-bound form on -O only. L and the fb[m]
-# guard load the same direct length word. The loop has no store or call,
-# so the head bound and the guard bound stay equal. Plain and -Os keep
-# the guard; the -O golden pins its removal and the plain golden pins its bytes.
+# opt case: phase 39 len38 elision pin - the early-exit shape
+# if (fb[m] != 0) { break; }. Handover: optk rule 37 removed this guard
+# on -O before phase 39 (head bound and guard bound stay equal); len38
+# now elides it, same semantics, different spelling (index load in the
+# elided form, no dead label). Plain and -Os keep the guard.
 buf fb;
 
 fn main() -> int {

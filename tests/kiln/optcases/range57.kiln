@@ -1,0 +1,25 @@
+# opt case: phase 39 positive - the loop-56 mini shape: a digit parse.
+# The break condition is a logical or of two scalar comparisons, and the
+# accumulator store uses TMul and TMinus. All of it is side-effect-free
+# scalar work; the only recorded guard is fb[j].
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 49;
+    push fb, 50;
+    push fb, 120;
+    let L = len fb;
+    let j = 0;
+    let v = 0;
+    while (j < L) {
+      let c = fb[j];
+      if (c < 48 || c > 57) { break; }
+      v = v * 10 + (c - 48);
+      j = j + 1;
+    }
+    exit(v + j);
+  }
+}
+## exit: 14
+## opt: bless-plain
