@@ -1633,13 +1633,33 @@ int len38_direct_buf(struct Sym *s) {
   return s && s->kind == KBuf && !s->isparam;
 }
 
-// A branch boundary can hide a borrow that outlives the saved length.  Refuse
-// every borrow form whose target cannot be proved unrelated without general
-// alias analysis, and include borrowed parameters as aliases from the caller.
+// A branch boundary can hide a borrow or a call with unproven effects.  Every
+// user call is refused: a bare owner can be lent to a callee's & parameter.
+// Builtins are allowed only for scalar contracts; pool and reserve also touch
+// allocation state and are always refused.
+int len38_call_risk(struct Node *nd) {
+  int i;
+  int c;
+  if (!nd || nd->kind != NCall) return 0;
+  if (builtin_num(nd->s) < 0) return 1;
+  if (builtin_num(nd->s) == 202 || builtin_num(nd->s) == 203) return 1;
+  i = 0;
+  c = builtin_contract(nd->s, i);
+  while (c) {
+    if (c == 'S' || c == 'B' || c == 'M') return 1;
+    i = i + 1;
+    c = builtin_contract(nd->s, i);
+  }
+  return 0;
+}
+
+// Refuse every borrow form whose target cannot be proved unrelated without
+// general alias analysis, and include borrowed parameters as aliases from the
+// caller.
 int len38_alias_form(struct Node *nd) {
   if (!nd) return 0;
   if (nd->kind == NBorrow) return 1;
-  if (nd->kind == NCall && borrow_call(nd)) return 1;
+  if (nd->kind == NCall && len38_call_risk(nd)) return 1;
   return len38_alias_form(nd->a) || len38_alias_form(nd->b)
       || len38_alias_form(nd->c);
 }
