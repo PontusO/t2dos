@@ -253,8 +253,8 @@ python3 tools/check_ports.py --pc --opt
   and `root-listing`. This is the documented mount baseline, not a pass and
   not a new phase-38 failure.
 
-Final argwalk comparison used the saved pre-alias-fix compiler
-`/tmp/opencode/kiln38-review-base` and the current `build/host/kiln`:
+Final argwalk comparison used the saved pre-phase/base compiler
+`/tmp/opencode/kiln38-review-base` (`2eae5da`) and the current `build/host/kiln`:
 
 ```sh
 /tmp/opencode/kiln38-review-base -O -S -o /tmp/opencode/task4-final/argwalk/pre-base.s tests/kbench/argwalk.kiln
@@ -303,3 +303,112 @@ cc 230296 bytes (27.9 s), as 82356 (7.5 s), ld 23777 (2.9 s), ar 14603
 (1.7 s), nm 9453 (1.7 s), objdump 41710 (4.3 s), and kiln 377597 (246.2 s).
 Board-built `test4` through `test12` and `test15` all passed. The complete log
 is `/tmp/opencode/task4-final/check-toolchain-selfhost.log`.
+
+## Final validation after the owner and call fixes (2027-01-01)
+
+The last review found two more ways to hide an alias from the loop proof.
+Commit `0a3a335` adds `len38_alias_form` and `len38_alias_risk`: a whole-function
+AST walk refuses `NBorrow` and borrow-return calls, and borrowed `KBuf` or
+`KStructB` parameters also refuse a candidate. Commit `d382428` adds
+`len38_call_risk`: it refuses every non-builtin call, `pool` and `reserve`, and
+builtins with an `S`, `B`, or `M` argument contract. Scalar-only builtins such
+as `exit` and `putchar` remain allowed. Commit `69b9af6` pins range48 for the
+owner-alias case and range49 for a bare owner passed to a shared `&` parameter,
+with their plain, `-O`, and `-Os` pre-change goldens. No compiler code was
+changed by this validation task.
+
+The earlier 32/33/34 opt-case counts, the range41-range46 and range41-range47
+board runs, and the 377365/377597-byte kiln self-host results are superseded by
+this run. The current counts are 35 opt cases, range41-range49 board coverage,
+and a 377973-byte kiln self-host result.
+
+Final PC commands and logs are under `/tmp/opencode/task4-final2/`:
+
+```sh
+make
+make ref
+python3 tools/check_ref.py
+make check
+python3 tools/check_kiln.py --pc
+python3 tools/check_kiln.py --opt-asm
+python3 tools/check_kiln.py --bump27
+python3 tools/check_kiln.py --asan
+python3 tools/check_libs.py --pc
+python3 tools/check_basic.py --pc
+python3 tools/check_edit.py --pc
+python3 tools/check_ports.py --pc --opt
+```
+
+- `make`, `make ref`, and `make check` exited 0. `check_ref` reported 38
+  identical, 4 init-code exclusions, 12 newer-builtin exclusions, 1 static-
+  syntax exclusion, and 0 different. The objdump corpus had 79 files and
+  449938 instructions equal to GNU objdump, with 0 mismatches.
+- `check_kiln.py --pc`: `ok: 516 case(s)`.
+- `check_kiln.py --opt-asm`: `ok: 17 app(s), 202 golden(s), 35 opt case(s)`;
+  app assembly size `616585 -> 434634` bytes, `-181951` (`-29.5%`). Range48
+  and range49 are both `ok`.
+- `check_kiln.py --bump27`: `ok: 14 bump27 fixture(s)`.
+- `check_kiln.py --asan`: `PASS asan: 6 fixture(s)`, with no sanitizer report
+  and every exit pin held.
+- `check_libs.py --pc`: `ok: 12 case(s)`.
+- `check_basic.py --pc`: `ok: 140 cases`; ASan reported no leaks or memory
+  errors.
+- `check_edit.py --pc`: `ok: 14 case(s)`; the two board-only skips remain.
+- `check_ports.py --pc --opt` exited 1 with `ok: 448 case(s), 8 fail, 0
+  signal death(s), 0 timeout(s)`. The eight failures are the same four `ls`
+  ordering cases on plain and `-O`: `dir-dates`, `dir-mixed`, `longname-1100`,
+  and `root-listing`. This is the documented mount baseline, not a pass and
+  not a new phase-38 failure.
+
+Final argwalk comparison used the saved pre-phase/base compiler
+`/tmp/opencode/kiln38-review-base` (`2eae5da`) and the current `build/host/kiln`.
+The comparison and execution commands were:
+
+```sh
+/tmp/opencode/kiln38-review-base -O -S -o /tmp/opencode/task4-final2/argwalk/pre-base.s tests/kbench/argwalk.kiln
+build/host/kiln -O -S -o /tmp/opencode/task4-final2/argwalk/current.s tests/kbench/argwalk.kiln
+cmp /tmp/opencode/task4-final2/argwalk/pre-base.s /tmp/opencode/task4-final2/argwalk/current.s
+sha256sum /tmp/opencode/task4-final2/argwalk/pre-base.s /tmp/opencode/task4-final2/argwalk/current.s
+T2_TOOLS="$PWD/build/host" /tmp/opencode/kiln38-review-base -O -o root/tmp/task4-final2/argwalk/pre-base.bin tests/kbench/argwalk.kiln
+T2_TOOLS="$PWD/build/host" build/host/kiln -O -o root/tmp/task4-final2/argwalk/current.bin tests/kbench/argwalk.kiln
+qemu-arm ./host_linux -r root /tmp/task4-final2/argwalk/pre-base.bin -l 42runner notes.txt -warn -z 7 input.raw -nohex 987654 -q --fast-mode -verbose
+qemu-arm ./host_linux -r root /tmp/task4-final2/argwalk/current.bin -l 42runner notes.txt -warn -z 7 input.raw -nohex 987654 -q --fast-mode -verbose
+```
+
+`cmp` exited 0. Both assembly files had SHA256
+`1277004cc4aa1cdf92c313eef937c8a300605df8c5fb5648936c74ed619b6f1f`.
+Both runs printed `check 758925`; the one-run times were 224 ms for the base
+and 225 ms for the current build. These are observations, not stable timing
+claims. The owner-alias and call fixes caused no argwalk delta.
+
+The serial preflight was `python3 tools/board.py run 'echo hi' 5`, which
+returned `hi`. Another `make` was up to date. The focused board driver was:
+
+```sh
+python3 /tmp/opencode/task4-final2/board_ranges.py
+```
+
+It built all 27 range41-range49 binaries on plain, `-O`, and `-Os`, staged
+them under `/tmp/kiln38-final2-3342967`, and ran them one at a time. All 24
+runtime pins held: range41 exited 4; range42 and range44 exited 1 with
+`kiln: index out of bounds: 1 (length 0)`; range43 and range45 exited 2; range47
+and range48 exited 133 with exactly `b'\n'`; and range49 exited 133 with empty
+stdout on every face. Range46 was compile-only on all three faces. The full log
+is `/tmp/opencode/task4-final2/board-ranges.log`.
+
+Then:
+
+```sh
+python3 tools/bench_kiln.py --board --only argwalk
+python3 tools/check_toolchain.py --selfhost
+```
+
+The argwalk board bench passed with equal digests across all four builds. Its
+one-run observations were cc 15193 ms, cc `-O` 5757 ms, kiln 16197 ms, and
+kiln `-O` 5719 ms. These are not stable benchmark claims.
+
+Self-host ended with `ok: selfhost`. All seven tools rebuilt byte-identically:
+cc 230296 bytes (27.9 s), as 82356 (8.1 s), ld 23777 (2.9 s), ar 14603
+(1.7 s), nm 9453 (1.7 s), objdump 41710 (4.3 s), and kiln 377973 (245.8 s).
+Board-built `test4` through `test12` and `test15` all passed. The complete log
+is `/tmp/opencode/task4-final2/check-toolchain-selfhost.log`.
