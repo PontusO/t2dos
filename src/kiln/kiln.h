@@ -85,7 +85,7 @@ enum { TEOF = 0, TInt, TStr, TId,
   TLet, TIf, TElse, TWhile, TBreak, TContinue, TReturn, TFn,
   TByte, TRegion, TIn, TRef, TBad };
 
-#define NAMEMAX 256         // an identifier (longer ones are cut)
+#define NAMEMAX 256         // an identifier: 255 bytes plus its terminating NUL
 #define PLACESMAX (3 * NAMEMAX + 2)   // law 5 (phase 28): place_name's cap - the
                                       // longest place a message prints (a root
                                       // and two fields); a part that does not
@@ -243,6 +243,7 @@ extern int slen;                      // TStr: their length
 extern int numbad;                    // TInt: the literal is past int's reach and
                                       // is not the INT_MIN idiom (lex sets, parse refuses)
 extern int strbad;                    // TStr: more bytes than a literal can hold
+extern int idbad;                     // TBad: an identifier exceeded NAMEMAX - 1
 extern struct Fn *fnlist;             // parse.c: this source's functions, source order
 extern struct Fn *prevfns;            // the functions of the sources before it
 extern struct Sym *statlist;          // parse.c: file-scope names (statics), in order
@@ -364,6 +365,7 @@ int unwind_pending(int to);           // phase 12: is a region open at the retur
 int var_base(int rd, struct Sym *s);
 int emit_bounds(int ln, int n);       // trap when r0 (an index) is not below n
 int str_addr(int off);
+void *domalloc(int n);              // main.c: fatal allocation helper for all compiler passes
 // main.c: builtins is "name:number:contracts" entries in one string, one contract
 // character per argument: 'i' an int, 'S' a string literal or a live Buf name
 // (the bytes a syscall or an exec table slot reads), 'B' a string, borrow or

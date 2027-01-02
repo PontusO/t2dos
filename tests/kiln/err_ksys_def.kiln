@@ -1,0 +1,6 @@
+## flags: -O
+## exit: 1
+## error: fn name collides with a compiler label
+# kLsys is the optimizer's syscall helper, not a legal source function name.
+fn kLsys() -> int { return 7; }
+fn main() -> int { print("x"); return kLsys(); }

@@ -1,0 +1,33 @@
+# opt case: phase 39 negative - W2 must not count a nested loop's
+# `let m = 0` as an initialization on every path. L is captured in the
+# outer body, so this isolates the counter check: q runs once, then is
+# skipped, and the candidate sees the stale counter. Refuse the candidate
+# and keep the runtime bounds check on every face, even though this shape
+# does not need a runtime trap to pin the proof refusal.
+# bless-plain, not plain: the shared kLsys helper keeps the faces distinct.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 65;
+    push fb, 66;
+    let total = 0;
+    let o = 0;
+    let q = 0;
+    while (o < 2) {
+      let L = len fb;
+      while (q < 1) {
+        let m = 0;
+        q = q + 1;
+      }
+      while (m < L) {
+        total = total + fb[m];
+        m = m + 1;
+      }
+      o = o + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 131
+## opt: bless-plain

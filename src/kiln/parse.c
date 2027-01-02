@@ -122,11 +122,11 @@ int reserved(char *nm) {
 
 // phase 28 law 2: names the compiler's own emitter writes into the assembly -
 // the kL labels (kL plus one or more digits, nothing else: kLab is an ordinary
-// name) and the two runtime data words kargc and kargv. A fn that took one of
-// these would bind its calls onto the compiler's own labels.
+// name), the two runtime data words kargc and kargv, and the optimizer's kLsys
+// helper. A fn that took one of these would bind its calls onto compiler code.
 int internal_name(char *nm) {
   char *p;
-  if (!strcmp(nm, "kargc") || !strcmp(nm, "kargv")) return 1;
+  if (!strcmp(nm, "kargc") || !strcmp(nm, "kargv") || !strcmp(nm, "kLsys")) return 1;
   if (nm[0] != 'k' || nm[1] != 'L') return 0;
   p = nm + 2;
   while (*p) {
@@ -232,6 +232,7 @@ int perr(char *msg) { kerr(tkline, msg); return 1; }
 
 int perr_at(int t) {
   char m[160];
+  if (tok == TBad && idbad) return perr("identifier too long");
   sprintf(m, "expected %s, got %s", tok_name(t), tok_name(tok));
   return perr(m);
 }
@@ -289,13 +290,41 @@ int fold_primary(void) {
   return 0;
 }
 
+// The language's constant folds wrap like the ARM runtime. Hosted signed C
+// overflow is undefined, so do the host arithmetic in 32-bit unsigned and
+// convert back without a hosted signed overflow. The board build keeps the
+// machine's wrapping operations; the committed cc does not need unsigned here.
+#ifndef __T2CC__
+int fold_uval(unsigned int x) {
+  if (x > 2147483647U) return -1 - (int)(4294967295U - x);
+  return (int)x;
+}
+int fold_add_wrap(int a, int b) {
+  return fold_uval((unsigned int)a + (unsigned int)b);
+}
+int fold_sub_wrap(int a, int b) {
+  return fold_uval((unsigned int)a - (unsigned int)b);
+}
+int fold_mul_wrap(int a, int b) {
+  return fold_uval((unsigned int)a * (unsigned int)b);
+}
+int fold_neg_wrap(int a) {
+  return fold_uval(0U - (unsigned int)a);
+}
+#else
+int fold_add_wrap(int a, int b) { return a + b; }
+int fold_sub_wrap(int a, int b) { return a - b; }
+int fold_mul_wrap(int a, int b) { return a * b; }
+int fold_neg_wrap(int a) { return 0 - a; }
+#endif
+
 int fold_un(void) {
   int v;
   if (tok == TMinus) {
     lex();
     v = fold_un();
     if (foldpend || nerr) return 0;
-    return 0 - v;
+    return fold_neg_wrap(v);
   }
   return fold_primary();
 }
@@ -311,11 +340,11 @@ int fold_mul(void) {
     lex();
     right = fold_un();
     if (foldpend || nerr) return left;
-    if (t == TMul) left = left * right;
+    if (t == TMul) left = fold_mul_wrap(left, right);
     else {
       if (!right) { perr("cannot divide by zero in a const"); return left; }
       if (right == -1) {              // law 6 (phase 28): the machine WRAPS on
-        if (t == TDiv) left = 0 - left;   // INT_MIN by -1 (ARM SDIV answers
+        if (t == TDiv) left = fold_neg_wrap(left); // INT_MIN by -1 (ARM SDIV answers
         else left = 0;                  // INT_MIN, SMOD answers 0) where a
       }                             // host / or % would trap with SIGFPE.
       else if (t == TDiv) left = left / right;   // So the fold wraps too: the
@@ -334,8 +363,8 @@ int fold_add(void) {
     lex();
     right = fold_mul();
     if (foldpend || nerr) return left;
-    if (t == TPlus) left = left + right;
-    else left = left - right;
+    if (t == TPlus) left = fold_add_wrap(left, right);
+    else left = fold_sub_wrap(left, right);
   }
   return left;
 }

@@ -1,0 +1,28 @@
+# opt case: phase 39 branched-ancestor runtime pin. Both initializers are in
+# an if arm inside the outer loop. W4 must still account for re-entry through
+# that ancestor; the candidate must not remove the bounds check. This is a
+# positive runtime pin: all three faces trap at the same stale index.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 65;
+    push fb, 66;
+    let total = 0;
+    let o = 0;
+    while (o < 1) {
+      if (o == 0) {
+        let L = len fb;
+        let m = 0;
+        while (m < L) {
+          total = total + fb[m];
+          m = m + 1;
+        }
+      }
+      o = o + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 131
+## opt: bless-plain

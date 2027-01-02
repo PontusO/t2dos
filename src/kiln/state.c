@@ -7,8 +7,8 @@ char *arena; int apos; int asize;
 char *srcname;
 int line; char *srcp;
 int tok; int tkline; int num; char name[NAMEMAX]; char str[STRMAX]; int slen;
-int numbad; int strbad;             // lex's honesty flags (phase 28 laws 1+4): the
-                                    // current TInt/TStr is one it cannot hold
+int numbad; int strbad; int idbad;  // lex's honesty flags (phase 28 laws 1+4): the
+                                    // current token is one it cannot hold
 struct Fn *fnlist;
 
 // stderr: kiln's own messages, so they never land in a compiled program's stdout
@@ -56,7 +56,14 @@ char *readfile(char *path) {
       buf = big;
     }
     k = read(fd, buf + n, cap - n - 1);
-    if (k <= 0) break;
+    if (k < 0) {                         // a partial file is not a valid source
+      kwrite2("kiln: read error on ");
+      kwrite2(path);
+      kwrite2("\n");
+      close(fd);
+      exit(1);
+    }
+    if (k == 0) break;
     n = n + k;
   }
   close(fd);

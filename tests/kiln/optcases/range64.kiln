@@ -1,0 +1,31 @@
+# opt case: phase 39 negative - W1/W4 must not treat a nested loop's
+# `let L = len fb` as a capture on every path. The p loop runs once, then
+# is skipped; clear fb makes the saved length stale on the next outer
+# iteration. Refuse the candidate and keep the runtime bounds check.
+# bless-plain, not plain: the shared kLsys helper keeps the faces distinct.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 65;
+    let total = 0;
+    let o = 0;
+    let p = 0;
+    while (o < 2) {
+      while (p < 1) {
+        let L = len fb;
+        p = p + 1;
+      }
+      let m = 0;
+      while (m < L) {
+        total = total + fb[m];
+        m = m + 1;
+      }
+      clear fb;
+      o = o + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 1
+## opt: bless-plain

@@ -26,6 +26,8 @@ must happen; everything after them is the program:
                      the program finds it at /tmp/kilntest/NAME. The run dir is
                      recreated per check, so the directory is always fresh.
                      Default: no directory.
+  ## flags: FLAGS    extra kiln flags for this case (for example `-O`), before -o.
+                     Default: no extra flags.
 
   check_kiln.py --pc [case ...]   compile each case (all of them, or only the ones
                        named: bare names or paths) with ./build/host/kiln into
@@ -67,7 +69,7 @@ must happen; everything after them is the program:
                        Named cases (bare names or paths) run a subset. -v
                        prints the compile commands and each fixture's pin tally.
   check_kiln.py --opt-asm         the phase-21 -O legs, both flag axes since
-                       phase 23 (no qemu, no goldens written): every optimized
+                       phase 23 (no goldens written): every optimized
                        compile runs on BOTH faces - `kiln -O -S` (the speed
                        face) and `kiln -Os -S` (the size face) - and each face
                        must answer the SAME bytes the leg names. While a
@@ -101,7 +103,10 @@ must happen; everything after them is the program:
                        plain bytes. Every opt case's plain .s is also checked to still
                        carry the line shapes its header names: a case whose source
                        stopped exercising its shape pins nothing, so that fails.
-                       (4) the phase 23 channel fixtures - no emitted .s on any
+                       A case with an explicit ## exit or ## expect also builds
+                       and runs plain, -O and -Os under qemu, checking the same
+                       exit and, when pinned, stdout bytes on every face. (4) the phase 23
+                       channel fixtures - no emitted .s on any
                        face may carry a single @ byte (the @prom side channel
                        must die in optk), every opt case also builds its full
                        -O and -Os image so the assembler itself grades the
@@ -142,7 +147,7 @@ GOLDEN_OPT = os.path.join(CASES, 'golden-opt')        # blessed `kiln -O -S` byt
 OPTASM = os.path.join(ROOT, 'tests', 'ports', 'optasm')   # the same, for the apps
 WORK = os.path.join(ROOT, 'root', 'tmp', 'kilntest')   # build output; the program's /tmp
 RUNTMP = '/tmp/kilntest'
-HDR = re.compile(r'^##\s*(expect|exit|error|once|never|args|mkdir)\s*:\s*(.*)$')
+HDR = re.compile(r'^##\s*(expect|exit|error|once|never|args|mkdir|flags)\s*:\s*(.*)$')
 verbose = False
 bless = False
 
@@ -158,6 +163,7 @@ class Case:
         self.name = os.path.splitext(os.path.basename(path))[0]
         self.rel = os.path.relpath(path, ROOT)
         self.expect = b''
+        self.expect_set = False           # an explicit ## expect runtime pin
         self.exit = 0
         self.exit_set = False             # ## exit given at all: on an error
                                           # case it pins the EXACT compile
@@ -171,6 +177,7 @@ class Case:
                                             # the run command after the .bin path
         self.mkdir = None                   # ## mkdir: a subdir to create in the
                                             # run dir before the run
+        self.flags = []                     # ## flags: extra kiln flags
         self.compiled = False             # --bless only rewrites what compiled
         # the '#' comments at the top are the header; the rest of the file is the
         # program, and it goes to kiln as it stands (kiln reads '#' as a comment)
@@ -181,6 +188,7 @@ class Case:
             key, val = m.group(1), m.group(2)
             if key == 'expect':
                 self.expect = unescape(val)
+                self.expect_set = True
             elif key == 'exit':
                 self.exit = int(val.strip(), 0)
                 self.exit_set = True
@@ -188,6 +196,8 @@ class Case:
                 self.args = val.split()
             elif key == 'mkdir':
                 self.mkdir = val.strip()
+            elif key == 'flags':
+                self.flags = val.split()
             elif key == 'once':
                 self.once = val
             elif key == 'never':
@@ -239,7 +249,7 @@ def extern_libs(path):
 
 def compile_case(case, out, asm=False):
     """kiln [-S] -o out SRC; the CompletedProcess (kiln writes its errors to stderr)"""
-    cmd = [KILN] + (['-S'] if asm else []) + ([] if asm else extern_libs(case.rel)) \
+    cmd = [KILN] + case.flags + (['-S'] if asm else []) + ([] if asm else extern_libs(case.rel)) \
         + ['-o', out, case.rel]
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=60)
     if verbose:
@@ -913,10 +923,40 @@ def opt_prom_fixtures(fails, tmp):
         fails.append('prom fixtures: an env-less kiln -O traced the @prom flags')
 
 
+def opt_runtime_leg(src, tmp, fails):
+    """Run an opt case's explicit runtime pins on all three faces.
+
+    The assembly legs prove the emitted bytes; these pins also prove that the
+    optimized image has the same exit as the plain image, and the same stdout
+    when ## expect is explicit. Only such a case takes this leg.
+    """
+    case = Case(src)
+    if not case.exit_set and not case.expect_set:
+        return
+    for face, extra in (('plain', []), ('-O', ['-O']), ('-Os', ['-Os'])):
+        binp = os.path.join(tmp, '%s.runtime.%s.bin' % (case.name, face))
+        r = opt_compile(extra, binp, case.rel)
+        if r.returncode != 0:
+            fails.append('opt case %s: runtime %s build exit %d: %s'
+                         % (case.name, face, r.returncode, r.stderr.strip()))
+            continue
+        q = subprocess.run(['qemu-arm', HOST, '-r', os.path.join(ROOT, 'root'),
+                            '/tmp/' + os.path.basename(tmp) + '/' + os.path.basename(binp)],
+                           capture_output=True, cwd=ROOT, timeout=30)
+        if q.returncode != case.exit or (case.expect_set and q.stdout != case.expect):
+            fails.append('opt case %s: runtime %s exit %d stdout %s, pin exit %d stdout %s'
+                         % (case.name, face, q.returncode, show(q.stdout),
+                            case.exit, show(case.expect) if case.expect_set else 'not pinned'))
+        elif verbose:
+            print('  %s: runtime %s -> exit %d, stdout %s'
+                  % (case.name, face, q.returncode, show(q.stdout)))
+
+
 # ------------------------------------------------------------------ the --asan leg
 ASAN = os.path.join(ROOT, 'build', 'kiln-asan')   # the -fsanitize=address kiln
 ASAN_FIXTURES = ('err_longname', 'err_longmove', 'constintmin',   # the phase 28
-                 'err_bignum', 'err_strlong', 'err_fnlabel')      # crash cures
+                 'err_bignum', 'err_strlong', 'err_fnlabel',      # crash cures
+                 'const_wrap', 'lcap')                           # phase 39 review
 
 
 def build_asan():
@@ -925,7 +965,7 @@ def build_asan():
     ASan build style. The --asan flag triggers it; no Makefile rule exists."""
     os.makedirs(os.path.dirname(ASAN), exist_ok=True)
     srcs = sorted(glob.glob(os.path.join(ROOT, 'src', 'kiln', '*.c')))
-    r = subprocess.run(['gcc', '-g', '-fsanitize=address', '-fno-omit-frame-pointer',
+    r = subprocess.run(['gcc', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                         '-w', '-I', '.', '-I', 'src/kiln', '-o', ASAN] + srcs,
                        capture_output=True, text=True, cwd=ROOT, timeout=600)
     if r.returncode != 0:
@@ -955,7 +995,7 @@ def asan_main(only):
             binp = os.path.join(work, case.name + '.bin')
             if os.path.exists(binp):
                 os.remove(binp)
-            cmd = [ASAN] + extern_libs(case.rel) + ['-o', binp, case.rel]
+            cmd = [ASAN] + case.flags + extern_libs(case.rel) + ['-o', binp, case.rel]
             env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0',
                        T2_TOOLS=os.path.join(ROOT, 'build', 'host'))
             # T2_TOOLS: kiln finds its binutils by walking three levels up
@@ -1403,6 +1443,7 @@ def opt_asm_main():
                 fails.append('opt case %s: %s' % (name, why))
             if problems:
                 continue
+            opt_runtime_leg(src, tmp, fails)
             n_opt += 1
             print('  ok   %s' % name)
         # the phase 23 Task 2 fixtures: the @prom channel's trace and its

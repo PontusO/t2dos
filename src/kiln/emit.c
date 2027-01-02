@@ -1872,6 +1872,30 @@ int len38_ev_onpath(int i, int hd) {
   return 1;
 }
 
+// An initializer must run on every path to the candidate head.  The fork
+// check alone is not enough: an initializer in a sibling nested loop has an
+// empty fork chain too, but that loop can have zero trips on a later pass.
+// Require its innermost loop to be an ancestor of the candidate (or no loop
+// at all); W4 still checks re-entry through those ancestor loops.
+int len38_init_onpath(int ei, int kc) {
+  int ki;
+  int k;
+  struct Node *lp;
+  if (!len38_ev_onpath(ei, len38dischead[kc])) return 0;
+  lp = len38evloop[ei];
+  if (!lp) return 1;
+  ki = len38_discfind(lp);
+  if (ki < 0) return 0;
+  lp = len38discpar[kc];
+  while (lp) {
+    if (lp == len38disc[ki]) return 1;
+    k = len38_discfind(lp);
+    if (k < 0) return 0;
+    lp = len38discpar[k];
+  }
+  return 0;
+}
+
 // The fork whose arm parts from the candidate's path: the first differing
 // chain entry, or the entry past the head's chain when the event sits inside
 // a fork the path never enters.  0 only for an on-path event.
@@ -2056,11 +2080,11 @@ int len38_window_ok(struct Fn *f, struct Node *loop) {
     i = i + 1;
   }
   if (li < 0) return 0;
-  // W1's window starts at the last li in walk order; when li sits inside
-  // an arm the head's path parts from, some path reaches the head without
-  // ever passing li - the law's "last execution of L's init" is unclear
-  // there, so refuse (the same on-path test W5's predicate makes for li).
-  if (!len38_ev_onpath(li, hd)) return 0;
+  // W1's window starts at the last li in walk order.  It must be on the
+  // head's fork path and in an ancestor loop (or no loop): a nested sibling
+  // loop can be skipped on a later pass, leaving L stale.  Refuse that shape
+  // rather than treating its text position as a capture on every path.
+  if (!len38_init_onpath(li, kc)) return 0;
   len38wfb = fb;
   // W2: exactly one `let m = 0` in the forward slice
   mi = -1;
@@ -2073,6 +2097,9 @@ int len38_window_ok(struct Fn *f, struct Node *loop) {
     i = i + 1;
   }
   if (mi < 0) return 0;
+  // W2 has the same path requirement as W1: a counter init in a sibling
+  // nested loop is not a reset on every path to the candidate head.
+  if (!len38_init_onpath(mi, kc)) return 0;
   minode = len38pre[mi];
   // W3 over the forward slice: on-path events through the quiet whitelist;
   // arm events the path does not take absorbed per W5 or walked

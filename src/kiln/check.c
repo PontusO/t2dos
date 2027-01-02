@@ -122,8 +122,8 @@ char *mvbtsnap[1024];
 int mvclsnap[1024];
 int mvrgsnap[1024];      // the F1/F5 columns ride the same 16x64 row
 int mvblsnap[1024];
-int mvsave[64];        // the then arm's end state, waiting for the join
-int mvlsave[64];       // ... and its move lines, so the join cites the arm
+int mvsave[1024];      // the then arm's end state, one row per active branch
+int mvlsave[1024];     // ... and its move lines, so the join cites the arm
 int mvbody[64];        // the loop body's walk moved this name (the loop rule)
 int mvesc[64];         // moved where a break/continue escapes (sticky)
 int mvesave[1024];     // the enclosing loop's mvesc, one row per loop level
@@ -576,16 +576,16 @@ int mv_push(int ln) {
 // Phase 11 law 4b: the NAME and DEP columns ride the row too - the join
 // merges the entries the arms BORE by name, so the then arm's appended
 // keys must survive mv_pop's truncation of mvn (names are immutable, but
-// the else arm re-uses the freed indices with different keys). mvnstashed
-// remembers where the then arm's table ended.
-char *mvnsave[64];
-int mvdsave[64];
-int mvbsave[64];       // phase 14: the borrow columns stash beside them, so
-char *mvbtsave[64];    // a tethered name survives the arms' bookkeeping exactly
-int mvclsave[64];
-int mvrgsave[64];      // F1/F5: the region identity and loop nest ride the
-int mvblsave[64];      // stash row too (the arm's truth, joined by name)
-int mvnstashed;
+// the else arm re-uses the freed indices with different keys). mvnstash
+// remembers where each active branch's then arm table ended.
+char *mvnsave[1024];
+int mvdsave[1024];
+int mvbsave[1024];     // phase 14: the borrow columns stash beside them, so
+char *mvbtsave[1024];  // a tethered name survives the arms' bookkeeping exactly
+int mvclsave[1024];
+int mvrgsave[1024];    // F1/F5: the region identity and loop nest ride the
+int mvblsave[1024];    // stash row too (the arm's truth, joined by name)
+int mvnstash[16];      // one row per active branch, like mvsnap
 // the join's merged arm-borne rows, re-appended once by name (law 4b):
 // flat rows beside the stash, the same single-slot pattern as mvsave
 char *mvjname[64];
@@ -605,32 +605,33 @@ int mvjb[64];          // ... and the borrow flag rides the merge rows too:
 char *mvjbt[64];       // the tether pointer and bind line of the merge row
 int mvjcl[64];         // (rides only: nothing compares them any more)
 int mv_stash(void) {
-  int i;
+  int i; int b;
+  b = (chk_ifn - 1) * 64;              // chk_ifn counts active if arms
   i = 0;
   while (i < 64) {                     // slots past the entry's table answer 0
-    mvsave[i] = 0;                     // (the arms' own bindings join from the
-    mvlsave[i] = 0;                    // arms alone): no stale stack in the
-    mvnsave[i] = 0;
-    mvdsave[i] = 0;
-    mvbsave[i] = 0;
-    mvbtsave[i] = 0;
-    mvclsave[i] = 0;
-    mvrgsave[i] = 0;
-    mvblsave[i] = 0;
+    mvsave[b + i] = 0;                 // (the arms' own bindings join from the
+    mvlsave[b + i] = 0;                // arms alone): no stale stack in the
+    mvnsave[b + i] = 0;
+    mvdsave[b + i] = 0;
+    mvbsave[b + i] = 0;
+    mvbtsave[b + i] = 0;
+    mvclsave[b + i] = 0;
+    mvrgsave[b + i] = 0;
+    mvblsave[b + i] = 0;
     if (i < mvn) {
-      mvsave[i] = mvstate[i];
-      mvlsave[i] = mvline[i];
-      mvnsave[i] = mvname[i];
-      mvdsave[i] = mvdep[i];
-      mvbsave[i] = mvbflag[i];
-      mvbtsave[i] = mvbteth[i];
-      mvclsave[i] = mvcbl[i];
-      mvrgsave[i] = mvrgen[i];
-      mvblsave[i] = mvblp[i];
+      mvsave[b + i] = mvstate[i];
+      mvlsave[b + i] = mvline[i];
+      mvnsave[b + i] = mvname[i];
+      mvdsave[b + i] = mvdep[i];
+      mvbsave[b + i] = mvbflag[i];
+      mvbtsave[b + i] = mvbteth[i];
+      mvclsave[b + i] = mvcbl[i];
+      mvrgsave[b + i] = mvrgen[i];
+      mvblsave[b + i] = mvblp[i];
     }
     i = i + 1;
   }
-  mvnstashed = mvn;
+  mvnstash[chk_ifn - 1] = mvn;
   return 0;
 }
 
@@ -2044,7 +2045,8 @@ int arm_exits(struct Node *l) {
 // table already holds. A joined entry cites the first arm that moved it.
 int chk_if(struct Node *nd) {
   int te; int ee; int cp; int i; int j; int moved; int ln; int sv; int si;
-  int lev; int jn; int over;
+  int lev; int jn; int over; int b; int br;
+  br = chk_ifn;                        // stable while nested arms reuse mvsp
   if (!mv_push(nd->line)) return 0;    // past the rows the error names itself
   te = arm_exits(nd->b);
   ee = 0;
@@ -2056,6 +2058,7 @@ int chk_if(struct Node *nd) {
   check_stmts(nd->b);
   mv_stash();
   mv_pop();                            // the entry state back, mvn TRUNCATED
+  b = br * 64;                         // this branch's then-arm stash row
   lev = mvnlev[mvsp];                  // to the arm level: what the then arm
                                        // bore joins from the stash by NAME
   check_stmts(nd->c);                  // no else: rests at the entry state
@@ -2065,14 +2068,14 @@ int chk_if(struct Node *nd) {
   while (i < lev) {                    // entries below the arm level keep the
     moved = 0;                         // index-join UNCHANGED: names are
     ln = 0;                            // immutable, so the pairing is always
-    if (!te && mvsave[i]) { moved = 1; ln = mvlsave[i]; }
+    if (!te && mvsave[b + i]) { moved = 1; ln = mvlsave[b + i]; }
     cp = 1;
     if (nd->c && ee) cp = 0;           // the else arm's end state contributes
     if (cp && mvstate[i]) {            // unless it exits; with no else this
       moved = 1;                       // is the skip path: the entry state
       if (!ln || mvline[i] < ln) ln = mvline[i];
     }
-    if (mvbflag[i] || mvbsave[i]) {    // phase 14 law 4 (review-fix F4): the
+    if (mvbflag[i] || mvbsave[b + i]) {    // phase 14 law 4 (review-fix F4): the
       if (moved) {                     // entry-level borrow row rides the
         mvstate[i] = MOVED;            // ordinary moved-union - a borrow row
         mvline[i] = ln;                // moves only when a NESTED join killed
@@ -2081,7 +2084,7 @@ int chk_if(struct Node *nd) {
         mvline[i] = 0;                 // borrow name is never rebound or
       }                                // shadowed inside an arm (both doors
       if (mvbflag[i] != 2 && mvbflag[i] != 4)   // an untouched MUT row (2, or
-        mvbflag[i] = (mvbflag[i] >= 3 || mvbsave[i] >= 3) ? 3 : 1;   // guarded 4)
+        mvbflag[i] = (mvbflag[i] >= 3 || mvbsave[b + i] >= 3) ? 3 : 1;   // guarded 4)
                                        // keeps its flavour across the join (the
                                        // revert-it proof: with the guard gone it
                                        // reads back shared and refuses a live
@@ -2139,38 +2142,38 @@ int chk_if(struct Node *nd) {
   }
   i = lev;
   if (!te) {
-    while (i < mvnstashed) {
+    while (i < mvnstash[br]) {
       j = 0;
-      while (j < jn && strcmp(mvjname[j], mvnsave[i])) j = j + 1;
-      if (j < jn && (mvbsave[i] || mvjb[j])) {  // review-fix F4: law 4 is
+      while (j < jn && strcmp(mvjname[j], mvnsave[b + i])) j = j + 1;
+      if (j < jn && (mvbsave[b + i] || mvjb[j])) {  // review-fix F4: law 4 is
         mvjst[j] = MOVED;              // ABSOLUTE - a borrow key standing on
         mvjln[j] = nd->line;           // either side dies at the merge, SAME
         mvjb[j] = 1;                   // tethers included (the both-arms bind
-        mvjbt[j] = mvbtsave[i];        // rides the join SLOT mechanism, broken
-        mvjcl[j] = mvclsave[i];        // for ANY bound name: same-tether
+        mvjbt[j] = mvbtsave[b + i];        // rides the join SLOT mechanism, broken
+        mvjcl[j] = mvclsave[b + i];        // for ANY bound name: same-tether
       } else if (j < jn) {             // survival deferred with join-slot
-        if (mvsave[i] || mvjst[j]) {   // unification). Both sides: MOVED-on-
-          if (mvsave[i] && mvjst[j]) { // ANY, earliest line; LIVE only when
+        if (mvsave[b + i] || mvjst[j]) {   // unification). Both sides: MOVED-on-
+          if (mvsave[b + i] && mvjst[j]) { // ANY, earliest line; LIVE only when
                                        // neither side moved
-            if (mvlsave[i] && mvjln[j])
-              mvjln[j] = (mvlsave[i] < mvjln[j]) ? mvlsave[i] : mvjln[j];
-            else if (mvlsave[i]) mvjln[j] = mvlsave[i];
+            if (mvlsave[b + i] && mvjln[j])
+              mvjln[j] = (mvlsave[b + i] < mvjln[j]) ? mvlsave[b + i] : mvjln[j];
+            else if (mvlsave[b + i]) mvjln[j] = mvlsave[b + i];
             mvjst[j] = MOVED;
-          } else if (mvsave[i]) { mvjst[j] = MOVED; mvjln[j] = mvlsave[i]; }
+          } else if (mvsave[b + i]) { mvjst[j] = MOVED; mvjln[j] = mvlsave[b + i]; }
           else mvjln[j] = mvjln[j];    // the else side moved: its row rides
         } else {
           mvjst[j] = LIVE;
           mvjln[j] = 0;
         }
       } else if (jn < 64) {            // the then side alone: its state and
-        mvjname[jn] = mvnsave[i];      // its line, and its dep (the region
-        mvjst[jn] = mvsave[i];         // it was bound in) - a borrow borne
-        mvjln[jn] = mvlsave[i];        // by one arm alone joins dead
-        mvjdep[jn] = mvdsave[i];
-        mvjb[jn] = mvbsave[i];
-        mvjbt[jn] = mvbtsave[i];
-        mvjcl[jn] = mvclsave[i];
-        if (mvbsave[i]) {
+        mvjname[jn] = mvnsave[b + i];      // its line, and its dep (the region
+        mvjst[jn] = mvsave[b + i];         // it was bound in) - a borrow borne
+        mvjln[jn] = mvlsave[b + i];        // by one arm alone joins dead
+        mvjdep[jn] = mvdsave[b + i];
+        mvjb[jn] = mvbsave[b + i];
+        mvjbt[jn] = mvbtsave[b + i];
+        mvjcl[jn] = mvclsave[b + i];
+        if (mvbsave[b + i]) {
           mvjst[jn] = MOVED;
           mvjln[jn] = nd->line;
         }

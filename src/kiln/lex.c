@@ -87,7 +87,7 @@ int is_intmin(char *d, char *end) {
 // are unknown until borrows arrive with their own tokens in a later phase.
 int lex(void) {
   int c; int i; int n; int v; int h; int sat; char *was; char *digits;
-  numbad = 0; strbad = 0;                         // the two flags describe only the
+  numbad = 0; strbad = 0; idbad = 0;              // the flags describe only the
                                                   // token about to be read: a stale
                                                   // one can never ride a later token
   while (1) {
@@ -132,10 +132,12 @@ int lex(void) {
     i = 0;
     while (id_char(*srcp & 255)) {
       if (i < NAMEMAX - 1) { name[i] = *srcp; i = i + 1; }
+      else idbad = 1;                            // refuse, never truncate to a collision
       srcp = srcp + 1;
     }
     name[i] = 0;
-    tok = kw_tok(name);
+    if (idbad) tok = TBad;
+    else tok = kw_tok(name);
     return tok;
   }
 

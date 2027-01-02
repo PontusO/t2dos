@@ -286,22 +286,22 @@ int build_lines(char *text, int len) {
   while (i < len) { if (text[i] == '\n') n = n + 1; i = i + 1; }
   if (text[len - 1] != '\n') n = n + 1;    // a last line without its newline
   lcap = n + 66;                         // room for the late loop pass's inserts
-  lkind = (int *)malloc(lcap * 4);         // nothing frees: kiln is short lived
-  ltext = (int *)malloc(lcap * 4);
-  llab = (int *)malloc(lcap * 4);
-  lcond = (int *)malloc(lcap * 4);
-  lwin = (int *)malloc(lcap * 4);
-  wmain = (int *)malloc((n + 2) * 4);
-  proms = (struct PromFlag *)malloc((n + 2) * sizeof(struct PromFlag));
-  promwin = (int *)malloc((n + 2) * 4);   // channel lines are a subset of the
+  lkind = (int *)domalloc(lcap * 4);         // nothing frees: kiln is short lived
+  ltext = (int *)domalloc(lcap * 4);
+  llab = (int *)domalloc(lcap * 4);
+  lcond = (int *)domalloc(lcap * 4);
+  lwin = (int *)domalloc(lcap * 4);
+  wmain = (int *)domalloc((n + 2) * 4);
+  proms = (struct PromFlag *)domalloc((n + 2) * sizeof(struct PromFlag));
+  promwin = (int *)domalloc((n + 2) * 4);   // channel lines are a subset of the
   nprom = 0;                              // lines: n + 2 entries always fit
-  bl_wname = (char *)malloc((n + 2) * PM_WNS);
+  bl_wname = (char *)domalloc((n + 2) * PM_WNS);
   i = 0;
   while (i < (n + 2) * PM_WNS) { bl_wname[i] = 0; i = i + 1; }
   i = 0;
   while (i < n + 2) { wmain[i] = 0; i = i + 1; }
   lpcap = len + n + 8 + len / 2 + 65536;   // every span plus one NUL per line,
-  lpool = malloc(lpcap);                   // plus the rewrite slack
+  lpool = domalloc(lpcap);                   // plus the rewrite slack
   nlines = 0; lppos = 0;
   datamode = 0; pend = 0; wid = 0;
   p = 0;
@@ -312,24 +312,31 @@ int build_lines(char *text, int len) {
     b = p;
     if (a + 6 <= b && text[a] == '@' && text[a + 1] == 'p' && text[a + 2] == 'r'
         && text[a + 3] == 'o' && text[a + 4] == 'm' && text[a + 5] == ' ') {
-      k = a + 6; v = 0; c = 0;             // @prom <off> <p|l>: parse, record,
-      if (k < b && text[k] == '-') { c = 1; k = k + 1; }      // DROP (see above)
+      k = a + 6; v = 0; c = 0; e = 0;      // @prom <off> <p|l|c>: exact grammar
+      if (k < b && text[k] == '-') { c = 1; k = k + 1; }
       while (k < b && text[k] >= '0' && text[k] <= '9') {
-        v = v * 10 + (text[k] - '0'); k = k + 1;
+        if (e < 9) v = v * 10 + (text[k] - '0');   // cap the parse: no int overflow
+        e = e + 1; k = k + 1;
       }
-      if (c) v = -v;
-      while (k < b && (text[k] == ' ' || text[k] == '\t')) k = k + 1;
-      if (k < b && (text[k] == 'p' || text[k] == 'l' || text[k] == 'c')) {
-        proms[nprom].off = v;
-        proms[nprom].isparam = text[k] == 'p';
-        proms[nprom].iscursor = text[k] == 'c';
-        promwin[nprom] = wid;
-        nprom = nprom + 1;
+      if (e > 0 && e <= 9 && c) v = -v;
+      // A malformed line falls through as L_UNK.  Do not record a valid
+      // prefix: a forged flag could authorize a real slot at the same offset.
+      if (e > 0 && e <= 9 && k < b && (text[k] == ' ' || text[k] == '\t')) {
+        k = k + 1;
+        while (k < b && (text[k] == ' ' || text[k] == '\t')) k = k + 1;
+        if (k < b && (text[k] == 'p' || text[k] == 'l' || text[k] == 'c')
+            && (k + 1 == b || (k + 2 == b && text[k + 1] == '\n'))) {
+          proms[nprom].off = v;
+          proms[nprom].isparam = text[k] == 'p';
+          proms[nprom].iscursor = text[k] == 'c';
+          promwin[nprom] = wid;
+          nprom = nprom + 1;
 #ifdef KOPT_TRACE               // the grammar's both-sides pin (Task 2): every
-        fprintf(stderr, "KOPTPROM %d %d\n", wid, v);   // recorded flag, window
+          fprintf(stderr, "KOPTPROM %d %d\n", wid, v);   // recorded flag, window
 #endif                                              // and offset (debug build)
-        p = b;
-        continue;
+          p = b;
+          continue;
+        }
       }
     }
     ltext[nlines] = lppos;
@@ -434,7 +441,7 @@ int build_lines(char *text, int len) {
     if (lkind[i] == L_LAB && llab[i] > maxlab) maxlab = llab[i];
     i = i + 1;
   }
-  labline = (int *)malloc((maxlab + 2) * 4);
+  labline = (int *)domalloc((maxlab + 2) * 4);
   i = 0;
   while (i < maxlab + 2) { labline[i] = -1; i = i + 1; }
   i = 0;
@@ -722,8 +729,8 @@ int xdead(int reg, int i) {
   if (!w || reg < 0 || reg > 12) return 0;
   if (!xvis || !xstk || xcap < nlines + 4) {
     xcap = nlines + 64;
-    xvis = (int *)malloc(xcap * 4);
-    xstk = (int *)malloc(xcap * 4);
+    xvis = (int *)domalloc(xcap * 4);
+    xstk = (int *)domalloc(xcap * 4);
     if (!xvis || !xstk) { xvis = 0; xcap = 0; return 0; }
     j = 0;
     while (j < xcap) { xvis[j] = 0; j = j + 1; }
@@ -1200,7 +1207,7 @@ int trim_grown(int p);         // the trim anchor's grown-list parser (below)
 int trim_push_mask;            // its out-param: the anchor's channel bitmap
 int hp_channels() {            // (re)build it from the grown save lists
   int i; int w; int m;
-  if (!hp_mask) hp_mask = (int *)malloc((nwin + 2) * 4);
+  if (!hp_mask) hp_mask = (int *)domalloc((nwin + 2) * 4);
   i = 0;
   while (i < nwin + 2) { hp_mask[i] = 0; i = i + 1; }
   i = 0;
@@ -1350,6 +1357,7 @@ int t18_movimm(int i, char *mn, int *pr, int *pv);
 int tidy_r9(int a);
 int tidy_r9m(int a);
 int range_pass();
+int range_word_writeback(int i);
 int range_word_pass();
 int relay_get(int lab, int rs, int rd, int w);
 int sptext(int i);
@@ -1524,7 +1532,8 @@ int tidy_dw(int i) {
   if (opkind != 0 || !oppw || !tidy_low(oprd)) return 0;
   if (!(mnis("mov") || mnis("movw") || mnis("movs") || mnis("ldr") || mnis("ldrb"))) return 0;
   t = lpool + ltext[i];
-  while (*t) { if (*t == ':' || *t == '!') return 0; t = t + 1; }
+  if (range_word_writeback(i)) return 0;       // deleting the load also deletes its base update
+  while (*t) { if (*t == ':') return 0; t = t + 1; }
   rd = oprd; fl = mnis("movs");               // (the walks below run opinfo themselves)
   if (fl && !fdead(nx(i), 0)) return 0;
   if (!xdead(rd, nx(i))) return 0;
@@ -2391,24 +2400,24 @@ int dead_traps() {
   int i; int j; int s; int b; int w; int c; int t2; int k; int v;
   int ca; int cb; int cbi; int da; int db; int va; int vb; int slot;
   int end; int nr; int r; int head; int nt; int tid[8];
-  t18_epi = (int *)malloc((nwin + 2) * 4);
+  t18_epi = (int *)domalloc((nwin + 2) * 4);
   i = 0; while (i < nwin + 2) { t18_epi[i] = -1; i = i + 1; }
   i = 0;
   while (i < nlines) {
     if (lwin[i] > 0 && t18_epop(i)) t18_epi[lwin[i]] = i;
     i = i + 1;
   }
-  t18_dead = (int *)malloc((nlines + 2) * 4);
-  t18_ck = (int *)malloc((nlines + 2) * 4);
-  t18_ld = (int *)malloc((nlines + 2) * 16);
-  t18_own = (int *)malloc((nlines + 2) * 4);
-  t18_run = (int *)malloc((nlines + 2) * 4);
-  t18_rhead = (int *)malloc((nlines + 2) * 4);
-  t18_rok = (int *)malloc((nlines + 2) * 4);
-  t18_rowner = (int *)malloc((nlines + 2) * 4);
-  t18_blab = (int *)malloc((nlines + 2) * 4);
-  t18_bend = (int *)malloc((nlines + 2) * 4);
-  t18_brun = (int *)malloc((nlines + 2) * 4);
+  t18_dead = (int *)domalloc((nlines + 2) * 4);
+  t18_ck = (int *)domalloc((nlines + 2) * 4);
+  t18_ld = (int *)domalloc((nlines + 2) * 16);
+  t18_own = (int *)domalloc((nlines + 2) * 4);
+  t18_run = (int *)domalloc((nlines + 2) * 4);
+  t18_rhead = (int *)domalloc((nlines + 2) * 4);
+  t18_rok = (int *)domalloc((nlines + 2) * 4);
+  t18_rowner = (int *)domalloc((nlines + 2) * 4);
+  t18_blab = (int *)domalloc((nlines + 2) * 4);
+  t18_bend = (int *)domalloc((nlines + 2) * 4);
+  t18_brun = (int *)domalloc((nlines + 2) * 4);
   i = 0;
   while (i < nlines + 2) {
     t18_dead[i] = 0; t18_ck[i] = -1; t18_own[i] = -1; t18_run[i] = 0;
@@ -2438,7 +2447,7 @@ int dead_traps() {
             da = t18_def(j, ca);
             if (da >= 0 && t18_lit(da, &va)) v = t18_taken(c, va, cbi);
           }
-          if (v == 0) {                       // never taken: the site dies
+          if (v == 0 && fdead(nx(i), 0)) {     // never taken, and no later reader
             t18_dead[i] = 1; t18_ck[i] = j;
             slot = 0;
             t18_loader(j, ca, &slot);
@@ -3686,7 +3695,7 @@ int pm_apply(int w, int anch, int sh, int npro) {
 // registers. Every window is analyzed and the closure fixed before ANY
 // window rewrites (a rewrite would feed another window's own-writes law)
 int promote_pass() {
-  int i; int j; int w; int n; int k; int anch; int sh; int pass;
+  int i; int j; int w; int n; int k; int anch; int sh;
   int *nk; int *nt; int *nl; int *nc; int *nw;
   char nm[PM_WNS];
   // 1. compact away the deleted lines (a deleted anchor must not kill the
@@ -3694,9 +3703,10 @@ int promote_pass() {
   n = 0; i = 0;
   while (i < nlines) { if (lkind[i] != L_DEL) n = n + 1; i = i + 1; }
   if (n < nlines) {
-    nk = (int *)malloc((n + 2) * 4); nt = (int *)malloc((n + 2) * 4);
-    nl = (int *)malloc((n + 2) * 4); nc = (int *)malloc((n + 2) * 4);
-    nw = (int *)malloc((n + 2) * 4);
+    lcap = n + 66;                         // keep the late loop pass's insert room
+    nk = (int *)domalloc(lcap * 4); nt = (int *)domalloc(lcap * 4);
+    nl = (int *)domalloc(lcap * 4); nc = (int *)domalloc(lcap * 4);
+    nw = (int *)domalloc(lcap * 4);
     j = 0; i = 0;
     while (i < nlines) {
       if (lkind[i] != L_DEL) {
@@ -3715,20 +3725,20 @@ int promote_pass() {
     }
   }
   // 2. the tables
-  pm_ws = (int *)malloc((nwin + 2) * 4); pm_we = (int *)malloc((nwin + 2) * 4);
-  pm_own = (int *)malloc((nwin + 2) * 4); pm_clos = (int *)malloc((nwin + 2) * 4);
-  pm_hcall = (int *)malloc((nwin + 2) * 4); pm_hunk = (int *)malloc((nwin + 2) * 4);
-  pm_bme = (int *)malloc((nwin + 2) * 4); pm_np = (int *)malloc((nwin + 2) * 4);
+  pm_ws = (int *)domalloc((nwin + 2) * 4); pm_we = (int *)domalloc((nwin + 2) * 4);
+  pm_own = (int *)domalloc((nwin + 2) * 4); pm_clos = (int *)domalloc((nwin + 2) * 4);
+  pm_hcall = (int *)domalloc((nwin + 2) * 4); pm_hunk = (int *)domalloc((nwin + 2) * 4);
+  pm_bme = (int *)domalloc((nwin + 2) * 4); pm_np = (int *)domalloc((nwin + 2) * 4);
   pm_wname = bl_wname;
-  pm_pdep = (int *)malloc((nlines + 4) * 4);
-  pm_lend = (int *)malloc((nlines + 4) * 4);
-  pm_lo = (int *)malloc(512 * 4); pm_hi = (int *)malloc(512 * 4);
-  pm_cfree = (int *)malloc(512 * 4);
-  pm_sw = (int *)malloc(512 * 4); pm_sf = (int *)malloc(512 * 4);
-  pm_sreg = (int *)malloc(512 * 4); pm_selreg = (int *)malloc(5 * 4);
-  pm_iena = (int *)malloc((nlines + 2) * 4);
-  pm_ienr = (int *)malloc((nlines + 2) * 5 * 4);
-  pm_ieno = (int *)malloc((nlines + 2) * 5 * 4);
+  pm_pdep = (int *)domalloc((nlines + 4) * 4);
+  pm_lend = (int *)domalloc((nlines + 4) * 4);
+  pm_lo = (int *)domalloc(512 * 4); pm_hi = (int *)domalloc(512 * 4);
+  pm_cfree = (int *)domalloc(512 * 4);
+  pm_sw = (int *)domalloc(512 * 4); pm_sf = (int *)domalloc(512 * 4);
+  pm_sreg = (int *)domalloc(512 * 4); pm_selreg = (int *)domalloc(5 * 4);
+  pm_iena = (int *)domalloc((nlines + 2) * 4);
+  pm_ienr = (int *)domalloc((nlines + 2) * 5 * 4);
+  pm_ieno = (int *)domalloc((nlines + 2) * 5 * 4);
   pm_nent = 0;
   pm_poolmask = 0;
   k = 0;
@@ -3760,8 +3770,7 @@ int promote_pass() {
     pm_clos[w] = pm_own[w];
     w = w + 1;
   }
-  pass = 0;
-  while (pass < 32) {
+  while (1) {                         // monotone bits: stop only at a fixed point
     k = 0;
     w = 1;
     while (w <= nwin) {
@@ -3778,8 +3787,7 @@ int promote_pass() {
       }
       w = w + 1;
     }
-    if (!k) pass = 32;
-    pass = pass + 1;
+    if (!k) break;
   }
   // 4. per window: weigh, select, rewrite (the laws read window w's own
   // pristine lines; the rewrites that follow touch only w's text)
@@ -3811,9 +3819,10 @@ int promote_pass() {
   // in after their anchors, and labline rebuilt once more
   if (!pm_nent) return 0;
   n = nlines + pm_nent;
-  nk = (int *)malloc((n + 2) * 4); nt = (int *)malloc((n + 2) * 4);
-  nl = (int *)malloc((n + 2) * 4); nc = (int *)malloc((n + 2) * 4);
-  nw = (int *)malloc((n + 2) * 4);
+  lcap = n + 66;                         // the arrays and lcap change together
+  nk = (int *)domalloc(lcap * 4); nt = (int *)domalloc(lcap * 4);
+  nl = (int *)domalloc(lcap * 4); nc = (int *)domalloc(lcap * 4);
+  nw = (int *)domalloc(lcap * 4);
   j = 0; i = 0;
   while (i < nlines) {
     nk[j] = lkind[i]; nt[j] = ltext[i]; nl[j] = llab[i]; nc[j] = lcond[i];
@@ -4137,8 +4146,7 @@ int range_pass() {
             q = lpool + ltext[j];
             while (*q) { if (q[0] == nm[0] && q[1] == nm[1] && (!nm[2] || q[2] == nm[2]) && !idchar(q[2 + (nm[2] != 0)])) ok = 0; q = q + 1; }
           }
-          q = lpool + ltext[j];
-          while (*q) { if (*q == '!') ok = 0; q = q + 1; }
+          if (range_word_writeback(j)) ok = 0; // post-index updates rP too
         }
         j = nx(j);
       }
@@ -4189,15 +4197,34 @@ int fin_eq(int i, char *s) {
 }
 int fin_stub(int a) {
   int b; int c; int d; int e; int j; int k; int x; int y;
-  if (!fin_eq(a, "\tpush\t{r4}\n")) return 0;
+  int r; int v; int r2; int v2;
+  // The only emitter shape is the stack dance followed by exactly
+  // movs r1, #n ; movs r0, #num ; blx r8.  Keep every line in one live
+  // instruction window: a data lookalike or an unrelated call is not a stub.
+  if (lkind[a] != L_INS || !lwin[a] || !fin_eq(a, "\tpush\t{r4}\n")) return 0;
   b = nx(a); c = nx(b); d = nx(c); e = nx(d);
-  if (!fin_eq(b, "\tmov\tr4, sp\n") || !fin_eq(c, "\tmov\tr3, sp\n")) return 0;
-  if (!fin_eq(d, "\tbic.w\tr3, r3, #7\n") || !fin_eq(e, "\tmov\tsp, r3\n")) return 0;
-  j = nx(e); k = 0;
-  while (j < nlines && k < 4 && lkind[j] == L_INS && !fin_eq(j, "\tblx\tr8\n")) { j = nx(j); k = k + 1; }
-  if (!fin_eq(j, "\tblx\tr8\n")) return 0;
+  if (b >= nlines || lkind[b] != L_INS || lwin[b] != lwin[a]
+      || !fin_eq(b, "\tmov\tr4, sp\n")) return 0;
+  if (c >= nlines || lkind[c] != L_INS || lwin[c] != lwin[a]
+      || !fin_eq(c, "\tmov\tr3, sp\n")) return 0;
+  if (d >= nlines || lkind[d] != L_INS || lwin[d] != lwin[a]
+      || !fin_eq(d, "\tbic.w\tr3, r3, #7\n")) return 0;
+  if (e >= nlines || lkind[e] != L_INS || lwin[e] != lwin[a]
+      || !fin_eq(e, "\tmov\tsp, r3\n")) return 0;
+  j = nx(e);
+  if (j >= nlines || lkind[j] != L_INS || lwin[j] != lwin[a]
+      || !t18_movimm(j, "movs", &r, &v) || r != 1) return 0;
+  k = nx(j);
+  if (k >= nlines || lkind[k] != L_INS || lwin[k] != lwin[a]
+      || !t18_movimm(k, "movs", &r2, &v2) || r2 != 0) return 0;
+  j = nx(k);
+  if (j >= nlines || lkind[j] != L_BAR || lwin[j] != lwin[a]
+      || !fin_eq(j, "\tblx\tr8\n")) return 0;
   x = nx(j); y = nx(x);
-  if (!fin_eq(x, "\tmov\tsp, r4\n") || !fin_eq(y, "\tpop\t{r4}\n")) return 0;
+  if (x >= nlines || lkind[x] != L_INS || lwin[x] != lwin[a]
+      || !fin_eq(x, "\tmov\tsp, r4\n")
+      || y >= nlines || lkind[y] != L_INS || lwin[y] != lwin[a]
+      || !fin_eq(y, "\tpop\t{r4}\n")) return 0;
   if (!space(600)) return 0;
   k = lkind[j];
   pset(j); ap("\tbl\tkLsys\n"); endl();
@@ -4305,6 +4332,17 @@ int fin_shift(int a) {
 // branch where the target is in reach and grows the ones that are not (as.c,
 // like GNU as), so the choice is its to make. Done on the finished text: the
 // loop turn splices lines no line table knows.
+// fin_narrow sees final text, not line kinds.  Accept only the branch
+// mnemonics brcond knows; in particular bl.w is a call, not a branch.
+int fin_branch_w(char *o, int i, int j) {
+  char mn[8]; int n; int k;
+  n = j - i + 1;                       // mnemonic + .w, without the leading tab
+  if (n >= 8) return 0;
+  k = 0;
+  while (k < n) { mn[k] = o[i + 1 + k]; k = k + 1; }
+  mn[n] = 0;
+  return brcond(mn) >= -1;
+}
 int fin_narrow(char *o, int n) {
   int i; int k; int j;
   i = 0; k = 0;
@@ -4312,7 +4350,8 @@ int fin_narrow(char *o, int n) {
     if (o[i] == '\t' && o[i + 1] == 'b' && (i == 0 || o[i - 1] == '\n')) {
       j = i + 1;
       while (j < n && o[j] != '\t' && o[j] != '\n' && o[j] != '.') j = j + 1;
-      if (j + 4 < n && o[j] == '.' && o[j + 1] == 'w' && o[j + 2] == '\t' && o[j + 3] == 'k' && o[j + 4] == 'L') {
+      if (j + 4 < n && o[j] == '.' && o[j + 1] == 'w' && o[j + 2] == '\t' && o[j + 3] == 'k' && o[j + 4] == 'L'
+          && fin_branch_w(o, i, j)) {
         while (i < j) { o[k] = o[i]; k = k + 1; i = i + 1; }
         i = i + 2;
       }
@@ -4434,7 +4473,7 @@ int hoist_exit_safe(int d, int h, int b) {
 }
 // The whole loop is memory-quiet and r9 stays the base of every hoisted load.
 int loop_body_safe(int h, int b) {
-  int i; int w; int k; char *t;
+  int i; int w; int k;
   w = lwin[h]; i = h;
   while (i <= b && i < nlines) {
     if (lwin[i] != w) return 0;
@@ -4445,8 +4484,7 @@ int loop_body_safe(int h, int b) {
     else if (k == L_BR || (k == L_INS && bra_ins(i))) {
     }
     else if (k == L_INS) {
-      t = lpool + ltext[i];
-      while (*t) { if (*t == '!') return 0; t = t + 1; }
+      if (range_word_writeback(i)) return 0; // the base changes without '!'
       opinfo(i);
       if (opkind != 0) return 0;
       if (mnis("str") || mnis("strb") || mnis("strh")
@@ -4497,8 +4535,8 @@ int hoist_dominance(int load, int d, int h, int b, int bit,
   if (load < h || load > b || h < 0 || b >= nlines) return 0;
   if (!lpseen || !lpstack || domcap < nlines + 4) {
     domcap = nlines + 64;
-    lpseen = (int *)malloc(domcap * 3 * 4);
-    lpstack = (int *)malloc(domcap * 3 * 4);
+    lpseen = (int *)domalloc(domcap * 3 * 4);
+    lpstack = (int *)domalloc(domcap * 3 * 4);
     if (!lpseen || !lpstack) { domcap = 0; return 0; }
     j = 0; while (j < domcap * 3) { lpseen[j] = 0; j = j + 1; }
     lpquery = 0;
@@ -4599,7 +4637,14 @@ int range_word_writeback(int i) {
     if (*t == '!') return 1;
     if (*t == ']') {
       k = 1;
-      while (t[k] == ' ' || t[k] == '\t') k = k + 1;
+      while (1) {                              // whitespace and /* ... */ between ] and ,
+        while (t[k] == ' ' || t[k] == '\t') k = k + 1;
+        if (t[k] != '/' || t[k + 1] != '*') break;
+        k = k + 2;
+        while (t[k] && (t[k] != '*' || t[k + 1] != '/')) k = k + 1;
+        if (!t[k]) return 1;                   // malformed comment: refuse the rewrite
+        k = k + 2;
+      }
       if (t[k] == ',') return 1;
     }
     t = t + 1;
@@ -4949,7 +4994,7 @@ int hoist_loops() {
 int turn_loops() {
   int b; int h; int c; int e; int n; int x; int k; int nl; int w; int i; int lead[4];
   int *newlab; int nextlab; char *t; int ok; int est;
-  newlab = (int *)malloc((nlines + 4) * 4);
+  newlab = (int *)domalloc((nlines + 4) * 4);
   if (!newlab) return 0;
   i = 0; while (i < nlines + 4) { newlab[i] = -1; i = i + 1; }
   nextlab = maxlab + 1;
@@ -5078,7 +5123,7 @@ char *opt_pass(char *text, int len) {
     if (lkind[i] != L_DEL) { t = lpool + ltext[i]; while (*t) { n = n + 1; t = t + 1; } }
     i = i + 1;
   }
-  out = malloc(n + 16);
+  out = domalloc(n + 16);
   n = 0; i = 0;
   while (i < nlines) {
     if (lkind[i] != L_DEL) {

@@ -1,0 +1,38 @@
+# opt case: phase 39 W2 runtime counterexample. The m initializer is in a
+# nested q loop, which can have zero trips on a later outer pass. L and fb
+# are otherwise captured in the outer body, so this isolates the counter
+# check. The stale counter must keep the runtime bounds trap on every face.
+buf fb;
+
+fn main() -> int {
+  region s {
+    push fb, 65;
+    push fb, 66;
+    let total = 0;
+    let o = 0;
+    let p = 0;
+    let q = 0;
+    while (o < 2) {
+      while (p < 1) {
+        let L = len fb;
+        p = p + 1;
+      }
+      while (q < 1) {
+        let m = 0;
+        q = q + 1;
+      }
+      while (m < L) {
+        if (total > 0) { break; }
+        total = total + fb[m];
+        m = m + 1;
+      }
+      total = 0;
+      clear fb;
+      o = o + 1;
+    }
+    exit(total);
+  }
+}
+## exit: 1
+## expect: kiln: index out of bounds: 1 (length 0)\n
+## opt: bless-plain

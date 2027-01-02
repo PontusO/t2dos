@@ -1,0 +1,13 @@
+## expect: -2147483648\n-2147483648\n
+## exit: 0
+# Constant folds wrap like the runtime. The host fold must use defined 32-bit
+# arithmetic: these expressions overflow a hosted signed int.
+const X = 1073741824 * 2;
+const Y = 2147483647 + 1;
+fn main() -> int {
+  put_int(X);
+  putchar(10);
+  put_int(Y);
+  putchar(10);
+  exit(0);
+}

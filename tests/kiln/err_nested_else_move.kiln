@@ -1,0 +1,19 @@
+## exit: 1
+## error: use of 'p' after it was moved
+# An inner if in the else arm must not overwrite the outer arm's move snapshot.
+# The then arm moves p; the use after the join is therefore a checker error.
+struct Point { int x; int y; }
+fn take(p Point) -> int { return p.x; }
+fn main() -> int {
+  let c = 1;
+  region r {
+    let p = Point { 1, 2 } in r;
+    if (c) {
+      take(p);
+    } else {
+      if (c) { putchar(65); }
+    }
+    putchar(p.x);
+  }
+  exit(0);
+}

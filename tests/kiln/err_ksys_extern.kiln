@@ -1,0 +1,6 @@
+## flags: -Os
+## exit: 1
+## error: fn name collides with a compiler label
+# An extern must not bind to the optimizer's kLsys helper either.
+extern fn kLsys() -> int;
+fn main() -> int { print("x"); return kLsys(); }

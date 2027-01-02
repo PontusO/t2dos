@@ -1100,3 +1100,114 @@ rests on the app corpus); a guard-form read nested inside another read's
 index (tb[fb[m]]) has no fixture; len38_win_stmt's index-store clause keeps
 the inline predicate spelling (the read clause converged in Task 5); and
 range52/53's fixtures lack trailing newlines (cosmetic).
+
+## Fix round 3: nested initializers must run on every path
+
+The final whole-branch review found two Critical `-O` miscompiles after the
+earlier ready-to-merge verdict. That verdict is superseded.
+
+- `/tmp/opencode/len38-nested-zero.kiln`: the `let L = len fb` was inside a
+  nested `p` loop. On the second outer pass that loop had zero trips, `L` was
+  stale after `clear fb`, and the optimized guard was gone. Before the fix,
+  plain exited 1 with `kiln: index out of bounds: 0 (length 0)` while `-O`
+  exited 130. After the fix, `-O` also exits 1 with that bounds trap.
+- `/tmp/opencode/len38-nested-counter.kiln`: the `let m = 0` was inside a
+  nested `q` loop and could be skipped with a stale counter. Before the fix,
+  plain exited 1 with `kiln: index out of bounds: 1 (length 0)` while `-O`
+  exited 0. After the fix, `-O` also exits 1 with that bounds trap.
+
+The cause was that `len38_ev_onpath` checked only the `if` fork chain. It did
+not check whether the initializer's innermost loop could be skipped. W1 and
+W2 both used text order, and W4 could then skip the hazard range.
+
+`len38_init_onpath` now requires both the existing fork-path check and an
+initializer loop that is an ancestor of the candidate loop (or no loop).
+W1 and W2 both use it. Ancestor re-entry is still judged by W4; a sibling
+nested loop is refused instead of being treated as a capture or reset.
+
+Permanent pins:
+
+- `tests/kiln/optcases/range64.kiln`: the W1 runtime repro; the guard stays
+  on plain, `-O`, and `-Os`.
+- `tests/kiln/optcases/range65.kiln`: an isolated W2 pin with a valid outer
+  `L` capture and a nested `m` init. It pins refusal even though this shape
+  does not need a runtime trap. Its optimized assembly retains the bounds
+  check. The original combined counter repro is also covered by the direct
+  qemu check above.
+
+Validation after the fix: `make` and `make check` passed (including
+`check_ref`: 38 identical, 0 different, and the PC toolchain checks);
+`check_kiln.py --pc` passed 516
+cases; `check_kiln.py --opt-asm` passed 17 apps, 202 goldens, and 51 opt
+cases; `check_edit.py --pc` passed 14 cases; `check_edit.py --board` passed
+16 cases; `check_toolchain.py --selfhost` passed with kiln 392833 bytes
+byte-identical to `root/bin/kiln.bin`. `range50`'s optimized golden is
+unchanged. The direct optimized argwalk run still prints `check 758925`
+(time 210 ms). An independent read-only review found no critical soundness
+issue. It suggested two non-blocking coverage additions: a positive branched-
+ancestor pin and a permanent W2-only runtime counterexample. The branch
+remains unmerged and unpushed.
+
+## Review fix round 4: direct optimizer safety
+
+The direct optimizer harness (`tools/check_kiln_opt.py`,
+`tests/kiln/optdirect/`) now covers the optimizer without going through the
+source front end. Three confirmed findings are fixed:
+
+- `@prom` parsing now requires digits, a separator, one flag letter, and the
+  end of the line. Malformed lines stay as `L_UNK` text instead of being
+  recorded and dropped; a forged flag can no longer authorize a slot.
+- The promote call closure runs until a complete pass makes no change, not
+  until 32 rounds. The 40-window chain therefore propagates the `r4` hazard
+  to every caller.
+- Dead-trap deletion asks `fdead` after the dead branch. If a later conditional
+  branch still needs the compare's flags, the site and its tail stay intact.
+
+All 60 optimizer allocations now use the driver's fatal `domalloc` helper, so
+an allocation failure reports `kiln: out of memory` and exits 1 instead of
+writing through a null pointer or emitting partial output. The direct suite
+also injects that failure and checks the diagnostic. The optimized-assembly
+leg now runs every optcase with an explicit `## exit` or `## expect` pin on
+plain, `-O`, and `-Os`; `range66` is the W2-only runtime counterexample and
+`range67` pins the branched-ancestor trap on every face.
+
+Checks completed in this round: `make`, `make check`,
+`check_kiln.py --pc` (520 cases), `--opt-asm` (17 apps, 202 goldens, 53 opt
+cases), `--asan` (8 fixtures), `check_kiln_faults.py` (5 checks), and the
+4 direct optimizer checks. The branch remains unmerged and unpushed.
+
+Boundary note: the trailing-backslash report was not confirmed as a current
+source-reachable bug. The related scanner paths remain latent or false-positive
+review findings; no production change was made for that report.
+
+## Review fix round 5: matcher and writeback hardening
+
+The last read-only reviews found more optimizer issues. Each got a red direct
+or source regression before the fix:
+
+- `tidy_dw`, `range_pass`, and `loop_body_safe` now share
+  `range_word_writeback`. It refuses both `!` writeback and a post-index comma
+  after `]`, including whitespace and C-style block comments. The comment-form
+  straight-line case runs on `-O` and `-Os`; two loop cases keep their guards.
+  These shapes are direct-capture findings: the current `.kiln` emitter does
+  not emit them.
+- `fin_stub` now accepts only the emitter's exact stack dance and two ordered
+  `movs` argument lines, with instruction kinds and one live window. Extra
+  instructions, reversed or extra arguments, and data-section lookalikes stay
+  unchanged. `fin_narrow` now removes `.w` only from real branch mnemonics, not
+  from `bl.w`.
+- `internal_name` reserves `kLsys`. This one is source-reachable: a defined or
+  extern function with that name could bind to the optimizer's helper. The
+  `err_ksys_def` and `err_ksys_extern` cases pin the refusal on `-O` and `-Os`.
+
+The multi-register `pop` observation remains latent: the review found no
+semantic repro, and the body/setup paths already reject the relevant shapes.
+No production change was made for it.
+
+Final checks on this source: `make`, `make check`, `check_kiln.py --pc`
+(522 cases), `--opt-asm` (17 apps, 202 goldens, 53 opt cases), `--asan`
+(8 fixtures), `--bump27` (14 fixtures), `check_kiln_opt.py` (7 direct groups),
+and `check_kiln_faults.py` (5 checks) all pass. `check_toolchain.py --selfhost`
+also passes: all seven tools are byte-identical, `kiln` is 431176 bytes, and
+the board-built test4 through test12 and test15 pass. The branch remains
+unmerged and unpushed.

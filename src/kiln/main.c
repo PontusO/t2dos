@@ -24,6 +24,17 @@
 
 #include "kiln.h"
 
+// Every driver allocation has the same failure contract: no partial argv or
+// command line may be used after a null return. The compiler is short lived, so
+// report and stop rather than adding cleanup paths to every caller.
+void *domalloc(int n) {
+  void *p;
+  if (n < 1) n = 1;
+  p = malloc(n);
+  if (!p) { kwrite2("kiln: out of memory\n"); exit(1); }
+  return p;
+}
+
 // The builtins: "name:number:contracts" entries, a space between them, one contract
 // character per argument ('i' an int, 'S' a NUL-string borrow). The numbers are sys.h's
 // the way cc's builtin string reads them; malloc and free stay out on purpose (a region
@@ -182,7 +193,7 @@ int make_tmpdir(void) { mkdir("/tmp"); return 0; }      // an error means it is 
 int init_tools(char *argv0) { tmpdir = "/tmp/"; toolsdir = "/bin"; libdir = "/lib"; return 0; }
 int run_tool(char *name, int argc, char **argv) {
   char *path; int r;
-  path = malloc(strlen(name) + 14);
+  path = domalloc(strlen(name) + 14);
   sprintf(path, "%s/%s.bin", toolsdir, name);
   r = exec(path, argc, argv);
   if (r < 0) { printf("kiln: cannot run %s (%d)\n", path, r); r = 1; }
@@ -207,8 +218,8 @@ int init_tools(char *argv0) {
   else { strncpy(buf, argv0, 1023); buf[1023] = 0; }
   j = 0;
   while (j < 3) { sl = strrchr(buf, '/'); if (!sl) break; *sl = 0; j = j + 1; }   // <root>/build/host/kiln -> <root>
-  toolsdir = malloc(strlen(buf) + 16);
-  libdir = malloc(strlen(buf) + 16);                     // -l's last dir: this
+  toolsdir = domalloc(strlen(buf) + 16);
+  libdir = domalloc(strlen(buf) + 16);                     // -l's last dir: this
   if (strrchr(buf, '/')) {                               // tree's build/lib,
     sprintf(toolsdir, "%s/build/host", buf);             // the binutils of this
     sprintf(libdir, "%s/build/lib", buf);                // tree beside it
@@ -229,12 +240,12 @@ char *shquote(char *o, char *s) {
 }
 int run_tool(char *name, int argc, char **argv) {
   int n; int i; int st; char *cmd; char *o; char *path;
-  path = malloc(strlen(toolsdir) + strlen(name) + 2);
+  path = domalloc(strlen(toolsdir) + strlen(name) + 2);
   sprintf(path, "%s/%s", toolsdir, name);
   n = 4 * strlen(path) + 8;
   i = 1;
   while (i < argc) { n = n + 4 * strlen(argv[i]) + 3; i = i + 1; }
-  cmd = malloc(n);
+  cmd = domalloc(n);
   o = shquote(cmd, path);
   i = 1;
   while (i < argc) { *o = ' '; o = o + 1; o = shquote(o, argv[i]); i = i + 1; }
@@ -243,7 +254,8 @@ int run_tool(char *name, int argc, char **argv) {
   free(cmd);
   free(path);
   if (st < 0) { printf("kiln: cannot run %s\n", toolsdir); return 1; }
-  return (st >> 8) & 255;                             // the exit status of the shell's child
+  if ((st & 127) == 0) return (st >> 8) & 255;         // a normal child exit
+  return 128 + (st & 127);                            // a signal, not a false exit 0
 }
 #endif
 
@@ -263,7 +275,7 @@ char *findlib(char *name, char **ldirs, int nldir) {
     n = strlen(name) + 16;
     if (i < nldir) n = n + strlen(ldirs[i]);
     else if (i > nldir) n = n + strlen(libdir);
-    path = malloc(n);
+    path = domalloc(n);
     if (i < nldir) sprintf(path, "%s/lib%s.a", ldirs[i], name);
     else if (i == nldir) sprintf(path, "lib%s.a", name);
     else sprintf(path, "%s/lib%s.a", libdir, name);
@@ -291,7 +303,7 @@ char *newtmp(int i, char *src, char *ext) {
   while (*q) { if (*q == '/') b = q + 1; q = q + 1; }
   n = strlen(b);
   if (n > 5 && !strcmp(b + n - 5, ".kiln")) n = n - 5;
-  t = malloc(strlen(tmppre) + n + 24);
+  t = domalloc(strlen(tmppre) + n + 24);
   sprintf(t, "%s%d.", tmppre, i);
   q = t + strlen(t);
   memcpy(q, b, n);
@@ -307,7 +319,7 @@ char *newtmp(int i, char *src, char *ext) {
 // as -o obj src; its own message and status are the report, so kiln ends with them
 int assemble(char *src, char *obj) {
   char **av; int r;
-  av = malloc(5 * sizeof(char *));
+  av = domalloc(5 * sizeof(char *));
   av[0] = "as"; av[1] = "-o"; av[2] = obj; av[3] = src; av[4] = 0;
   r = run_tool("as", 4, av);
   free(av);
@@ -323,7 +335,7 @@ char *objname(char *src) {
   while (*q) { if (*q == '/') b = q + 1; q = q + 1; }
   n = strlen(b);
   if (n > 5 && !strcmp(b + n - 5, ".kiln")) n = n - 5;
-  t = malloc(n + 3);
+  t = domalloc(n + 3);
   memcpy(t, b, n);
   t[n] = '.'; t[n + 1] = 'o'; t[n + 2] = 0;
   return t;
@@ -335,8 +347,8 @@ int main(int argc, char **argv) {
   out = 0; mode = 0; cmode = 0; nin = 0; nobj = 0; nlib = 0; nldir = 0; ntmp = 0; nerr = 0; needsargs = 0;
   libmode = 0; libboundary = 0; linkarchive = 0; optO = 0;
   amalloc_init();                       // the arena the AST is built in
-  in = malloc(64 * sizeof(char *));
-  objs = malloc(64 * sizeof(char *)); libs = malloc(64 * sizeof(char *)); ldirs = malloc(64 * sizeof(char *));
+  in = domalloc(64 * sizeof(char *));
+  objs = domalloc(64 * sizeof(char *)); libs = domalloc(64 * sizeof(char *)); ldirs = domalloc(64 * sizeof(char *));
   i = 1;
   while (i < argc) {
     a = argv[i];
@@ -398,7 +410,7 @@ int main(int argc, char **argv) {
     libs[i] = s; i = i + 1;
   }
   make_tmpdir();
-  tmppre = malloc(strlen(tmpdir) + 32);
+  tmppre = domalloc(strlen(tmpdir) + 32);
   sprintf(tmppre, "%skiln%d_", tmpdir, tmp_id() & 65535);
   // the prelude: the program's implicit first source, carried in the binary as
   // prelude_img (src/kiln/prelude.kiln through tools/genprelude.py). Its error
@@ -420,7 +432,7 @@ int main(int argc, char **argv) {
     p = statlist;
     while (p) { if (!p->next) libboundary = p; p = p->next; }
   }
-  av = malloc((nin + nobj + nlib + 4) * sizeof(char *));
+  av = domalloc((nin + nobj + nlib + 4) * sizeof(char *));
   nav = 3;
   i = 0;
   while (i < nin) {

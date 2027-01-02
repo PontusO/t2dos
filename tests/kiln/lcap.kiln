@@ -1,0 +1,39 @@
+## flags: -O
+## exit: 0
+# The promotion compaction and entry-load splice replace the line arrays. Their
+# capacity must stay in lcap, or a later insertion writes past the new arrays.
+int G;
+int H;
+
+fn f1() -> int {
+  let i = 0;
+  while (i < 4) {
+    if (G != H) { break; }
+    i = i + 1;
+  }
+  return i;
+}
+fn f2() -> int {
+  let i = 0;
+  while (i < 4) {
+    if (G != H) { break; }
+    i = i + 1;
+  }
+  return i;
+}
+fn f3() -> int {
+  let i = 0;
+  while (i < 4) {
+    if (G != H) { break; }
+    i = i + 1;
+  }
+  return i;
+}
+fn main() -> int {
+  G = 1;
+  H = 1;
+  f1();
+  f2();
+  f3();
+  exit(0);
+}
